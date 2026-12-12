@@ -147,14 +147,14 @@ void egui_demo_toggle_theme(void)
 
 int sim_run(GuiCtx *ctx, int frames)
 {
-    int redraw = 0;
+    int redraw = 1; /* build_ui() invalidated the whole screen */
     for (int i = 0; frames <= 0 || i < frames; i++) {
         if (!sim_poll(ctx, &redraw)) return 0;
         if (redraw) {
             egui_render_frame(ctx, g_tile_bufs);
             sim_present();
-            redraw = 0;
         }
+        redraw = 0;
         SDL_Delay(16);
     }
     return 0;

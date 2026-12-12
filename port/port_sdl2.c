@@ -147,6 +147,7 @@ GuiHal sim_hal(void)
 int sim_poll(GuiCtx *ctx, int *redraw)
 {
     SDL_Event e;
+    if (ctx->has_dirty) *redraw = 1;
     int mx = 0, my = 0;
     static int down = 0;
     while (SDL_PollEvent(&e)) {
