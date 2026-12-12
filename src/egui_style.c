@@ -1,0 +1,78 @@
+/*
+ * egui_style.c - stack-only, allocation-free resolution of the AOT rule table.
+ *
+ * The compiler sorts rules by (specificity, source order) and packs that into
+ * `escape`, so this routine only has to walk the table once, low to high, and
+ * let later hits win. `escape` additionally lets the walk stop early: once the
+ * specificity exceeds the best possible hit (no tag + fewer classes than the
+ * node), no later rule can override.
+ */
+#include "egui.h"
+
+static uint16_t upper_bound(const GuiNode *n)
+{
+    uint16_t classes = 0;
+    uint16_t m = n->class_mask;
+    while (m) { /* count bits */
+        classes += (uint16_t)(m & 1u);
+        m >>= 1;
+    }
+    /* tag match adds 1; a match can never be worth more than tag + classes */
+    return (uint16_t)(((classes + 1u) << 4) | 1u);
+}
+
+void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
+{
+    *out = (CssComputed) {
+        .bg_color = 0x0000, .text_color = 0xFFFF, .border_color = 0x0000,
+        .w = 0, .h = 0, .w_unit = UNIT_AUTO, .h_unit = UNIT_AUTO,
+        .pad = 0, .margin = 0, .gap = 0, .radius = 0, .border_w = 0,
+        .flex_dir = FLEX_COL, .justify = ALIGN_START, .align = ALIGN_START,
+        .display = 0, .has_bg = false,
+    };
+
+    const GuiStylesheet *s = ctx->sheet;
+    const uint16_t limit = upper_bound(n);
+
+    for (uint16_t i = 0; i < s->rule_count; i++) {
+        const CssRule *r = &s->rules[i];
+
+        /* early exit: sorted ascending, so every remaining rule can only
+         * match with a specificity that cannot beat what we already have. */
+        if ((uint16_t)(r->escape >> 8) > limit) break;
+
+        /* deny obvious mismatches on the packed fields before the full test */
+        if (r->tag && r->tag != n->tag) continue;
+        if ((n->class_mask & r->class_mask) != r->class_mask) continue;
+        if ((n->state & r->state_mask) != r->state_mask) continue;
+
+        for (uint8_t j = 0; j < r->prop_count; j++) {
+            const CssProp *p = &s->props[r->prop_offset + j];
+            switch ((CssPropId)p->id) {
+            case PROP_BG_COLOR:     out->bg_color = p->v.u16;   out->has_bg = true;  break;
+            case PROP_TEXT_COLOR:   out->text_color = p->v.u16; break;
+            case PROP_BORDER_COLOR: out->border_color = p->v.u16; break;
+            case PROP_WIDTH:        out->w = p->v.i16; out->w_unit = p->unit; break;
+            case PROP_HEIGHT:       out->h = p->v.i16; out->h_unit = p->unit; break;
+            case PROP_PAD:          out->pad = (uint8_t)p->v.i16; break;
+            case PROP_MARGIN:       out->margin = (uint8_t)p->v.i16; break;
+            case PROP_GAP:          out->gap = (uint8_t)p->v.i16; break;
+            case PROP_RADIUS:       out->radius = (uint8_t)p->v.i16; break;
+            case PROP_BORDER_W:     out->border_w = (uint8_t)p->v.i16; break;
+            case PROP_FLEX_DIR:     out->flex_dir = (uint8_t)p->v.u16; break;
+            case PROP_JUSTIFY:      out->justify = (uint8_t)p->v.u16; break;
+            case PROP_ALIGN:        out->align = (uint8_t)p->v.u16; break;
+            case PROP_DISPLAY:      out->display = (uint8_t)p->v.u16; break;
+            default: break; /* unknown ids are ignored, never crash */
+            }
+        }
+    }
+}
+
+void egui_set_theme(GuiCtx *ctx, const GuiStylesheet *sheet)
+{
+    ctx->sheet = sheet;
+    ctx->relayout = true;
+    egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                     (int16_t)(ctx->hal.screen_h - 1) });
+}

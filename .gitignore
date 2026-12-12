@@ -1,0 +1,4 @@
+build*/
+*.o
+*.ppm
+egui_frame.ppm

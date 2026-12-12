@@ -1,0 +1,183 @@
+/*
+ * port_sdl2.c - PC simulator. Same core, one SDL surface of screen size.
+ *
+ * The simulator owns the flush_cb: it blits each finished tile straight into
+ * the surface, so the whole-frame framebuffer lives on the host, not in the
+ * egui core. `--frames N` renders N frames of headless traffic and exits, which
+ * is what the UI regression check uses (deterministic, no window).
+ */
+#include "egui.h"
+
+#include <SDL.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define SIM_W 320
+#define SIM_H 240
+#define TILE_W SIM_W
+
+typedef struct {
+    SDL_Window *win;
+    SDL_Renderer *ren;
+    SDL_Texture *tex;
+    SDL_Surface *screen;
+    int headless;
+} Sim;
+
+static Sim g_sim;
+
+/* demo hooks: the application overrides egui_demo_toggle_theme() */
+__attribute__((weak)) void egui_demo_toggle_theme(void);
+void egui_demo_toggle_theme(void) { }
+
+int sim_init(int headless, int frames);
+void sim_present(void);
+void sim_shutdown(void);
+void sim_dump(const char *path);
+GuiHal sim_hal(void);
+int sim_poll(GuiCtx *ctx, int *redraw);
+
+static void rgb565_to_rgb(uint16_t c, uint8_t *r, uint8_t *g, uint8_t *b)
+{
+    *r = (uint8_t)((c >> 11) << 3);
+    *g = (uint8_t)(((c >> 5) & 0x3F) << 2);
+    *b = (uint8_t)((c & 0x1F) << 3);
+}
+
+static void sim_flush(const GuiRect *area, const GuiColor *pixels)
+{
+    if (area->x2 < area->x1 || area->y2 < area->y1) return;
+    if (!g_sim.screen) return;
+    int w = g_sim.screen->w, h = g_sim.screen->h;
+    if (g_sim.screen->format->BytesPerPixel != 4) return; /* RGBX8888 only */
+    uint8_t *base = (uint8_t *)g_sim.screen->pixels;
+    for (int16_t y = area->y1; y <= area->y2 && y < h; y++) {
+        uint32_t *row = (uint32_t *)(base + (int32_t)y * g_sim.screen->pitch) + area->x1;
+        for (int16_t x = area->x1; x <= area->x2 && x < w; x++) {
+            uint8_t r, g, b;
+            rgb565_to_rgb(*pixels++, &r, &g, &b);
+            *row++ = SDL_MapRGB(g_sim.screen->format, r, g, b);
+        }
+    }
+}
+
+int sim_init(int headless, int frames)
+{
+    (void)frames; /* rendering is frame-driven by the caller */
+    g_sim.headless = headless;
+    if (headless) {
+        /* no window, but keep a surface so tiles are still rasterised */
+        g_sim.screen = SDL_CreateRGBSurfaceWithFormat(0, SIM_W, SIM_H, 32, SDL_PIXELFORMAT_RGBX8888);
+        if (!g_sim.screen) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); return -1; }
+        return 0;
+    }
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        fprintf(stderr, "sdl2: %s\n", SDL_GetError());
+        return -1;
+    }
+    g_sim.win = SDL_CreateWindow("eGUI", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                 SIM_W * 2, SIM_H * 2, SDL_WINDOW_RESIZABLE);
+    if (!g_sim.win) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); return -1; }
+    g_sim.ren = SDL_CreateRenderer(g_sim.win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!g_sim.ren) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); return -1; }
+    g_sim.tex = SDL_CreateTexture(g_sim.ren, SDL_PIXELFORMAT_RGBX8888, SDL_TEXTUREACCESS_STREAMING,
+                                  SIM_W, SIM_H);
+    if (!g_sim.tex) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); return -1; }
+    g_sim.screen = SDL_CreateRGBSurfaceWithFormat(0, SIM_W, SIM_H, 32, SDL_PIXELFORMAT_RGBX8888);
+    if (!g_sim.screen) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); return -1; }
+    SDL_SetTextureBlendMode(g_sim.tex, SDL_BLENDMODE_NONE);
+    return 0;
+}
+
+/* headless proof: write the composited surface to a PPM so CI can assert on it */
+void sim_dump(const char *path)
+{
+    if (!g_sim.screen) return;
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n%d %d\n255\n", g_sim.screen->w, g_sim.screen->h);
+    const uint8_t *base = (const uint8_t *)g_sim.screen->pixels;
+    /* RGBX8888 is byte-reversed here (Rmask=FF000000): write true RGB */
+    SDL_PixelFormat *fmt = g_sim.screen->format;
+    const int ro = fmt->Rshift / 8, go = fmt->Gshift / 8, bo = fmt->Bshift / 8;
+    for (int y = 0; y < g_sim.screen->h; y++) {
+        const uint8_t *row = base + (uint32_t)y * (uint32_t)g_sim.screen->pitch;
+        for (int x = 0; x < g_sim.screen->w; x++) {
+            const uint8_t *px = row + (size_t)x * fmt->BytesPerPixel;
+            fputc(px[ro], f);
+            fputc(px[go], f);
+            fputc(px[bo], f);
+        }
+    }
+    fclose(f);
+}
+
+void sim_present(void)
+{
+    if (g_sim.headless) return;
+    SDL_UpdateTexture(g_sim.tex, NULL, g_sim.screen->pixels, g_sim.screen->pitch);
+    SDL_RenderClear(g_sim.ren);
+    SDL_RenderCopy(g_sim.ren, g_sim.tex, NULL, NULL);
+    SDL_RenderPresent(g_sim.ren);
+}
+
+void sim_shutdown(void)
+{
+    if (g_sim.screen) SDL_FreeSurface(g_sim.screen);
+    if (g_sim.tex) SDL_DestroyTexture(g_sim.tex);
+    if (g_sim.ren) SDL_DestroyRenderer(g_sim.ren);
+    if (g_sim.win) SDL_DestroyWindow(g_sim.win);
+    if (!g_sim.headless) SDL_Quit();
+    memset(&g_sim, 0, sizeof(g_sim));
+}
+
+GuiHal sim_hal(void)
+{
+    GuiHal hal;
+    hal.screen_w = SIM_W;
+    hal.screen_h = SIM_H;
+    hal.flush_cb = sim_flush;
+    hal.fill_rect_cb = NULL; /* exercise the software rasterizer on the PC */
+    return hal;
+}
+
+/* non-blocking event pump; returns 0 to keep running */
+int sim_poll(GuiCtx *ctx, int *redraw)
+{
+    SDL_Event e;
+    int mx = 0, my = 0;
+    static int down = 0;
+    while (SDL_PollEvent(&e)) {
+        switch (e.type) {
+        case SDL_QUIT: return 0;
+        case SDL_MOUSEMOTION:
+            mx = e.motion.x / 2;
+            my = e.motion.y / 2;
+            if (down) { egui_input_touch(ctx, (int16_t)mx, (int16_t)my, true); *redraw = 1; }
+            break;
+        case SDL_MOUSEBUTTONDOWN:
+            if (e.button.button == SDL_BUTTON_LEFT) {
+                down = 1;
+                egui_input_touch(ctx, (int16_t)(e.button.x / 2), (int16_t)(e.button.y / 2), true);
+                *redraw = 1;
+            }
+            break;
+        case SDL_MOUSEBUTTONUP:
+            if (e.button.button == SDL_BUTTON_LEFT) {
+                down = 0;
+                egui_input_touch(ctx, (int16_t)(e.button.x / 2), (int16_t)(e.button.y / 2), false);
+                *redraw = 1;
+            }
+            break;
+        case SDL_KEYDOWN:
+            if (e.key.keysym.sym == SDLK_TAB) { egui_input_focus_next(ctx); *redraw = 1; }
+            if (e.key.keysym.sym == SDLK_d)   { egui_demo_toggle_theme(); *redraw = 1; }
+            if (e.key.keysym.sym == SDLK_ESCAPE) return 0;
+            break;
+        default: break;
+        }
+    }
+    return 1;
+}
