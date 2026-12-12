@@ -116,6 +116,10 @@ typedef struct {
     const uint8_t height, max_width;
 } GuiFont;
 
+/* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
+ * so layout keeps the caller's size instead of re-resolving it from `auto`. */
+#define EGUI_SIZE_PINNED 0x01u
+
 typedef struct {
     uint8_t tag, state, dirty, reserved;
     uint16_t class_mask;

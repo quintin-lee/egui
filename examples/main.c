@@ -18,7 +18,7 @@ GuiColor  g_tiles[2][320 * EGUI_TILE_H];
 GuiColor *g_tile_bufs[2];
 bool      g_dark;             /* live stylesheet: g_ui_sheet / g_dark_sheet */
 
-static GuiIdx g_modal, g_fill, g_slider_label, g_status_led;
+static GuiIdx g_modal, g_fill, g_slider_track, g_slider_label, g_status_led;
 static int    g_level = 40;
 
 void egui_demo_toggle_theme(void);
@@ -35,9 +35,10 @@ int sim_poll(GuiCtx *ctx, int *redraw);
 static void apply_level(void)
 {
     GuiNode *n = &g_ctx.nodes[g_fill];
-    int16_t track_w = n->w; /* width inherited from the parent row */
+    int16_t track_w = g_ctx.nodes[g_slider_track].w; /* the card's content width */
     n->w = (int16_t)(track_w * g_level / 100);
     if (n->w < 6) n->w = 6;
+    n->reserved |= EGUI_SIZE_PINNED; /* survives a relayout */
     egui_invalidate_node(&g_ctx, g_fill);
     char buf[24];
     snprintf(buf, sizeof(buf), "%d%%", g_level);
@@ -106,8 +107,7 @@ static void build_ui(void)
     g_ctx.nodes[led_txt].text = "link up";
     g_slider_label = egui_add_node(&g_ctx, card, TAG_LABEL, CLS_DIM);
 
-    GuiIdx track = egui_add_node(&g_ctx, card, TAG_LABEL, CLS_SLIDER_TRACK);
-    (void)track;
+    g_slider_track = egui_add_node(&g_ctx, card, TAG_LABEL, CLS_SLIDER_TRACK);
     g_fill = egui_add_node(&g_ctx, card, TAG_BOX, CLS_SLIDER_FILL);
 
     GuiIdx btns = egui_add_node(&g_ctx, card, TAG_BOX, CLS_ROW);
@@ -131,6 +131,7 @@ static void build_ui(void)
     g_tile_bufs[0] = g_tiles[0];
     g_tile_bufs[1] = g_tiles[1];
 
+    egui_layout(&g_ctx);          /* measures the track before sizing the fill */
     apply_level();
     egui_layout(&g_ctx);
     egui_invalidate(&g_ctx, (GuiRect){0, 0, 319, 239});

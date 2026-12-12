@@ -51,8 +51,12 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t a
     if (st.display == 1) { n->w = 0; n->h = 0; return; }
 
     n->x = x; n->y = y;
-    n->w = resolve_dim(st.w, st.w_unit, avail_w, avail_w);
-    n->h = resolve_dim(st.h, st.h_unit, avail_h, avail_h);
+    /* a caller-assigned size wins over `auto`: progress bars and other
+     * size-driven controls keep the width the app wrote into the node. */
+    if (!(n->reserved & EGUI_SIZE_PINNED)) {
+        n->w = resolve_dim(st.w, st.w_unit, avail_w, avail_w);
+        n->h = resolve_dim(st.h, st.h_unit, avail_h, avail_h);
+    }
     if (n->w < 0) n->w = 0;
     if (n->h < 0) n->h = 0;
 
@@ -90,7 +94,10 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t a
     }
 
     /* pass 2: place children; stretch re-resolves the cross size against the
-     * parent content box, exactly like the spec's one-pass placement. */
+     * parent content box, exactly like the spec's one-pass placement.
+     * A child taller than the parent is never shifted past the parent's
+     * content origin: it starts there and overflows, instead of being centred
+     * backwards over the parent's other children. */
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
         if (display_none(ctx, c)) continue;
         CssComputed cst;
@@ -103,9 +110,17 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t a
         int16_t cross_origin = is_row ? n->y : n->x;
         int16_t cross_pos = (int16_t)(cross_origin + pad);
 
-        if (st.align == ALIGN_CENTER) cross_pos = (int16_t)(cross_pos + (cross_avail - cross_size) / 2);
-        else if (st.align == ALIGN_END) cross_pos = (int16_t)(cross_pos + cross_avail - cross_size);
-        else if (st.align == ALIGN_STRETCH) { if (is_row) ch = inner_h; else cw = inner_w; }
+        if (st.align == ALIGN_CENTER) {
+            /* an oversized child still starts at the content origin; centring
+             * it would push it out of the parent's box and over its siblings */
+            int16_t slack = (int16_t)((cross_avail - cross_size) / 2);
+            if (slack > 0) cross_pos = (int16_t)(cross_pos + slack);
+        } else if (st.align == ALIGN_END) {
+            int16_t slack = (int16_t)(cross_avail - cross_size);
+            if (slack > 0) cross_pos = (int16_t)(cross_pos + slack);
+        } else if (st.align == ALIGN_STRETCH) {
+            if (is_row) ch = inner_h; else cw = inner_w;
+        }
 
         cursor = (int16_t)(cursor + cst.margin);
         int16_t cx = is_row ? cursor : cross_pos;

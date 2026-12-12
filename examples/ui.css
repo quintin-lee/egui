@@ -1,13 +1,14 @@
 :root {
-    --bg:        #0f172a;
-    --card:      #1e293b;
-    --primary:   #2563eb;
-    --primary-a: #1d4ed8;
-    --focus:     #38bdf8;
-    --text:      #e2e8f0;
-    --dim:       #94a3b8;
-    --danger:    #ef4444;
-    --ok:        #22c55e;
+    --bg:        #cbd5e1;   /* the desktop: sits clearly behind the chrome */
+    --card:      #ffffff;   /* surfaces pop forward, not float */
+    --edge:      #94a3b8;   /* hairline border: structure without weight */
+    --primary:   #1d4ed8;   /* the only saturated fill on screen */
+    --primary-a: #1e40af;
+    --focus:     #0284c7;
+    --text:      #0f172a;
+    --dim:       #475569;
+    --danger:    #b91c1c;
+    --ok:        #15803d;
 }
 
 box.screen {
@@ -24,6 +25,8 @@ box.toolbar {
     height: 40px;
     background-color: var(--card);
     border-radius: 8px;
+    border-width: 1px;
+    border-color: var(--edge);
     flex-direction: row;
     align-items: center;
     gap: 6px;
@@ -40,9 +43,9 @@ label.dim {
 }
 
 btn.chip {
-    height: 26px;
+    height: 20px;
     padding: 4px;
-    background-color: var(--card);
+    background-color: #f1f5f9;
     border-radius: 13px;
     border-width: 1px;
     border-color: var(--dim);
@@ -73,9 +76,12 @@ btn.primary:pressed {
 
 box.card {
     width: 100%;
+    height: 120px;
     flex-direction: column;
     background-color: var(--card);
     border-radius: 10px;
+    border-width: 1px;
+    border-color: var(--edge);
     padding: 8px;
     gap: 6px;
 }
@@ -124,13 +130,15 @@ box.modal.shown {
 
 label.slider_track {
     width: 100%;
-    height: 6px;
-    background-color: var(--dim);
-    border-radius: 3px;
+    height: 8px;
+    background-color: #f1f5f9;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: var(--edge);
 }
 
 box.slider_fill {
-    height: 6px;
+    height: 8px;
     background-color: var(--primary);
-    border-radius: 3px;
+    border-radius: 4px;
 }

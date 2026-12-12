@@ -75,8 +75,8 @@ static GuiRect R(int16_t x1, int16_t y1, int16_t x2, int16_t y2)
 }
 
 /* RGB565 of #2563eb (the sheet's --primary) */
-#define RGB_PRIMARY 0x231Du   /* #2563eb */
-#define RGB_PRESSED 0x1A7Bu  /* #1d4ed8 */
+#define RGB_PRIMARY 0x1A7Bu  /* --primary   #1d4ed8 */
+#define RGB_PRESSED 0x1A15u /* --primary-a #1e40af */
 
 /* ---------------------------------------------------------- cascade */
 
@@ -101,12 +101,13 @@ static void test_cascade(void)
     /* btn.primary beats a bare class rule for background */
     egui_resolve_style(&ctx, &ctx.nodes[p], &st);
     CHECK(st.bg_color == RGB_PRIMARY);
+    uint16_t rest = st.bg_color;
 
     /* :pressed specificity > tag.class, so it must win */
     egui_set_state(&ctx, p, ST_PRESSED, true);
     egui_resolve_style(&ctx, &ctx.nodes[p], &st);
-    CHECK(st.bg_color != RGB_PRIMARY);
-    CHECK(st.bg_color == RGB_PRESSED); /* --primary-active #1d4ed8 */
+    CHECK(st.bg_color != rest);
+    CHECK(st.bg_color == RGB_PRESSED);
 
     /* focus ring needs a class-combinable state, and must not leak width */
     egui_set_state(&ctx, p, ST_PRESSED, false);
