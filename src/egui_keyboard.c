@@ -195,7 +195,7 @@ static bool kb_is_text_target(const GuiCtx *ctx, GuiIdx idx)
     if (!egui__node_alive(ctx, idx)) return false;
     const GuiNode *tn = &ctx->nodes[idx];
     if (tn->state & ST_DISABLED) return false;
-    return tn->tag == TAG_INPUT || tn->tag == TAG_TEXTAREA;
+    return tn->tag == TAG_INPUT || tn->tag == TAG_TEXTAREA || tn->tag == TAG_COMBOBOX;
 }
 
 static GuiIdx kb_resolve_target(GuiCtx *ctx, GuiKeyboardSlot *s)

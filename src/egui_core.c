@@ -165,6 +165,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     egui__arc_led_init(ctx);
     egui__chart_init(ctx);
     egui__gauge_init(ctx);
+    egui__combobox_init(ctx);
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -429,6 +430,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     egui__arc_led_free(ctx, idx);
     egui__chart_free(ctx, idx);
     egui__gauge_free(ctx, idx);
+    egui__combobox_free(ctx, idx);
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
@@ -746,7 +748,7 @@ static bool is_interactive_tag(uint8_t tag)
            tag == TAG_LIST || tag == TAG_MENUBAR || tag == TAG_ACCORDION ||
            tag == TAG_TREE || tag == TAG_TEXTAREA || tag == TAG_KEYBOARD ||
            tag == TAG_ROLLER || tag == TAG_PAGEVIEW || tag == TAG_ARC ||
-           tag == TAG_CHART;
+           tag == TAG_CHART || tag == TAG_COMBOBOX;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -1261,7 +1263,8 @@ static void slider_update_from_x(GuiCtx *ctx, GuiIdx idx, int16_t x)
 
 bool egui_has_open_popup(const GuiCtx *ctx)
 {
-    return ctx && ctx->open_select != EGUI_NULL_IDX && node_alive(ctx, ctx->open_select);
+    return ctx && ((ctx->open_select != EGUI_NULL_IDX && node_alive(ctx, ctx->open_select)) ||
+                   egui__combobox_has_popup(ctx));
 }
 
 bool egui_select_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect, int16_t *out_item_h)
@@ -1309,10 +1312,22 @@ static void close_select_popup(GuiCtx *ctx)
     ctx->select_hover_item = -1;
 }
 
+void egui__close_select_popup(GuiCtx *ctx)
+{
+    close_select_popup(ctx);
+}
+
+static void close_all_popups(GuiCtx *ctx)
+{
+    close_select_popup(ctx);
+    egui_combobox_close(ctx);
+}
+
 static void open_select_popup(GuiCtx *ctx, GuiIdx idx)
 {
     const GuiSelectSlot *s = find_select_slot_c(ctx, idx);
     if (!s || s->count == 0) return;
+    egui_combobox_close(ctx);
     if (ctx->open_select != EGUI_NULL_IDX && ctx->open_select != idx) close_select_popup(ctx);
     ctx->open_select = idx;
     ctx->select_hover_item = (int16_t)s->selected;
@@ -1745,7 +1760,13 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
                             ctx->sb_drag_axis ? x : y, ctx->sb_drag_offset);
         return;
     }
-    if (egui_has_open_popup(ctx)) {
+    if (egui__combobox_popup_move(ctx, x, y)) {
+        set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
+        set_split_hover(ctx, EGUI_NULL_IDX);
+        set_hover(ctx, ctx->open_combo);
+        return;
+    }
+    if (ctx->open_select != EGUI_NULL_IDX && node_alive(ctx, ctx->open_select)) {
         GuiRect pr;
         int16_t ih = 0;
         if (egui_select_popup_rect(ctx, ctx->open_select, &pr, &ih) && pt_in_rect(pr, x, y)) {
@@ -1872,6 +1893,7 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
                    ? EGUI_CURSOR_DEFAULT
                    : EGUI_CURSOR_POINTER;
     }
+    if (n->tag == TAG_COMBOBOX) return egui__combobox_cursor(ctx, ctx->hovered_node);
     if (is_interactive_tag(n->tag) || n->on_click) return EGUI_CURSOR_POINTER;
     return EGUI_CURSOR_DEFAULT;
 }
@@ -2316,7 +2338,8 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         egui_menu_close(ctx);
         return;
     }
-    if (egui_has_open_popup(ctx)) {
+    if (egui__combobox_popup_touch(ctx, x, y, pressed)) return;
+    if (ctx->open_select != EGUI_NULL_IDX && node_alive(ctx, ctx->open_select)) {
         GuiRect pr;
         int16_t ih = 0;
         if (egui_select_popup_rect(ctx, ctx->open_select, &pr, &ih)) {
@@ -2493,6 +2516,8 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 egui__keyboard_touch_down(ctx, hit, x, y);
             } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_ROLLER) {
                 egui__roller_touch_down(ctx, hit, x, y);
+            } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_COMBOBOX) {
+                egui__combobox_touch_down(ctx, hit, x, y);
             }
         } else {
             if (ctx->list_resize_node != EGUI_NULL_IDX && node_alive(ctx, ctx->list_resize_node)) {
@@ -2834,7 +2859,7 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
     if (key == EGUI_KEY_ESCAPE) {
         if (pressed) {
             if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
-            else if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+            else if (egui_has_open_popup(ctx)) close_all_popups(ctx);
             else if (egui_modal_is_open(ctx)) egui_modal_close(ctx);
         }
         return;
@@ -2897,14 +2922,14 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
     }
     if (key == EGUI_KEY_TAB) {
         if (pressed) {
-            if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+            if (egui_has_open_popup(ctx)) close_all_popups(ctx);
             egui_input_focus_next(ctx);
         }
         return;
     }
     if (key == EGUI_KEY_SHIFT_TAB) {
         if (pressed) {
-            if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+            if (egui_has_open_popup(ctx)) close_all_popups(ctx);
             egui_input_focus_prev(ctx);
         }
         return;
@@ -2976,6 +3001,11 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_CHART) {
         if (!pressed) return;
         egui__chart_key(ctx, f, key);
+        return;
+    }
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_COMBOBOX) {
+        if (!pressed) return;
+        egui__combobox_key(ctx, f, key);
         return;
     }
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_LIST) {
@@ -3192,6 +3222,7 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
 void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
 {
     if (ctx->root == EGUI_NULL_IDX || (dx == 0 && dy == 0)) return;
+    if (egui__combobox_popup_wheel(ctx, x, y, dy)) return;
     GuiIdx cur = egui_hit_test(ctx, x, y);
     GuiIdx act = pressable_from(ctx, cur);
     if (act != EGUI_NULL_IDX &&
@@ -3339,6 +3370,10 @@ void egui_input_text(GuiCtx *ctx, const char *utf8)
         egui__textarea_text(ctx, f, utf8);
         return;
     }
+    if (ctx->nodes[f].tag == TAG_COMBOBOX) {
+        egui__combobox_text(ctx, f, utf8);
+        return;
+    }
     if (ctx->nodes[f].tag != TAG_INPUT) return;
     GuiInputSlot *slot = get_input_slot(ctx, f);
     if (!slot || (slot->flags & EGUI_INPUT_READONLY) != 0u) return;
@@ -3442,7 +3477,8 @@ void egui_input_set_composition(GuiCtx *ctx, const char *utf8)
     ctx->ime_comp[n] = '\0';
     if (ctx->focused_node != EGUI_NULL_IDX && node_alive(ctx, ctx->focused_node) &&
         (ctx->nodes[ctx->focused_node].tag == TAG_INPUT ||
-         ctx->nodes[ctx->focused_node].tag == TAG_TEXTAREA)) {
+         ctx->nodes[ctx->focused_node].tag == TAG_TEXTAREA ||
+         ctx->nodes[ctx->focused_node].tag == TAG_COMBOBOX)) {
         egui_invalidate_node(ctx, ctx->focused_node);
     }
 }
@@ -3453,6 +3489,7 @@ bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out)
     GuiIdx f = ctx->focused_node;
     if (f == EGUI_NULL_IDX || !node_alive(ctx, f)) return false;
     if (ctx->nodes[f].tag == TAG_TEXTAREA) return egui__textarea_ime_rect(ctx, f, out);
+    if (ctx->nodes[f].tag == TAG_COMBOBOX) return egui__combobox_ime_rect(ctx, f, out);
     if (ctx->nodes[f].tag != TAG_INPUT) return false;
     const GuiInputSlot *slot = get_input_slot_c(ctx, f);
     if (!slot) return false;
@@ -3611,7 +3648,7 @@ void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
                      void (*on_close)(GuiIdx modal_node, void *user))
 {
     if (!ctx || !node_alive(ctx, modal_node) || ctx->nodes[modal_node].tag != TAG_MODAL) return;
-    if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+    if (egui_has_open_popup(ctx)) close_all_popups(ctx);
     hide_active_tooltip(ctx);
     set_hover(ctx, EGUI_NULL_IDX);
     if (ctx->modal.node != modal_node) {
@@ -3633,7 +3670,7 @@ void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
 void egui_modal_close(GuiCtx *ctx)
 {
     if (!egui_modal_is_open(ctx)) return;
-    if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+    if (egui_has_open_popup(ctx)) close_all_popups(ctx);
     hide_active_tooltip(ctx);
     set_hover(ctx, EGUI_NULL_IDX);
     GuiIdx closed = ctx->modal.node;
@@ -3751,7 +3788,7 @@ void egui_menu_open(GuiCtx *ctx, int16_t x, int16_t y, const GuiMenuItem *items,
                     void (*on_select)(uint16_t index, void *user))
 {
     if (!ctx) return;
-    if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+    if (egui_has_open_popup(ctx)) close_all_popups(ctx);
     if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
     hide_active_tooltip(ctx);
     if (!items || count == 0u) return;
@@ -3883,7 +3920,7 @@ void egui_set_on_context_menu(GuiCtx *ctx,
 void egui_input_context_menu(GuiCtx *ctx, int16_t x, int16_t y)
 {
     if (!ctx || ctx->root == EGUI_NULL_IDX) return;
-    if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+    if (egui_has_open_popup(ctx)) close_all_popups(ctx);
     if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
     GuiIdx hit = egui_hit_test(ctx, x, y);
     if (ctx->on_context_menu) ctx->on_context_menu(hit, x, y, ctx->user_data);

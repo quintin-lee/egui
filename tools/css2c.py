@@ -53,6 +53,7 @@ TAGS = {
     "led": 28,
     "chart": 29,
     "gauge": 30,
+    "combobox": 31,
 }
 TAG_ANY = 0
 STATES = {

@@ -1969,6 +1969,62 @@ static void test_gauge_desktop(void)
     CHECK(!egui_tick(&ctx, 20u));
 }
 
+static void test_combobox_desktop(void)
+{
+    static const char *const langs[9] = {
+        "C11", "C++20", "Rust", "Python", "Zig", "Go", "TypeScript", "Java", "Kotlin"
+    };
+    char buf[32] = "";
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx cb = egui_add_node(&ctx, root, TAG_COMBOBOX, CLS_CARD);
+    egui_set_size(&ctx, cb, 220, 32);
+    CHECK(egui_combobox_bind(&ctx, cb, buf, (uint16_t)sizeof(buf), "Language..."));
+    CHECK(egui_combobox_set_items(&ctx, cb, langs, 9u));
+    egui_layout(&ctx);
+
+    /* Cursor differs over text area vs arrow area */
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[cb].x + 15),
+                            (int16_t)(ctx.nodes[cb].y + ctx.nodes[cb].h / 2));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_TEXT);
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[cb].x + ctx.nodes[cb].w - 8),
+                            (int16_t)(ctx.nodes[cb].y + ctx.nodes[cb].h / 2));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    /* Focus, IME rect, open popup & scroll via wheel */
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == cb);
+    GuiRect ime_r;
+    CHECK(egui_input_get_ime_rect(&ctx, &ime_r));
+    egui_combobox_open(&ctx, cb);
+    GuiRect pr;
+    int16_t ih = 0;
+    uint16_t vis = 0u;
+    CHECK(egui_combobox_popup_rect(&ctx, cb, &pr, &ih, &vis));
+    CHECK(vis == 6u);
+    egui_input_wheel(&ctx, (int16_t)((pr.x1 + pr.x2) / 2), (int16_t)((pr.y1 + pr.y2) / 2), 0, 2);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    /* Keyboard filter + DOWN + ENTER selects matching item */
+    egui_input_text(&ctx, "py");
+    CHECK(egui_combobox_filtered_count(&ctx, cb) == 1u);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(egui_combobox_get_selected(&ctx, cb) == 3);
+    CHECK(strcmp(egui_combobox_get_text(&ctx, cb), "Python") == 0);
+    CHECK(!egui_combobox_is_open(&ctx, cb));
+
+    /* Strict mode snaps unknown text back on Enter */
+    egui_combobox_set_flags(&ctx, cb, EGUI_COMBO_STRICT | EGUI_COMBO_OPEN_ON_TYPE);
+    egui_combobox_set_text(&ctx, cb, "zzzzz");
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(strcmp(egui_combobox_get_text(&ctx, cb), "Python") == 0);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2006,6 +2062,7 @@ int main(void)
     test_arc_led_desktop();
     test_chart_desktop();
     test_gauge_desktop();
+    test_combobox_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

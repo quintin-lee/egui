@@ -224,6 +224,10 @@ class Css2cTests(unittest.TestCase):
         out = css2c.compile_css("gauge { padding: 4px; }", prefix="g_gg")
         self.assertRegex(out, r"\{\s*\d+u,\s*30u,\s*0u,")
 
+    def test_combobox_tag(self) -> None:
+        out = css2c.compile_css("combobox { padding: 4px; }", prefix="g_cb")
+        self.assertRegex(out, r"\{\s*\d+u,\s*31u,\s*0u,")
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

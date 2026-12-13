@@ -188,4 +188,24 @@ void egui__gauge_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
                        const GuiRect *tile, const GuiRect *clip,
                        const GuiNode *n, const CssComputed *st);
 
+/* T4.3: editable filterable combobox internal hooks */
+void egui__close_select_popup(GuiCtx *ctx);
+void egui__combobox_init(GuiCtx *ctx);
+void egui__combobox_free(GuiCtx *ctx, GuiIdx idx);
+bool egui__combobox_has_popup(const GuiCtx *ctx);
+bool egui__combobox_popup_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed);
+bool egui__combobox_popup_move(GuiCtx *ctx, int16_t x, int16_t y);
+bool egui__combobox_popup_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy);
+void egui__combobox_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__combobox_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__combobox_text(GuiCtx *ctx, GuiIdx idx, const char *utf8);
+GuiCursor egui__combobox_cursor(const GuiCtx *ctx, GuiIdx idx);
+#if EGUI_DESKTOP
+bool egui__combobox_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out);
+#endif
+void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                          const GuiRect *tile, const GuiRect *clip,
+                          const GuiNode *n, const CssComputed *st);
+void egui__combobox_paint_popup(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
+
 #endif /* EGUI_INTERNAL_H */

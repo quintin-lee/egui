@@ -238,6 +238,24 @@ extern "C" {
 #define EGUI_GAUGE_SHOW_VALUE  0x01u
 #define EGUI_GAUGE_SHOW_TICKS  0x02u
 
+#ifndef EGUI_MAX_COMBOBOXES
+#if EGUI_DESKTOP
+#define EGUI_MAX_COMBOBOXES 16
+#else
+#define EGUI_MAX_COMBOBOXES 4
+#endif
+#endif
+#ifndef EGUI_COMBO_MAX_VISIBLE
+#if EGUI_DESKTOP
+#define EGUI_COMBO_MAX_VISIBLE 6
+#else
+#define EGUI_COMBO_MAX_VISIBLE 4
+#endif
+#endif
+#define EGUI_COMBO_STRICT       0x01u
+#define EGUI_COMBO_READONLY     0x02u
+#define EGUI_COMBO_OPEN_ON_TYPE 0x04u
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -310,7 +328,8 @@ enum {
     TAG_ARC = 27,
     TAG_LED = 28,
     TAG_CHART = 29,
-    TAG_GAUGE = 30
+    TAG_GAUGE = 30,
+    TAG_COMBOBOX = 31
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -877,6 +896,25 @@ typedef struct {
     GuiGaugeZone zones[EGUI_GAUGE_MAX_ZONES];
 } GuiGaugeSlot;
 
+typedef struct {
+    GuiIdx node;
+    char *buf;
+    uint16_t cap;
+    uint16_t len;
+    uint16_t caret;
+    int16_t scroll_x;
+    const char *placeholder;
+    const char *const *items;
+    uint16_t item_count;
+    int32_t selected;
+    int32_t last_valid;
+    int16_t hover_vis;
+    uint16_t scroll_item;
+    uint8_t flags;
+    void (*on_select)(GuiIdx node, uint16_t item_idx, const char *text, void *user);
+    void (*on_change)(GuiIdx node, const char *text, void *user);
+} GuiComboboxSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -940,9 +978,11 @@ typedef struct GuiCtx {
     GuiLedSlot leds[EGUI_MAX_LEDS];
     GuiChartSlot charts[EGUI_MAX_CHARTS];
     GuiGaugeSlot gauges[EGUI_MAX_GAUGES];
+    GuiComboboxSlot comboboxes[EGUI_MAX_COMBOBOXES];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
+    GuiIdx open_combo;
     int8_t spin_hover_part;
     int8_t spin_press_part;
     GuiIdx sb_drag_node;
@@ -1347,6 +1387,28 @@ void egui_gauge_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
 uint8_t egui_gauge_get_flags(const GuiCtx *ctx, GuiIdx idx);
 bool egui_gauge_geometry(const GuiCtx *ctx, GuiIdx idx, int16_t *out_cx, int16_t *out_cy,
                          int16_t *out_radius, int16_t *out_tip_x, int16_t *out_tip_y);
+
+/* editable filterable combobox dropdown widget (TAG_COMBOBOX) */
+bool egui_combobox_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
+                        const char *placeholder);
+bool egui_combobox_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *items, uint16_t count);
+void egui_combobox_set_text(GuiCtx *ctx, GuiIdx idx, const char *text);
+const char *egui_combobox_get_text(const GuiCtx *ctx, GuiIdx idx);
+void egui_combobox_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t item_idx);
+int32_t egui_combobox_get_selected(const GuiCtx *ctx, GuiIdx idx);
+void egui_combobox_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+uint8_t egui_combobox_get_flags(const GuiCtx *ctx, GuiIdx idx);
+void egui_combobox_open(GuiCtx *ctx, GuiIdx idx);
+void egui_combobox_close(GuiCtx *ctx);
+bool egui_combobox_is_open(const GuiCtx *ctx, GuiIdx idx);
+uint16_t egui_combobox_filtered_count(const GuiCtx *ctx, GuiIdx idx);
+int32_t egui_combobox_filtered_item(const GuiCtx *ctx, GuiIdx idx, uint16_t visible_idx);
+bool egui_combobox_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect,
+                              int16_t *out_item_h, uint16_t *out_visible_count);
+void egui_combobox_set_callbacks(GuiCtx *ctx, GuiIdx idx,
+                                 void (*on_select)(GuiIdx node, uint16_t item_idx,
+                                                   const char *text, void *user),
+                                 void (*on_change)(GuiIdx node, const char *text, void *user));
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

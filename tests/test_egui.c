@@ -2873,6 +2873,112 @@ static void test_gauge_mcu(void)
     CHECK(!egui_tick(&ctx, 20u));
 }
 
+static int g_combo_sel_cnt;
+static uint16_t g_combo_sel_idx;
+static int g_combo_chg_cnt;
+static void on_mcu_combo_sel(GuiIdx node, uint16_t item_idx, const char *text, void *user)
+{
+    (void)node;
+    (void)text;
+    (void)user;
+    g_combo_sel_cnt++;
+    g_combo_sel_idx = item_idx;
+}
+
+static void on_mcu_combo_chg(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)text;
+    (void)user;
+    g_combo_chg_cnt++;
+}
+
+static void test_combobox_mcu(void)
+{
+    static const char *const opts[5] = { "Apple", "Apricot", "Banana", "Cherry", "Grape" };
+    char buf[32] = "";
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx cb = egui_add_node(&ctx, root, TAG_COMBOBOX, 0);
+    egui_set_size(&ctx, cb, 160, 26);
+    CHECK(egui_combobox_bind(&ctx, cb, buf, (uint16_t)sizeof(buf), "Pick..."));
+    CHECK(egui_combobox_set_items(&ctx, cb, opts, 5u));
+    g_combo_sel_cnt = 0;
+    g_combo_chg_cnt = 0;
+    egui_combobox_set_callbacks(&ctx, cb, on_mcu_combo_sel, on_mcu_combo_chg);
+
+    GuiIdx kb = egui_add_node(&ctx, root, TAG_KEYBOARD, 0);
+    egui_set_size(&ctx, kb, 240, 110);
+    CHECK(egui_keyboard_configure(&ctx, kb, EGUI_KB_LOWER, cb));
+    egui_layout(&ctx);
+
+    CHECK(egui_combobox_filtered_count(&ctx, cb) == 5u);
+    CHECK(!egui_combobox_is_open(&ctx, cb));
+
+    /* Touching text area focuses combobox and typing filters case-insensitively */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 12),
+                     (int16_t)(ctx.nodes[cb].y + ctx.nodes[cb].h / 2), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 12),
+                     (int16_t)(ctx.nodes[cb].y + ctx.nodes[cb].h / 2), false);
+    egui_input_text(&ctx, "ap");
+    CHECK(strcmp(egui_combobox_get_text(&ctx, cb), "ap") == 0);
+    CHECK(g_combo_chg_cnt == 1);
+    CHECK(egui_combobox_is_open(&ctx, cb));
+    CHECK(egui_has_open_popup(&ctx));
+    /* Matches Apple, Apricot, Grape */
+    CHECK(egui_combobox_filtered_count(&ctx, cb) == 3u);
+    CHECK(egui_combobox_filtered_item(&ctx, cb, 1u) == 1);
+    CHECK(egui_combobox_filtered_item(&ctx, cb, 2u) == 4);
+
+    /* Click second filtered item ("Apricot") commits selection */
+    GuiRect pr;
+    int16_t ih = 0;
+    uint16_t vis = 0u;
+    CHECK(egui_combobox_popup_rect(&ctx, cb, &pr, &ih, &vis));
+    int16_t ry = (int16_t)(pr.y1 + 4 + ih + ih / 2);
+    int16_t rx = (int16_t)((pr.x1 + pr.x2) / 2);
+    egui_input_touch(&ctx, rx, ry, true);
+    egui_input_touch(&ctx, rx, ry, false);
+    CHECK(!egui_combobox_is_open(&ctx, cb));
+    CHECK(egui_combobox_get_selected(&ctx, cb) == 1);
+    CHECK(strcmp(egui_combobox_get_text(&ctx, cb), "Apricot") == 0);
+    CHECK(g_combo_sel_cnt == 1 && g_combo_sel_idx == 1u);
+
+    /* Arrow toggle opens & click-outside dismisses */
+    int16_t arr_x = (int16_t)(ctx.nodes[cb].x + ctx.nodes[cb].w - 8);
+    int16_t arr_y = (int16_t)(ctx.nodes[cb].y + ctx.nodes[cb].h / 2);
+    egui_combobox_set_text(&ctx, cb, "");
+    egui_input_touch(&ctx, arr_x, arr_y, true);
+    egui_input_touch(&ctx, arr_x, arr_y, false);
+    CHECK(egui_combobox_is_open(&ctx, cb));
+    egui_input_touch(&ctx, 2, 2, true);
+    egui_input_touch(&ctx, 2, 2, false);
+    CHECK(!egui_combobox_is_open(&ctx, cb));
+
+    /* ESC closes open popup; virtual keyboard can type into combobox */
+    egui_combobox_open(&ctx, cb);
+    CHECK(egui_combobox_is_open(&ctx, cb));
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_combobox_is_open(&ctx, cb));
+
+    GuiRect kr;
+    CHECK(egui_keyboard_key_rect(&ctx, kb, 1u, 0u, &kr)); /* 'a' */
+    egui_input_touch(&ctx, (int16_t)((kr.x1 + kr.x2) / 2), (int16_t)((kr.y1 + kr.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((kr.x1 + kr.x2) / 2), (int16_t)((kr.y1 + kr.y2) / 2), false);
+    CHECK(strcmp(egui_combobox_get_text(&ctx, cb), "a") == 0);
+
+    /* Readonly blocks further text edits */
+    egui_combobox_set_flags(&ctx, cb, EGUI_COMBO_READONLY);
+    egui_input_text(&ctx, "bc");
+    CHECK(strcmp(egui_combobox_get_text(&ctx, cb), "a") == 0);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2915,6 +3021,7 @@ int main(void)
     test_arc_led_mcu();
     test_chart_mcu();
     test_gauge_mcu();
+    test_combobox_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }
