@@ -12,7 +12,7 @@
 static uint16_t upper_bound(const GuiNode *n)
 {
     uint16_t count = 0;
-    uint16_t m = n->class_mask;
+    GuiClassMask m = n->class_mask;
     while (m) { /* count class bits */
         count += (uint16_t)(m & 1u);
         m >>= 1;
@@ -25,12 +25,15 @@ static uint16_t upper_bound(const GuiNode *n)
 void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
 {
     *out = (CssComputed) {
-        .bg_color = 0x0000, .text_color = 0xFFFF, .border_color = 0x0000,
+        .bg_color = EGUI_COLOR_BLACK, .text_color = EGUI_COLOR_WHITE,
+        .border_color = EGUI_COLOR_BLACK,
         .w = 0, .h = 0, .left = 0, .top = 0, .w_unit = UNIT_AUTO, .h_unit = UNIT_AUTO,
         .pad = 0, .margin = 0, .gap = 0, .radius = 0, .border_w = 0,
         .flex_dir = FLEX_COL, .justify = ALIGN_START, .align = ALIGN_START,
         .display = 0, .position = POS_STATIC,
-        .text_align = TEXT_ALIGN_AUTO, .flex_grow = 0, .has_bg = false,
+        .text_align = TEXT_ALIGN_AUTO, .flex_grow = 0,
+        .overflow = OVERFLOW_VISIBLE, .font_size = 0, .cursor = EGUI_CURSOR_DEFAULT,
+        .has_bg = false,
     };
 
     const GuiStylesheet *s = ctx->sheet;
@@ -52,9 +55,15 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
         for (uint8_t j = 0; j < r->prop_count; j++) {
             const CssProp *p = &s->props[r->prop_offset + j];
             switch ((CssPropId)p->id) {
+#if EGUI_COLOR_DEPTH == 32
+            case PROP_BG_COLOR:     out->bg_color = p->v.u32;   out->has_bg = true;  break;
+            case PROP_TEXT_COLOR:   out->text_color = p->v.u32; break;
+            case PROP_BORDER_COLOR: out->border_color = p->v.u32; break;
+#else
             case PROP_BG_COLOR:     out->bg_color = p->v.u16;   out->has_bg = true;  break;
             case PROP_TEXT_COLOR:   out->text_color = p->v.u16; break;
             case PROP_BORDER_COLOR: out->border_color = p->v.u16; break;
+#endif
             case PROP_WIDTH:        out->w = p->v.i16; out->w_unit = p->unit; break;
             case PROP_HEIGHT:       out->h = p->v.i16; out->h_unit = p->unit; break;
             case PROP_PAD:          out->pad = (uint8_t)p->v.i16; break;
@@ -71,6 +80,9 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
             case PROP_TOP:          out->top = p->v.i16; break;
             case PROP_TEXT_ALIGN:   out->text_align = (uint8_t)p->v.u16; break;
             case PROP_FLEX_GROW:    out->flex_grow = (uint8_t)p->v.i16; break;
+            case PROP_OVERFLOW:     out->overflow = (uint8_t)p->v.u16; break;
+            case PROP_FONT_SIZE:    out->font_size = (uint8_t)p->v.i16; break;
+            case PROP_CURSOR:       out->cursor = (uint8_t)p->v.u16; break;
             default: break; /* unknown ids are ignored, never crash */
             }
         }

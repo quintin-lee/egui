@@ -11,6 +11,7 @@ Design contract (see README.md):
 Usage:
     css2c.py [--hash-mode strict|relaxed] [--prefix g_ui]
              [--classes-from base.css] [--no-class-macros]
+             [--color-format rgb565|argb8888] [--class-bits 16|32]
              <in.css> [<out.h>]
 """
 
@@ -20,13 +21,14 @@ import argparse
 import re
 import sys
 
-TAGS = {"*": 0, "box": 1, "btn": 2, "label": 3}
+TAGS = {"*": 0, "box": 1, "btn": 2, "label": 3, "input": 4}
 TAG_ANY = 0
 STATES = {
     "pressed": 1 << 0,
     "focused": 1 << 1,
     "checked": 1 << 2,
     "disabled": 1 << 3,
+    "hover": 1 << 4,
 }
 PROP_ENUMS = {
     "flex-direction": {"row": 0, "column": 1},
@@ -35,6 +37,8 @@ PROP_ENUMS = {
     "display": {"flex": 0, "none": 1},
     "position": {"static": 0, "absolute": 1},
     "text-align": {"auto": 0, "left": 1, "center": 2, "right": 3},
+    "overflow": {"visible": 0, "hidden": 1, "scroll": 2, "auto": 3},
+    "cursor": {"default": 0, "pointer": 1, "text": 2},
 }
 PROPS = {
     "background-color": ("PROP_BG_COLOR", "color"),
@@ -56,6 +60,9 @@ PROPS = {
     "top": ("PROP_TOP", "px"),
     "text-align": ("PROP_TEXT_ALIGN", "enum"),
     "flex-grow": ("PROP_FLEX_GROW", "u8"),
+    "overflow": ("PROP_OVERFLOW", "enum"),
+    "font-size": ("PROP_FONT_SIZE", "u8"),
+    "cursor": ("PROP_CURSOR", "enum"),
 }
 MAX_CLASS_BITS = 16
 
@@ -75,6 +82,63 @@ def hex_to_rgb565(h: str) -> int:
     except ValueError:
         raise CssError(f"bad hex color '#{raw}'") from None
     return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
+
+
+def _parse_rgb_channel(s: str, raw_expr: str) -> int:
+    try:
+        v = int(s.strip())
+    except ValueError:
+        raise CssError(f"bad color channel '{s}' in '{raw_expr}'") from None
+    if not 0 <= v <= 255:
+        raise CssError(f"color channel {v} out of 0..255 in '{raw_expr}'")
+    return v
+
+
+def parse_color_argb8888(val: str) -> int:
+    s = val.strip().lower()
+    if s == "transparent":
+        return 0x00000000
+    if s.startswith("#"):
+        raw = s[1:]
+        if len(raw) in (3, 4):
+            raw = "".join(c * 2 for c in raw)
+        if len(raw) == 6:
+            raw += "ff"
+        if len(raw) != 8:
+            raise CssError(f"bad hex color '{val}'")
+        try:
+            r = int(raw[0:2], 16)
+            g = int(raw[2:4], 16)
+            b = int(raw[4:6], 16)
+            a = int(raw[6:8], 16)
+        except ValueError:
+            raise CssError(f"bad hex color '{val}'") from None
+        return (a << 24) | (r << 16) | (g << 8) | b
+    m = re.match(r"^rgba?\(\s*([^)]+)\s*\)$", s)
+    if m:
+        parts = [p.strip() for p in m.group(1).split(",")]
+        if s.startswith("rgb(") and len(parts) == 3:
+            r = _parse_rgb_channel(parts[0], val)
+            g = _parse_rgb_channel(parts[1], val)
+            b = _parse_rgb_channel(parts[2], val)
+            return (0xFF << 24) | (r << 16) | (g << 8) | b
+        if s.startswith("rgba(") and len(parts) == 4:
+            r = _parse_rgb_channel(parts[0], val)
+            g = _parse_rgb_channel(parts[1], val)
+            b = _parse_rgb_channel(parts[2], val)
+            ap = parts[3]
+            try:
+                if ap.endswith("%"):
+                    af = float(ap[:-1].strip()) / 100.0
+                else:
+                    af = float(ap)
+            except ValueError:
+                raise CssError(f"bad alpha '{ap}' in '{val}'") from None
+            if not 0.0 <= af <= 1.0:
+                raise CssError(f"alpha '{ap}' out of 0..1 range in '{val}'")
+            a = int(round(af * 255.0))
+            return (a << 24) | (r << 16) | (g << 8) | b
+    raise CssError(f"bad color '{val}'")
 
 
 def expand_stashes(text: str, vars_map: dict[str, str]) -> str:
@@ -130,15 +194,20 @@ def parse_u8_px(v: str, what: str) -> int:
     return val
 
 
-def parse_selector(sel: str, order: int, classes: dict[str, int]) -> dict:
+def parse_selector(
+    sel: str,
+    order: int,
+    classes: dict[str, int],
+    max_class_bits: int = MAX_CLASS_BITS,
+) -> dict:
     """'btn.primary:pressed' -> masks + specificity. Mirrors egui_resolve_style matching."""
     tag, cls_mask, st_mask, spec_cls = TAG_ANY, 0, 0, 0
     for tok in re.findall(r"[.:]?[\w-]+|\*", sel):
         if tok.startswith("."):
             name = tok[1:]
             if name not in classes:
-                if len(classes) >= MAX_CLASS_BITS:
-                    raise CssError(f"more than {MAX_CLASS_BITS} distinct classes")
+                if len(classes) >= max_class_bits:
+                    raise CssError(f"more than {max_class_bits} distinct classes")
                 classes[name] = len(classes)
             cls_mask |= 1 << classes[name]
             spec_cls += 1
@@ -176,7 +245,11 @@ def _strip_comments_and_roots(css_text: str) -> tuple[str, dict[str, str]]:
     return css_text, vars_map
 
 
-def extract_classes(css_text: str, classes: dict[str, int] | None = None) -> dict[str, int]:
+def extract_classes(
+    css_text: str,
+    classes: dict[str, int] | None = None,
+    max_class_bits: int = MAX_CLASS_BITS,
+) -> dict[str, int]:
     if classes is None:
         classes = {}
     body_text, _ = _strip_comments_and_roots(css_text)
@@ -184,7 +257,7 @@ def extract_classes(css_text: str, classes: dict[str, int] | None = None) -> dic
         for sel in sel_group.split(","):
             sel = sel.strip()
             if sel:
-                parse_selector(sel, 0, classes)
+                parse_selector(sel, 0, classes, max_class_bits=max_class_bits)
     return classes
 
 
@@ -194,7 +267,14 @@ def compile_css(
     prefix: str = "g_ui",
     seed_classes: dict[str, int] | None = None,
     emit_class_macros: bool = True,
+    color_format: str = "rgb565",
+    class_bits: int = 16,
 ) -> str:
+    if color_format not in ("rgb565", "argb8888"):
+        raise CssError(f"unsupported color format '{color_format}'")
+    if class_bits not in (16, 32):
+        raise CssError(f"unsupported class_bits '{class_bits}'")
+
     css_text, vars_map = _strip_comments_and_roots(css_text)
 
     classes: dict[str, int] = dict(seed_classes) if seed_classes else {}
@@ -218,32 +298,38 @@ def compile_css(
             pid, kind = PROPS[k]
             v = expand_stashes(v, vars_map).strip()
             if kind == "color":
-                raw = hex_to_rgb565(v)
-                if not 0 <= raw <= 0xFFFF:
-                    raise CssError(f"{k} = {raw} out of uint16_t range")
-                decls.append((pid, 3, raw, True))  # UNIT_RAW
+                if color_format == "argb8888":
+                    raw = parse_color_argb8888(v)
+                    decls.append((pid, 3, raw, "u32"))  # UNIT_RAW
+                else:
+                    raw = hex_to_rgb565(v)
+                    if not 0 <= raw <= 0xFFFF:
+                        raise CssError(f"{k} = {raw} out of uint16_t range")
+                    decls.append((pid, 3, raw, "u16"))  # UNIT_RAW
             elif kind == "dim":
                 val, unit = parse_length(v, k)
-                decls.append((pid, unit, val, False))
+                decls.append((pid, unit, val, "i16"))
             elif kind == "px":
                 val, unit = parse_length(v, k)
                 if unit != 0:
                     raise CssError(f"{k}: '{v}' must be a px value")
-                decls.append((pid, 0, val, False))
+                decls.append((pid, 0, val, "i16"))
             elif kind == "u8":
                 val = parse_u8_px(v, k)
-                decls.append((pid, 0, val, False))
+                decls.append((pid, 0, val, "i16"))
             else:  # enum
                 enum_map = PROP_ENUMS[k]
                 if v not in enum_map:
                     raise CssError(f"{k}: '{v}' is not in the supported subset")
-                decls.append((pid, 3, enum_map[v], True))
+                decls.append((pid, 3, enum_map[v], "u16"))
 
         for sel in sel_group.split(","):
             sel = sel.strip()
             if not sel:
                 continue
-            parsed_rules.append((parse_selector(sel, order, classes), decls))
+            parsed_rules.append(
+                (parse_selector(sel, order, classes, max_class_bits=class_bits), decls)
+            )
 
     # Sort once, at build time: specificity ascending, then source order.
     parsed_rules.sort(key=lambda r: (r[0]["specificity"], r[0]["order"]))
@@ -270,14 +356,24 @@ def compile_css(
         if order > 0xFF:
             raise CssError(f"more than {0xFF} rules: source order no longer fits the escape")
         escape = (spec << 8) | order
+        cls_lit = (
+            f"0x{meta['class_mask']:08X}u"
+            if class_bits == 32
+            else f"0x{meta['class_mask']:04X}"
+        )
         rules_c.append(
-            "    {{ {}u, {}u, {}u, 0x{:04X}, {}, {} }}, /* spec={} order={} escape={:04X} */".format(
-                escape, meta["tag"], meta["state_mask"], meta["class_mask"], offset, len(decls),
+            "    {{ {}u, {}u, {}u, {}, {}, {} }}, /* spec={} order={} escape={:04X} */".format(
+                escape, meta["tag"], meta["state_mask"], cls_lit, offset, len(decls),
                 spec, order, escape,
             )
         )
-        for pid, unit, val, is_u16 in decls:
-            field = f".u16 = 0x{val & 0xFFFF:04X}" if is_u16 else f".i16 = {val}"
+        for pid, unit, val, vkind in decls:
+            if vkind == "u32":
+                field = f".u32 = 0x{val & 0xFFFFFFFF:08X}u"
+            elif vkind == "u16":
+                field = f".u16 = 0x{val & 0xFFFF:04X}"
+            else:
+                field = f".i16 = {val}"
             props_c.append(f"    {{ {pid}, {unit}, {{{field}}} }},")
         offset += len(decls)
 
@@ -306,6 +402,10 @@ def main() -> int:
                     help="seed class bit positions from a base stylesheet")
     ap.add_argument("--no-class-macros", action="store_true",
                     help="omit #define CLS_* macros (use with --classes-from)")
+    ap.add_argument("--color-format", choices=["rgb565", "argb8888"], default="rgb565",
+                    help="packed color output format")
+    ap.add_argument("--class-bits", type=int, choices=[16, 32], default=16,
+                    help="width of class_mask bitfield")
     ap.add_argument("input")
     ap.add_argument("output", nargs="?", help="defaults to stdout")
     args = ap.parse_args()
@@ -316,7 +416,7 @@ def main() -> int:
         seed_classes = None
         if args.classes_from:
             with open(args.classes_from, "r", encoding="utf-8") as cf:
-                seed_classes = extract_classes(cf.read())
+                seed_classes = extract_classes(cf.read(), max_class_bits=args.class_bits)
     except OSError as exc:
         print(f"css2c: {exc}", file=sys.stderr)
         return 2
@@ -331,6 +431,8 @@ def main() -> int:
             prefix=args.prefix,
             seed_classes=seed_classes,
             emit_class_macros=not args.no_class_macros,
+            color_format=args.color_format,
+            class_bits=args.class_bits,
         )
     except CssError as exc:
         print(f"css2c: {args.input}: {exc}", file=sys.stderr)

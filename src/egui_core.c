@@ -31,6 +31,11 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         n->class_mask = 0;
         n->parent = EGUI_NULL_IDX; n->first_child = EGUI_NULL_IDX; n->next_sibling = EGUI_NULL_IDX;
         n->x = 0; n->y = 0; n->w = 0; n->h = 0;
+#if EGUI_DESKTOP
+        n->scroll_x = 0; n->scroll_y = 0;
+        n->content_w = 0; n->content_h = 0;
+        n->input_slot = EGUI_NULL_IDX;
+#endif
         n->text = (const char *)0;
         n->on_click = (void (*)(GuiIdx, void *))0;
     }
@@ -40,12 +45,29 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->pressed_node = EGUI_NULL_IDX;
     ctx->touch_node = EGUI_NULL_IDX;
     ctx->focused_node = EGUI_NULL_IDX;
+    ctx->hovered_node = EGUI_NULL_IDX;
     ctx->sheet = sheet;
     ctx->font = (const GuiFont *)0;
+#if EGUI_DESKTOP
+    ctx->font_backend = (const GuiFontBackend *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_INPUTS; i++) {
+        ctx->inputs[i].node = EGUI_NULL_IDX;
+        ctx->inputs[i].buf = (char *)0;
+        ctx->inputs[i].cap = 0;
+        ctx->inputs[i].len = 0;
+        ctx->inputs[i].caret = 0;
+        ctx->inputs[i].sel_anchor = 0;
+        ctx->inputs[i].scroll_x = 0;
+        ctx->inputs[i].placeholder = (const char *)0;
+        ctx->inputs[i].on_change = (void (*)(GuiIdx, const char *, void *))0;
+        ctx->inputs[i].on_submit = (void (*)(GuiIdx, const char *, void *))0;
+    }
+    ctx->ime_comp[0] = '\0';
+#endif
     ctx->hal = hal;
     ctx->user_data = (void *)0;
     ctx->dirty_rect = (GuiRect) { 0, 0, (int16_t)(hal.screen_w - 1), (int16_t)(hal.screen_h - 1) };
-    ctx->has_dirty = true;
+    ctx->has_dirty = (hal.screen_w > 0 && hal.screen_h > 0);
     ctx->relayout = true;
     ctx->touch_active = false;
 }
@@ -55,10 +77,26 @@ void egui_clear(GuiCtx *ctx)
     GuiHal hal = ctx->hal;
     const GuiStylesheet *sheet = ctx->sheet;
     const GuiFont *font = ctx->font;
+#if EGUI_DESKTOP
+    const GuiFontBackend *fb = ctx->font_backend;
+#endif
     void *user = ctx->user_data;
     egui_init(ctx, hal, sheet);
     ctx->font = font;
+#if EGUI_DESKTOP
+    ctx->font_backend = fb;
+#endif
     ctx->user_data = user;
+}
+
+void egui_resize(GuiCtx *ctx, int16_t w, int16_t h)
+{
+    if (w < 0) w = 0;
+    if (h < 0) h = 0;
+    ctx->hal.screen_w = w;
+    ctx->hal.screen_h = h;
+    ctx->has_dirty = false;
+    egui_request_relayout(ctx);
 }
 
 void egui_set_font(GuiCtx *ctx, const GuiFont *font)
@@ -66,6 +104,14 @@ void egui_set_font(GuiCtx *ctx, const GuiFont *font)
     ctx->font = font;
     egui_request_relayout(ctx);
 }
+
+#if EGUI_DESKTOP
+void egui_set_font_backend(GuiCtx *ctx, const GuiFontBackend *backend)
+{
+    ctx->font_backend = backend;
+    egui_request_relayout(ctx);
+}
+#endif
 
 void egui_set_user_data(GuiCtx *ctx, void *user)
 {
@@ -83,7 +129,7 @@ static GuiIdx alloc_node_slot(GuiCtx *ctx)
     return EGUI_NULL_IDX;
 }
 
-GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, uint16_t class_mask)
+GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, GuiClassMask class_mask)
 {
     if (parent == EGUI_NULL_IDX) {
         if (ctx->root != EGUI_NULL_IDX) return EGUI_NULL_IDX;
@@ -119,6 +165,11 @@ GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, uint16_t class_mas
     n->first_child = EGUI_NULL_IDX;
     n->next_sibling = EGUI_NULL_IDX;
     n->x = n->y = n->w = n->h = 0;
+#if EGUI_DESKTOP
+    n->scroll_x = 0; n->scroll_y = 0;
+    n->content_w = 0; n->content_h = 0;
+    n->input_slot = EGUI_NULL_IDX;
+#endif
     n->text = (const char *)0;
     n->on_click = (void (*)(GuiIdx, void *))0;
     n->dirty = DIRTY_LAYOUT | DIRTY_PAINT;
@@ -142,6 +193,16 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
         ctx->touch_active = false;
     }
     if (ctx->focused_node == idx) ctx->focused_node = EGUI_NULL_IDX;
+    if (ctx->hovered_node == idx) ctx->hovered_node = EGUI_NULL_IDX;
+#if EGUI_DESKTOP
+    if (n->input_slot < EGUI_MAX_INPUTS) {
+        ctx->inputs[n->input_slot].node = EGUI_NULL_IDX;
+        ctx->inputs[n->input_slot].buf = (char *)0;
+    }
+    n->scroll_x = 0; n->scroll_y = 0;
+    n->content_w = 0; n->content_h = 0;
+    n->input_slot = EGUI_NULL_IDX;
+#endif
     n->tag = TAG_ANY;
     n->state = 0;
     n->dirty = 0;
@@ -150,6 +211,11 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     n->parent = EGUI_NULL_IDX;
     n->first_child = EGUI_NULL_IDX;
     n->x = n->y = n->w = n->h = 0;
+#if EGUI_DESKTOP
+    n->scroll_x = 0; n->scroll_y = 0;
+    n->content_w = 0; n->content_h = 0;
+    n->input_slot = EGUI_NULL_IDX;
+#endif
     n->text = (const char *)0;
     n->on_click = (void (*)(GuiIdx, void *))0;
     n->next_sibling = ctx->free_head;
@@ -216,27 +282,27 @@ void egui_set_size(GuiCtx *ctx, GuiIdx idx, int16_t w, int16_t h)
     if (st.position != POS_ABSOLUTE) egui_request_relayout(ctx);
 }
 
-void egui_add_class(GuiCtx *ctx, GuiIdx idx, uint16_t cls)
+void egui_add_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
 {
     if (!node_alive(ctx, idx)) return;
-    uint16_t next = (uint16_t)(ctx->nodes[idx].class_mask | cls);
+    GuiClassMask next = (GuiClassMask)(ctx->nodes[idx].class_mask | cls);
     if (next != ctx->nodes[idx].class_mask) {
         ctx->nodes[idx].class_mask = next;
         egui_request_relayout(ctx);
     }
 }
 
-void egui_remove_class(GuiCtx *ctx, GuiIdx idx, uint16_t cls)
+void egui_remove_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
 {
     if (!node_alive(ctx, idx)) return;
-    uint16_t next = (uint16_t)(ctx->nodes[idx].class_mask & (uint16_t)~cls);
+    GuiClassMask next = (GuiClassMask)(ctx->nodes[idx].class_mask & (GuiClassMask)~cls);
     if (next != ctx->nodes[idx].class_mask) {
         ctx->nodes[idx].class_mask = next;
         egui_request_relayout(ctx);
     }
 }
 
-void egui_toggle_class(GuiCtx *ctx, GuiIdx idx, uint16_t cls)
+void egui_toggle_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
 {
     if (!node_alive(ctx, idx) || cls == 0) return;
     ctx->nodes[idx].class_mask ^= cls;
@@ -262,11 +328,13 @@ void egui_toggle_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit)
 
 void egui_invalidate(GuiCtx *ctx, GuiRect r)
 {
+    if (ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) return;
     if (!rect_valid(r)) return;
     if (r.x1 < 0) r.x1 = 0;
     if (r.y1 < 0) r.y1 = 0;
     if (r.x2 >= ctx->hal.screen_w) r.x2 = (int16_t)(ctx->hal.screen_w - 1);
     if (r.y2 >= ctx->hal.screen_h) r.y2 = (int16_t)(ctx->hal.screen_h - 1);
+    if (!rect_valid(r)) return;
     if (!ctx->has_dirty) {
         ctx->dirty_rect = r;
         ctx->has_dirty = true;
@@ -345,12 +413,51 @@ static GuiIdx pressable_from(const GuiCtx *ctx, GuiIdx idx)
 {
     while (idx != EGUI_NULL_IDX && node_alive(ctx, idx)) {
         const GuiNode *n = &ctx->nodes[idx];
-        if (n->tag == TAG_BTN || n->on_click) {
+        if (n->tag == TAG_BTN || n->tag == TAG_INPUT || n->on_click) {
             return (n->state & ST_DISABLED) ? EGUI_NULL_IDX : idx;
         }
         idx = n->parent;
     }
     return EGUI_NULL_IDX;
+}
+
+static void set_hover(GuiCtx *ctx, GuiIdx idx)
+{
+    if (ctx->hovered_node == idx) return;
+    if (ctx->hovered_node != EGUI_NULL_IDX && node_alive(ctx, ctx->hovered_node)) {
+        ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
+        egui_invalidate_node(ctx, ctx->hovered_node);
+    }
+    ctx->hovered_node = idx;
+    if (idx != EGUI_NULL_IDX && node_alive(ctx, idx)) {
+        ctx->nodes[idx].state |= ST_HOVERED;
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
+void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
+{
+    if (ctx->root == EGUI_NULL_IDX) return;
+    GuiIdx hit = pressable_from(ctx, egui_hit_test(ctx, x, y));
+    set_hover(ctx, hit);
+}
+
+void egui_input_pointer_leave(GuiCtx *ctx)
+{
+    set_hover(ctx, EGUI_NULL_IDX);
+}
+
+GuiCursor egui_get_cursor(const GuiCtx *ctx)
+{
+    if (!node_alive(ctx, ctx->hovered_node)) return EGUI_CURSOR_DEFAULT;
+    const GuiNode *n = &ctx->nodes[ctx->hovered_node];
+    if (n->state & ST_DISABLED) return EGUI_CURSOR_DEFAULT;
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    if (st.cursor != EGUI_CURSOR_DEFAULT) return (GuiCursor)st.cursor;
+    if (n->tag == TAG_INPUT) return EGUI_CURSOR_TEXT;
+    if (n->tag == TAG_BTN || n->on_click) return EGUI_CURSOR_POINTER;
+    return EGUI_CURSOR_DEFAULT;
 }
 
 static void set_focus(GuiCtx *ctx, GuiIdx idx)

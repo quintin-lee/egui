@@ -16,23 +16,75 @@ extern "C" {
 
 /* ------------------------------------------------------------------ config */
 
+#ifndef EGUI_DESKTOP
+#define EGUI_DESKTOP 0 /* 1 = PC desktop profile (32-bit color, 32 classes, scroll/input) */
+#endif
+
+#ifndef EGUI_COLOR_DEPTH
+#if EGUI_DESKTOP
+#define EGUI_COLOR_DEPTH 32
+#else
+#define EGUI_COLOR_DEPTH 16
+#endif
+#endif
+
+#ifndef EGUI_CLASS_BITS
+#if EGUI_DESKTOP
+#define EGUI_CLASS_BITS 32
+#else
+#define EGUI_CLASS_BITS 16
+#endif
+#endif
+
 #ifndef EGUI_MAX_NODES
+#if EGUI_DESKTOP
+#define EGUI_MAX_NODES 1024 /* larger node pool for desktop layouts */
+#else
 #define EGUI_MAX_NODES 128 /* size of the static node pool */
+#endif
 #endif
 
 #ifndef EGUI_TILE_H
+#if EGUI_DESKTOP
+#define EGUI_TILE_H 64
+#else
 #define EGUI_TILE_H 24 /* tile (double-buffer) height in pixels */
+#endif
+#endif
+
+#if EGUI_DESKTOP && !defined(EGUI_MAX_INPUTS)
+#define EGUI_MAX_INPUTS 64
 #endif
 
 #define EGUI_NULL_IDX 0xFFFFu
 
-typedef uint16_t GuiIdx;  /* pool index, never a pointer */
+typedef uint16_t GuiIdx; /* pool index, never a pointer */
+#if EGUI_COLOR_DEPTH == 32
+typedef uint32_t GuiColor; /* ARGB8888 (0xAARRGGBB) */
+#define EGUI_COLOR_BLACK 0xFF000000u
+#define EGUI_COLOR_WHITE 0xFFFFFFFFu
+#else
 typedef uint16_t GuiColor; /* RGB565 by default */
+#define EGUI_COLOR_BLACK 0x0000u
+#define EGUI_COLOR_WHITE 0xFFFFu
+#endif
+
+#if EGUI_CLASS_BITS == 32
+typedef uint32_t GuiClassMask;
+#else
+typedef uint16_t GuiClassMask;
+#endif
 
 /* ------------------------------------------------------------------- tags */
 
-enum { TAG_ANY = 0, TAG_BOX = 1, TAG_BTN = 2, TAG_LABEL = 3 };
-enum { ST_PRESSED = 1 << 0, ST_FOCUSED = 1 << 1, ST_CHECKED = 1 << 2, ST_DISABLED = 1 << 3 };
+enum { TAG_ANY = 0, TAG_BOX = 1, TAG_BTN = 2, TAG_LABEL = 3, TAG_INPUT = 4 };
+enum {
+    ST_PRESSED = 1 << 0,
+    ST_FOCUSED = 1 << 1,
+    ST_CHECKED = 1 << 2,
+    ST_DISABLED = 1 << 3,
+    ST_HOVERED = 1 << 4
+};
 enum { DIRTY_LAYOUT = 1 << 0, DIRTY_PAINT = 1 << 1 };
 
 /* value units; UNIT_RAW holds a value the AOT compiler already resolved */
@@ -42,12 +94,28 @@ enum { FLEX_ROW = 0, FLEX_COL = 1 };
 enum { ALIGN_START = 0, ALIGN_CENTER = 1, ALIGN_END = 2, ALIGN_BETWEEN = 3, ALIGN_STRETCH = 4 };
 enum { POS_STATIC = 0, POS_ABSOLUTE = 1 };
 enum { TEXT_ALIGN_AUTO = 0, TEXT_ALIGN_LEFT = 1, TEXT_ALIGN_CENTER = 2, TEXT_ALIGN_RIGHT = 3 };
+enum { OVERFLOW_VISIBLE = 0, OVERFLOW_HIDDEN = 1, OVERFLOW_SCROLL = 2, OVERFLOW_AUTO = 3 };
+
+typedef enum {
+    EGUI_CURSOR_DEFAULT = 0,
+    EGUI_CURSOR_POINTER = 1,
+    EGUI_CURSOR_TEXT = 2
+} GuiCursor;
 
 typedef enum {
     EGUI_KEY_TAB = 0,
     EGUI_KEY_SHIFT_TAB = 1,
     EGUI_KEY_ENTER = 2,
-    EGUI_KEY_SPACE = 3
+    EGUI_KEY_SPACE = 3,
+    EGUI_KEY_BACKSPACE = 4,
+    EGUI_KEY_DELETE = 5,
+    EGUI_KEY_LEFT = 6,
+    EGUI_KEY_RIGHT = 7,
+    EGUI_KEY_HOME = 8,
+    EGUI_KEY_END = 9,
+    EGUI_KEY_SELECT_ALL = 10,
+    EGUI_KEY_PAGE_UP = 11,
+    EGUI_KEY_PAGE_DOWN = 12
 } GuiKey;
 
 typedef enum {
@@ -70,19 +138,22 @@ typedef enum {
     PROP_TOP,
     PROP_TEXT_ALIGN,
     PROP_FLEX_GROW,
+    PROP_OVERFLOW,
+    PROP_FONT_SIZE,
+    PROP_CURSOR,
     PROP_ID_COUNT
 } CssPropId;
 
 /* -------------------------------------------------- AOT style table (flash) */
 
 typedef struct {
-    uint16_t escape;     /* (specificity << 8) | source order: pre-scan key */
-    uint8_t tag;         /* 0 == TAG_ANY */
-    uint8_t state_mask;  /* 0 == state-agnostic rule */
-    uint16_t class_mask; /* node must carry all of these classes */
+    uint16_t escape;         /* (specificity << 8) | source order: pre-scan key */
+    uint8_t tag;             /* 0 == TAG_ANY */
+    uint8_t state_mask;      /* 0 == state-agnostic rule */
+    GuiClassMask class_mask; /* node must carry all of these classes */
     uint16_t prop_offset;
     uint8_t prop_count;
-} CssRule; /* 10 bytes, const, in flash */
+} CssRule; /* 10 bytes on MCU, 12 bytes on desktop, const */
 
 typedef struct {
     uint8_t id;
@@ -90,8 +161,11 @@ typedef struct {
     union {
         int16_t i16;
         uint16_t u16;
+#if EGUI_COLOR_DEPTH == 32
+        uint32_t u32;
+#endif
     } v;
-} CssProp; /* 4 bytes, const, in flash */
+} CssProp; /* 4 bytes on MCU, 8 bytes on 32-bit color desktop */
 
 typedef struct {
     const CssRule *rules;
@@ -115,8 +189,9 @@ typedef struct {
     uint8_t pad, margin, gap, radius, border_w;
     uint8_t flex_dir, justify, align, display, position;
     uint8_t text_align, flex_grow;
+    uint8_t overflow, font_size, cursor;
     bool has_bg;
-} CssComputed; /* lives on the caller's stack only */
+} CssComputed; /* lives on the caller's stack only (32 bytes on MCU) */
 
 typedef struct {
     uint16_t byte_offset;
@@ -132,6 +207,32 @@ typedef struct {
     const uint8_t height, max_width;
 } GuiFont;
 
+#if EGUI_DESKTOP
+typedef struct {
+    void *user;
+    void (*measure)(void *user, const char *utf8, uint8_t font_size, int16_t *w, int16_t *h);
+    int16_t (*line_height)(void *user, uint8_t font_size);
+    int16_t (*caret_x)(void *user, const char *utf8, uint16_t byte_pos, uint8_t font_size);
+    uint16_t (*hit_byte)(void *user, const char *utf8, int16_t target_x, uint8_t font_size);
+    void (*paint)(void *user, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                  const GuiRect *clip, int16_t pen_x, int16_t pen_y,
+                  const char *utf8, uint8_t font_size, GuiColor color);
+} GuiFontBackend;
+
+typedef struct {
+    GuiIdx node;
+    char *buf;
+    uint16_t cap;
+    uint16_t len;
+    uint16_t caret;
+    uint16_t sel_anchor;
+    int16_t scroll_x;
+    const char *placeholder;
+    void (*on_change)(GuiIdx node, const char *text, void *user);
+    void (*on_submit)(GuiIdx node, const char *text, void *user);
+} GuiInputSlot;
+#endif
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -139,9 +240,14 @@ typedef struct {
 
 typedef struct {
     uint8_t tag, state, dirty, reserved;
-    uint16_t class_mask;
+    GuiClassMask class_mask;
     GuiIdx parent, first_child, next_sibling;
     int16_t x, y, w, h;
+#if EGUI_DESKTOP
+    int16_t scroll_x, scroll_y;
+    int16_t content_w, content_h;
+    GuiIdx input_slot;
+#endif
     const char *text;
     void (*on_click)(GuiIdx node, void *user);
 } GuiNode;
@@ -162,8 +268,14 @@ typedef struct {
     GuiIdx pressed_node;
     GuiIdx touch_node;
     GuiIdx focused_node;
+    GuiIdx hovered_node;
     const GuiStylesheet *sheet;
     const GuiFont *font;
+#if EGUI_DESKTOP
+    const GuiFontBackend *font_backend;
+    GuiInputSlot inputs[EGUI_MAX_INPUTS];
+    char ime_comp[128];
+#endif
     GuiHal hal;
     void *user_data;
     GuiRect dirty_rect;
@@ -177,17 +289,21 @@ typedef struct {
 /* core */
 void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet);
 void egui_clear(GuiCtx *ctx);
+void egui_resize(GuiCtx *ctx, int16_t w, int16_t h);
 void egui_set_theme(GuiCtx *ctx, const GuiStylesheet *sheet);
 void egui_set_font(GuiCtx *ctx, const GuiFont *font);
+#if EGUI_DESKTOP
+void egui_set_font_backend(GuiCtx *ctx, const GuiFontBackend *backend);
+#endif
 void egui_set_user_data(GuiCtx *ctx, void *user);
-GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, uint16_t class_mask);
+GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, GuiClassMask class_mask);
 void egui_remove_node(GuiCtx *ctx, GuiIdx idx);
 void egui_set_text(GuiCtx *ctx, GuiIdx idx, const char *text);
 void egui_set_on_click(GuiCtx *ctx, GuiIdx idx, void (*on_click)(GuiIdx node, void *user));
 void egui_set_size(GuiCtx *ctx, GuiIdx idx, int16_t w, int16_t h);
-void egui_add_class(GuiCtx *ctx, GuiIdx idx, uint16_t cls);
-void egui_remove_class(GuiCtx *ctx, GuiIdx idx, uint16_t cls);
-void egui_toggle_class(GuiCtx *ctx, GuiIdx idx, uint16_t cls);
+void egui_add_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls);
+void egui_remove_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls);
+void egui_toggle_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls);
 void egui_set_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit, bool on);
 void egui_toggle_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit);
 void egui_invalidate(GuiCtx *ctx, GuiRect r);
@@ -201,6 +317,9 @@ void egui_layout_subtree(GuiCtx *ctx, GuiIdx idx);
 
 /* input */
 void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed);
+void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y);
+void egui_input_pointer_leave(GuiCtx *ctx);
+GuiCursor egui_get_cursor(const GuiCtx *ctx);
 void egui_input_focus_next(GuiCtx *ctx);
 void egui_input_focus_prev(GuiCtx *ctx);
 void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed);
@@ -208,16 +327,32 @@ GuiIdx egui_focus_next_from(const GuiCtx *ctx, GuiIdx from);
 GuiIdx egui_focus_prev_from(const GuiCtx *ctx, GuiIdx from);
 GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y);
 
+#if EGUI_DESKTOP
+void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy);
+bool egui_input_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap, const char *placeholder);
+void egui_input_set_callbacks(GuiCtx *ctx, GuiIdx idx,
+                              void (*on_change)(GuiIdx node, const char *text, void *user),
+                              void (*on_submit)(GuiIdx node, const char *text, void *user));
+void egui_input_text(GuiCtx *ctx, const char *utf8);
+void egui_input_set_composition(GuiCtx *ctx, const char *utf8);
+bool egui_input_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, uint16_t *end);
+bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out);
+#endif
+
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);
 void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2]);
 
 /* font */
 uint16_t egui_text_width(const GuiFont *f, const char *s);
+void egui_measure_text(const GuiCtx *ctx, const char *s, uint8_t font_size, int16_t *w, int16_t *h);
+int16_t egui_font_line_height(const GuiCtx *ctx, uint8_t font_size);
 /* buf holds the tile whose top-left screen pixel is `tile`->x1/y1; `clip` is a
  * screen-space rect (already inside the tile) that bounds every write. */
 void egui_paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                      const GuiNode *n, const CssComputed *st, const GuiFont *f);
+void egui_paint_text_ex(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                        const GuiRect *clip, const GuiNode *n, const CssComputed *st);
 /* intrinsic content size of a node: text box or sum of its children + padding */
 void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h);
 

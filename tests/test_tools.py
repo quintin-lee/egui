@@ -93,6 +93,34 @@ class Css2cTests(unittest.TestCase):
         self.assertIn("PROP_JUSTIFY, 3, {.u16 = 0x0001}", out)
         self.assertIn("PROP_TEXT_ALIGN, 3, {.u16 = 0x0002}", out)
 
+    def test_desktop_argb8888_and_32_classes(self) -> None:
+        rules = "\n".join(f"box.c{i} {{ padding: 1px; }}" for i in range(20))
+        css = (
+            rules
+            + """
+        input.search {
+            background-color: #11223344;
+            color: rgba(15, 23, 42, 0.5);
+            border-color: transparent;
+            overflow: auto;
+            font-size: 16px;
+            cursor: text;
+        }
+        input.search:hover { border-color: #abcdef; }
+        """
+        )
+        out = css2c.compile_css(css, prefix="g_pc", color_format="argb8888", class_bits=32)
+        self.assertIn("#define CLS_C19 (1u << 19)", out)
+        self.assertIn("#define CLS_SEARCH (1u << 20)", out)
+        self.assertIn("PROP_BG_COLOR, 3, {.u32 = 0x44112233u}", out)
+        self.assertIn("PROP_TEXT_COLOR, 3, {.u32 = 0x800F172Au}", out)
+        self.assertIn("PROP_BORDER_COLOR, 3, {.u32 = 0x00000000u}", out)
+        self.assertIn("PROP_BORDER_COLOR, 3, {.u32 = 0xFFABCDEFu}", out)
+        self.assertIn("PROP_OVERFLOW, 3, {.u16 = 0x0003}", out)
+        self.assertIn("PROP_FONT_SIZE, 0, {.i16 = 16}", out)
+        self.assertIn("PROP_CURSOR, 3, {.u16 = 0x0002}", out)
+        self.assertIn("0x00100000u", out)
+
 
 class Font2cTests(unittest.TestCase):
     def test_builtin_5x7_stdlib_only(self) -> None:

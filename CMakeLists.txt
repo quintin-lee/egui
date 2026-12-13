@@ -6,6 +6,8 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 
 option(EGUI_BUILD_TESTS "build the correctness suite" ON)
 option(EGUI_BUILD_SIM "build the SDL2 simulator" ON)
+option(EGUI_BUILD_DESKTOP "build PC desktop library, demo and tests" ON)
+option(EGUI_USE_FREETYPE "use FreeType2 + Fontconfig for PC UTF-8 fonts" ON)
 option(EGUI_ENABLE_SANITIZERS "enable ASan and UBSan" OFF)
 option(EGUI_CHECK_MCU_PORTS "compile STM32/ESP32 port stubs" ON)
 
@@ -94,6 +96,19 @@ target_include_directories(egui_core PUBLIC include ${GEN_DIR})
 target_compile_options(egui_core PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
 target_link_options(egui_core PUBLIC ${EGUI_SAN_FLAGS})
 add_dependencies(egui_core egui_gen)
+
+if(EGUI_BUILD_DESKTOP)
+  add_library(egui_desktop STATIC
+    src/egui_core.c
+    src/egui_style.c
+    src/egui_layout.c
+    src/egui_draw.c
+    src/egui_font.c)
+  target_include_directories(egui_desktop PUBLIC include)
+  target_compile_definitions(egui_desktop PUBLIC EGUI_DESKTOP=1)
+  target_compile_options(egui_desktop PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+  target_link_options(egui_desktop PUBLIC ${EGUI_SAN_FLAGS})
+endif()
 
 if(EGUI_CHECK_MCU_PORTS)
   add_library(egui_port_stm32_stub OBJECT port/port_stm32.c)
