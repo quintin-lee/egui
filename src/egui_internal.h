@@ -1,16 +1,33 @@
 /*
  * egui_internal.h - internal helpers shared across modular eGUI translation units.
+ *
+ * DO NOT INCLUDE from user code. This header is for eGUI's own .c files
+ * only. All functions are prefixed with egui__ (double underscore) to
+ * avoid collisions with the public API.
+ *
+ * Organisation:
+ *   - Static inline geometry & UTF-8 helpers (top of file)
+ *   - Per-widget internal hooks, grouped by milestone (T2.x–T5.x)
+ *   - Each widget group follows the same pattern:
+ *       _init   – register widget slots into the GuiCtx pools
+ *       _free   – release a specific slot
+ *       _measure– compute intrinsic size
+ *       _layout – place child nodes
+ *       _hover / _clear_hover / _click / _key – event dispatch
+ *       _paint  – render into a tile buffer
  */
 #ifndef EGUI_INTERNAL_H
 #define EGUI_INTERNAL_H
 
 #include "egui.h"
 
+/* True if `idx` refers to a live (non-free) node in the pool. */
 static inline bool egui__node_alive(const GuiCtx *ctx, GuiIdx idx)
 {
     return ctx && idx < ctx->node_count && !(ctx->nodes[idx].reserved & EGUI_NODE_FREE);
 }
 
+/* True if point (x, y) is inside rect `r` (inclusive of both edges). */
 static inline bool egui__pt_in_rect(GuiRect r, int16_t x, int16_t y)
 {
     return x >= r.x1 && x <= r.x2 && y >= r.y1 && y <= r.y2;
@@ -30,12 +47,44 @@ static inline bool egui__rect_intersect(GuiRect a, GuiRect b, GuiRect *out)
     return true;
 }
 
+/* Generic node / tree helpers.
+ *
+ * egui__ancestor_hidden walks up from `idx` and returns true if any
+ * ancestor is hidden.
+ *
+ * egui__set_focus sets keyboard focus to `idx`, updating ctx->focused_node.
+ *
+ * egui__measure_with_width computes intrinsic size given a known width
+ * (used for text-wrapping widgets).
+ *
+ * egui__layout_node places a node at (x, y) with size (w, h).
+ *
+ * egui__hide_subtree marks `idx` and all descendants as hidden. */
 bool egui__ancestor_hidden(const GuiCtx *ctx, GuiIdx idx);
 void egui__set_focus(GuiCtx *ctx, GuiIdx idx);
 void egui__measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
                               int16_t *w, int16_t *h);
 void egui__layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w, int16_t h);
 void egui__hide_subtree(GuiCtx *ctx, GuiIdx idx);
+
+/* UTF-8 string helpers (all byte-offset based, not codepoint-indexed).
+ *
+ * egui__utf8_prev returns the byte offset of the codepoint before `pos`.
+ *
+ * egui__utf8_next returns the byte offset of the codepoint after `pos`.
+ *
+ * egui__utf8_decode_cp decodes the codepoint at `pos` into `*out_cp`;
+ * returns the byte length of that codepoint.
+ *
+ * egui__cp_width returns the pixel width of the codepoint at `p`;
+ * sets `*byte_len` to its byte length.
+ *
+ * egui__caret_x returns the x pixel offset of the caret at byte `pos`.
+ *
+ * egui__hit_byte returns the byte offset of the character under
+ * `rel_x` (relative to the text start).
+ *
+ * egui__paint_str_at renders `s` starting at (pen_x, pen_y) in a tile. */
 uint16_t egui__utf8_prev(const char *s, uint16_t pos);
 uint16_t egui__utf8_next(const char *s, uint16_t len, uint16_t pos);
 uint16_t egui__utf8_decode_cp(const char *s, uint16_t len, uint16_t pos, uint32_t *out_cp);
@@ -47,7 +96,14 @@ void egui__paint_str_at(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const 
                         const GuiRect *clip, int16_t pen_x, int16_t pen_y,
                         const char *s, uint8_t font_size, GuiColor color);
 
-/* T2.1: splitter internal hooks */
+/* T2.1: Splitter (TAG_SPLITTER) internal hooks.
+ *
+ * _init / _free manage the splitter slot.
+ * _defaults fills all configuration fields from defaults.
+ * _compute_rects splits the available space into pane A, sash and pane B.
+ * _hit_sash returns the splitter index if the point is on the sash.
+ * _drag_start / _drag_move implement the sash-drag interaction.
+ * _paint renders both panes and the sash. */
 void egui__splitter_init(GuiCtx *ctx);
 void egui__splitter_free(GuiCtx *ctx, GuiIdx idx);
 void egui__splitter_defaults(const GuiCtx *ctx, GuiIdx idx, uint8_t *out_orient,
@@ -62,7 +118,14 @@ void egui__splitter_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st);
 
-/* T2.2: accordion internal hooks */
+/* T2.2: Accordion (TAG_ACCORDION) internal hooks.
+ *
+ * _measure computes the total intrinsic height.
+ * _layout places each section header and panel.
+ * _hit_header returns the section index under (x, y), or -1.
+ * _click toggles the clicked section (respecting EGUI_ACC_MULTI).
+ * _key navigates between sections with arrow keys.
+ * _paint renders all visible sections. */
 void egui__accordion_init(GuiCtx *ctx);
 void egui__accordion_free(GuiCtx *ctx, GuiIdx idx);
 void egui__accordion_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
@@ -79,7 +142,13 @@ void egui__accordion_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t
                            const GuiRect *tile, const GuiRect *clip,
                            const GuiNode *n, const CssComputed *st);
 
-/* T2.3: tree internal hooks */
+/* T2.3: Tree (TAG_TREE) internal hooks.
+ *
+ * _scrollbar_info returns the body rect, max scroll and total content height.
+ * _click toggles expansion or selects depending on the hit target
+ * (chevron vs. label).
+ * _key navigates with arrow / home / end keys.
+ * _paint renders the visible rows. */
 void egui__tree_init(GuiCtx *ctx);
 void egui__tree_free(GuiCtx *ctx, GuiIdx idx);
 bool egui__tree_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
@@ -93,7 +162,12 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
                       const GuiRect *tile, const GuiRect *clip,
                       const GuiNode *n, const CssComputed *st);
 
-/* T2.4: textarea internal hooks */
+/* T2.4: Textarea (TAG_TEXTAREA) internal hooks.
+ *
+ * _touch_down / _touch_drag implement caret placement and text selection.
+ * _text inserts UTF-8 text at the caret position.
+ * _ime_rect (desktop) returns the IME composition window rect.
+ * _paint renders the text, caret and selection highlight. */
 void egui__textarea_init(GuiCtx *ctx);
 void egui__textarea_free(GuiCtx *ctx, GuiIdx idx);
 bool egui__textarea_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
@@ -110,7 +184,10 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st);
 
-/* T3.1: keyboard internal hooks */
+/* T3.1: Virtual keyboard (TAG_KEYBOARD) internal hooks.
+ *
+ * _touch_down / _touch_drag / _touch_up implement key press and drag.
+ * _paint renders the key rows for the active mode. */
 void egui__keyboard_init(GuiCtx *ctx);
 void egui__keyboard_free(GuiCtx *ctx, GuiIdx idx);
 void egui__keyboard_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
@@ -122,7 +199,12 @@ void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st);
 
-/* T3.2: roller internal hooks */
+/* T3.2: Roller picker (TAG_ROLLER) internal hooks.
+ *
+ * _touch_down / _drag / _up implement the spin-wheel interaction.
+ * _wheel handles desktop scroll-wheel input; returns true if consumed.
+ * _key navigates with up/down arrows.
+ * _paint renders the visible rows with the center highlight. */
 void egui__roller_init(GuiCtx *ctx);
 void egui__roller_free(GuiCtx *ctx, GuiIdx idx);
 void egui__roller_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
@@ -136,7 +218,12 @@ void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
                         const GuiRect *tile, const GuiRect *clip,
                         const GuiNode *n, const CssComputed *st);
 
-/* T3.3: pageview internal hooks */
+/* T3.3: PageView (TAG_PAGEVIEW) internal hooks.
+ *
+ * _measure / _layout handle the carousel container geometry.
+ * _drag_begin / _drag_move / _drag_end implement horizontal swipe.
+ * _click / _key navigate pages (click on dots, arrow keys).
+ * _paint renders the current page with the indicator dots. */
 void egui__pageview_init(GuiCtx *ctx);
 void egui__pageview_free(GuiCtx *ctx, GuiIdx idx);
 void egui__pageview_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
@@ -154,7 +241,14 @@ void egui__pageview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st);
 
-/* T3.4: arc knob & status LED internal hooks */
+/* T3.4: Arc knob (TAG_ARC) & status LED (TAG_LED) internal hooks.
+ *
+ * _arc_pt is a pure geometry helper: given center, radius and angle
+ * (degrees, 0 = up, clockwise), returns the point on the arc.
+ * _arc_touch_at sets the value by dragging the thumb.
+ * _arc_wheel / _arc_key adjust the value.
+ * _led_is_blinking returns true if the blink period is active.
+ * _arc_paint / _led_paint render the respective widget. */
 void egui__arc_pt(int16_t cx, int16_t cy, int16_t r, int32_t deg, int16_t *ox, int16_t *oy);
 void egui__arc_led_init(GuiCtx *ctx);
 void egui__arc_led_free(GuiCtx *ctx, GuiIdx idx);
@@ -170,7 +264,11 @@ void egui__led_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t strid
                      const GuiRect *tile, const GuiRect *clip,
                      const GuiNode *n, const CssComputed *st);
 
-/* T4.1: multi-series chart internal hooks */
+/* T4.1: Multi-series chart (TAG_CHART) internal hooks.
+ *
+ * _click selects the nearest data point.
+ * _key navigates between points with left/right arrows.
+ * _paint renders all visible series, axes and grid. */
 void egui__chart_init(GuiCtx *ctx);
 void egui__chart_free(GuiCtx *ctx, GuiIdx idx);
 void egui__chart_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
@@ -181,14 +279,24 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
                        const GuiRect *tile, const GuiRect *clip,
                        const GuiNode *n, const CssComputed *st);
 
-/* T4.2: instrument dial / gauge internal hooks */
+/* T4.2: Instrument dial / gauge (TAG_GAUGE) internal hooks.
+ *
+ * _paint renders the dial, zones, ticks, value text and needle.
+ * Needle animation is driven by egui_tick via the animation slot. */
 void egui__gauge_init(GuiCtx *ctx);
 void egui__gauge_free(GuiCtx *ctx, GuiIdx idx);
 void egui__gauge_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                        const GuiRect *tile, const GuiRect *clip,
                        const GuiNode *n, const CssComputed *st);
 
-/* T4.3: editable filterable combobox internal hooks */
+/* T4.3: Editable filterable combobox (TAG_COMBOBOX) internal hooks.
+ *
+ * _close_select_popup closes any open select or combobox popup.
+ * _popup_touch / _popup_move / _popup_wheel handle interaction with
+ * the open popup; they return true if the event was consumed.
+ * _touch_down / _key / _text drive the text field portion.
+ * _paint renders the text field and indicator.
+ * _paint_popup renders the filterable item list. */
 void egui__close_select_popup(GuiCtx *ctx);
 void egui__combobox_init(GuiCtx *ctx);
 void egui__combobox_free(GuiCtx *ctx, GuiIdx idx);
@@ -208,7 +316,12 @@ void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                           const GuiNode *n, const CssComputed *st);
 void egui__combobox_paint_popup(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 
-/* T4.4: datepicker & colorpicker internal hooks */
+/* T4.4: Datepicker (TAG_DATEPICKER) & colorpicker (TAG_COLORPICKER) internal hooks.
+ *
+ * Datepicker: _click selects a day or navigates months; _key navigates
+ * with arrow keys; _paint renders the calendar grid.
+ * Colorpicker: _touch_down/_drag/_up drive the SV plane, hue bar and
+ * swatch interactions; _paint renders all picker sub-widgets. */
 void egui__pickers_init(GuiCtx *ctx);
 void egui__pickers_free(GuiCtx *ctx, GuiIdx idx);
 void egui__datepicker_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
@@ -226,7 +339,14 @@ void egui__colorpicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16
                              const GuiRect *tile, const GuiRect *clip,
                              const GuiNode *n, const CssComputed *st);
 
-/* T5.1: anchored popover & edge-sliding drawer internal hooks */
+/* T5.1: Anchored popover & edge-sliding drawer internal hooks.
+ *
+ * _paint_node renders a node and its subtree into a tile.
+ * _paint_backdrop renders the modal/popup scrim.
+ * _close_all_popups dismisses all open overlays.
+ * _clear_hover clears all hover state.
+ * _is_focusable checks if a node can receive keyboard focus.
+ * _popover_paint / _drawer_paint render the respective overlays. */
 void egui__paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
                       GuiColor *buf, int16_t stride);
 void egui__paint_backdrop(GuiRect tile, GuiColor *buf, int16_t stride);
@@ -239,7 +359,11 @@ void egui__overlays_layout(GuiCtx *ctx);
 void egui__popover_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 void egui__drawer_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 
-/* T5.2: segmented, chip, breadcrumb & pagination internal hooks */
+/* T5.2: Segmented, chip, breadcrumb & pagination internal hooks.
+ *
+ * Each widget follows the same pattern: _measure, _hover / _clear_hover,
+ * _click, _key, _paint. _nav_init / _nav_free register the slot pools.
+ * _chip_click returns true if the chip was toggled. */
 void egui__nav_init(GuiCtx *ctx);
 void egui__nav_free(GuiCtx *ctx, GuiIdx idx);
 void egui__segmented_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
@@ -279,7 +403,11 @@ void egui__pagination_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
                             const GuiRect *tile, const GuiRect *clip,
                             const GuiNode *n, const CssComputed *st);
 
-/* T5.3: virtualized 2D gridview internal hooks */
+/* T5.3: Virtualized 2D gridview (TAG_GRIDVIEW) internal hooks.
+ *
+ * _scrollbar_info returns the body rect, max scroll and total height.
+ * _click selects a cell; _key navigates with arrow keys.
+ * _paint renders the visible tile cells. */
 void egui__gridview_init(GuiCtx *ctx);
 void egui__gridview_free(GuiCtx *ctx, GuiIdx idx);
 bool egui__gridview_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
@@ -293,7 +421,12 @@ void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st);
 
-/* T5.4: richtext, messagebox & file dialog internal hooks */
+/* T5.4: Rich text, message box & file dialog internal hooks.
+ *
+ * Rich text: _measure computes the wrapped height; _click dispatches
+ * link events; _paint renders the styled spans.
+ * Message box: _touch / _move / _key handle button interaction;
+ * _paint renders the dialog. */
 void egui__richtext_init(GuiCtx *ctx);
 void egui__richtext_free(GuiCtx *ctx, GuiIdx idx);
 void egui__richtext_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,

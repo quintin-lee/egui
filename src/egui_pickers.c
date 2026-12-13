@@ -1,9 +1,39 @@
 /*
  * egui_pickers.c - pure-integer calendar datepicker (TAG_DATEPICKER)
  *                  and HSV/RGB/swatch colorpicker (TAG_COLORPICKER).
+ *
+ * Both widgets are fixed-size pickers backed by per-node slots held in the
+ * fixed arrays ctx->datepickers[EGUI_MAX_DATEPICKERS] and
+ * ctx->colorpickers[EGUI_MAX_COLORPICKERS] (GuiDatePickerSlot /
+ * GuiColorPickerSlot). Every computation is integer-only: no floating point,
+ * no allocation, no heap. Colors are dual-literal (32-bit 0xAARRGGBB for
+ * EGUI_COLOR_DEPTH == 32, 16-bit RGB565 otherwise) and selected at compile
+ * time via pk_col().
+ *
+ * DatePicker layout (top to bottom inside the node's inset box):
+ *   - a 26/20px header with "<" / ">" prev/next month buttons and a
+ *     "YYYY-MM" title between them,
+ *   - an 18/14px week-label strip ("Su".."Sa"),
+ *   - the remaining space is a 7-column x up-to-6-row day grid.
+ * A slot holds two dates: the selected (year/month/day) and the viewed
+ * month (view_year/view_month), plus min/max bounds (default 1970-01-01 to
+ * 2099-12-31) and an on_change callback fired only when the selected date
+ * actually changes.
+ *
+ * ColorPicker layout (top to bottom): a saturation/value gradient square,
+ * a full-saturation rainbow hue strip, an optional current-color preview
+ * square with "#RRGGBB" text, and an optional preset-swatch strip along
+ * the bottom edge. A slot holds hue in degrees [0..359], saturation/value
+ * in 0..255, display flags, a swatch table pointer, and on_change.
  */
 #include "egui_internal.h"
 
+/**
+ * Pick a GuiColor literal for the active color depth.
+ * @param argb   32-bit 0xAARRGGBB value (used when EGUI_COLOR_DEPTH == 32).
+ * @param rgb565 16-bit RGB565 value (used in 16-bit mode).
+ * @return The color in the current depth; the unused literal is cast away.
+ */
 static GuiColor pk_col(uint32_t argb, uint16_t rgb565)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -17,12 +47,24 @@ static GuiColor pk_col(uint32_t argb, uint16_t rgb565)
 
 /* ================================================================ DatePicker */
 
+/**
+ * Gregorian leap-year test.
+ * @param y Year.
+ * @return true if y is a leap year (divisible by 4, except centuries that
+ *         are not divisible by 400).
+ */
 static bool dp_is_leap(int16_t y)
 {
     int32_t yy = (int32_t)y;
     return (yy % 4 == 0) && ((yy % 100 != 0) || (yy % 400 == 0));
 }
 
+/**
+ * Number of days in a month.
+ * @param y Year (for the February leap check).
+ * @param m Month, 1..12; out-of-range values yield 30 as a safe default.
+ * @return Days in month: 28/29 for February, 30/31 otherwise.
+ */
 static uint8_t dp_days_in_month(int16_t y, uint8_t m)
 {
     static const uint8_t k_dim[12] = {
@@ -34,24 +76,52 @@ static uint8_t dp_days_in_month(int16_t y, uint8_t m)
     return d;
 }
 
+/**
+ * Tomohiko Sakamoto's weekday formula (pure integer, no calendar tables).
+ * @param y Year, @param m Month 1..12, @param d Day 1..31.
+ * @return 0=Sunday .. 6=Saturday for (y,m,d). Jan/Feb are treated as months
+ *         13/14 of the previous year via k_t[] offsets.
+ */
 static uint8_t dp_weekday(int16_t y, uint8_t m, uint8_t d)
 {
     static const uint8_t k_t[12] = {
         0u, 3u, 2u, 5u, 0u, 3u, 5u, 1u, 4u, 6u, 2u, 4u
     };
     int32_t yy = (int32_t)y;
+    // Sakamoto: January/February belong to the previous calendar year.
     if (m < 3u) yy -= 1;
     uint8_t mi = (m >= 1u && m <= 12u) ? (uint8_t)(m - 1u) : 0u;
+    // k_t holds per-month day-offsets mod 7 for a non-leap year.
     int32_t w = (yy + yy / 4 - yy / 100 + yy / 400 + (int32_t)k_t[mi] + (int32_t)d) % 7;
     if (w < 0) w += 7;
     return (uint8_t)w;
 }
 
+/**
+ * Pack (y,m,d) into a single sortable integer.
+ * The month term uses base 32 (> 12) and the day term base 32 (> 31), so
+ * lexicographic comparison of the packed values equals chronological
+ * ordering; the int32_t cast of a negative year keeps the ordering sane
+ * for 1900..2200.
+ */
+/*
+ * Pack (y,m,d) into a single sortable integer.
+ * The month term uses base 32 (> 12) and the day term base 32 (> 31), so
+ * lexicographic comparison of the packed values equals chronological
+ * ordering; the int32_t cast of a negative year keeps the ordering sane
+ * for 1900..2200.
+ */
 static int32_t dp_pack(int16_t y, uint8_t m, uint8_t d)
 {
     return (int32_t)y * 512 + (int32_t)m * 32 + (int32_t)d;
 }
 
+/**
+ * Clamp a date into the supported calendar range.
+ * Years are restricted to 1900..2200, months to 1..12, and days to the
+ * actual day count of the (possibly corrected) month, including leap
+ * February.
+ */
 static void dp_normalize(int16_t *y, uint8_t *m, uint8_t *d)
 {
     if (*y < 1900) *y = 1900;
@@ -63,6 +133,10 @@ static void dp_normalize(int16_t *y, uint8_t *m, uint8_t *d)
     if (*d > dim) *d = dim;
 }
 
+/**
+ * Test whether (y,m,d) lies inside the slot's inclusive min..max bounds,
+ * using packed-integer comparison.
+ */
 static bool dp_in_bounds(const GuiDatePickerSlot *s, int16_t y, uint8_t m, uint8_t d)
 {
     int32_t cur = dp_pack(y, m, d);
@@ -71,6 +145,11 @@ static bool dp_in_bounds(const GuiDatePickerSlot *s, int16_t y, uint8_t m, uint8
     return cur >= lo && cur <= hi;
 }
 
+/**
+ * Normalize and then clamp a date into the slot's min/max bounds.
+ * Dates below the minimum snap to (min_year,min_month,min_day) and dates
+ * above the maximum snap to the max tuple.
+ */
 static void dp_clamp(const GuiDatePickerSlot *s, int16_t *y, uint8_t *m, uint8_t *d)
 {
     dp_normalize(y, m, d);
@@ -88,6 +167,15 @@ static void dp_clamp(const GuiDatePickerSlot *s, int16_t *y, uint8_t *m, uint8_t
     }
 }
 
+/**
+ * Add `delta` days (positive or negative) to a date, rolling over month
+ * and year boundaries.
+ * Forward: days are consumed month by month; when delta exceeds the
+ * remaining days of the current month the cursor rolls to day 1 of the
+ * next month. Backward: the day count of the previous month is used as the
+ * landing day when stepping past day 1. No clamping against bounds is
+ * performed here; callers clamp separately via dp_clamp().
+ */
 static void dp_step_days(int16_t *y, uint8_t *m, uint8_t *d, int32_t delta)
 {
     int16_t cy = *y;
@@ -131,6 +219,12 @@ static void dp_step_days(int16_t *y, uint8_t *m, uint8_t *d, int32_t delta)
     *d = cd;
 }
 
+/**
+ * Reset a datepicker slot to its defaults.
+ * Selected date 2025-01-01, viewed month January 2025, bounds
+ * 1970-01-01 .. 2099-12-31, no hover, no callback, unowned (node ==
+ * EGUI_NULL_IDX). Used at ctx init and when a slot is freed.
+ */
 static void dp_reset_slot(GuiDatePickerSlot *s)
 {
     s->node = EGUI_NULL_IDX;
@@ -149,6 +243,10 @@ static void dp_reset_slot(GuiDatePickerSlot *s)
     s->on_change = (void (*)(GuiIdx, int16_t, uint8_t, uint8_t, void *))0;
 }
 
+/**
+ * Mutable slot lookup. Returns NULL unless idx is a live node tagged
+ * TAG_DATEPICKER and some slot in ctx->datepickers is owned by it.
+ */
 static GuiDatePickerSlot *find_dp_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_DATEPICKER) {
@@ -160,6 +258,9 @@ static GuiDatePickerSlot *find_dp_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiDatePickerSlot *)0;
 }
 
+/**
+ * Const variant of find_dp_slot() for read-only paths (paint, getters).
+ */
 static const GuiDatePickerSlot *find_dp_slot_c(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_DATEPICKER) {
@@ -171,6 +272,11 @@ static const GuiDatePickerSlot *find_dp_slot_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiDatePickerSlot *)0;
 }
 
+/**
+ * Look up the slot owned by idx, or allocate a fresh one from
+ * ctx->datepickers[] (reset to defaults and claimed). Returns NULL when
+ * idx is not a live TAG_DATEPICKER node or all slots are taken.
+ */
 static GuiDatePickerSlot *ensure_dp_slot(GuiCtx *ctx, GuiIdx idx)
 {
     GuiDatePickerSlot *s = find_dp_slot(ctx, idx);
@@ -188,6 +294,15 @@ static GuiDatePickerSlot *ensure_dp_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiDatePickerSlot *)0;
 }
 
+/*
+ * Compute the widget sub-rects for one datepicker render: prev/next nav
+ * buttons, the "YYYY-MM" title, the week-label strip, and the 7x6 day grid.
+ * All out_* parameters are optional (NULL skips that rect).
+ * Returns false (and writes nothing) when the node is missing, not a
+ * TAG_DATEPICKER, or its inner box is too small (needs >= 70px wide and
+ * >= 80px tall after insets). The grid rect ends at iy2, so a very short
+ * node is rejected via gy1 >= iy2.
+ */
 static bool dp_layout_geom(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_prev, GuiRect *out_next,
                            GuiRect *out_title, GuiRect *out_wk, GuiRect *out_grid)
 {
@@ -222,6 +337,12 @@ static bool dp_layout_geom(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_prev, Gui
     return true;
 }
 
+/*
+ * Compute one day-cell rect inside the grid. The grid is divided into 7
+ * equal columns and 6 equal rows with integer division; the last row is
+ * short (a month never fills 6 full weeks), so cells beyond the actual
+ * days are never queried. Degenerate pixels are clamped to x1/y1.
+ */
 static GuiRect dp_cell_rect(GuiRect grid, uint8_t row, uint8_t col)
 {
     int32_t gw = (int32_t)grid.x2 - (int32_t)grid.x1 + 1;
@@ -235,6 +356,10 @@ static GuiRect dp_cell_rect(GuiRect grid, uint8_t row, uint8_t col)
     return (GuiRect) { x1, y1, x2, y2 };
 }
 
+/*
+ * Format "YYYY-MM" into buf (8 bytes including NUL). Negative years are
+ * drawn as 0000.
+ */
 static void dp_fmt_ym(int16_t year, uint8_t month, char *buf)
 {
     int32_t y = year;
@@ -249,6 +374,9 @@ static void dp_fmt_ym(int16_t year, uint8_t month, char *buf)
     buf[7] = '\0';
 }
 
+/*
+ * Format a day number without leading zero (buf needs 3 bytes incl. NUL).
+ */
 static void dp_fmt_day(uint8_t day, char *buf)
 {
     if (day >= 10u) {
@@ -261,6 +389,11 @@ static void dp_fmt_day(uint8_t day, char *buf)
     }
 }
 
+/*
+ * Move the viewed month by `delta` months, clamped to the slot's
+ * min/max month bounds. The month is kept as a single int32 "year*12 +
+ * month_index" value so boundary arithmetic stays integer-only.
+ */
 static void dp_step_view_month(GuiDatePickerSlot *s, int32_t delta)
 {
     int32_t ym = (int32_t)s->view_year * 12 + (int32_t)(s->view_month - 1u) + delta;
@@ -272,6 +405,11 @@ static void dp_step_view_month(GuiDatePickerSlot *s, int32_t delta)
     s->view_month = (uint8_t)(ym % 12 + 1);
 }
 
+/*
+ * Public rect query for hit-testing from outside. Returns the prev/next
+ * month button rect depending on `next` (true = the ">" button).
+ * Uses dp_layout_geom() internally; false when geometry is unavailable.
+ */
 bool egui_datepicker_nav_rect(const GuiCtx *ctx, GuiIdx idx, bool next, GuiRect *out_rect)
 {
     GuiRect prev_r, next_r;
@@ -282,6 +420,12 @@ bool egui_datepicker_nav_rect(const GuiCtx *ctx, GuiIdx idx, bool next, GuiRect 
     return true;
 }
 
+/*
+ * Public rect query for a specific day cell in the currently viewed month.
+ * `day` must be 1..days_in_month(view_year, view_month). The cell index is
+ * (weekday_of_day1 + day - 1); cells >= 42 (beyond 6 rows) return false.
+ * Falls back to 2025-01-01 when no slot exists yet.
+ */
 bool egui_datepicker_day_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t day, GuiRect *out_rect)
 {
     const GuiDatePickerSlot *s = find_dp_slot_c(ctx, idx);
@@ -301,6 +445,14 @@ bool egui_datepicker_day_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t day, GuiRec
     return true;
 }
 
+/*
+ * Update hover state from a pointer position. `hover_part` encodes:
+ *   -1    no hover
+ *  0..41  the day cell index (only in-bounds cells)
+ *  100    prev-month button
+ *  101    next-month button
+ * Invalidates the node when the hover part actually changes.
+ */
 void egui__datepicker_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiDatePickerSlot *s = find_dp_slot(ctx, idx);
@@ -329,6 +481,10 @@ void egui__datepicker_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/*
+ * Clear hover state (pointer left the node). Invalidates if hover_part
+ * was set.
+ */
 void egui__datepicker_clear_hover(GuiCtx *ctx, GuiIdx idx)
 {
     GuiDatePickerSlot *s = find_dp_slot(ctx, idx);
@@ -338,6 +494,11 @@ void egui__datepicker_clear_hover(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/*
+ * Click handling: nav buttons step the viewed month; clicking a day cell
+ * selects it (only if within bounds). Fires on_change when the selected
+ * date changes. Uses ensure_dp_slot so the first click allocates.
+ */
 void egui__datepicker_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiDatePickerSlot *s = ensure_dp_slot(ctx, idx);
@@ -376,6 +537,14 @@ void egui__datepicker_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/*
+ * Keyboard navigation on the selected date:
+ *   LEFT/RIGHT      +-1 day
+ *   UP/DOWN        +-7 days (one week)
+ *   PAGE_UP/DOWN   +-1 month (day clamped to month length)
+ * After any step the result is clamped to bounds and both the selected
+ * and viewed month are synced so the grid always shows the selected date.
+ */
 void egui__datepicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
     GuiDatePickerSlot *s = ensure_dp_slot(ctx, idx);
@@ -409,6 +578,14 @@ void egui__datepicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     if (changed && s->on_change) s->on_change(idx, s->year, s->month, s->day, ctx->user_data);
 }
 
+/*
+ * Paint the datepicker: rounded background + border (focus border is blue),
+ * nav buttons with "<" / ">" labels, "YYYY-MM" title, week-label strip
+ * ("Su".."Sa"), and the day grid. Each day cell is clipped individually;
+ * the selected day gets an accent fill; hovered in-bounds cells get a
+ * lighter fill. Day text is muted gray when out of bounds.
+ * Falls back to 2025-01 when no slot is allocated yet.
+ */
 void egui__datepicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                             const GuiRect *tile, const GuiRect *clip,
                             const GuiNode *n, const CssComputed *st)
@@ -481,6 +658,11 @@ void egui__datepicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
     }
 }
 
+/*
+ * Set the initial date and sync the view. The date is clamped to bounds
+ * via dp_clamp. Returns true when a slot was (or already was) allocated.
+ * Triggers invalidation.
+ */
 bool egui_datepicker_configure(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t month, uint8_t day)
 {
     GuiDatePickerSlot *s = ensure_dp_slot(ctx, idx);
@@ -495,6 +677,10 @@ bool egui_datepicker_configure(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t mo
     return true;
 }
 
+/*
+ * Update the selected date (clamped to bounds) and sync the viewed month.
+ * Triggers invalidation but does NOT fire on_change (programmatic sets).
+ */
 void egui_datepicker_set_date(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t month, uint8_t day)
 {
     GuiDatePickerSlot *s = ensure_dp_slot(ctx, idx);
@@ -508,6 +694,10 @@ void egui_datepicker_set_date(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t mon
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Read the selected date. Returns false (and writes nothing) when no slot
+ * exists for idx. Each out_* parameter may be NULL.
+ */
 bool egui_datepicker_get_date(const GuiCtx *ctx, GuiIdx idx, int16_t *out_year,
                               uint8_t *out_month, uint8_t *out_day)
 {
@@ -519,6 +709,10 @@ bool egui_datepicker_get_date(const GuiCtx *ctx, GuiIdx idx, int16_t *out_year,
     return true;
 }
 
+/*
+ * Set the viewed month without changing the selected date.
+ * The year/month are normalized (1900..2200, 1..12). Triggers invalidation.
+ */
 void egui_datepicker_set_view(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t month)
 {
     GuiDatePickerSlot *s = ensure_dp_slot(ctx, idx);
@@ -530,6 +724,10 @@ void egui_datepicker_set_view(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t mon
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Read the viewed month. Returns false when no slot exists.
+ * Each out_* parameter may be NULL.
+ */
 bool egui_datepicker_get_view(const GuiCtx *ctx, GuiIdx idx, int16_t *out_year,
                               uint8_t *out_month)
 {
@@ -540,6 +738,11 @@ bool egui_datepicker_get_view(const GuiCtx *ctx, GuiIdx idx, int16_t *out_year,
     return true;
 }
 
+/*
+ * Set the allowed date range. Both ends are normalized; if max < min the
+ * max is snapped to the min. The currently selected date is clamped into
+ * the new range. Triggers invalidation.
+ */
 void egui_datepicker_set_bounds(GuiCtx *ctx, GuiIdx idx, int16_t min_year, uint8_t min_month,
                                 uint8_t min_day, int16_t max_year, uint8_t max_month,
                                 uint8_t max_day)
@@ -563,6 +766,11 @@ void egui_datepicker_set_bounds(GuiCtx *ctx, GuiIdx idx, int16_t min_year, uint8
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Set the on_change callback. Pass NULL to clear. The callback is invoked
+ * with (node, year, month, day, ctx->user_data) after a user-driven
+ * selection change (click or key navigation), not programmatic sets.
+ */
 void egui_datepicker_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                    void (*on_change)(GuiIdx node, int16_t year,
                                                      uint8_t month, uint8_t day, void *user))
@@ -573,6 +781,12 @@ void egui_datepicker_set_on_change(GuiCtx *ctx, GuiIdx idx,
 
 /* =============================================================== ColorPicker */
 
+/*
+ * Convert HSV to 8-bit RGB. Hue is in degrees [0..359] (wrapped via % 360).
+ * Sat/val are 0..255. When sat == 0 the result is a gray (all channels =
+ * val). The conversion uses pure integer arithmetic with a 60-degree
+ * sector switch; intermediate values are rounded with +127/255 bias.
+ */
 static void cp_hsv_to_rgb8(uint16_t hue, uint8_t sat, uint8_t val,
                            uint8_t *out_r, uint8_t *out_g, uint8_t *out_b)
 {
@@ -583,9 +797,12 @@ static void cp_hsv_to_rgb8(uint16_t hue, uint8_t sat, uint8_t val,
         *out_b = val;
         return;
     }
+    // region = h/60 selects one of the 6 RGB hue sectors;
+    // f is the position within that sector, scaled to 0..255 (round-half-up).
     uint32_t region = h / 60u;
     uint32_t rem = h - region * 60u;
     uint32_t f = (rem * 255u + 30u) / 60u;
+    // p = val*(1-sat): the achromatic lower bound (gray level at full desaturation).
     uint32_t p = ((uint32_t)val * (255u - sat) + 127u) / 255u;
     uint32_t q = ((uint32_t)val * (255u - ((uint32_t)sat * f + 127u) / 255u) + 127u) / 255u;
     uint32_t t = ((uint32_t)val * (255u - ((uint32_t)sat * (255u - f) + 127u) / 255u) + 127u) / 255u;
@@ -603,6 +820,12 @@ static void cp_hsv_to_rgb8(uint16_t hue, uint8_t sat, uint8_t val,
     *out_b = (uint8_t)b;
 }
 
+/*
+ * Convert 8-bit RGB to HSV. out_v = max(r,g,b); out_s = 0 when the color
+ * is achromatic (max==0 or delta==0); out_h is in [0..359]. The hue is
+ * computed per dominant channel using signed 32-bit arithmetic to keep
+ * negative intermediate values correct.
+ */
 static void cp_rgb8_to_hsv(uint8_t r, uint8_t g, uint8_t b,
                            uint16_t *out_h, uint8_t *out_s, uint8_t *out_v)
 {
@@ -615,7 +838,11 @@ static void cp_rgb8_to_hsv(uint8_t r, uint8_t g, uint8_t b,
         *out_h = 0u;
         return;
     }
+    // saturation: delta/maxc scaled to 0..255 with round-half-up.
     *out_s = (uint8_t)(((uint32_t)delta * 255u + maxc / 2u) / maxc);
+    // Hue: each dominant channel owns a 60-degree sector (R=0, G=120,
+    // B=240). The signed int32_t arithmetic allows hd to go negative for
+    // the red sector, so +360 normalizes before the final mod.
     int32_t hd = 0;
     if (maxc == r) hd = (60 * ((int32_t)g - (int32_t)b)) / (int32_t)delta;
     else if (maxc == g) hd = 120 + (60 * ((int32_t)b - (int32_t)r)) / (int32_t)delta;
@@ -624,6 +851,11 @@ static void cp_rgb8_to_hsv(uint8_t r, uint8_t g, uint8_t b,
     *out_h = (uint16_t)(hd % 360);
 }
 
+/*
+ * Pack three 8-bit channels into a GuiColor for the active color depth:
+ * 0xAARRGGBB (alpha=0xFF) in 32-bit mode, RGB565 (5/6/5 bits) in 16-bit
+ * mode.
+ */
 static GuiColor cp_pack_rgb8(uint8_t r, uint8_t g, uint8_t b)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -633,6 +865,10 @@ static GuiColor cp_pack_rgb8(uint8_t r, uint8_t g, uint8_t b)
 #endif
 }
 
+/*
+ * Unpack a GuiColor into three 8-bit channels. In 16-bit mode the 5-bit /
+ * 6-bit fields are up-scaled to 8 bits with rounding.
+ */
 static void cp_unpack_rgb8(GuiColor c, uint8_t *r, uint8_t *g, uint8_t *b)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -649,6 +885,11 @@ static void cp_unpack_rgb8(GuiColor c, uint8_t *r, uint8_t *g, uint8_t *b)
 #endif
 }
 
+/*
+ * Return the 8 built-in preset swatch colors (a Material-style palette).
+ * Sets *out_count to 8. The array is static const and lives for the
+ * program lifetime.
+ */
 static const GuiColor *cp_default_swatches(uint8_t *out_count)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -666,6 +907,11 @@ static const GuiColor *cp_default_swatches(uint8_t *out_count)
     return k_def;
 }
 
+/*
+ * Reset a colorpicker slot to its defaults: hue 220 (blue), sat 220,
+ * val 235 (a medium blue), default flags (swatches + preview), no drag,
+ * no custom swatches, no callback, unowned.
+ */
 static void cp_reset_slot(GuiColorPickerSlot *s)
 {
     s->node = EGUI_NULL_IDX;
@@ -679,6 +925,10 @@ static void cp_reset_slot(GuiColorPickerSlot *s)
     s->on_change = (void (*)(GuiIdx, GuiColor, void *))0;
 }
 
+/*
+ * Mutable slot lookup for a live TAG_COLORPICKER node. Returns NULL when
+ * no slot is claimed by idx.
+ */
 static GuiColorPickerSlot *find_cp_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_COLORPICKER) {
@@ -690,6 +940,9 @@ static GuiColorPickerSlot *find_cp_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiColorPickerSlot *)0;
 }
 
+/*
+ * Const variant of find_cp_slot() for read-only paths.
+ */
 static const GuiColorPickerSlot *find_cp_slot_c(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_COLORPICKER) {
@@ -701,6 +954,11 @@ static const GuiColorPickerSlot *find_cp_slot_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiColorPickerSlot *)0;
 }
 
+/*
+ * Look up or allocate a colorpicker slot for idx. A fresh slot is
+ * initialized via cp_reset_slot before being claimed. Returns NULL when
+ * idx is not a live TAG_COLORPICKER node or all slots are in use.
+ */
 static GuiColorPickerSlot *ensure_cp_slot(GuiCtx *ctx, GuiIdx idx)
 {
     GuiColorPickerSlot *s = find_cp_slot(ctx, idx);
@@ -718,6 +976,10 @@ static GuiColorPickerSlot *ensure_cp_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiColorPickerSlot *)0;
 }
 
+/*
+ * Compute the current color of a slot from its HSV components. If s is
+ * NULL the default HSV (220, 220, 235) is used instead.
+ */
 static GuiColor cp_slot_color(const GuiColorPickerSlot *s)
 {
     uint8_t r = 0u, g = 0u, b = 0u;
@@ -725,6 +987,12 @@ static GuiColor cp_slot_color(const GuiColorPickerSlot *s)
     return cp_pack_rgb8(r, g, b);
 }
 
+/*
+ * Compute the swatch-strip rect (bottom edge of the widget) and the number
+ * of swatches that fit. Returns false when swatches are hidden, the strip
+ * would overlap the SV square, or the widget is too small. out_cnt
+ * reports the swatch count (custom or default).
+ */
 static bool cp_swatch_strip_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_strip, uint8_t *out_cnt)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_COLORPICKER) return false;
@@ -752,6 +1020,12 @@ static bool cp_swatch_strip_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_str
     return true;
 }
 
+/*
+ * Compute the SV square, hue strip, and preview rect for the current
+ * flags and geometry. All out_* parameters are optional. Returns false
+ * when the widget is too small to fit all visible parts. The layout is
+ * built bottom-up: swatch strip, preview, hue strip, SV square (top).
+ */
 bool egui_colorpicker_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_sv,
                             GuiRect *out_hue, GuiRect *out_preview)
 {
@@ -795,6 +1069,11 @@ bool egui_colorpicker_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_sv,
     return true;
 }
 
+/*
+ * Compute the rect of one swatch in the strip. The strip width is divided
+ * evenly among all swatches with a 2px gap between them. Returns false
+ * when swatch_idx is out of range or the strip is not visible.
+ */
 bool egui_colorpicker_swatch_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t swatch_idx,
                                   GuiRect *out_rect)
 {
@@ -809,6 +1088,11 @@ bool egui_colorpicker_swatch_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t swatch_
     return true;
 }
 
+/*
+ * Update saturation and value from a pointer position inside the SV
+ * square. x -> saturation (0..255 left-to-right), y -> value
+ * (0..255 bottom-to-top). Fires on_change when either channel changes.
+ */
 static void cp_update_sv(GuiCtx *ctx, GuiIdx idx, GuiColorPickerSlot *s, GuiRect sv,
                          int16_t x, int16_t y)
 {
@@ -831,6 +1115,11 @@ static void cp_update_sv(GuiCtx *ctx, GuiIdx idx, GuiColorPickerSlot *s, GuiRect
     }
 }
 
+/*
+ * Update hue from a pointer position along the hue strip.
+ * x is mapped to 0..359 degrees left-to-right. Fires on_change when hue
+ * changes.
+ */
 static void cp_update_hue(GuiCtx *ctx, GuiIdx idx, GuiColorPickerSlot *s, GuiRect hue_r, int16_t x)
 {
     int32_t hw = (int32_t)hue_r.x2 - (int32_t)hue_r.x1;
@@ -846,6 +1135,11 @@ static void cp_update_hue(GuiCtx *ctx, GuiIdx idx, GuiColorPickerSlot *s, GuiRec
     }
 }
 
+/*
+ * Touch-down: hit-test the SV square, hue strip, and swatch strip (in
+ * that order) and set the appropriate drag_part / immediate swatch select.
+ * drag_part: 0 = swatch, 1 = SV, 2 = hue.
+ */
 void egui__colorpicker_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiColorPickerSlot *s = ensure_cp_slot(ctx, idx);
@@ -883,6 +1177,10 @@ void egui__colorpicker_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/*
+ * Touch-drag: forward to cp_update_sv or cp_update_hue based on the
+ * active drag_part.
+ */
 void egui__colorpicker_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiColorPickerSlot *s = find_cp_slot(ctx, idx);
@@ -893,12 +1191,23 @@ void egui__colorpicker_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     else if (s->drag_part == 2u) cp_update_hue(ctx, idx, s, hue_r, x);
 }
 
+/*
+ * Touch-up: clear the drag_part. No callback is fired on release;
+ * on_change has already been called during the last position update.
+ */
 void egui__colorpicker_touch_up(GuiCtx *ctx, GuiIdx idx)
 {
     GuiColorPickerSlot *s = find_cp_slot(ctx, idx);
     if (s) s->drag_part = 0u;
 }
 
+/*
+ * Keyboard color adjustment:
+ *   LEFT/RIGHT   hue +-15 degrees
+ *   UP/DOWN      value +-16 (clamped 0..255)
+ *   PAGE_UP/DOWN saturation +-16 (clamped 0..255)
+ * Fires on_change when any channel changes.
+ */
 void egui__colorpicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
     GuiColorPickerSlot *s = ensure_cp_slot(ctx, idx);
@@ -928,6 +1237,9 @@ void egui__colorpicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     }
 }
 
+/*
+ * Format "#RRGGBB" into buf (8 bytes including NUL). Uppercase hex.
+ */
 static void cp_fmt_hex(uint8_t r, uint8_t g, uint8_t b, char *buf)
 {
     static const char k_hex[] = "0123456789ABCDEF";
@@ -941,6 +1253,17 @@ static void cp_fmt_hex(uint8_t r, uint8_t g, uint8_t b, char *buf)
     buf[7] = '\0';
 }
 
+/*
+ * Paint the colorpicker: rounded background + border (focus = blue border),
+ * then in order:
+ *   1. SV gradient square - 2px pixel blocks, hue fixed at the current
+ *      s->hue, saturation x-axis, value y-axis. A 4px black ring + 3px
+ *      white ring marks the current sat/val position.
+ *   2. Full-saturation rainbow hue strip with a 3px white marker.
+ *   3. Preview square (if SHOW_PREVIEW) with "#RRGGBB" hex text.
+ *   4. Preset swatch strip (if SHOW_SWATCHES); the matching swatch gets a
+ *      2px black outline.
+ */
 void egui__colorpicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                              const GuiRect *tile, const GuiRect *clip,
                              const GuiNode *n, const CssComputed *st)
@@ -1048,6 +1371,11 @@ void egui__colorpicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16
     }
 }
 
+/*
+ * Initialize a colorpicker with a color and display flags. The color is
+ * converted to HSV via cp_unpack_rgb8 + cp_rgb8_to_hsv. Returns true when
+ * a slot was (or already was) allocated. Triggers invalidation.
+ */
 bool egui_colorpicker_configure(GuiCtx *ctx, GuiIdx idx, GuiColor color, uint8_t flags)
 {
     GuiColorPickerSlot *s = ensure_cp_slot(ctx, idx);
@@ -1060,6 +1388,10 @@ bool egui_colorpicker_configure(GuiCtx *ctx, GuiIdx idx, GuiColor color, uint8_t
     return true;
 }
 
+/*
+ * Set the color (HSV is recomputed). Does NOT fire on_change.
+ * Triggers invalidation.
+ */
 void egui_colorpicker_set_color(GuiCtx *ctx, GuiIdx idx, GuiColor color)
 {
     GuiColorPickerSlot *s = ensure_cp_slot(ctx, idx);
@@ -1070,12 +1402,19 @@ void egui_colorpicker_set_color(GuiCtx *ctx, GuiIdx idx, GuiColor color)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Read the current color. Falls back to the default HSV when no slot
+ * exists.
+ */
 GuiColor egui_colorpicker_get_color(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiColorPickerSlot *s = find_cp_slot_c(ctx, idx);
     return cp_slot_color(s);
 }
 
+/*
+ * Set HSV directly. Hue is wrapped to [0..359]. Triggers invalidation.
+ */
 void egui_colorpicker_set_hsv(GuiCtx *ctx, GuiIdx idx, uint16_t hue, uint8_t sat, uint8_t val)
 {
     GuiColorPickerSlot *s = ensure_cp_slot(ctx, idx);
@@ -1086,6 +1425,9 @@ void egui_colorpicker_set_hsv(GuiCtx *ctx, GuiIdx idx, uint16_t hue, uint8_t sat
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Read HSV. Returns false when no slot exists. Each out_* may be NULL.
+ */
 bool egui_colorpicker_get_hsv(const GuiCtx *ctx, GuiIdx idx, uint16_t *out_hue,
                               uint8_t *out_sat, uint8_t *out_val)
 {
@@ -1097,6 +1439,11 @@ bool egui_colorpicker_get_hsv(const GuiCtx *ctx, GuiIdx idx, uint16_t *out_hue,
     return true;
 }
 
+/*
+ * Set a custom swatch table. Pass NULL / 0 to fall back to the built-in
+ * defaults. The caller owns the array; it must outlive the widget.
+ * Triggers invalidation.
+ */
 void egui_colorpicker_set_swatches(GuiCtx *ctx, GuiIdx idx, const GuiColor *swatches,
                                    uint8_t count)
 {
@@ -1107,6 +1454,11 @@ void egui_colorpicker_set_swatches(GuiCtx *ctx, GuiIdx idx, const GuiColor *swat
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Update display flags (EGUI_COLORPICKER_SHOW_SWATCHES,
+ * EGUI_COLORPICKER_SHOW_PREVIEW). No-op if unchanged. Triggers
+ * invalidation when the value differs.
+ */
 void egui_colorpicker_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
 {
     GuiColorPickerSlot *s = ensure_cp_slot(ctx, idx);
@@ -1115,12 +1467,20 @@ void egui_colorpicker_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Read the current flags. Returns 0 when no slot exists.
+ */
 uint8_t egui_colorpicker_get_flags(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiColorPickerSlot *s = find_cp_slot_c(ctx, idx);
     return s ? s->flags : 0u;
 }
 
+/*
+ * Set the on_change callback. Invoked with (node, new_color,
+ * ctx->user_data) whenever a user-driven change (touch or key) updates
+ * the color. Pass NULL to clear.
+ */
 void egui_colorpicker_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                     void (*on_change)(GuiIdx node, GuiColor color, void *user))
 {
@@ -1130,12 +1490,20 @@ void egui_colorpicker_set_on_change(GuiCtx *ctx, GuiIdx idx,
 
 /* =============================================================== Module Init */
 
+/*
+ * Initialize all datepicker and colorpicker slots in ctx. Called once
+ * during ctx->init; resets every slot to its default state.
+ */
 void egui__pickers_init(GuiCtx *ctx)
 {
     for (uint16_t i = 0u; i < EGUI_MAX_DATEPICKERS; i++) dp_reset_slot(&ctx->datepickers[i]);
     for (uint16_t i = 0u; i < EGUI_MAX_COLORPICKERS; i++) cp_reset_slot(&ctx->colorpickers[i]);
 }
 
+/*
+ * Release the datepicker / colorpicker slots owned by idx. Called when a
+ * node is destroyed; the slots are reset so they can be re-allocated.
+ */
 void egui__pickers_free(GuiCtx *ctx, GuiIdx idx)
 {
     for (uint16_t i = 0u; i < EGUI_MAX_DATEPICKERS; i++) {

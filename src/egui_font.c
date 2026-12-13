@@ -1,10 +1,34 @@
 /*
  * egui_font.c - 1bpp packed bitmap text, integer only.
+ *
  * Glyphs live in flash; a codepoint outside the baked range falls back to '?'
  * so a stray byte can never read past the tables.
+ *
+ * Two font engines sit behind this file:
+ *  - the built-in 1bpp bitmap font (GuiFont), baked by tools/font2c.py: one
+ *    bit per pixel, packed byte-aligned into fixed max_width x height cells;
+ *  - an optional desktop vector backend (EguiFontBackend, implemented in
+ *    egui_font_ft.c on FreeType) reached through ctx->font_backend.  Every
+ *    measure/paint entry point here prefers the backend when it is attached
+ *    and its callback is present, and falls back to the bitmap path when it
+ *    is not, so non-desktop builds keep working unchanged.
+ *
+ * Only uint8 codepoints are addressed in the bitmap path; on desktop the
+ * UTF-8 helpers (utf8_cp_bytes and friends) measure full codepoints instead.
  */
 #include "egui_internal.h"
 
+/*
+ * glyph_advance - horizontal advance of one glyph in the bitmap font.
+ *
+ * f: font tables (see GuiFont in egui_internal.h).
+ * code: the codepoint to advance.
+ *
+ * Out-of-range codes (below first_code / above last_code) fall back to the
+ * '?' glyph; when even '?' is not baked, the maximum cell width is used so
+ * layout stays sane.  In-range codes read f->adv (packed 1bpp advance
+ * table) directly.
+ */
 static uint16_t glyph_advance(const GuiFont *f, uint16_t code)
 {
     if (code < f->first_code || code > f->last_code) code = '?';
@@ -12,6 +36,16 @@ static uint16_t glyph_advance(const GuiFont *f, uint16_t code)
     return f->adv[code - f->first_code];
 }
 
+/*
+ * egui_text_width - width of a NUL-terminated string in the bitmap font.
+ *
+ * f: font tables (NULL-safe).
+ * s: string; each byte is looked up as a codepoint.
+ *
+ * Returns the sum of per-glyph advances (pixels) as a uint16 (saturating
+ * addition is not needed at string sizes the font can ever hold).  Used by
+ * both the single-line and the wrapped text paths.
+ */
 uint16_t egui_text_width(const GuiFont *f, const char *s)
 {
     if (!f || !s) return 0;
@@ -22,8 +56,22 @@ uint16_t egui_text_width(const GuiFont *f, const char *s)
     return total;
 }
 
-/* Glyphs are fixed max_width x height cells (see tools/font2c.py), so the bit
- * address is cell base + row * stride + column byte, never past the cell. */
+/*
+ * glyph_bit - read one pixel of a bitmap glyph.
+ *
+ * f: font tables.  Glyphs are fixed max_width x height cells (see
+ *      tools/font2c.py), so the bit address is cell base + row * stride +
+ *      column byte, never past the cell.
+ * code: codepoint (out-of-range falls back to '?'; still out of range ->
+ *      false, i.e. transparent).
+ * gx, gy: pixel column/row within the glyph (top-left origin).
+ *
+ * f->rows[slot] is the start offset of slot `slot` in the packed glyph
+ * array and f->rows[slot+1] its end, so the bounds check
+ * `idx >= f->rows[slot + 1]` rejects empty or truncated cells.  Bits are
+ * MSB-first within each byte (>> (7 - (gx & 7))).  Returns true when the
+ * pixel is "on" (ink).
+ */
 static bool glyph_bit(const GuiFont *f, uint16_t code, uint8_t gx, uint8_t gy)
 {
     if (code < f->first_code || code > f->last_code) code = '?';
@@ -37,6 +85,25 @@ static bool glyph_bit(const GuiFont *f, uint16_t code, uint8_t gx, uint8_t gy)
     return (f->glyphs[idx] >> (7 - (gx & 7))) & 1u;
 }
 
+/*
+ * paint_text - rasterize a single line of text with the bitmap font.
+ *
+ * buf, stride: tile buffer and row pitch (all indexing tile-local).
+ * tile: tile being rendered; clip: global clip window (both combined with
+ *      the node's content box).
+ * n: node whose n->text is painted; st: resolved CSS.
+ * f: font tables.
+ *
+ * Layout: the content box is the node minus padding+border; the line is
+ * positioned at the content box with the resolved text alignment — AUTO
+ * centers on buttons, left-aligns otherwise.  The vertical pen is the
+ * top of the content box for non-button nodes, or vertically centered.
+ * Each glyph is blitted pixel by pixel through glyph_bit (rows/columns
+ * outside the combined clip are skipped early); the pen advances by
+ * glyph_advance and the loop stops once the next glyph would start past
+ * the clip's right edge (no partial-glyph painting; callers that need
+ * ellipsis use the wrapped-text path).
+ */
 static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                        const GuiNode *n, const CssComputed *st, const GuiFont *f)
 {
@@ -86,6 +153,15 @@ static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const
     }
 }
 
+/*
+ * has_newline_text - does a string contain any newline?
+ *
+ * s: NUL-terminated string (NULL-safe).
+ *
+ * Scans for '\n' only.  Callers use this to decide between the single-line
+ * text path and the multi-line (wrapped) text path; the wrapped path
+ * treats '\n' as a hard break.
+ */
 static bool has_newline_text(const char *s)
 {
     if (!s) return false;
@@ -95,6 +171,16 @@ static bool has_newline_text(const char *s)
     return false;
 }
 
+/*
+ * utf8_cp_bytes - length (in bytes) of the UTF-8 codepoint at `p`,
+ * desktop-only (the embedded profile is ASCII).
+ *
+ * p: pointer at a codepoint start (ASCII or UTF-8 lead byte); NUL gives 0.
+ *
+ * The lead byte selects 1..4 bytes; a truncated sequence returns the
+ * number of well-formed bytes available (>= 1), so callers never read
+ * past the string.
+ */
 #if EGUI_DESKTOP
 static uint16_t utf8_cp_bytes(const char *p)
 {
@@ -112,6 +198,21 @@ static uint16_t utf8_cp_bytes(const char *p)
 }
 #endif
 
+/*
+ * measure_cp_w - pixel width of the codepoint at `p`.
+ *
+ * ctx: context (font backend / bitmap font); p: codepoint start.
+ * byte_len: OUT, byte length of the codepoint (1 on the bitmap path,
+ *      UTF-8 length on the backend path; truncated-sequence length when
+ *      the input is malformed).
+ * font_size: vector font size in pixels (backend only; the bitmap font is
+ *      fixed-size, so the parameter is unused there).
+ *
+ * Prefers the desktop vector backend (measure callback, called with a
+ * NUL-terminated copy in a 8-byte scratch buffer — enough for the 4 UTF-8
+ * bytes + NUL) and falls back to the bitmap font's glyph_advance, or a
+ * conservative 8 px when no font is attached at all.
+ */
 static int16_t measure_cp_w(const GuiCtx *ctx, const char *p, uint16_t *byte_len, uint8_t font_size)
 {
 #if EGUI_DESKTOP
@@ -133,6 +234,34 @@ static int16_t measure_cp_w(const GuiCtx *ctx, const char *p, uint16_t *byte_len
     return 8;
 }
 
+/*
+ * next_wrapped_line - produce the next visual line of a wrapping text block.
+ *
+ * ctx: context (font backend / bitmap font for codepoint widths).
+ * p_cursor: IN/OUT cursor into the string; on return it points just past
+ *      the produced line ('\n' consumed when it ends a line).
+ * font_size: vector font size in pixels (ignored on the bitmap path).
+ * max_w: maximum line width in pixels (a value <= 0 clamps to 1).
+ * out_start: OUT pointer to the line's first byte.
+ * out_bytes: OUT byte length of the line (excluding the newline).
+ * out_w: OUT measured width of the line.
+ *
+ * Returns false only at the end of the string.  Line breaking rules:
+ *  - a codepoint that would push the line past max_w starts a break;
+ *  - trailing spaces at the break position are consumed, so a line never
+ *    ends in spaces;
+ *  - multi-byte (UTF-8 / non-ASCII) codepoints break after themselves
+ *    rather than mid-sequence, keeping byte alignment intact (is_mb);
+ *  - '\n' is a hard break, ending the line immediately.
+ *
+ * The state machine tracks: nonspace_end/nonspace_w (end of the last run
+ * of non-space bytes), break_end/break_next (a candidate break recorded
+ * when entering a trailing-space run, or right after a multi-byte char)
+ * and in_trailing_space (whether the break candidate comes from a space
+ * run).  All three candidates lose to "break right here" when the width
+ * overflows, which keeps long unbroken words cutting at max_w instead of
+ * overflowing.
+ */
 static bool next_wrapped_line(const GuiCtx *ctx, const char **p_cursor, uint8_t font_size,
                               int16_t max_w, const char **out_start, uint16_t *out_bytes,
                               int16_t *out_w)
@@ -150,12 +279,43 @@ static bool next_wrapped_line(const GuiCtx *ctx, const char **p_cursor, uint8_t 
     int16_t break_w = 0;
     bool in_trailing_space = false;
 
+    // State machine: one pass over the line's bytes, tracking where the
+    // last safe break point was so an overflowing codepoint can be
+    // deferred to the next visual line without overflowing the current one.
+    //
+    // - nonspace_end / nonspace_w: end of the last run of non-space bytes
+    //   (i.e. the byte just before the most recent space run finished, or
+    //   the byte right after the last multi-byte char seen).  This is the
+    //   preferred break position when the next codepoint overflows: it
+    //   leaves no trailing space at the line end.
+    //
+    // - break_end / break_w: the most recent recorded safe break point.
+    //   When entering a trailing-space run it is set to the end of the
+    //   preceding word (nonspace_end), so the produced line does not
+    //   carry trailing spaces; for a multi-byte char it is set to the
+    //   char's end byte (UTF-8 must break at char boundaries, not
+    //   mid-sequence).  NULL means "no safe break yet".
+    //
+    // - in_trailing_space: whether we are currently inside a run of
+    //   spaces; the first space of a run records break_end = the byte
+    //   just before the run started (i.e. end of the preceding word).
+    //   break_next is updated on every space to "past the current run",
+    //   so when we break we resume after all the spaces.
     while (*p && *p != '\n') {
         uint16_t cp_len = 0;
         int16_t cp_w = measure_cp_w(ctx, p, &cp_len, font_size);
         bool is_space = (cp_len == 1u && *p == ' ');
         bool is_mb = (cp_len > 1u || (unsigned char)*p >= 0x80u);
 
+        // Overflow check: the next codepoint would push the line past
+        // max_w.  Pick the best break point in priority order:
+        // 1. If we are on a space, consume all trailing spaces and break
+        //    at the last non-space byte (the space belongs to the next
+        //    line, not this one).
+        // 2. If we have a recorded safe break (space-run or multi-byte
+        //    boundary), break there and resume at break_next.
+        // 3. Otherwise break right here (a long unbroken word is cut
+        //    mid-word, which is the only option that fits max_w).
         if (p > start && (int32_t)cur_w + (int32_t)cp_w > (int32_t)max_w) {
             if (is_space) {
                 /* consume trailing spaces across line break */
@@ -181,9 +341,13 @@ static bool next_wrapped_line(const GuiCtx *ctx, const char **p_cursor, uint8_t 
             return true;
         }
 
+        // No overflow: absorb this codepoint into the current line.
         cur_w = (int16_t)(cur_w + cp_w);
         p += cp_len;
         if (is_space) {
+            // Enter (or continue) a trailing-space run.  The first space
+            // of the run records the break point (end of the preceding
+            // word); later spaces only advance break_next.
             if (!in_trailing_space) {
                 break_end = nonspace_end;
                 break_w = nonspace_w;
@@ -194,6 +358,9 @@ static bool next_wrapped_line(const GuiCtx *ctx, const char **p_cursor, uint8_t 
             in_trailing_space = false;
             nonspace_end = p;
             nonspace_w = cur_w;
+            // Multi-byte chars must break at their end, not mid-sequence.
+            // Record a candidate break right after this char so an
+            // overflow on the *next* char can snap back to this boundary.
             if (is_mb) {
                 break_end = p;
                 break_w = cur_w;
@@ -209,6 +376,19 @@ static bool next_wrapped_line(const GuiCtx *ctx, const char **p_cursor, uint8_t 
     return true;
 }
 
+/*
+ * egui_measure_text_wrapped - size of a wrapped text block (public API).
+ *
+ * ctx: context (font backend / bitmap font).
+ * s: text; font_size: vector font size in pixels.
+ * max_w: wrap width in pixels.
+ * w, h: OUT; either may be NULL (only the requested dimension is written).
+ *
+ * Walks the block line by line with next_wrapped_line; the returned width
+ * is the widest line and the height is lines * line height
+ * (egui_font_line_height, minimum 14 px when the font is unattached).
+ * Empty/NULL input measures as 0x0.
+ */
 void egui_measure_text_wrapped(const GuiCtx *ctx, const char *s, uint8_t font_size,
                                int16_t max_w, int16_t *w, int16_t *h)
 {
@@ -235,6 +415,19 @@ void egui_measure_text_wrapped(const GuiCtx *ctx, const char *s, uint8_t font_si
     if (h) *h = (int16_t)total_h;
 }
 
+/*
+ * egui_paint_text - public single-line text painter (bitmap font).
+ *
+ * Called from egui_draw.c, which owns the ctx and its font pointer; the
+ * font is passed in explicitly (f) because the caller may hold a node
+ * while the context's default font is being swapped.
+ *
+ * buf, stride: tile buffer and row pitch.
+ * tile: tile being rendered; clip: global clip window.
+ * n: node; st: resolved CSS; f: font tables.
+ *
+ * Delegates to paint_text (single line, alignment-aware, no wrapping).
+ */
 /* called from egui_draw.c, which owns the ctx and its font pointer */
 void egui_paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                      const GuiNode *n, const CssComputed *st, const GuiFont *f)
@@ -242,6 +435,15 @@ void egui_paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
     paint_text(buf, stride, tile, clip, n, st, f);
 }
 
+/*
+ * egui_font_line_height - line height of the active font engine (public API).
+ *
+ * ctx: context; font_size: vector font size in pixels.
+ *
+ * Prefers the desktop backend's line_height callback; falls back to the
+ * bitmap font's height; a fontless ctx estimates font_size itself (or 14 px
+ * when font_size is 0).
+ */
 int16_t egui_font_line_height(const GuiCtx *ctx, uint8_t font_size)
 {
 #if EGUI_DESKTOP
@@ -253,6 +455,16 @@ int16_t egui_font_line_height(const GuiCtx *ctx, uint8_t font_size)
     return font_size ? (int16_t)font_size : 14;
 }
 
+/*
+ * egui_measure_text - single-line size of a string (public API).
+ *
+ * ctx: context; s: string (empty/NULL measures 0x0); font_size: vector
+ *      font size in pixels (unused on the bitmap path).
+ * w, h: OUT width/height in pixels; either may be NULL.
+ *
+ * Prefers the desktop backend's measure callback (UTF-8, full widths), then
+ * the bitmap font (advance sum + fixed height).
+ */
 void egui_measure_text(const GuiCtx *ctx, const char *s, uint8_t font_size, int16_t *w, int16_t *h)
 {
     int16_t tw = 0, th = 0;
@@ -274,6 +486,22 @@ void egui_measure_text(const GuiCtx *ctx, const char *s, uint8_t font_size, int1
     if (h) *h = th;
 }
 
+/*
+ * egui_paint_text_ex - paint a node's label with the active font engine.
+ *
+ * ctx: context (font backend / bitmap font); buf, stride: tile buffer and
+ *      row pitch; tile: tile being rendered; clip: global clip window.
+ * n: node whose n->text is painted; st: resolved CSS.
+ *
+ * Routing rules:
+ *  - white-space:normal, or any text containing a newline, always takes
+ *    the wrapped path (egui_paint_str_wrapped) so multi-line text renders
+ *    regardless of engine;
+ *  - otherwise a desktop backend with a paint callback renders the whole
+ *    line in one call (measure + position + paint, alignment-aware like
+ *    paint_text), falling back to the bitmap paint_text when no backend
+ *    is attached.
+ */
 void egui_paint_text_ex(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                         const GuiRect *clip, const GuiNode *n, const CssComputed *st)
 {
@@ -319,6 +547,20 @@ void egui_paint_text_ex(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const 
     paint_text(buf, stride, tile, clip, n, st, ctx ? ctx->font : (const GuiFont *)0);
 }
 
+/*
+ * paint_bitmap_str_at - rasterize a string with the bitmap font at an
+ * explicit pen position.
+ *
+ * buf, stride: tile buffer and row pitch; tile: tile being rendered;
+ * clip: global clip window (both combined; pixels outside are skipped).
+ * pen_x, pen_y: top-left pen in screen coordinates.
+ * s: NUL-terminated string; color: ink color; f: font tables.
+ *
+ * Same per-glyph blit loop as paint_text but with a caller-supplied pen
+ * and color (no alignment / content-box logic); the pen advances by
+ * glyph_advance and the loop stops when the next glyph starts past the
+ * clip's right edge.  Out-of-range codepoints fall back to '?'.
+ */
 static void paint_bitmap_str_at(GuiColor *buf, int16_t stride, const GuiRect *tile,
                                 const GuiRect *clip, int16_t pen_x, int16_t pen_y,
                                 const char *s, GuiColor color, const GuiFont *f)
@@ -345,6 +587,19 @@ static void paint_bitmap_str_at(GuiColor *buf, int16_t stride, const GuiRect *ti
     }
 }
 
+/*
+ * paint_str_at - paint a string at an explicit pen with the active engine.
+ *
+ * ctx: context (font backend / bitmap font).
+ * buf, stride: tile buffer and row pitch; tile: tile being rendered;
+ * clip: global clip window.
+ * pen_x, pen_y: top-left pen in screen coordinates.
+ * s: string; font_size: vector font size in pixels; color: ink color.
+ *
+ * Desktop backend with a paint callback is preferred (UTF-8 vector text);
+ * otherwise the bitmap font paints via paint_bitmap_str_at (a fontless
+ * ctx with empty input is a no-op).
+ */
 static void paint_str_at(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                          const GuiRect *clip, int16_t pen_x, int16_t pen_y,
                          const char *s, uint8_t font_size, GuiColor color)
@@ -364,11 +619,24 @@ static void paint_str_at(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const
     }
 }
 
+/*
+ * egui__cp_width - public accessor for measure_cp_w (used by the input
+ * widget in egui.c to size selection rectangles).
+ *
+ * ctx, p, byte_len, font_size: as measure_cp_w.  Returns the codepoint's
+ * pixel width and stores its byte length in *byte_len.
+ */
 int16_t egui__cp_width(const GuiCtx *ctx, const char *p, uint16_t *byte_len, uint8_t font_size)
 {
     return measure_cp_w(ctx, p, byte_len, font_size);
 }
 
+/*
+ * egui__paint_str_at - public wrapper for paint_str_at (cross-translation-
+ * unit entry point; the static version is internal to this file).
+ *
+ * All parameters as paint_str_at.
+ */
 void egui__paint_str_at(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                         const GuiRect *clip, int16_t pen_x, int16_t pen_y,
                         const char *s, uint8_t font_size, GuiColor color)
@@ -376,6 +644,21 @@ void egui__paint_str_at(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const 
     paint_str_at(ctx, buf, stride, tile, clip, pen_x, pen_y, s, font_size, color);
 }
 
+/*
+ * egui_paint_str_in_rect - paint a single line of text inside a box
+ * (public API).
+ *
+ * ctx: context; buf, stride: tile buffer and row pitch; tile: tile being
+ *      rendered; clip: global clip window.
+ * box: target rect (the text is positioned within it); text: string;
+ *      font_size: vector font size in pixels; color: ink; text_align:
+ *      LEFT/CENTER/RIGHT.
+ *
+ * The line is measured (egui_measure_text), then centered/right-aligned
+ * inside the box's width when it fits, vertically centered when the box is
+ * taller than one line height.  Painting itself goes through paint_str_at
+ * (backend or bitmap).  No-op when the box does not intersect the clip.
+ */
 void egui_paint_str_in_rect(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                             const GuiRect *clip, GuiRect box, const char *text, uint8_t font_size,
                             GuiColor color, uint8_t text_align)
@@ -401,6 +684,24 @@ void egui_paint_str_in_rect(const GuiCtx *ctx, GuiColor *buf, int16_t stride, co
     paint_str_at(ctx, buf, stride, tile, &c, pen_x, pen_y, text, font_size, color);
 }
 
+/*
+ * egui_paint_str_wrapped - paint a multi-line wrapped text block in a box
+ * (public API).
+ *
+ * ctx: context; buf, stride: tile buffer and row pitch; tile: tile being
+ *      rendered; clip: global clip window.
+ * box: wrap rect; text: string; font_size: vector font size in pixels;
+ *      color: ink; text_align: LEFT/CENTER/RIGHT (applied per visual line
+ *      when the line is narrower than the box).
+ *
+ * Lines are produced by next_wrapped_line against the box's inner width
+ * and painted top-down by paint_str_at with one line-height plus 2 px
+ * leading per line.  A single short line is vertically centered when the
+ * box is taller than one line height (the multi-line block always starts
+ * at the box's top).  Each line is copied into a 256-byte scratch buffer
+ * (tmp) so the backend only sees a NUL-terminated fragment; lines that
+ * fall past the clip stop the loop.
+ */
 void egui_paint_str_wrapped(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                             const GuiRect *clip, GuiRect box, const char *text, uint8_t font_size,
                             GuiColor color, uint8_t text_align)
@@ -446,6 +747,20 @@ void egui_paint_str_wrapped(const GuiCtx *ctx, GuiColor *buf, int16_t stride, co
     }
 }
 
+/*
+ * input_caret_px - x offset (pixels) of the caret at byte position `pos`
+ * in input buffer `s`.
+ *
+ * ctx: context; s: NUL-terminated buffer; pos: caret position in bytes.
+ *      (0-based; counting only codepoint starts, continuation bytes of
+ *      UTF-8 sequences are skipped.)
+ * font_size: vector font size in pixels (backend only).
+ *
+ * Desktop backend's caret_x callback is preferred; the bitmap path sums
+ * per-codepoint advances up to `pos` (saturating at 32767).  A fontless
+ * ctx estimates 8 px per position.  Used by egui_paint_input to place the
+ * caret and selection rectangle.
+ */
 static int16_t input_caret_px(const GuiCtx *ctx, const char *s, uint16_t pos, uint8_t font_size)
 {
     if (!s || pos == 0) return 0;
@@ -468,11 +783,26 @@ static int16_t input_caret_px(const GuiCtx *ctx, const char *s, uint16_t pos, ui
     return (int16_t)(pos * 8);
 }
 
+/*
+ * egui__caret_x - public accessor for input_caret_px (used by the input
+ * widget in egui.c to convert a caret byte position to a pixel x).
+ *
+ * All parameters as input_caret_px.
+ */
 int16_t egui__caret_x(const GuiCtx *ctx, const char *s, uint16_t pos, uint8_t font_size)
 {
     return input_caret_px(ctx, s, pos, font_size);
 }
 
+/*
+ * count_utf8_cps - number of UTF-8 codepoints in the first `len` bytes of
+ * `s` (stops early at NUL).
+ *
+ * Counts bytes that are not continuation bytes ((b & 0xC0) != 0x80), so
+ * a truncated tail sequence counts as one (it is still a codepoint start).
+ * Used to size the password mask (one star per codepoint) and the IME
+ * prefix length.
+ */
 static uint16_t count_utf8_cps(const char *s, uint16_t len)
 {
     uint16_t cps = 0u;
@@ -482,6 +812,18 @@ static uint16_t count_utf8_cps(const char *s, uint16_t len)
     return cps;
 }
 
+/*
+ * input_slot_caret_px - caret x offset for an input slot at a given byte
+ * position.
+ *
+ * ctx: context; slot: input slot (NULL-safe); pos: caret byte position.
+ * font_size: vector font size in pixels.
+ *
+ * Password slots do not expose the buffer text, so the caret is estimated
+ * as (codepoints before pos) * (advance of a single star, min 8 px), which
+ * keeps caret motion monotonic and matches paint_mask_stars' layout.
+ * Regular slots delegate to input_caret_px on slot->buf.
+ */
 static int16_t input_slot_caret_px(const GuiCtx *ctx, const GuiInputSlot *slot, uint16_t pos,
                                    uint8_t font_size)
 {
@@ -495,6 +837,21 @@ static int16_t input_slot_caret_px(const GuiCtx *ctx, const GuiInputSlot *slot, 
     return input_caret_px(ctx, slot->buf, pos, font_size);
 }
 
+/*
+ * paint_mask_stars - paint `count` '*' characters at a pen (password mask).
+ *
+ * ctx: context; buf, stride: tile buffer and row pitch; tile: tile being
+ *      rendered; clip: global clip window.
+ * pen_x, pen_y: top-left pen in screen coordinates; count: number of
+ *      stars to paint; font_size: vector font size in pixels; color: ink.
+ *
+ * Stars are emitted in 64-character chunks (the scratch buffer stars[]
+ * holds 64) so very long passwords do not require a large stack frame;
+ * each chunk is painted via paint_str_at and the pen advances by
+ * (advance of one star, min 8 px) * chunk size.  The star advance comes
+ * from input_caret_px(ctx, "*", 1u) so it matches the caret math used by
+ * input_slot_caret_px.
+ */
 static void paint_mask_stars(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
                              const GuiRect *tile, const GuiRect *clip, int16_t pen_x,
                              int16_t pen_y, uint16_t count, uint8_t font_size, GuiColor color)
@@ -516,6 +873,22 @@ static void paint_mask_stars(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
     }
 }
 
+/*
+ * fill_clipped_argb - fill a clipped screen rect with a semi-transparent
+ * ARGB color (32-bit depth only; 16-bit is a plain overwrite).
+ *
+ * buf, stride: tile buffer and row pitch; tile: tile being rendered;
+ * clip: global clip window (the fill is intersected with it before any
+ *      write; a non-intersecting rect is a no-op).
+ * x1, y1, x2, y2: screen bounds of the fill region (inclusive).
+ * color: ARGB; the 32-bit path honors the alpha channel — alpha 0 is a
+ *      no-op, alpha 255 is a straight overwrite, and anything in between
+ *      is a premultiplied src-over blend
+ *      (new = src*a + dst*(255-a), +127 rounding), with the result
+ *      written back with a forced 0xFF alpha so partially-blended pixels
+ *      do not stack their alpha.  The 16-bit path has no alpha channel
+ *      and overwrites unconditionally.
+ */
 static void fill_clipped_argb(GuiColor *buf, int16_t stride, const GuiRect *tile,
                               const GuiRect *clip, int16_t x1, int16_t y1, int16_t x2, int16_t y2,
                               GuiColor color)
@@ -553,6 +926,42 @@ static void fill_clipped_argb(GuiColor *buf, int16_t stride, const GuiRect *tile
 #endif
 }
 
+/*
+ * egui_paint_input - paint an input slot's text, selection, and caret
+ * (public API, called from paint_node when an input node is bound).
+ *
+ * ctx: context; buf, stride: tile buffer and row pitch; tile: tile being
+ *      rendered; clip: global clip window; n: input node; st: resolved
+ *      CSS.
+ *
+ * Slot lookup: desktop slots carry their node index directly in
+ * n->input_slot; embedded scans ctx->inputs for the slot whose node
+ * field matches.  A node without a live slot (or a slot with no buffer)
+ * is a no-op.
+ *
+ * Layout: the content box (node minus padding+border) is clipped against
+ * `clip`; the text pen sits at the box's top (or vertically centered when
+ * the box is taller than one line height) and is shifted left by
+ * slot->scroll_x (horizontal scroll offset).
+ *
+ * Painting order (all through paint_str_at / paint_mask_stars /
+ * fill_clipped_argb):
+ *  1. Selection highlight: when focused and sel_anchor != caret, a
+ *     semi-transparent blue rect spans both caret positions (the
+ *     rectangle covers the full line height, alpha 0x55 ARGB in 32-bit).
+ *  2. Text: either the visible buffer (paint_str_at, or paint_mask_stars
+ *     for password slots), or, on desktop with an active IME composition,
+ *     only the prefix up to the caret — the composition string
+ *     (ctx->ime_comp) is then painted just past the caret, underlined
+ *     with a 1 px fill, and any remaining text after the caret
+ *     continues after the underline.  IME composition is desktop-only;
+ *     embedded builds never take this branch (has_ime is false).
+ *  3. Placeholder: an empty (or IME-only) slot paints its placeholder
+ *     string in a 50% opacity shade of the text color.
+ *  4. Caret: when focused, a 2 px wide fill_clipped_argb bar in the
+ *     text color, positioned at the caret's x (past the IME underline
+ *     when composing), spanning the line height minus 1 px top/bottom.
+ */
 void egui_paint_input(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                       const GuiRect *clip, const GuiNode *n, const CssComputed *st)
 {

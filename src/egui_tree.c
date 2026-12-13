@@ -1,8 +1,28 @@
 /*
  * egui_tree.c - virtualized hierarchical tree view widget (TAG_TREE).
+ *
+ * A tree node renders a flat, depth-encoded array of GuiTreeItem records.
+ * Hierarchy is expressed purely by the per-item depth field: an item is a
+ * "parent" when it carries EGUI_TREE_HAS_CHILDREN or when the next item's
+ * depth is greater than its own. Children of a collapsed parent are skipped
+ * by every visible-row walk (tree_walk_visible / tree_item_at_vis_row), so
+ * only the currently visible rows are measured, hit-tested and painted.
+ *
+ * Per-node state lives in the ctx->trees[] slot table (EGUI_MAX_TREES
+ * entries). Items themselves are borrowed from the caller, as are the
+ * on_select / on_toggle / on_activate callbacks.
  */
 #include "egui_internal.h"
 
+/* ----- Slot lookup ----- */
+
+/*
+ * Find the tree slot bound to node idx.
+ *
+ * @param ctx  context; the node must be alive and tagged TAG_TREE.
+ * @param idx  node index.
+ * @return     pointer into ctx->trees[], or 0 when unbound.
+ */
 static GuiTreeSlot *find_tree_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TREE) {
@@ -14,6 +34,10 @@ static GuiTreeSlot *find_tree_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiTreeSlot *)0;
 }
 
+/*
+ * Const variant of find_tree_slot() for read-only callers (measure, paint,
+ * hit tests). Same liveness/tag checks, returns const pointer.
+ */
 static const GuiTreeSlot *find_tree_slot_c(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TREE) {
@@ -25,6 +49,14 @@ static const GuiTreeSlot *find_tree_slot_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiTreeSlot *)0;
 }
 
+/*
+ * Find or lazily allocate the tree slot for node idx, initializing it with
+ * the platform defaults: row height 26 (desktop) / 20 (mobile) px, indent
+ * step 16 / 12 px, nothing selected or hovered.
+ *
+ * @return pointer to the slot, or 0 when the node is not an alive tree or
+ *         the slot table (EGUI_MAX_TREES) is full.
+ */
 static GuiTreeSlot *ensure_tree_slot(GuiCtx *ctx, GuiIdx idx)
 {
     GuiTreeSlot *ts = find_tree_slot(ctx, idx);
@@ -52,18 +84,33 @@ static GuiTreeSlot *ensure_tree_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiTreeSlot *)0;
 }
 
+/* ----- Visible-row geometry ----- */
+
+/*
+ * Effective row height in px: the slot's row_height when positive, else the
+ * platform default (26 desktop / 20 mobile).
+ */
 static int16_t tree_eff_row_h(const GuiTreeSlot *ts)
 {
     if (ts && ts->row_height > 0) return ts->row_height;
     return EGUI_DESKTOP ? 26 : 20;
 }
 
+/*
+ * Effective per-level indent step in px: the slot's indent_px when positive,
+ * else the platform default (16 desktop / 12 mobile).
+ */
 static int16_t tree_eff_indent(const GuiTreeSlot *ts)
 {
     if (ts && ts->indent_px > 0) return ts->indent_px;
     return EGUI_DESKTOP ? 16 : 12;
 }
 
+/*
+ * True when item i has children: either it carries EGUI_TREE_HAS_CHILDREN,
+ * or the next item (i+1) exists and is deeper (a depth-increase implies
+ * nested content even without the explicit flag).
+ */
 static bool tree_has_children(const GuiTreeSlot *ts, uint16_t i)
 {
     if (!ts || !ts->items || i >= ts->count) return false;
@@ -71,6 +118,17 @@ static bool tree_has_children(const GuiTreeSlot *ts, uint16_t i)
     return (uint16_t)(i + 1u) < ts->count && ts->items[i + 1u].depth > ts->items[i].depth;
 }
 
+/*
+ * Count visible rows; optionally report the visible-row index of target_item
+ * (out_vis_row, set to -1 when the item itself is hidden under a collapsed
+ * parent). Pass 0xFFFFu for target_item to skip the lookup.
+ *
+ * "hiding" means we are inside the subtree of a collapsed parent at depth
+ * hidden_above; every deeper item is skipped until an item at depth
+ * <= hidden_above re-opens the walk.
+ *
+ * @return number of visible rows (0 when there are no items).
+ */
 static uint16_t tree_walk_visible(const GuiTreeSlot *ts, uint16_t target_item,
                                   int32_t *out_vis_row)
 {
@@ -94,6 +152,10 @@ static uint16_t tree_walk_visible(const GuiTreeSlot *ts, uint16_t target_item,
     return vis;
 }
 
+/*
+ * Inverse of the walk: item index for visible row want_vis, or -1 when the
+ * row does not exist (want_vis < 0 or out of range).
+ */
 static int32_t tree_item_at_vis_row(const GuiTreeSlot *ts, int32_t want_vis)
 {
     if (!ts || !ts->items || ts->count == 0u || want_vis < 0) return -1;
@@ -115,6 +177,11 @@ static int32_t tree_item_at_vis_row(const GuiTreeSlot *ts, int32_t want_vis)
     return -1;
 }
 
+/*
+ * Clamp ts->scroll_y into [0, max_scroll] for the tree's current viewport.
+ * When the viewport cannot be computed (zero-sized or hidden ancestor) the
+ * scroll offset is reset to 0.
+ */
 static void tree_clamp_scroll(const GuiCtx *ctx, GuiIdx idx, GuiTreeSlot *ts)
 {
     GuiRect body;
@@ -127,6 +194,10 @@ static void tree_clamp_scroll(const GuiCtx *ctx, GuiIdx idx, GuiTreeSlot *ts)
     }
 }
 
+/*
+ * Select item_idx, skipping disabled items and no-ops. On a real change the
+ * node is invalidated and on_select is invoked.
+ */
 static void tree_commit_select(GuiCtx *ctx, GuiIdx idx, GuiTreeSlot *ts, uint16_t item_idx)
 {
     if (!ts || !ts->items || item_idx >= ts->count) return;
@@ -138,6 +209,13 @@ static void tree_commit_select(GuiCtx *ctx, GuiIdx idx, GuiTreeSlot *ts, uint16_
     if (ts->on_select) ts->on_select(idx, item_idx, ctx->user_data);
 }
 
+/* ----- Lifecycle ----- */
+
+/*
+ * Reset the whole tree slot table to defaults (desktop/mobile row heights
+ * and indents, nothing selected/hovered, no callbacks). Called from
+ * egui_init().
+ */
 void egui__tree_init(GuiCtx *ctx)
 {
     if (!ctx) return;
@@ -156,6 +234,11 @@ void egui__tree_init(GuiCtx *ctx)
     }
 }
 
+/*
+ * Release the slot bound to node idx when that node is removed. The item
+ * array is caller-owned and intentionally NOT freed; the slot is just
+ * cleared to its unbound state (items = 0, count = 0, no callbacks).
+ */
 void egui__tree_free(GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx) return;
@@ -174,6 +257,14 @@ void egui__tree_free(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/*
+ * Report the data needed to draw a scrollbar for this tree: the body rect,
+ * the max scroll offset, the total content height (visible rows * row
+ * height), and the current scroll_y.
+ *
+ * @return true when the tree has scrollable content (max_scroll > 0);
+ *         out_* may be 0 to skip individual values.
+ */
 bool egui__tree_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                                int32_t *out_max_scroll, int64_t *out_total_h,
                                int32_t *out_scroll_y)
@@ -192,6 +283,14 @@ bool egui__tree_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
     return true;
 }
 
+/* ----- Pointer input ----- */
+
+/*
+ * Map a pointer position (x, y) to the tree item index under it, or -1.
+ * The x range is shrunk by 8 px when a scrollbar occupies the right edge,
+ * so clicks on the scrollbar never select a row. -1 is also returned for
+ * points outside the body or on a row that is hidden (collapsed ancestor).
+ */
 static int32_t tree_hit_item_y(const GuiCtx *ctx, GuiIdx idx, const GuiTreeSlot *ts,
                                int16_t x, int16_t y)
 {
@@ -202,12 +301,17 @@ static int32_t tree_hit_item_y(const GuiCtx *ctx, GuiIdx idx, const GuiTreeSlot 
     if (x < body.x1 || x > avail_x2 || y < body.y1 || y > body.y2) return -1;
     int16_t rh = tree_eff_row_h(ts);
     if (rh <= 0) return -1;
+    // Convert to a scrolled content coordinate, then to a visible-row index.
     int32_t rel_y = ((int32_t)y - body.y1) + ts->scroll_y;
     if (rel_y < 0) return -1;
     int32_t vis_row = rel_y / rh;
     return tree_item_at_vis_row(ts, vis_row);
 }
 
+/*
+ * Update ts->hover_item for a pointer at (x, y). Disabled items never take
+ * the hover; a change invalidates the node so the hover highlight repaints.
+ */
 void egui__tree_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiTreeSlot *ts = find_tree_slot(ctx, idx);
@@ -222,12 +326,25 @@ void egui__tree_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/*
+ * Drop the hover state (pointer left the tree). The clear is applied lazily
+ * at paint time; no explicit invalidation is issued here.
+ */
 void egui__tree_clear_hover(GuiCtx *ctx, GuiIdx idx)
 {
     GuiTreeSlot *ts = find_tree_slot(ctx, idx);
     if (ts && ts->hover_item != -1) ts->hover_item = -1;
 }
 
+/*
+ * Handle a click at (x, y):
+ *  - A click inside a parent's chevron column (the 13-px band reported by
+ *    egui_tree_item_rect as out_chevron) toggles expand/collapse instead of
+ *    selecting.
+ *  - Any other click on a non-disabled, visible row selects it via
+ *    tree_commit_select().
+ * Disabled rows and points outside the body are ignored.
+ */
 void egui__tree_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiTreeSlot *ts = find_tree_slot(ctx, idx);
@@ -246,6 +363,21 @@ void egui__tree_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     tree_commit_select(ctx, idx, ts, uidx);
 }
 
+/* ----- Keyboard navigation ----- */
+
+/*
+ * Move the selection delta visible rows away from cur_item, skipping
+ * disabled items in the travel direction.
+ *
+ * If cur_item is not currently visible (hidden under a collapsed ancestor,
+ * or -1), the first enabled visible item is returned instead. The target
+ * row is clamped to [0, vis_cnt - 1]; when that target row is disabled the
+ * walk continues in the travel direction and, if it runs out, falls back
+ * the other way, so arrow keys always land on *some* enabled item when
+ * any exist.
+ *
+ * @return enabled item index, or -1 when there is no enabled item.
+ */
 static int32_t tree_step_visible(const GuiTreeSlot *ts, int32_t cur_item, int32_t delta)
 {
     if (!ts || !ts->items || ts->count == 0u) return -1;
@@ -280,6 +412,21 @@ static int32_t tree_step_visible(const GuiTreeSlot *ts, int32_t cur_item, int32_
     return -1;
 }
 
+/*
+ * Keyboard navigation:
+ *  - UP / DOWN / PAGE_UP / PAGE_DOWN / HOME / END move the selection
+ *    (PAGE size = body height in rows, default 5 when unknown); after
+ *    selecting, the tree scrolls the new row into view.
+ *  - RIGHT expands the current item; when already expanded, moves into the
+ *    first child (a deeper visible row).
+ *  - LEFT collapses the current item when it is expanded, otherwise moves
+ *    up to the nearest non-disabled ancestor row.
+ *  - SPACE toggles parents, or fires on_activate on leaves.
+ *  - ENTER fires on_activate, falling back to toggling a parent.
+ * Navigation keys work with no selection (they pick the first enabled
+ * item); item-specific keys are ignored when nothing is selected or it is
+ * disabled.
+ */
 void egui__tree_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
     GuiTreeSlot *ts = find_tree_slot(ctx, idx);
@@ -289,6 +436,7 @@ void egui__tree_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     if (key == EGUI_KEY_UP || key == EGUI_KEY_DOWN ||
         key == EGUI_KEY_PAGE_UP || key == EGUI_KEY_PAGE_DOWN ||
         key == EGUI_KEY_HOME || key == EGUI_KEY_END) {
+        // Page size in rows, derived from the body height when known.
         int32_t page = 5;
         GuiRect body;
         int16_t rh = tree_eff_row_h(ts);
@@ -368,6 +516,18 @@ void egui__tree_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     }
 }
 
+/*
+ * Paint the tree: background/border, focus ring (ST_FOCUSED), every
+ * visible row, and the scrollbar.
+ *
+ * Rows are walked once with the same "hiding" state machine as
+ * tree_walk_visible(): a collapsed parent starts skipping its subtree.
+ * Per row: selection (sel_bg) and hover (hov_bg) fills, a chevron drawn
+ * as two short lines (down = expanded, right = collapsed) for parents,
+ * and the label left-aligned at cx1 + 16 px. Disabled rows use fg_dis;
+ * the selected row uses the darker fg_sel. Rows outside the clip are
+ * skipped, and a row fully below the clip terminates the walk.
+ */
 void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                       const GuiRect *tile, const GuiRect *clip,
                       const GuiNode *n, const CssComputed *st)
@@ -396,6 +556,9 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
     GuiRect bclip;
     if (!egui__rect_intersect(body, *clip, &bclip)) return;
 
+    // When a scrollbar is present, row highlights stop 8 px short of the
+    // right edge so they never run under the thumb; labels stop 6 px
+    // further in.
     int16_t rh = tree_eff_row_h(ts);
     int16_t indent = tree_eff_indent(ts);
     int16_t right_pad = (max_scroll > 0) ? 8 : 0;
@@ -411,6 +574,9 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
     GuiColor fg_dis = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF94A3B8u : 0x9CD3u);
     GuiColor chev_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF64748Bu : 0x7BEFu);
 
+    // Same hiding walk as tree_walk_visible, but also computes each row's
+    // screen rect (ry1/ry2) from the scroll offset, and bails out once the
+    // rows are entirely below the clip.
     int32_t vis_idx = 0;
     bool hiding = false;
     uint8_t hidden_above = 0u;
@@ -445,6 +611,8 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
             egui_draw_rect(buf, stride, tile, &rclip, rbox, hov_bg);
         }
 
+        // Chevron column starts 6 px left of the row's label column and is
+        // indented one indent step per nesting level.
         int16_t cx1 = (int16_t)(body.x1 + 6 + (int16_t)ts->items[i].depth * indent);
         if (tree_has_children(ts, i)) {
             int16_t cx = (int16_t)(cx1 + 6);
@@ -493,6 +661,16 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
     }
 }
 
+/* ----- Public API ----- */
+
+/*
+ * Bind the flat item array to the tree (borrowed, not copied). The scroll
+ * offset and hover are reset; the selection is kept only while it stays in
+ * [0, count). Items may be 0 to clear the tree (count must be 0 then).
+ *
+ * @return true on success, false when the node is not an alive tree or the
+ *         slot table is full. Always invalidates the node.
+ */
 bool egui_tree_set_items(GuiCtx *ctx, GuiIdx idx, GuiTreeItem *items, uint16_t count)
 {
     GuiTreeSlot *ts = ensure_tree_slot(ctx, idx);
@@ -506,6 +684,11 @@ bool egui_tree_set_items(GuiCtx *ctx, GuiIdx idx, GuiTreeItem *items, uint16_t c
     return true;
 }
 
+/*
+ * Set the row height in px; non-positive values fall back to the platform
+ * default (26 desktop / 20 mobile). The scroll offset is re-clamped
+ * afterwards. Invalidates the node.
+ */
 void egui_tree_set_row_height(GuiCtx *ctx, GuiIdx idx, int16_t row_height)
 {
     GuiTreeSlot *ts = ensure_tree_slot(ctx, idx);
@@ -515,6 +698,10 @@ void egui_tree_set_row_height(GuiCtx *ctx, GuiIdx idx, int16_t row_height)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Set the per-level indent step in px; non-positive values fall back to
+ * the platform default (16 desktop / 12 mobile). Invalidates the node.
+ */
 void egui_tree_set_indent(GuiCtx *ctx, GuiIdx idx, int16_t indent_px)
 {
     GuiTreeSlot *ts = ensure_tree_slot(ctx, idx);
@@ -523,6 +710,11 @@ void egui_tree_set_indent(GuiCtx *ctx, GuiIdx idx, int16_t indent_px)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Select item_index (-1 clears the selection). Out-of-range values become
+ * -1; disabled items refuse selection. On a real change the node is
+ * invalidated and on_select fires.
+ */
 void egui_tree_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t item_index)
 {
     GuiTreeSlot *ts = find_tree_slot(ctx, idx);
@@ -537,12 +729,28 @@ void egui_tree_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t item_index)
     }
 }
 
+/*
+ * Currently selected item index, or -1 when nothing is selected or no slot
+ * is bound to idx.
+ */
 int32_t egui_tree_get_selected(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTreeSlot *ts = find_tree_slot_c(ctx, idx);
     return ts ? ts->selected_item : -1;
 }
 
+/*
+ * Expand or collapse a parent item (only items with children, otherwise a
+ * no-op; no-op when the state is already as requested).
+ *
+ * Collapsing hides the subtree, so if the current selection ends up
+ * underneath item_index it is moved onto item_index itself and on_select
+ * fires for it in addition to on_toggle.
+ *
+ * @param expanded  true to expand, false to collapse.
+ * Side effects: tree_clamp_scroll, node invalidation, on_toggle, and
+ * optionally on_select (selection rescue).
+ */
 void egui_tree_set_expanded(GuiCtx *ctx, GuiIdx idx, uint16_t item_index, bool expanded)
 {
     GuiTreeSlot *ts = find_tree_slot(ctx, idx);
@@ -557,6 +765,8 @@ void egui_tree_set_expanded(GuiCtx *ctx, GuiIdx idx, uint16_t item_index, bool e
         ts->items[item_index].flags = (uint8_t)(ts->items[item_index].flags & (uint8_t)~EGUI_TREE_EXPANDED);
     }
 
+    // If the selected row lived inside the subtree being hidden, hoist the
+    // selection up to the collapsed parent.
     bool sel_moved = false;
     if (!expanded && ts->selected_item > (int32_t)item_index &&
         (uint16_t)ts->selected_item < ts->count) {
@@ -579,6 +789,10 @@ void egui_tree_set_expanded(GuiCtx *ctx, GuiIdx idx, uint16_t item_index, bool e
     }
 }
 
+/*
+ * Query the expand state of item_index; false for out-of-range items and
+ * for non-parents.
+ */
 bool egui_tree_is_expanded(const GuiCtx *ctx, GuiIdx idx, uint16_t item_index)
 {
     const GuiTreeSlot *ts = find_tree_slot_c(ctx, idx);
@@ -586,12 +800,19 @@ bool egui_tree_is_expanded(const GuiCtx *ctx, GuiIdx idx, uint16_t item_index)
     return (ts->items[item_index].flags & EGUI_TREE_EXPANDED) != 0u;
 }
 
+/*
+ * Flip the expand state of item_index (see egui_tree_set_expanded()).
+ */
 void egui_tree_toggle(GuiCtx *ctx, GuiIdx idx, uint16_t item_index)
 {
     bool cur = egui_tree_is_expanded(ctx, idx, item_index);
     egui_tree_set_expanded(ctx, idx, item_index, !cur);
 }
 
+/*
+ * Set the scroll offset in px, clamped to [0, max_scroll] of the current
+ * viewport. No-op when unchanged; otherwise invalidates the node.
+ */
 void egui_tree_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
 {
     GuiTreeSlot *ts = find_tree_slot(ctx, idx);
@@ -606,12 +827,21 @@ void egui_tree_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Current scroll offset in px; 0 when no slot is bound to idx.
+ */
 int32_t egui_tree_get_scroll(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTreeSlot *ts = find_tree_slot_c(ctx, idx);
     return ts ? ts->scroll_y : 0;
 }
 
+/*
+ * Scroll so item_index's visible row is in view: scroll up when the row
+ * top is above the viewport, scroll down when the row bottom is below it.
+ * No-op when the item is hidden (collapsed ancestor) or the viewport
+ * cannot be computed.
+ */
 void egui_tree_scroll_to_item(GuiCtx *ctx, GuiIdx idx, uint16_t item_index)
 {
     GuiTreeSlot *ts = find_tree_slot(ctx, idx);
@@ -633,12 +863,22 @@ void egui_tree_scroll_to_item(GuiCtx *ctx, GuiIdx idx, uint16_t item_index)
     egui_tree_set_scroll(ctx, idx, next);
 }
 
+/*
+ * Number of rows currently visible (collapsed subtrees excluded); 0 when
+ * no slot is bound to idx.
+ */
 uint16_t egui_tree_visible_count(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTreeSlot *ts = find_tree_slot_c(ctx, idx);
     return ts ? tree_walk_visible(ts, 0xFFFFu, (int32_t *)0) : 0u;
 }
 
+/*
+ * Install the three event callbacks (any of them may be 0 to disable):
+ *  - on_select(node, item_index, user)   on selection change
+ *  - on_toggle(node, item_index, expanded, user) on expand/collapse
+ *  - on_activate(node, item_index, user) on ENTER / leaf SPACE
+ */
 void egui_tree_set_callbacks(GuiCtx *ctx, GuiIdx idx,
                              void (*on_select)(GuiIdx node, uint16_t item_index, void *user),
                              void (*on_toggle)(GuiIdx node, uint16_t item_index,
@@ -652,6 +892,14 @@ void egui_tree_set_callbacks(GuiCtx *ctx, GuiIdx idx,
     ts->on_activate = on_activate;
 }
 
+/*
+ * Report the tree's body rect (interior after border + padding) and its
+ * max scroll offset (visible rows * row height minus body height, in 64-bit
+ * to avoid overflow, clamped to INT32).
+ *
+ * @return false when the slot is unbound, the node has no area, or an
+ *         ancestor is hidden; out_* may be 0 to skip.
+ */
 bool egui_tree_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                         int32_t *out_max_scroll)
 {
@@ -681,6 +929,18 @@ bool egui_tree_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
     return true;
 }
 
+/*
+ * Screen-space rects of item_index's row and its chevron column.
+ *
+ * out_row spans the full row width (shrunk 8 px on the right when a
+ * scrollbar is present); out_chevron is the 13-px-wide hit band used to
+ * decide "clicking the chevron" in egui__tree_click(). y coords may lie
+ * off-screen when the item is scrolled out; they are bounded to
+ * [-32000, 32000] to stay in int16 range.
+ *
+ * @return false when the slot is unbound, the item is out of range, hidden
+ *         (collapsed ancestor), or the viewport cannot be computed.
+ */
 bool egui_tree_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t item_index,
                          GuiRect *out_row, GuiRect *out_chevron)
 {

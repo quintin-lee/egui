@@ -1,8 +1,48 @@
 /*
  * egui_chart.c - multi-series pure-integer chart widget (TAG_CHART).
+ *
+ * A chart node renders up to EGUI_CHART_MAX_SERIES (4) int16_t data
+ * series as a line, bar, area or scatter plot. All coordinate math is
+ * integer-only: values map to pixel Y with a single scaled multiply and
+ * the data X positions are spread evenly across the plot width.
+ *
+ * Creation / configuration:
+ *   - Create the node with egui_add_node(ctx, parent, TAG_CHART, mask).
+ *   - egui_chart_configure(type, min_y, max_y, flags) sets the plot kind
+ *     (GuiChartType: EGUI_CHART_LINE / BAR / AREA / SCATTER), the
+ *     explicit Y range and the display flags
+ *     (EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES | EGUI_CHART_AUTO_RANGE
+ *      | EGUI_CHART_SHOW_POINTS).
+ *   - egui_chart_set_series(i, values, count, color) installs a data
+ *     pointer (values must outlive the chart; a 0 pointer disables the
+ *     series, a 0 color picks the built-in palette color).
+ *   - egui_chart_set_range() / set_grid() / set_flags() fine-tune the
+ *     axes and grid after configuration.
+ *
+ * Render / interaction model:
+ *   - egui__chart_paint() draws the box, optional grid + axes with
+ *     min/max labels, the hover/selection vertical guide, then the data
+ *     (bars grouped side-by-side, areas filled below the curve, lines
+ *     2px with optional point markers; scatter draws points only).
+ *   - egui__chart_hover() / clear_hover() track the hovered data bucket
+ *     (an x position mapped onto the data index) and repaint on change.
+ *   - egui__chart_click() picks the bucket under the pointer and fires
+ *     on_select; egui__chart_key() moves the selection with
+ *     LEFT/RIGHT/HOME/END and also fires on_select.
+ *   - egui_chart_plot_rect() exposes the inner plot rectangle and the
+ *     effective Y range (auto-ranged when EGUI_CHART_AUTO_RANGE is set),
+ *     and egui_chart_point_pos() maps a (series, point) to screen
+ *     coordinates for callouts/tooltips.
  */
 #include "egui_internal.h"
 
+/* ----- color helpers ----- */
+
+/*
+ * chart_col - select the 32-bit ARGB or 16-bit RGB565 representation of a
+ * color literal so the same call site compiles for either
+ * EGUI_COLOR_DEPTH.
+ */
 static GuiColor chart_col(uint32_t argb, uint16_t rgb565)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -14,6 +54,10 @@ static GuiColor chart_col(uint32_t argb, uint16_t rgb565)
 #endif
 }
 
+/*
+ * chart_default_series_col - built-in series palette: blue, green, orange
+ * and purple; the index wraps by EGUI_CHART_MAX_SERIES.
+ */
 static GuiColor chart_default_series_col(uint8_t idx)
 {
     static const uint32_t k_argb[EGUI_CHART_MAX_SERIES] = {
@@ -26,6 +70,12 @@ static GuiColor chart_default_series_col(uint8_t idx)
     return chart_col(k_argb[s], k_565[s]);
 }
 
+/*
+ * chart_area_fill - translucent fill color for area charts: in 32-bit
+ * mode the alpha channel is set to 0x48 (~28%); in 16-bit mode there is
+ * no alpha channel, so the series color is manually pre-blended ~28%
+ * toward the widget background to fake translucency.
+ */
 static GuiColor chart_area_fill(GuiColor fg, GuiColor bg)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -42,6 +92,12 @@ static GuiColor chart_area_fill(GuiColor fg, GuiColor bg)
 #endif
 }
 
+/*
+ * chart_fmt_i16 - render `val` into `buf` as a decimal string, writing at
+ * most cap bytes including the terminator. Digits are built backwards in
+ * a 12-byte scratch buffer (fits int16_t plus sign) and copied out
+ * reversed; no heap, no stdio.
+ */
 static void chart_fmt_i16(int16_t val, char *buf, uint16_t cap)
 {
     if (!buf || cap == 0u) return;
@@ -66,6 +122,14 @@ static void chart_fmt_i16(int16_t val, char *buf, uint16_t cap)
     buf[pos] = '\0';
 }
 
+/* ----- slot lifecycle ----- */
+
+/*
+ * chart_reset_slot - reset a GuiChartSlot to defaults: a LINE chart with
+ * grid + axes + auto-range on, a 4x4 grid, an explicit range of 0..100,
+ * no selection, no hover, and four inactive series pre-colored from the
+ * default palette.
+ */
 static void chart_reset_slot(GuiChartSlot *s)
 {
     s->node = EGUI_NULL_IDX;
@@ -86,6 +150,11 @@ static void chart_reset_slot(GuiChartSlot *s)
     s->on_select = (void (*)(GuiIdx, uint16_t, void *))0;
 }
 
+/*
+ * find_chart_slot / find_chart_slot_c - locate the chart slot bound to a
+ * live TAG_CHART node (mutable / const context); NULL when unbound or on
+ * a pool miss.
+ */
 static GuiChartSlot *find_chart_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_CHART) {
@@ -108,6 +177,11 @@ static const GuiChartSlot *find_chart_slot_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiChartSlot *)0;
 }
 
+/*
+ * ensure_chart_slot - find or lazily claim a free chart slot for the
+ * node, resetting it to defaults first. NULL on pool exhaustion or a
+ * non-TAG_CHART node.
+ */
 static GuiChartSlot *ensure_chart_slot(GuiCtx *ctx, GuiIdx idx)
 {
     GuiChartSlot *s = find_chart_slot(ctx, idx);
@@ -125,11 +199,19 @@ static GuiChartSlot *ensure_chart_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiChartSlot *)0;
 }
 
+/*
+ * egui__chart_init - initialize every chart slot in `ctx` to its empty
+ * default. Called once at context creation.
+ */
 void egui__chart_init(GuiCtx *ctx)
 {
     for (uint16_t i = 0u; i < EGUI_MAX_CHARTS; i++) chart_reset_slot(&ctx->charts[i]);
 }
 
+/*
+ * egui__chart_free - release the chart slot bound to node `idx` when
+ * that node is destroyed.
+ */
 void egui__chart_free(GuiCtx *ctx, GuiIdx idx)
 {
     for (uint16_t i = 0u; i < EGUI_MAX_CHARTS; i++) {
@@ -137,6 +219,12 @@ void egui__chart_free(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/* ----- data / range helpers ----- */
+
+/*
+ * chart_max_count - the maximum sample count across all active series;
+ * this defines the shared X axis length of the chart.
+ */
 static uint16_t chart_max_count(const GuiChartSlot *s)
 {
     if (!s) return 0u;
@@ -149,6 +237,12 @@ static uint16_t chart_max_count(const GuiChartSlot *s)
     return mc;
 }
 
+/*
+ * chart_active_series - enumerate the active series (non-NULL data with
+ * at least one sample). Fills `out_map` with the series indices in
+ * order and returns the count; out_map may be NULL when only the count
+ * is needed.
+ */
 static uint8_t chart_active_series(const GuiChartSlot *s, uint8_t out_map[EGUI_CHART_MAX_SERIES])
 {
     uint8_t n = 0u;
@@ -162,6 +256,16 @@ static uint8_t chart_active_series(const GuiChartSlot *s, uint8_t out_map[EGUI_C
     return n;
 }
 
+/*
+ * chart_effective_range - the Y range actually used for scaling.
+ *
+ * When EGUI_CHART_AUTO_RANGE is set (or the stored range is inverted),
+ * the range is the data min/max over all active series, with two
+ * rules for BAR/AREA charts: the zero line is kept in range (a
+ * positive-only dataset starts at 0; a negative-only one ends at 0), and
+ * a degenerate single value expands to a 1-unit band. Otherwise the
+ * stored min_y/max_y are used.
+ */
 static void chart_effective_range(const GuiChartSlot *s, int16_t *out_min, int16_t *out_max)
 {
     int16_t lo = 0;
@@ -190,11 +294,13 @@ static void chart_effective_range(const GuiChartSlot *s, int16_t *out_min, int16
             }
         }
         if (any) {
+            /* Bar/area charts keep the zero line visible when possible */
             if (s->type == (uint8_t)EGUI_CHART_BAR || s->type == (uint8_t)EGUI_CHART_AREA) {
                 if (amin > 0) amin = 0;
                 if (amax < 0) amax = 0;
             }
             if (amin == amax) {
+                /* Single value: expand to a 1-unit band around it */
                 lo = (amin > -32768) ? (int16_t)(amin - 1) : amin;
                 hi = (amax < 32767) ? (int16_t)(amax + 1) : amax;
                 if (lo == hi) {
@@ -214,6 +320,13 @@ static void chart_effective_range(const GuiChartSlot *s, int16_t *out_min, int16
     *out_max = hi;
 }
 
+/*
+ * chart_val_to_y - map a data value to a pixel Y inside the plot.
+ *
+ * `val` is clamped to [eff_min, eff_max]; the plot Y axis is inverted
+ * (larger values are higher on screen). A degenerate range or a
+ * zero-height plot collapses to the bottom edge (plot.y2).
+ */
 static int16_t chart_val_to_y(GuiRect plot, int16_t eff_min, int16_t eff_max, int16_t val)
 {
     int32_t v = val;
@@ -226,6 +339,13 @@ static int16_t chart_val_to_y(GuiRect plot, int16_t eff_min, int16_t eff_max, in
     return (int16_t)(plot.y2 - dy);
 }
 
+/*
+ * chart_pt_x - X pixel of sample `pt_idx` for line/area/scatter charts.
+ *
+ * Samples are spread evenly across the plot width: index 0 sits at
+ * plot.x1, the last index at plot.x2; a single-sample series is
+ * centered.
+ */
 static int16_t chart_pt_x(GuiRect plot, uint16_t max_count, uint16_t pt_idx)
 {
     int32_t pw = (int32_t)plot.x2 - (int32_t)plot.x1;
@@ -233,6 +353,17 @@ static int16_t chart_pt_x(GuiRect plot, uint16_t max_count, uint16_t pt_idx)
     return (int16_t)(plot.x1 + ((int32_t)pt_idx * pw) / (int32_t)(max_count - 1u));
 }
 
+/*
+ * chart_bar_rect - the rectangle of one bar's group slot.
+ *
+ * Bar groups: the plot is split into `max_count` equal cells
+ * (one per X bucket); each cell holds `active_cnt` series side by side
+ * with a 1px inter-bar gap when there is room. `active_pos` selects the
+ * slot of this series within the group. The rect spans from `val_y`
+ * (top or bottom of the bar body, depending on sign) to `base_y` (the
+ * zero line). `out_cx` reports the bar's center X for selection
+ * markers.
+ */
 static void chart_bar_rect(GuiRect plot, uint16_t max_count, uint16_t pt_idx,
                            uint8_t active_pos, uint8_t active_cnt,
                            int16_t val_y, int16_t base_y,
@@ -244,10 +375,12 @@ static void chart_bar_rect(GuiRect plot, uint16_t max_count, uint16_t pt_idx,
         if (out_r) *out_r = (GuiRect) { plot.x1, base_y, plot.x1, base_y };
         return;
     }
+    /* The X bucket for this sample */
     int32_t gx1 = (int32_t)plot.x1 + ((int32_t)pt_idx * plot_w) / (int32_t)max_count;
     int32_t gx2 = (int32_t)plot.x1 + (((int32_t)pt_idx + 1) * plot_w) / (int32_t)max_count - 1;
     if (gx2 < gx1) gx2 = gx1;
     int32_t gw = gx2 - gx1 + 1;
+    /* 1..2px padding inside the bucket when it is wide enough */
     int32_t pad = (gw >= 10) ? 2 : (gw >= 5 ? 1 : 0);
     int32_t ux1 = gx1 + pad;
     int32_t ux2 = gx2 - pad;
@@ -267,6 +400,15 @@ static void chart_bar_rect(GuiRect plot, uint16_t max_count, uint16_t pt_idx,
     if (out_r) *out_r = (GuiRect) { (int16_t)bx1, y1, (int16_t)bx2, y2 };
 }
 
+/*
+ * chart_bucket_at_x - map an X pixel inside the plot to a data bucket
+ * index.
+ *
+ * BAR charts use whole-cell buckets (the plot width is divided by the
+ * sample count); LINE/AREA/SCATTER use even spacing between the
+ * endpoints and round to the nearest sample. The pixel is clamped to
+ * the plot first; returns 0 when there is no data.
+ */
 static int32_t chart_bucket_at_x(const GuiChartSlot *s, GuiRect plot, int16_t x)
 {
     uint16_t mc = chart_max_count(s);
@@ -289,6 +431,16 @@ static int32_t chart_bucket_at_x(const GuiChartSlot *s, GuiRect plot, int16_t x)
     return idx;
 }
 
+/* ----- plot geometry ----- */
+
+/*
+ * egui_chart_plot_rect - inner plot rectangle and effective Y range.
+ *
+ * The plot is the content box inset by a left margin of 32px (desktop) /
+ * 26px when the axes are shown (4px otherwise), 6px everywhere else and
+ * a top/bottom 6px strip. Returns false for a dead/unlaid-out node or
+ * a plot that is too small (less than 5px in either dimension).
+ */
 bool egui_chart_plot_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_plot,
                           int16_t *out_eff_min, int16_t *out_eff_max)
 {
@@ -316,6 +468,15 @@ bool egui_chart_plot_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_plot,
     return true;
 }
 
+/*
+ * egui_chart_point_pos - screen position of a single data point.
+ *
+ * For BAR charts the X is the center of that series' slot within the
+ * bucket (the zero line is computed from the effective range so
+ * negative bars point down); other chart types use the even sample
+ * spacing. `out_y` is the value-mapped Y. Returns false when the series
+ * index or point index is out of range or the plot cannot be resolved.
+ */
 bool egui_chart_point_pos(const GuiCtx *ctx, GuiIdx idx, uint8_t series_idx,
                           uint16_t point_idx, int16_t *out_x, int16_t *out_y)
 {
@@ -332,6 +493,7 @@ bool egui_chart_point_pos(const GuiCtx *ctx, GuiIdx idx, uint8_t series_idx,
     int16_t px_out = 0;
 
     if (s->type == (uint8_t)EGUI_CHART_BAR) {
+        /* Locate this series' slot among the active ones in the group */
         uint8_t map[EGUI_CHART_MAX_SERIES];
         uint8_t ac = chart_active_series(s, map);
         uint8_t apos = 0u;
@@ -352,6 +514,15 @@ bool egui_chart_point_pos(const GuiCtx *ctx, GuiIdx idx, uint8_t series_idx,
     return true;
 }
 
+/* ----- hover / selection ----- */
+
+/*
+ * egui__chart_hover - update the hovered data bucket from a pointer
+ * position. The hover box is the plot rectangle grown by 4px on the X
+ * axis; points outside it clear the hover. Invalidates the node only
+ * when the bucket actually changes. `y` is only used for the range
+ * check, not for bucket math.
+ */
 void egui__chart_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     (void)y;
@@ -371,6 +542,10 @@ void egui__chart_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/*
+ * egui__chart_clear_hover - drop the hovered bucket; repaints when one
+ * was set.
+ */
 void egui__chart_clear_hover(GuiCtx *ctx, GuiIdx idx)
 {
     GuiChartSlot *s = find_chart_slot(ctx, idx);
@@ -380,6 +555,13 @@ void egui__chart_clear_hover(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/*
+ * egui__chart_click - pick the data bucket under the pointer.
+ *
+ * Clicks must land inside the plot grown by 4px on Y; the picked bucket
+ * becomes the selection (redrawn) and fires on_select with the index.
+ * Note on_select fires even when the selection did not change.
+ */
 void egui__chart_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiChartSlot *s = find_chart_slot(ctx, idx);
@@ -397,6 +579,17 @@ void egui__chart_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     if (s->on_select) s->on_select(idx, (uint16_t)pick, ctx->user_data);
 }
 
+/*
+ * egui__chart_key - keyboard selection.
+ *
+ *   LEFT : previous bucket (0 stays 0)
+ *   RIGHT: next bucket (clamped to the last bucket; jumps to 0 from no
+ *          selection)
+ *   HOME : first bucket
+ *   END  : last bucket
+ *
+ * On a real change the node is invalidated and on_select fires.
+ */
 void egui__chart_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
     GuiChartSlot *s = find_chart_slot(ctx, idx);
@@ -423,6 +616,34 @@ void egui__chart_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     }
 }
 
+/* ----- paint ----- */
+
+/*
+ * egui__chart_paint - render the whole chart.
+ *
+ * 1. Box: background (white when unset) + border (slate grey, blue when
+ *    focused).
+ * 2. Plot geometry and effective range; nothing is drawn when the plot
+ *    cannot be resolved.
+ * 3. Grid lines (interior only) when EGUI_CHART_SHOW_GRID is set.
+ * 4. Axes (left/bottom) plus right-aligned min/max labels in the left
+ *    margin when EGUI_CHART_SHOW_AXES is set.
+ * 5. Hover guide (light) and selection guide (dark) as full-height
+ *    vertical lines at the bucket X.
+ * 6. Data, by type:
+ *      BAR    : grouped side-by-side bars from the zero line; the
+ *               selected bucket's bar tips get a white-ringed marker.
+ *      AREA   : translucent fill from each curve down to the zero line,
+ *               built as per-pixel vertical columns (linear
+ *               interpolation between samples; the last column is
+ *               skipped so the fill does not run past the final
+ *               sample's X).
+ *      LINE   : 2px polylines; point markers are drawn for SCATTER
+ *               always, when EGUI_CHART_SHOW_POINTS is set, or for a
+ *               single-sample series.
+ *      The selected point gets a colored ring + white center marker on
+ *      any type.
+ */
 void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                        const GuiRect *tile, const GuiRect *clip,
                        const GuiNode *n, const CssComputed *st)
@@ -451,6 +672,7 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
                            ? st->text_color
                            : chart_col(0xFF475569u, 0x5AEBu);
 
+    /* Grid: interior horizontal and vertical lines only */
     GuiRect pclip;
     if (egui__rect_intersect(plot, *clip, &pclip)) {
         if ((flags & EGUI_CHART_SHOW_GRID) != 0u) {
@@ -465,6 +687,7 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
         }
     }
 
+    /* Axes + right-aligned min/max labels in the left margin */
     if ((flags & EGUI_CHART_SHOW_AXES) != 0u) {
         egui_draw_line(buf, stride, tile, clip, plot.x1, plot.y1, plot.x1, plot.y2, 1u, axis_c);
         egui_draw_line(buf, stride, tile, clip, plot.x1, plot.y2, plot.x2, plot.y2, 1u, axis_c);
@@ -490,6 +713,7 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
     uint16_t mc = chart_max_count(s);
     if (mc == 0u || !egui__rect_intersect(plot, *clip, &pclip)) return;
 
+    /* Hover guide: full-height line at the hovered bucket X */
     if (s->hover_idx >= 0 && (uint32_t)s->hover_idx < mc) {
         int16_t hx = 0;
         if (s->type == (uint8_t)EGUI_CHART_BAR) {
@@ -501,6 +725,7 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
         egui_draw_line(buf, stride, tile, &pclip, hx, plot.y1, hx, plot.y2, 1u,
                        chart_col(0xFF94A3B8u, 0x94B2u));
     }
+    /* Selection guide: darker line at the selected bucket X */
     if (s->selected_idx >= 0 && (uint32_t)s->selected_idx < mc) {
         int16_t sx = 0;
         if (s->type == (uint8_t)EGUI_CHART_BAR) {
@@ -513,6 +738,9 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
                        chart_col(0xFF334155u, 0x31AAu));
     }
 
+    /* Zero line: where bars/areas start. The effective range may be
+     * fully positive or fully negative - in that case the range bound
+     * plays the role of the zero reference. */
     int16_t zero_val = (emin > 0) ? emin : (emax < 0 ? emax : 0);
     int16_t base_y = chart_val_to_y(plot, emin, emax, zero_val);
 
@@ -527,6 +755,7 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
                 int16_t cx = 0;
                 chart_bar_rect(plot, mc, j, k, ac, vy, base_y, &br, &cx);
                 egui_draw_rect(buf, stride, tile, &pclip, br, ser->color);
+                /* Selected bucket: marker ring at the bar tip */
                 if (s->selected_idx == (int32_t)j) {
                     egui_draw_circle(buf, stride, tile, &pclip, cx, vy, 3, EGUI_COLOR_WHITE, true);
                     egui_draw_circle(buf, stride, tile, &pclip, cx, vy, 3, ser->color, false);
@@ -542,6 +771,7 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
             if (!ser->active || !ser->values || ser->count == 0u) continue;
             GuiColor fill_c = chart_area_fill(ser->color, bg);
             if (ser->count == 1u) {
+                /* Single sample: just a vertical column */
                 int16_t x0 = chart_pt_x(plot, mc, 0u);
                 int16_t y0 = chart_val_to_y(plot, emin, emax, ser->values[0]);
                 GuiRect col_r = { x0, (y0 < base_y ? y0 : base_y), x0, (y0 > base_y ? y0 : base_y) };
@@ -553,9 +783,14 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
                     int16_t y0 = chart_val_to_y(plot, emin, emax, ser->values[j]);
                     int16_t y1 = chart_val_to_y(plot, emin, emax, ser->values[j + 1u]);
                     int16_t span = (int16_t)(x1 - x0);
+                    /* Stop one pixel short of the next sample's column so
+                     * adjacent segments do not double-paint that pixel */
                     int16_t end_x = x1;
                     if (j + 2u < ser->count) end_x = (int16_t)(x1 - 1);
                     if (end_x < x0) end_x = x0;
+                    /* Per-pixel column fill: linear interpolation of the
+                     * segment Y, clamped between the value and the
+                     * zero line */
                     for (int16_t xx = x0; xx <= end_x; xx++) {
                         int16_t yy = y0;
                         if (span > 0) {
@@ -571,6 +806,7 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
         }
     }
 
+    /* Lines and point markers (skipped for BAR, which returned above) */
     for (uint8_t si = 0u; si < EGUI_CHART_MAX_SERIES; si++) {
         const GuiChartSeries *ser = &s->series[si];
         if (!ser->active || !ser->values || ser->count == 0u) continue;
@@ -601,6 +837,14 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
     }
 }
 
+/* ----- public API ----- */
+
+/*
+ * egui_chart_configure - set the plot type, explicit Y range and display
+ * flags in one call. `min_y`/`max_y` are only used when
+ * EGUI_CHART_AUTO_RANGE is not set (or when they are valid, i.e.
+ * max > min). Returns false when the slot cannot be obtained.
+ */
 bool egui_chart_configure(GuiCtx *ctx, GuiIdx idx, GuiChartType type,
                           int16_t min_y, int16_t max_y, uint8_t flags)
 {
@@ -614,6 +858,15 @@ bool egui_chart_configure(GuiCtx *ctx, GuiIdx idx, GuiChartType type,
     return true;
 }
 
+/*
+ * egui_chart_set_series - install/replace the data of series
+ * `series_idx` (0 .. EGUI_CHART_MAX_SERIES-1).
+ *
+ * `values` must outlive the chart; pass NULL to deactivate the series.
+ * A 0 color selects the built-in palette color for that slot. When the
+ * data set shrinks, the selection and hover are clamped into range
+ * (selection to the last bucket, hover cleared).
+ */
 bool egui_chart_set_series(GuiCtx *ctx, GuiIdx idx, uint8_t series_idx,
                            const int16_t *values, uint16_t count, GuiColor color)
 {
@@ -631,6 +884,10 @@ bool egui_chart_set_series(GuiCtx *ctx, GuiIdx idx, uint8_t series_idx,
     return true;
 }
 
+/*
+ * egui_chart_clear_series - deactivate one series and clamp the
+ * selection when the data set shrank to nothing.
+ */
 void egui_chart_clear_series(GuiCtx *ctx, GuiIdx idx, uint8_t series_idx)
 {
     GuiChartSlot *s = find_chart_slot(ctx, idx);
@@ -648,6 +905,10 @@ void egui_chart_clear_series(GuiCtx *ctx, GuiIdx idx, uint8_t series_idx)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * egui_chart_set_type - switch the plot type (LINE/BAR/AREA/SCATTER);
+ * no-op when already that type.
+ */
 void egui_chart_set_type(GuiCtx *ctx, GuiIdx idx, GuiChartType type)
 {
     GuiChartSlot *s = ensure_chart_slot(ctx, idx);
@@ -658,12 +919,20 @@ void egui_chart_set_type(GuiCtx *ctx, GuiIdx idx, GuiChartType type)
     }
 }
 
+/*
+ * egui_chart_get_type - read the current plot type (default LINE when
+ * the slot is unbound).
+ */
 GuiChartType egui_chart_get_type(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiChartSlot *s = find_chart_slot_c(ctx, idx);
     return s ? (GuiChartType)s->type : EGUI_CHART_LINE;
 }
 
+/*
+ * egui_chart_set_range - override the explicit Y range; ignored by the
+ * scaler when EGUI_CHART_AUTO_RANGE is set (or the range is inverted).
+ */
 void egui_chart_set_range(GuiCtx *ctx, GuiIdx idx, int16_t min_y, int16_t max_y)
 {
     GuiChartSlot *s = ensure_chart_slot(ctx, idx);
@@ -673,6 +942,10 @@ void egui_chart_set_range(GuiCtx *ctx, GuiIdx idx, int16_t min_y, int16_t max_y)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * egui_chart_set_grid - set the grid resolution (number of horizontal
+ * and vertical bands); 0 is coerced to 1.
+ */
 void egui_chart_set_grid(GuiCtx *ctx, GuiIdx idx, uint8_t grid_h, uint8_t grid_v)
 {
     GuiChartSlot *s = ensure_chart_slot(ctx, idx);
@@ -682,6 +955,11 @@ void egui_chart_set_grid(GuiCtx *ctx, GuiIdx idx, uint8_t grid_h, uint8_t grid_v
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * egui_chart_set_flags / egui_chart_get_flags - read/write the display
+ * flag byte (EGUI_CHART_SHOW_GRID, SHOW_POINTS, SHOW_AXES,
+ * AUTO_RANGE). get_flags returns 0 when the slot is unbound.
+ */
 void egui_chart_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
 {
     GuiChartSlot *s = ensure_chart_slot(ctx, idx);
@@ -698,6 +976,11 @@ uint8_t egui_chart_get_flags(const GuiCtx *ctx, GuiIdx idx)
     return s ? s->flags : 0u;
 }
 
+/*
+ * egui_chart_set_selected - set the selected data bucket. -1 clears it;
+ * out-of-range values are clamped (or cleared when the chart has no
+ * data).
+ */
 void egui_chart_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t point_idx)
 {
     GuiChartSlot *s = find_chart_slot(ctx, idx);
@@ -712,12 +995,20 @@ void egui_chart_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t point_idx)
     }
 }
 
+/*
+ * egui_chart_get_selected - read the selected data bucket (-1 when none
+ * or when the slot is unbound).
+ */
 int32_t egui_chart_get_selected(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiChartSlot *s = find_chart_slot_c(ctx, idx);
     return s ? s->selected_idx : -1;
 }
 
+/*
+ * egui_chart_set_on_select - install the selection callback
+ * (node, bucket_index, user); NULL clears it.
+ */
 void egui_chart_set_on_select(GuiCtx *ctx, GuiIdx idx,
                               void (*on_select)(GuiIdx node, uint16_t point_idx, void *user))
 {

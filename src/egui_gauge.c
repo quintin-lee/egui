@@ -66,6 +66,9 @@ static void gauge_reset_slot(GuiGaugeSlot *s)
     }
 }
 
+/* find_gauge_slot - find the gauge slot bound to node idx in a
+ * mutable context; NULL when not found.
+ */
 static GuiGaugeSlot *find_gauge_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_GAUGE) {
@@ -88,6 +91,10 @@ static const GuiGaugeSlot *find_gauge_slot_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiGaugeSlot *)0;
 }
 
+/* ensure_gauge_slot - find the slot or claim a free one from the
+ * pool, initializing it with defaults. Returns NULL when the pool
+ * is full and the slot was not previously bound.
+ */
 static GuiGaugeSlot *ensure_gauge_slot(GuiCtx *ctx, GuiIdx idx)
 {
     GuiGaugeSlot *s = find_gauge_slot(ctx, idx);
@@ -175,6 +182,23 @@ bool egui_gauge_geometry(const GuiCtx *ctx, GuiIdx idx, int16_t *out_cx, int16_t
     return true;
 }
 
+/* egui__gauge_paint - render the gauge widget.
+ *
+ * 1. CSS background / border (rounded rect + border).
+ * 2. Arc band: a thick arc from start_deg to start_deg + sweep_deg
+ *    at radius r_outer - tick_width, drawn as multiple concentric
+ *    lines to approximate a filled band.
+ * 3. Ticks: major ticks every major_count divisions; minor ticks
+ *    subdivide each major interval. Tick color is the active
+ *    zone color when the value is in that zone, else the gauge
+ *    color.
+ * 4. Needle: a line from the center to the value point (radius
+ *    r_needle), colored by the active zone or the CSS / override
+ *    color.
+ * 5. Value text (when SHOW_LABEL): the formatted value and unit,
+ *    centered in the node when CENTER_VALUE_TEXT is set, otherwise
+ *    below the needle.
+ */
 void egui__gauge_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                        const GuiRect *tile, const GuiRect *clip,
                        const GuiNode *n, const CssComputed *st)
@@ -352,6 +376,10 @@ void egui_gauge_set_angles(GuiCtx *ctx, GuiIdx idx, int16_t start_deg, int16_t s
     egui_invalidate_node(ctx, idx);
 }
 
+/* egui_gauge_set_ticks - set the tick-mark counts.
+ * major_ticks = 0 disables major ticks entirely; minor_ticks > 0
+ * divides each major interval that many times.
+ */
 void egui_gauge_set_ticks(GuiCtx *ctx, GuiIdx idx, uint8_t major_ticks, uint8_t minor_ticks)
 {
     GuiGaugeSlot *s = ensure_gauge_slot(ctx, idx);
@@ -361,6 +389,16 @@ void egui_gauge_set_ticks(GuiCtx *ctx, GuiIdx idx, uint8_t major_ticks, uint8_t 
     egui_invalidate_node(ctx, idx);
 }
 
+/* egui_gauge_set_zone - set a colored zone (from_val to to_val in value
+ * space, automatically swapped if from > to). The zone color is used
+ * for the needle color and the tick color when the value falls in
+ * that range.
+ */
+/* egui_gauge_set_zone - set a colored zone (from_val to to_val in value
+ * space, automatically swapped if from > to). The zone color is used
+ * for the needle color and the tick color when the value falls in
+ * that range.
+ */
 bool egui_gauge_set_zone(GuiCtx *ctx, GuiIdx idx, uint8_t zone_idx,
                          int16_t from_val, int16_t to_val, GuiColor color)
 {
@@ -380,6 +418,12 @@ bool egui_gauge_set_zone(GuiCtx *ctx, GuiIdx idx, uint8_t zone_idx,
     return true;
 }
 
+/* egui_gauge_clear_zones - deactivate all colored zones; the gauge
+ * falls back to the CSS / default colors for the needle and ticks.
+ */
+/* egui_gauge_clear_zones - deactivate all colored zones; the gauge
+ * falls back to the CSS / default colors for the needle and ticks.
+ */
 void egui_gauge_clear_zones(GuiCtx *ctx, GuiIdx idx)
 {
     GuiGaugeSlot *s = find_gauge_slot(ctx, idx);
@@ -393,6 +437,12 @@ void egui_gauge_clear_zones(GuiCtx *ctx, GuiIdx idx)
     egui_invalidate_node(ctx, idx);
 }
 
+/* egui_gauge_set_unit - set the unit label displayed next to the
+ * center value text; pass NULL to disable it.
+ */
+/* egui_gauge_set_unit - set the unit label displayed next to the
+ * center value text; pass NULL to disable it.
+ */
 void egui_gauge_set_unit(GuiCtx *ctx, GuiIdx idx, const char *unit)
 {
     GuiGaugeSlot *s = ensure_gauge_slot(ctx, idx);
@@ -401,6 +451,12 @@ void egui_gauge_set_unit(GuiCtx *ctx, GuiIdx idx, const char *unit)
     egui_invalidate_node(ctx, idx);
 }
 
+/* egui_gauge_set_needle_color - override the needle color (the gauge
+ * color from CSS when a zone is active is preferred over this).
+ */
+/* egui_gauge_set_needle_color - override the needle color (the gauge
+ * color from CSS when a zone is active is preferred over this).
+ */
 void egui_gauge_set_needle_color(GuiCtx *ctx, GuiIdx idx, GuiColor color)
 {
     GuiGaugeSlot *s = ensure_gauge_slot(ctx, idx);
@@ -409,6 +465,12 @@ void egui_gauge_set_needle_color(GuiCtx *ctx, GuiIdx idx, GuiColor color)
     egui_invalidate_node(ctx, idx);
 }
 
+/* egui_gauge_set_flags - set the EGUI_GAUGE_* flags
+ * (CENTER_VALUE_TEXT | SHOW_LABEL). No-op when unchanged.
+ */
+/* egui_gauge_set_flags - set the EGUI_GAUGE_* flags
+ * (CENTER_VALUE_TEXT | SHOW_LABEL). No-op when unchanged.
+ */
 void egui_gauge_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
 {
     GuiGaugeSlot *s = ensure_gauge_slot(ctx, idx);
@@ -419,6 +481,12 @@ void egui_gauge_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
     }
 }
 
+/* egui_gauge_get_flags - read the current flags (0 when the gauge is
+ * unconfigured).
+ */
+/* egui_gauge_get_flags - read the current flags (0 when the gauge is
+ * unconfigured).
+ */
 uint8_t egui_gauge_get_flags(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiGaugeSlot *s = find_gauge_slot_c(ctx, idx);

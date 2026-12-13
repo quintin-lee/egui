@@ -1,20 +1,63 @@
 /*
- * egui_core.c - static node pool, dirty-rectangle bookkeeping, input routing.
- * No node is ever freed to a pool other than the tail of the tree it was cut
- * from, which keeps the pool ordered by insertion (cheap focus traversal).
+ * egui_core.c - core widget engine for eGUI.
+ *
+ * This translation unit implements the foundational GUI machinery shared by
+ * every widget:
+ *
+ *   - Static node pool (fixed-capacity EGUI_MAX_NODES, insertion-ordered
+ *     free list, O(1) allocation, no per-node heap allocations).
+ *   - Tree topology: parent / first_child / next_sibling linked list;
+ *     nodes are freed only into the tail of the tree they were cut from,
+ *     keeping the pool ordered by insertion for cheap focus traversal.
+ *   - Dirty-rectangle bookkeeping: ctx->dirty_rect is the union of all
+ *     invalidated regions; the renderer repaints only that rectangle.
+ *   - Hit-testing: recursive top-to-bottom (reverse paint order) search
+ *     through the tree, with clip-rect filtering and overlay handling.
+ *   - Input routing: pointer-move, touch press/release, keyboard, mouse
+ *     wheel, and focus-traversal events are dispatched to the appropriate
+ *     widget subsystem (menu, scrollbar, splitter, list, tabs, slider,
+ *     select, input, textarea, and all custom widgets via internal hooks).
+ *   - Widget slot pools: fixed-capacity arrays for inputs, ranges,
+ *     selects, images, tooltips, tabs, canvases, lists, animations,
+ *     menubars, and toasts.
+ *   - CSS style resolution: stylesheet class flags are resolved into
+ *     CssComputed values (font, color, padding, border, overflow) used
+ *     by the layout and paint passes.
+ *
+ * Both MCU (EGUI_DESKTOP=0) and desktop (EGUI_DESKTOP=1) profiles are
+ * supported; desktop-only features (font backend, overflow scroll, IME,
+ * horizontal scrollbar) are excluded on MCU builds.
  */
 #include "egui_internal.h"
 
+
+/* ------------------------- node pool basics ------------------------- */
+/**
+ * Check whether a node index refers to a live (non-freed) node in the pool.
+ * @param ctx  GUI context (never NULL at call sites).
+ * @param idx  Node index, range [0, ctx->node_count).
+ * @return     true if the node is allocated and not in the free list.
+ */
 static bool node_alive(const GuiCtx *ctx, GuiIdx idx)
 {
     return idx < ctx->node_count && !(ctx->nodes[idx].reserved & EGUI_NODE_FREE);
 }
 
+/**
+ * True when a GuiRect has x1 <= x2 and y1 <= y2 (a valid, non-degenerate box).
+ * @param r  The rectangle to test.
+ * @return   true if the rect is geometrically valid.
+ */
 static bool rect_valid(GuiRect r)
 {
     return r.x1 <= r.x2 && r.y1 <= r.y2;
 }
 
+/**
+ * Expand *dst in-place to the union of *dst and src.
+ * @param dst  Output rectangle; updated to cover both rectangles.
+ * @param src  Input rectangle; not modified.
+ */
 static void rect_merge(GuiRect *dst, GuiRect src)
 {
     if (src.x1 < dst->x1) dst->x1 = src.x1;
@@ -23,6 +66,25 @@ static void rect_merge(GuiRect *dst, GuiRect src)
     if (src.y2 > dst->y2) dst->y2 = src.y2;
 }
 
+/**
+ * Reset a GuiCtx to its initial state: clear the node pool, all widget
+ * slot arrays, popup/menu state, and every widget-specific sub-system
+ * (splitter, accordion, tree, textarea, keyboard, roller, pageview,
+ * arc, chart, gauge, combobox, pickers, overlays, nav, gridview,
+ * richtext).  The context is valid immediately after this call.
+ *
+ * @param ctx    Pointer to the context to reset.  Must be heap or
+ *               static, not on a stack frame that outlives the call.
+ * @param hal    Hardware abstraction: screen dimensions (pixels) and
+ *               pixel-format callbacks.  screen_w/h must be >= 0.
+ * @param sheet  Pointer to the active stylesheet, or NULL.
+ *
+ * Side effects: fills ctx->nodes[], ctx->inputs[], ctx->ranges[],
+ *   ctx->selects[], ctx->images[], ctx->tooltips[], ctx->tabs[],
+ *   ctx->canvases[], ctx->lists[], ctx->anims[], and every slot array.
+ *   Sets dirty_rect to the full screen when hal.screen_w/h > 0.
+ * Applies to both MCU (EGUI_DESKTOP=0) and desktop profiles.
+ */
 void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
 {
     for (uint16_t i = 0; i < EGUI_MAX_NODES; i++) {
@@ -224,6 +286,16 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->touch_active = false;
 }
 
+/**
+ * Reset the GUI tree to an empty state while preserving the bound
+ * font, font backend, and user_data pointer.  Equivalent to calling
+ * egui_init() then restoring ctx->font / ctx->font_backend /
+ * ctx->user_data.
+ *
+ * @param ctx  Context to clear.  Must have been initialised with egui_init.
+ * Side effects: calls egui_init internally; ctx->font and ctx->user_data
+ *   are preserved, everything else is reset.
+ */
 void egui_clear(GuiCtx *ctx)
 {
     GuiHal hal = ctx->hal;
@@ -241,6 +313,16 @@ void egui_clear(GuiCtx *ctx)
     ctx->user_data = user;
 }
 
+/**
+ * Update the screen dimensions in the HAL and request a full-screen
+ * relayout.  Call after a window resize or display-orientation change.
+ *
+ * @param ctx  Context.
+ * @param w    New screen width in pixels, clamped to >= 0.
+ * @param h    New screen height in pixels, clamped to >= 0.
+ * Side effects: ctx->has_dirty is set to false; a full-screen
+ *   relayout is requested (ctx->relayout = true).
+ */
 void egui_resize(GuiCtx *ctx, int16_t w, int16_t h)
 {
     if (w < 0) w = 0;
@@ -251,6 +333,14 @@ void egui_resize(GuiCtx *ctx, int16_t w, int16_t h)
     egui_request_relayout(ctx);
 }
 
+/**
+ * Bind a font to the context.  A width change in any text node will
+ * trigger a relayout on the next paint.
+ *
+ * @param ctx   Context.
+ * @param font  Pointer to a GuiFont (or NULL to clear the binding).
+ * Side effects: sets ctx->font; requests relayout.
+ */
 void egui_set_font(GuiCtx *ctx, const GuiFont *font)
 {
     ctx->font = font;
@@ -258,6 +348,16 @@ void egui_set_font(GuiCtx *ctx, const GuiFont *font)
 }
 
 #if EGUI_DESKTOP
+/**
+ * [Desktop only] Bind a rich text-rendering backend (e.g. FreeType,
+ * Pango) used for pixel-perfect glyph advances in input fields and
+ * tooltips.  The backend may be NULL to fall back to bitmap-font
+ * width tables.
+ *
+ * @param ctx     Context.
+ * @param backend Pointer to a GuiFontBackend, or NULL.
+ * Side effects: sets ctx->font_backend; requests relayout.
+ */
 void egui_set_font_backend(GuiCtx *ctx, const GuiFontBackend *backend)
 {
     ctx->font_backend = backend;
@@ -265,11 +365,30 @@ void egui_set_font_backend(GuiCtx *ctx, const GuiFontBackend *backend)
 }
 #endif
 
+/**
+ * Store an opaque pointer passed to every callback invoked by the
+ * widget layer (on_click, on_change, on_select, etc.).
+ *
+ * @param ctx   Context.
+ * @param user  Opaque user data pointer; NULL clears it.
+ */
 void egui_set_user_data(GuiCtx *ctx, void *user)
 {
     ctx->user_data = user;
 }
 
+
+/* ------------------------- node allocation ------------------------- */
+/**
+ * Pop a node slot from the free list, or bump the allocation counter
+ * if the pool has room.  Free list is maintained as a singly-linked
+ * chain via next_sibling of freed nodes; it is always in descending
+ * insertion order (most recently freed = head).
+ *
+ * @param ctx  Context.
+ * @return     Valid GuiIdx, or EGUI_NULL_IDX if the pool is exhausted.
+ * Side effects: modifies ctx->free_head and/or ctx->node_count.
+ */
 static GuiIdx alloc_node_slot(GuiCtx *ctx)
 {
     if (ctx->free_head != EGUI_NULL_IDX) {
@@ -281,6 +400,21 @@ static GuiIdx alloc_node_slot(GuiCtx *ctx)
     return EGUI_NULL_IDX;
 }
 
+/**
+ * Create a new node and link it into the tree as the last child of
+ * @p parent (or as the root when parent == EGUI_NULL_IDX).
+ *
+ * @param ctx         Context.
+ * @param parent      Parent node index; EGUI_NULL_IDX for the root.
+ * @param tag         Widget tag (TAG_BTN, TAG_INPUT, …).  Must be a
+ *                    valid tag constant.
+ * @param class_mask  Initial CSS class mask applied to the node.
+ * @return            New node index, or EGUI_NULL_IDX on error
+ *                    (invalid parent, pool exhausted, or root already set).
+ * Side effects: marks the node DIRTY_LAYOUT|DIRTY_PAINT; requests
+ *   relayout.  When the root node is created, the full-screen dirty
+ *   rect is set.
+ */
 GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, GuiClassMask class_mask)
 {
     if (parent == EGUI_NULL_IDX) {
@@ -329,6 +463,21 @@ GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, GuiClassMask class
     return idx;
 }
 
+
+/* ------------------------- node teardown ------------------------- */
+/**
+ * Recursively detach a node and all its descendants from the tree,
+ * clear every widget slot that references the node, and return the
+ * node to the free list.  Must NOT be called on an already-freed
+ * node.  The node's children are freed bottom-up.
+ *
+ * @param ctx  Context.
+ * @param idx  Node to free.  Children are freed first.
+ * Side effects: all ctx->ranges/selects/images/tooltips/tabs/
+ *   canvases/lists/menubars entries that referenced idx are cleared;
+ *   all widget-specific free hooks are called; the node is pushed
+ *   onto the free list; ctx->dirty_rect is updated.
+ */
 static void free_subtree(GuiCtx *ctx, GuiIdx idx)
 {
     GuiNode *n = &ctx->nodes[idx];
@@ -513,6 +662,16 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     ctx->free_head = idx;
 }
 
+/**
+ * Remove a node (and its entire subtree) from the tree and return it
+ * to the free pool.  Equivalent to calling free_subtree after
+ * unlinking the node from its parent.
+ *
+ * @param ctx  Context.
+ * @param idx  Node to remove.  Must be a live node.
+ * Side effects: unlinks from parent/children; calls free_subtree;
+ *   requests relayout.
+ */
 void egui_remove_node(GuiCtx *ctx, GuiIdx idx)
 {
     if (!node_alive(ctx, idx)) return;
@@ -538,6 +697,21 @@ void egui_remove_node(GuiCtx *ctx, GuiIdx idx)
     egui_request_relayout(ctx);
 }
 
+
+/* ------------------------- node property accessors ------------------------- */
+/**
+ * Replace the text pointer on a node.  The string is NOT copied:
+ * the caller must guarantee the string outlives the node (typically
+ * a static or const-qualified string literal).  If the new text has
+ * a different pixel width than the old, a relayout is requested so
+ * the node can be resized in the next layout pass.
+ *
+ * @param ctx   Context.
+ * @param idx   Target node.
+ * @param text  New text pointer (may be NULL).
+ * Side effects: sets n->text; invalidates the node; may request
+ *   relayout when the width changes.
+ */
 void egui_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
 {
     if (!node_alive(ctx, idx)) return;
@@ -551,12 +725,33 @@ void egui_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
     else egui_invalidate_node(ctx, idx);
 }
 
+/**
+ * Attach a click callback to a node.  The callback is invoked with
+ * the node index and ctx->user_data when the node is clicked or
+ * activated (Enter/Space).
+ *
+ * @param ctx       Context.
+ * @param idx       Target node.
+ * @param on_click  Callback, or NULL to detach.
+ */
 void egui_set_on_click(GuiCtx *ctx, GuiIdx idx, void (*on_click)(GuiIdx node, void *user))
 {
     if (!node_alive(ctx, idx)) return;
     ctx->nodes[idx].on_click = on_click;
 }
 
+/**
+ * Set a fixed (pinned) width and height on a node.  The node is
+ * excluded from auto-sizing in subsequent layout passes.  Negative
+ * values are clamped to 0.
+ *
+ * @param ctx  Context.
+ * @param idx  Target node.
+ * @param w    Width in pixels, clamped to >= 0.
+ * @param h    Height in pixels, clamped to >= 0.
+ * Side effects: sets EGUI_SIZE_PINNED in n->reserved; invalidates the
+ *   node; requests relayout unless the node is absolutely positioned.
+ */
 void egui_set_size(GuiCtx *ctx, GuiIdx idx, int16_t w, int16_t h)
 {
     if (!node_alive(ctx, idx)) return;
@@ -573,6 +768,14 @@ void egui_set_size(GuiCtx *ctx, GuiIdx idx, int16_t w, int16_t h)
     if (st.position != POS_ABSOLUTE) egui_request_relayout(ctx);
 }
 
+/**
+ * Add one or more CSS class flags to a node.  If any bit changed, a
+ * relayout is requested so the stylesheet can re-resolve.
+ *
+ * @param ctx  Context.
+ * @param idx  Target node.
+ * @param cls  Class mask bits to set.
+ */
 void egui_add_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
 {
     if (!node_alive(ctx, idx)) return;
@@ -583,6 +786,14 @@ void egui_add_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
     }
 }
 
+/**
+ * Remove one or more CSS class flags from a node.  If any bit
+ * changed, a relayout is requested.
+ *
+ * @param ctx  Context.
+ * @param idx  Target node.
+ * @param cls  Class mask bits to clear.
+ */
 void egui_remove_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
 {
     if (!node_alive(ctx, idx)) return;
@@ -593,6 +804,15 @@ void egui_remove_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
     }
 }
 
+/**
+ * Flip the CSS class bits in @p cls on the node.  A relayout is
+ * always requested (the caller is responsible for only calling this
+ * when the value actually changes, or when the cost is acceptable).
+ *
+ * @param ctx  Context.
+ * @param idx  Target node.
+ * @param cls  Class mask bits to toggle.
+ */
 void egui_toggle_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
 {
     if (!node_alive(ctx, idx) || cls == 0) return;
@@ -600,6 +820,16 @@ void egui_toggle_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
     egui_request_relayout(ctx);
 }
 
+/**
+ * Set or clear a single state bit (ST_HOVERED, ST_PRESSED, ST_CHECKED,
+ * ST_FOCUSED, ST_DISABLED) on a node.  Invalidates the node when the
+ * bit changes.
+ *
+ * @param ctx       Context.
+ * @param idx       Target node.
+ * @param state_bit One of the ST_* bit constants.
+ * @param on        true to set the bit, false to clear it.
+ */
 void egui_set_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit, bool on)
 {
     if (!node_alive(ctx, idx)) return;
@@ -611,12 +841,31 @@ void egui_set_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit, bool on)
     }
 }
 
+/**
+ * Flip a single state bit on a node (shorthand for reading the bit
+ * and calling egui_set_state with the complement).
+ *
+ * @param ctx        Context.
+ * @param idx        Target node.
+ * @param state_bit  One of the ST_* bit constants.
+ */
 void egui_toggle_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit)
 {
     if (!node_alive(ctx, idx)) return;
     egui_set_state(ctx, idx, state_bit, (ctx->nodes[idx].state & state_bit) == 0);
 }
 
+/**
+ * Show or hide a node.  Hiding a node also hides its subtree from
+ * hit-testing and focus traversal; the parent is invalidated so it
+ * can adjust its layout.
+ *
+ * @param ctx      Context.
+ * @param idx      Target node.
+ * @param visible  true to show, false to hide.
+ * Side effects: sets/clears EGUI_NODE_HIDDEN in n->reserved;
+ *   invalidates the node and its parent; requests relayout.
+ */
 void egui_set_visible(GuiCtx *ctx, GuiIdx idx, bool visible)
 {
     if (!ctx || !node_alive(ctx, idx)) return;
@@ -632,12 +881,26 @@ void egui_set_visible(GuiCtx *ctx, GuiIdx idx, bool visible)
     }
 }
 
+/**
+ * @return true if the node is not hidden (EGUI_NODE_HIDDEN not set).
+ */
 bool egui_is_visible(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx || !node_alive(ctx, idx)) return false;
     return (ctx->nodes[idx].reserved & EGUI_NODE_HIDDEN) == 0;
 }
 
+
+/* ------------------------- dirty-rectangle bookkeeping ------------------------- */
+/**
+ * Mark a screen-space rectangle as dirty so it will be repainted on
+ * the next paint pass.  The rectangle is clamped to the screen
+ * bounds [0, hal.screen_w-1] x [0, hal.screen_h-1].
+ *
+ * @param ctx  Context.
+ * @param r    Rectangle in absolute screen coordinates.
+ * Side effects: merges r into ctx->dirty_rect; sets ctx->has_dirty.
+ */
 void egui_invalidate(GuiCtx *ctx, GuiRect r)
 {
     if (ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) return;
@@ -655,6 +918,13 @@ void egui_invalidate(GuiCtx *ctx, GuiRect r)
     }
 }
 
+/**
+ * Mark the bounding box of a node as dirty.  No-op if the node has
+ * zero or negative dimensions.
+ *
+ * @param ctx  Context.
+ * @param idx  Node whose bounds are invalidated.
+ */
 void egui_invalidate_node(GuiCtx *ctx, GuiIdx idx)
 {
     if (!node_alive(ctx, idx)) return;
@@ -663,6 +933,14 @@ void egui_invalidate_node(GuiCtx *ctx, GuiIdx idx)
     egui_invalidate(ctx, (GuiRect) { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) });
 }
 
+/**
+ * Flag the context for a full layout pass on the next tick.  The
+ * entire screen is marked dirty.
+ *
+ * @param ctx  Context.
+ * @return     Always true (kept for API symmetry).
+ * Side effects: ctx->relayout = true; full-screen dirty rect set.
+ */
 bool egui_request_relayout(GuiCtx *ctx)
 {
     ctx->relayout = true;
@@ -671,6 +949,17 @@ bool egui_request_relayout(GuiCtx *ctx)
     return true;
 }
 
+
+/* ------------------------- hit-testing ------------------------- */
+/**
+ * Walk the sibling chain to find the node whose next_sibling is
+ * @p idx, i.e. the previous sibling of idx under parent.
+ * @param ctx    Context.
+ * @param parent  Parent node index.
+ * @param idx    Target node.
+ * @return       Previous sibling index, or EGUI_NULL_IDX if idx is
+ *               the first child.
+ */
 static GuiIdx prev_sibling(const GuiCtx *ctx, GuiIdx parent, GuiIdx idx)
 {
     for (GuiIdx c = ctx->nodes[parent].first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
@@ -679,8 +968,37 @@ static GuiIdx prev_sibling(const GuiCtx *ctx, GuiIdx parent, GuiIdx idx)
     return EGUI_NULL_IDX;
 }
 
+/**
+ * Recursively hit-test a node and its descendants.  Children are
+ * tested in reverse paint order (last child first, i.e. top-most
+ * layer wins).  Absolute-positioned children are tested before
+ * flow children.  The clip rectangle restricts the search region.
+ *
+ * @param ctx   Context.
+ * @param idx   Root of the subtree to search.
+ * @param x     Screen x coordinate.
+ * @param y     Screen y coordinate.
+ * @param clip  Clip rect (screen coords); points outside are skipped.
+ * @return      The deepest node under idx that contains (x,y), or
+ *              EGUI_NULL_IDX if none found.
+ */
 static GuiIdx hit_test_node(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, GuiRect clip);
 
+/**
+ * Test each child of @p parent against a point.  Iterates in reverse
+ * paint order (last child = top-most) so overlapping children
+ * resolve correctly.  Filters by whether the child is absolutely
+ * positioned or not (want_abs selects which class to test).
+ *
+ * @param ctx      Context.
+ * @param parent   Parent node whose children are tested.
+ * @param x        Screen x.
+ * @param y        Screen y.
+ * @param clip     Clip rect; children outside are skipped.
+ * @param want_abs true to test only absolute-positioned children,
+ *                 false for flow-positioned children.
+ * @return         First matching child, or EGUI_NULL_IDX.
+ */
 static GuiIdx hit_test_children(const GuiCtx *ctx, GuiIdx parent, int16_t x, int16_t y,
                                 GuiRect clip, bool want_abs)
 {
@@ -749,6 +1067,16 @@ static GuiIdx hit_test_node(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y,
     return EGUI_NULL_IDX;
 }
 
+/**
+ * Top-level hit test: returns the deepest node under the root that
+ * contains (x,y).  Overlay nodes (modal, popover, drawer) are
+ * checked before the root tree because they paint on top.
+ *
+ * @param ctx  Context.
+ * @param x    Screen x.
+ * @param y    Screen y.
+ * @return     Deepest node containing the point, or EGUI_NULL_IDX.
+ */
 GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y)
 {
     if (ctx->root == EGUI_NULL_IDX || ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) {
@@ -764,6 +1092,12 @@ GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y)
     return hit_test_node(ctx, ctx->root, x, y, screen);
 }
 
+
+/* ------------------------- interaction helpers ------------------------- */
+/**
+ * @return true if @p tag is a widget tag that accepts pointer or
+ *         keyboard interaction (buttons, inputs, lists, menus, etc.).
+ */
 static bool is_interactive_tag(uint8_t tag)
 {
     return tag == TAG_BTN || tag == TAG_INPUT || tag == TAG_CHECKBOX ||
@@ -781,6 +1115,18 @@ static bool is_interactive_tag(uint8_t tag)
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
  * node with a click handler); disabled controls block interaction underneath. */
+/**
+ * Walk up the parent chain from @p idx to find the nearest node
+ * that reacts to touch: either a widget with an interactive tag or
+ * a node with an on_click handler.  Disabled controls block the
+ * walk (they return EGUI_NULL_IDX, preventing interaction with
+ * nodes underneath them).
+ *
+ * @param ctx  Context.
+ * @param idx  Starting node (typically the result of egui_hit_test).
+ * @return     Pressable ancestor, or EGUI_NULL_IDX if none found or
+ *             the node is disabled.
+ */
 static GuiIdx pressable_from(const GuiCtx *ctx, GuiIdx idx)
 {
     while (idx != EGUI_NULL_IDX && node_alive(ctx, idx)) {
@@ -793,6 +1139,13 @@ static GuiIdx pressable_from(const GuiCtx *ctx, GuiIdx idx)
     return EGUI_NULL_IDX;
 }
 
+/**
+ * Clear the currently displayed tooltip and mark its old rect dirty.
+ * Safe to call when no tooltip is active.
+ *
+ * @param ctx  Context.
+ * Side effects: ctx->tooltip_node reset; old tooltip rect invalidated.
+ */
 static void hide_active_tooltip(GuiCtx *ctx)
 {
     if (ctx->tooltip_node != EGUI_NULL_IDX) {
@@ -873,6 +1226,15 @@ static GuiListSlot *ensure_list_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiListSlot *)0;
 }
 
+/**
+ * Clamp ls->scroll_y to the valid range [0, max_s] computed from
+ * the current viewport.  If the viewport cannot be computed (node
+ * not laid out yet), scroll_y is clamped to >= 0.
+ *
+ * @param ctx  Context.
+ * @param idx  LIST node.
+ * @param ls   The list slot.
+ */
 static void list_clamp_scroll(const GuiCtx *ctx, GuiIdx idx, GuiListSlot *ls)
 {
     GuiRect body;
@@ -885,6 +1247,17 @@ static void list_clamp_scroll(const GuiCtx *ctx, GuiIdx idx, GuiListSlot *ls)
     }
 }
 
+/**
+ * Map a screen y coordinate to a row index in the list body.
+ * Accounts for the current scroll offset and the fixed row height.
+ *
+ * @param ctx  Context.
+ * @param idx  LIST node.
+ * @param ls   The list slot (read-only).
+ * @param y    Screen y coordinate.
+ * @return     Row index (0-based), or -1 if the point is outside
+ *             the list body.
+ */
 static int32_t list_row_at_y(const GuiCtx *ctx, GuiIdx idx, const GuiListSlot *ls, int16_t y)
 {
     GuiRect body;
@@ -899,6 +1272,17 @@ static int32_t list_row_at_y(const GuiCtx *ctx, GuiIdx idx, const GuiListSlot *l
     return (int32_t)r;
 }
 
+/**
+ * Set the list's single-selection row to @p row and fire the
+ * on_select callback if it changed.  Out-of-range values are
+ * clamped to the last valid row.
+ *
+ * @param ctx  Context.
+ * @param idx  LIST node.
+ * @param ls   The list slot (mutable).
+ * @param row  Row to select, or -1 to clear.
+ * Side effects: invalidates the node; fires ls->on_select.
+ */
 static void list_commit_select(GuiCtx *ctx, GuiIdx idx, GuiListSlot *ls, int32_t row)
 {
     if (ls->row_count == 0u || row < 0) {
@@ -914,6 +1298,16 @@ static void list_commit_select(GuiCtx *ctx, GuiIdx idx, GuiListSlot *ls, int32_t
     }
 }
 
+/**
+ * Compute the rectangle of the list's header row (the row above
+ * the scrollable body).  Returns false if the list has no headers.
+ *
+ * @param ctx     Context.
+ * @param idx     LIST node.
+ * @param ls      The list slot (read-only).
+ * @param out_hbox  Output: header bounding box.
+ * @return          true if a header exists and its rect was computed.
+ */
 static bool list_header_rect(const GuiCtx *ctx, GuiIdx idx, const GuiListSlot *ls,
                              GuiRect *out_hbox)
 {
@@ -934,6 +1328,18 @@ static bool list_header_rect(const GuiCtx *ctx, GuiIdx idx, const GuiListSlot *l
     return true;
 }
 
+/**
+ * Determine which column divider under the header is hit by
+ * (x,y), for column-resize interaction.  The hit zone extends
+ * 3 px on each side of the divider center.
+ *
+ * @param ctx  Context.
+ * @param idx  LIST node.
+ * @param x    Screen x.
+ * @param y    Screen y.
+ * @return     Column index (int8_t, -1 = miss), 0-based, for the
+ *             divider between column c and c+1.
+ */
 static int8_t list_hit_header_div(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     const GuiListSlot *ls = find_list_slot_c(ctx, idx);
@@ -952,6 +1358,15 @@ static int8_t list_hit_header_div(const GuiCtx *ctx, GuiIdx idx, int16_t x, int1
     return -1;
 }
 
+/**
+ * Determine which header column contains (x,y).
+ *
+ * @param ctx  Context.
+ * @param idx  LIST node.
+ * @param x    Screen x.
+ * @param y    Screen y.
+ * @return     Column index (0-based), or -1.
+ */
 static int8_t list_hit_header_col(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     const GuiListSlot *ls = find_list_slot_c(ctx, idx);
@@ -967,6 +1382,16 @@ static int8_t list_hit_header_col(const GuiCtx *ctx, GuiIdx idx, int16_t x, int1
     return -1;
 }
 
+/**
+ * Apply a column-resize drag: compute the new width of the
+ * currently dragged divider and store it in col_widths.  Width is
+ * clamped to [24, 2000] px.
+ *
+ * @param ctx  Context.
+ * @param x    Current screen x of the drag.
+ * Side effects: updates ctx->lists[list_resize_node].col_widths;
+ *   invalidates the list node.
+ */
 static void list_apply_resize(GuiCtx *ctx, int16_t x)
 {
     GuiIdx idx = ctx->list_resize_node;
@@ -982,6 +1407,14 @@ static void list_apply_resize(GuiCtx *ctx, int16_t x)
     }
 }
 
+/**
+ * Remove multi-select entries that are now out of range
+ * (row index >= ls->row_count).  Used when row_count shrinks.
+ *
+ * @param ls  The list slot (mutable).
+ * Side effects: compactly rewrites ls->multi_rows[] and updates
+ *   ls->multi_count.
+ */
 static void list_prune_multi(GuiListSlot *ls)
 {
     uint16_t out = 0u;
@@ -991,6 +1424,14 @@ static void list_prune_multi(GuiListSlot *ls)
     ls->multi_count = out;
 }
 
+/**
+ * Toggle a single row in the multi-select array.  If already
+ * present, remove it (memmove shift); if not present and there is
+ * room, append it.
+ *
+ * @param ls   The list slot (mutable).
+ * @param row  Row index to toggle.
+ */
 static void list_toggle_multi_internal(GuiListSlot *ls, uint32_t row)
 {
     for (uint16_t i = 0u; i < ls->multi_count; i++) {
@@ -1023,6 +1464,21 @@ static const GuiMenubarSlot *find_menubar_slot_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiMenubarSlot *)0;
 }
 
+
+/* ------------------------- hover & press state ------------------------- */
+/**
+ * Update ctx->hovered_node to @p idx, clearing per-widget hover
+ * state on the previously hovered node and setting ST_HOVERED on the
+ * new one.  The old tooltip is hidden.  All widget-specific hover
+ * state (tab hover, list hover row, menubar hover, accordion, tree,
+ * keyboard, chart, datepicker, segmented, chip, breadcrumb,
+ * pagination, gridview, richtext) is reset on the old node.
+ *
+ * @param ctx  Context.
+ * @param idx  New hovered node, or EGUI_NULL_IDX to clear.
+ * Side effects: invalidates old and new nodes; clears per-widget
+ *   hover fields.
+ */
 static void set_hover(GuiCtx *ctx, GuiIdx idx)
 {
     if (ctx->hovered_node == idx) return;
@@ -1082,6 +1538,22 @@ static void set_hover(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+
+/* ------------------------- tabs helpers ------------------------- */
+/**
+ * Compute the natural pixel width (horizontal tabs) or height
+ * (vertical tabs) of tab @p t.  For horizontal tabs this is the
+ * text width plus horizontal padding and (if closable) the close-
+ * button width, clamped to [min_w, 32767].  For vertical tabs it
+ * is the line height plus 12 px padding, clamped to min_h.
+ *
+ * @param ctx       Context.
+ * @param ts        The tabs slot (read-only).
+ * @param t         Tab index.
+ * @param font_size Font size in px used for measurement.
+ * @param is_vert   true if tabs are in vertical layout.
+ * @return           Natural length in px.
+ */
 static int16_t tabs_natural_len(const GuiCtx *ctx, const GuiTabsSlot *ts, uint16_t t,
                                 uint8_t font_size, bool is_vert)
 {
@@ -1104,6 +1576,16 @@ static int16_t tabs_natural_len(const GuiCtx *ctx, const GuiTabsSlot *ts, uint16
     return (int16_t)w;
 }
 
+/**
+ * Adjust ts->scroll_offset so the active tab is fully visible in
+ * the scrollable viewport.  Only applies when EGUI_TABS_SCROLLABLE
+ * is set and the total tab length exceeds the viewport.
+ *
+ * @param ctx  Context.
+ * @param idx  TABS node.
+ * @param ts   The tabs slot (mutable).
+ * Side effects: may modify ts->scroll_offset.
+ */
 static void tabs_ensure_visible(const GuiCtx *ctx, GuiIdx idx, GuiTabsSlot *ts)
 {
     if (!ts || ts->count == 0u || !(ts->flags & EGUI_TABS_SCROLLABLE)) return;
@@ -1133,6 +1615,18 @@ static void tabs_ensure_visible(const GuiCtx *ctx, GuiIdx idx, GuiTabsSlot *ts)
     ts->scroll_offset = (int16_t)off;
 }
 
+/**
+ * Find which tab (or its close button) is under (x,y).  The tab
+ * rects are clipped to the scrollable viewport.
+ *
+ * @param ctx       Context.
+ * @param idx       TABS node.
+ * @param x         Screen x.
+ * @param y         Screen y.
+ * @param out_close Set to true if the hit point is inside the
+ *                  close-button rect of the hit tab.
+ * @return           Tab index, or -1.
+ */
 static int16_t tabs_hit_at(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, bool *out_close)
 {
     if (out_close) *out_close = false;
@@ -1160,6 +1654,15 @@ static int16_t tabs_hit_at(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, 
     return -1;
 }
 
+/**
+ * Show the panel corresponding to the active tab and hide all
+ * others.  Only applies when panels are associated via
+ * egui_tabs_set_panels.
+ *
+ * @param ctx  Context.
+ * @param ts   The tabs slot (read-only).
+ * Side effects: calls egui_set_visible on each panel node.
+ */
 static void tabs_sync_panels(GuiCtx *ctx, const GuiTabsSlot *ts)
 {
     if (!ts || !ts->panels || ts->panel_count == 0) return;
@@ -1170,6 +1673,16 @@ static void tabs_sync_panels(GuiCtx *ctx, const GuiTabsSlot *ts)
     }
 }
 
+/**
+ * Set the active tab to @p next, clamp it, sync panel visibility,
+ * invalidate the node, and fire the on_change callback if the
+ * active tab changed.
+ *
+ * @param ctx   Context.
+ * @param idx   TABS node.
+ * @param next  Desired tab index; clamped to [0, count-1].
+ * Side effects: invalidates node; fires ts->on_change.
+ */
 static void tabs_commit_active(GuiCtx *ctx, GuiIdx idx, uint16_t next)
 {
     GuiTabsSlot *ts = find_tabs_slot(ctx, idx);
@@ -1183,6 +1696,19 @@ static void tabs_commit_active(GuiCtx *ctx, GuiIdx idx, uint16_t next)
     if (changed && ts->on_change) ts->on_change(idx, next, ctx->user_data);
 }
 
+
+/* ------------------------- range / slider helpers ------------------------- */
+/**
+ * Determine which part of a SPINBOX is hit by a screen x coordinate:
+ * -1 = left (decrement) button, 0 = value field, 1 = right
+ * (increment) button.  The button width is clamped to [20, 32] px
+ * and at most one-third of the inner width.
+ *
+ * @param ctx  Context.
+ * @param idx  SPINBOX node.
+ * @param x    Screen x.
+ * @return     -1, 0, or 1.
+ */
 static int8_t spinbox_hit_part(const GuiCtx *ctx, GuiIdx idx, int16_t x)
 {
     if (!node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_SPINBOX) return 0;
@@ -1265,6 +1791,12 @@ static const GuiSelectSlot *find_select_slot_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiSelectSlot *)0;
 }
 
+/**
+ * Clamp @p v to the [s->min_val, s->max_val] range.
+ * @param s  The range slot (read-only).
+ * @param v  Value to clamp.
+ * @return   Clamped value as int16_t.
+ */
 static int16_t clamp_range_val(const GuiRangeSlot *s, int32_t v)
 {
     if (v < s->min_val) v = s->min_val;
@@ -1272,6 +1804,17 @@ static int16_t clamp_range_val(const GuiRangeSlot *s, int32_t v)
     return (int16_t)v;
 }
 
+/**
+ * Set the slider value to @p v (clamped), enforcing dual-thumb
+ * constraints (low <= high).  Fires on_change (single) or
+ * on_range_change (dual) when the value actually changes.
+ *
+ * @param ctx  Context.
+ * @param idx  SLIDER node.
+ * @param s    The range slot (mutable).
+ * @param v    New value.
+ * Side effects: invalidates node; fires the appropriate callback.
+ */
 static void slider_apply_value(GuiCtx *ctx, GuiIdx idx, GuiRangeSlot *s, int32_t v)
 {
     int16_t nv = clamp_range_val(s, v);
@@ -1295,6 +1838,18 @@ static void slider_apply_value(GuiCtx *ctx, GuiIdx idx, GuiRangeSlot *s, int32_t
     if (s->on_change) s->on_change(idx, nv, ctx->user_data);
 }
 
+/**
+ * Map a screen x coordinate to a slider value.  For dual-mode
+ * sliders, @p pick_thumb selects which thumb to move (the one
+ * closest to x).  The value is stepped to the nearest multiple of
+ * s->step when step > 1.
+ *
+ * @param ctx        Context.
+ * @param idx        SLIDER node.
+ * @param x          Screen x coordinate.
+ * @param pick_thumb true when starting a drag (pick closest thumb);
+ *                   false when continuing a drag (use active_thumb).
+ */
 static void slider_update_from_x(GuiCtx *ctx, GuiIdx idx, int16_t x, bool pick_thumb)
 {
     if (!node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_SLIDER) return;
@@ -1338,12 +1893,29 @@ static void slider_update_from_x(GuiCtx *ctx, GuiIdx idx, int16_t x, bool pick_t
     slider_apply_value(ctx, idx, s, raw);
 }
 
+
+/* ------------------------- popup (select / combobox) helpers ------------------------- */
+/**
+ * @return true if a select popup or combobox popup is currently open.
+ */
 bool egui_has_open_popup(const GuiCtx *ctx)
 {
     return ctx && ((ctx->open_select != EGUI_NULL_IDX && node_alive(ctx, ctx->open_select)) ||
                    egui__combobox_has_popup(ctx));
 }
 
+/**
+ * Compute the screen-space rectangle of the open select dropdown
+ * popup for @p idx.  The popup appears below the select box
+ * (or above if there is not enough room below).  The item height
+ * is the font line height + 12 px padding, minimum 24 px.
+ *
+ * @param ctx        Context.
+ * @param idx        SELECT node with an open popup.
+ * @param out_rect   Output: popup bounding box.
+ * @param out_item_h Output: height of one dropdown item in px.
+ * @return            true if a valid popup rect was computed.
+ */
 bool egui_select_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect, int16_t *out_item_h)
 {
     if (!ctx || !node_alive(ctx, idx)) return false;
@@ -1378,6 +1950,14 @@ bool egui_select_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect, in
     return true;
 }
 
+/**
+ * Close the currently open select popup, invalidating its rect and
+ * the select node.  No-op if no popup is open.
+ *
+ * @param ctx  Context.
+ * Side effects: ctx->open_select = NULL; ctx->select_hover_item = -1;
+ *   popup rect invalidated.
+ */
 static void close_select_popup(GuiCtx *ctx)
 {
     if (ctx->open_select == EGUI_NULL_IDX) return;
@@ -1389,27 +1969,54 @@ static void close_select_popup(GuiCtx *ctx)
     ctx->select_hover_item = -1;
 }
 
+/**
+ * Public wrapper around close_select_popup for cross-TU access
+ * (declared in egui_internal.h).
+ */
 void egui__close_select_popup(GuiCtx *ctx)
 {
     close_select_popup(ctx);
 }
 
+/**
+ * Close all open popups: select dropdown and combobox.
+ *
+ * @param ctx  Context.
+ * Side effects: calls close_select_popup and egui_combobox_close.
+ */
 static void close_all_popups(GuiCtx *ctx)
 {
     close_select_popup(ctx);
     egui_combobox_close(ctx);
 }
 
+/**
+ * Public wrapper around close_all_popups for cross-TU access.
+ */
 void egui__close_all_popups(GuiCtx *ctx)
 {
     close_all_popups(ctx);
 }
 
+/**
+ * Clear the hovered node and all widget-specific hover state.
+ * Public wrapper for cross-TU access.
+ */
 void egui__clear_hover(GuiCtx *ctx)
 {
     set_hover(ctx, EGUI_NULL_IDX);
 }
 
+/**
+ * Open the select dropdown for @p idx.  Closes any other open
+ * popup first.  The hover item is initialised to the current
+ * selection.
+ *
+ * @param ctx  Context.
+ * @param idx  SELECT node.
+ * Side effects: ctx->open_select = idx; popup and select node
+ *   invalidated.
+ */
 static void open_select_popup(GuiCtx *ctx, GuiIdx idx)
 {
     const GuiSelectSlot *s = find_select_slot_c(ctx, idx);
@@ -1423,6 +2030,15 @@ static void open_select_popup(GuiCtx *ctx, GuiIdx idx)
     egui_invalidate_node(ctx, idx);
 }
 
+/**
+ * Set the select's chosen index to @p new_idx, close the popup,
+ * invalidate the node, and fire on_change if the index changed.
+ *
+ * @param ctx    Context.
+ * @param idx    SELECT node.
+ * @param new_idx  New index; clamped to [0, count-1].
+ * Side effects: closes popup; invalidates node; fires callback.
+ */
 static void commit_select_index(GuiCtx *ctx, GuiIdx idx, uint16_t new_idx)
 {
     GuiSelectSlot *s = find_select_slot(ctx, idx);
@@ -1438,11 +2054,26 @@ static void commit_select_index(GuiCtx *ctx, GuiIdx idx, uint16_t new_idx)
     if (changed && s->on_change) s->on_change(idx, new_idx, ctx->user_data);
 }
 
+/**
+ * Inclusive point-in-rectangle test.
+ * @return true if (x,y) is inside r (edges included).
+ */
 static bool pt_in_rect(GuiRect r, int16_t x, int16_t y)
 {
     return x >= r.x1 && x <= r.x2 && y >= r.y1 && y <= r.y2;
 }
 
+/**
+ * Map a screen y coordinate to a dropdown item index inside the
+ * select popup rect.
+ *
+ * @param ctx     Context.
+ * @param sel_idx SELECT node.
+ * @param pr      Popup rect.
+ * @param ih      Item height in px.
+ * @param y       Screen y.
+ * @return        Item index (0-based), or -1.
+ */
 static int16_t popup_item_at(const GuiCtx *ctx, GuiIdx sel_idx, GuiRect pr, int16_t ih, int16_t y)
 {
     const GuiSelectSlot *s = find_select_slot_c(ctx, sel_idx);
@@ -1454,12 +2085,23 @@ static int16_t popup_item_at(const GuiCtx *ctx, GuiIdx sel_idx, GuiRect pr, int1
     return (int16_t)idx;
 }
 
+/**
+ * Return the pixel height of a menu item: 9 px for separators,
+ * 26 px (desktop) / 20 px (MCU) otherwise.
+ *
+ * @param it  The menu item.
+ * @return    Height in px.
+ */
 static int16_t menu_item_h(const GuiMenuItem *it)
 {
     if (it->flags & EGUI_MENU_SEPARATOR) return 9;
     return EGUI_DESKTOP ? 26 : 20;
 }
 
+/**
+ * @return true if the menu item can be activated (not disabled and
+ *         not a separator).
+ */
 static bool menu_item_interactive(const GuiMenuItem *it)
 {
     return (it->flags & (EGUI_MENU_DISABLED | EGUI_MENU_SEPARATOR)) == 0u;
@@ -1471,6 +2113,10 @@ static const GuiMenuItem *menu_level_items(const GuiCtx *ctx, uint8_t lv)
     return (lv == 0u) ? ctx->menu.items : ctx->menu.sub[lv - 1u].items;
 }
 
+/**
+ * Return the item count for menu level @p lv.  @return 0 if the
+ * menu is closed or the level is out of range.
+ */
 static uint16_t menu_level_count(const GuiCtx *ctx, uint8_t lv)
 {
     if (!ctx || !ctx->menu.open || lv >= ctx->menu.depth) return 0u;
@@ -1483,6 +2129,16 @@ static int16_t *menu_level_hover_ptr(GuiCtx *ctx, uint8_t lv)
     return (lv == 0u) ? &ctx->menu.hover_item : &ctx->menu.sub[lv - 1u].hover_item;
 }
 
+/**
+ * Find the interactive menu item at a given screen y within the
+ * rect for level @p lv.
+ *
+ * @param ctx  Context.
+ * @param lv   Menu level (0-based).
+ * @param mr   Rect of the menu level.
+ * @param y    Screen y.
+ * @return     Item index, or -1.
+ */
 static int16_t menu_item_at_level(const GuiCtx *ctx, uint8_t lv, GuiRect mr, int16_t y)
 {
     const GuiMenuItem *items = menu_level_items(ctx, lv);
@@ -1499,6 +2155,15 @@ static int16_t menu_item_at_level(const GuiCtx *ctx, uint8_t lv, GuiRect mr, int
     return -1;
 }
 
+/**
+ * Compute the y offset (from the top of the menu level rect) to
+ * the start of item @p idx.
+ *
+ * @param items  Menu items array.
+ * @param count  Number of items.
+ * @param idx    Item index.
+ * @return       Pixel offset.
+ */
 static int16_t menu_item_y_offset(const GuiMenuItem *items, uint16_t count, uint16_t idx)
 {
     int32_t off = 4;
@@ -1508,6 +2173,15 @@ static int16_t menu_item_y_offset(const GuiMenuItem *items, uint16_t count, uint
     return (int16_t)off;
 }
 
+/**
+ * Step the hover index at menu level @p lv by @p dir items,
+ * skipping non-interactive items (disabled / separators).  Wraps
+ * around.  Invalidates the level rect when the hover changes.
+ *
+ * @param ctx  Context.
+ * @param lv   Menu level.
+ * @param dir  Step direction: +1 down, -1 up.
+ */
 static void menu_step_hover_level(GuiCtx *ctx, uint8_t lv, int32_t dir)
 {
     const GuiMenuItem *items = menu_level_items(ctx, lv);
@@ -1529,6 +2203,13 @@ static void menu_step_hover_level(GuiCtx *ctx, uint8_t lv, int32_t dir)
     }
 }
 
+/**
+ * Close all menu levels from @p from_lv upward, invalidating each
+ * closed level's rect.
+ *
+ * @param ctx      Context.
+ * @param from_lv  Level to start closing from (levels above are kept).
+ */
 static void menu_close_from(GuiCtx *ctx, uint8_t from_lv)
 {
     if (!egui_menu_is_open(ctx) || from_lv >= ctx->menu.depth) return;
@@ -1549,6 +2230,18 @@ static void menu_close_from(GuiCtx *ctx, uint8_t from_lv)
     ctx->menu.depth = from_lv;
 }
 
+/**
+ * Open the submenu of item @p item_idx at level @p parent_lv.
+ * The submenu appears to the right of the parent item, or to the
+ * left if there is not enough horizontal space.  If a deeper
+ * submenu was already open it is closed first.
+ *
+ * @param ctx        Context.
+ * @param parent_lv  Level of the parent item.
+ * @param item_idx   Index of the item whose submenu opens.
+ * Side effects: updates ctx->menu.sub[]; invalidates the new
+ *   submenu rect.
+ */
 static void menu_open_sub(GuiCtx *ctx, uint8_t parent_lv, uint16_t item_idx)
 {
     if (!egui_menu_is_open(ctx) || (uint8_t)(parent_lv + 1u) >= EGUI_MENU_MAX_DEPTH) return;
@@ -1581,6 +2274,16 @@ static void menu_open_sub(GuiCtx *ctx, uint8_t parent_lv, uint16_t item_idx)
     if (egui_menu_level_rect(ctx, (uint8_t)(parent_lv + 1u), &sr)) egui_invalidate(ctx, sr);
 }
 
+/**
+ * Activate a menu item: if it has a submenu, open it; otherwise
+ * close the menu and fire the appropriate callback (menubar
+ * on_select, or the generic on_select_path / on_select).
+ *
+ * @param ctx       Context.
+ * @param lv        Level of the picked item.
+ * @param item_idx  Index of the picked item.
+ * Side effects: closes the menu; fires callbacks.
+ */
 static void menu_dispatch_pick(GuiCtx *ctx, uint8_t lv, uint16_t item_idx)
 {
     const GuiMenuItem *items = menu_level_items(ctx, lv);
@@ -1617,6 +2320,17 @@ static void menu_dispatch_pick(GuiCtx *ctx, uint8_t lv, uint16_t item_idx)
     }
 }
 
+
+/* ------------------------- menu / menubar helpers ------------------------- */
+/**
+ * Find which menubar item is under (x,y).
+ *
+ * @param ctx  Context.
+ * @param idx  MENUBAR node.
+ * @param x    Screen x.
+ * @param y    Screen y.
+ * @return     Item index (0-based), or -1.
+ */
 static int16_t menubar_hit_item(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     const GuiMenubarSlot *mb = find_menubar_slot_c(ctx, idx);
@@ -1630,6 +2344,17 @@ static int16_t menubar_hit_item(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_
     return -1;
 }
 
+/**
+ * Open the dropdown menu of menubar item @p item_idx.  The menu
+ * appears just below the item.  If the item has no sub-items the
+ * menu is closed instead.
+ *
+ * @param ctx       Context.
+ * @param bar_idx   MENUBAR node.
+ * @param item_idx  Menubar item to open.
+ * Side effects: sets ctx->menu.owner_menubar / owner_bar_idx;
+ *   calls egui_menu_open; invalidates the menubar node.
+ */
 static void menu_open_bar_item(GuiCtx *ctx, GuiIdx bar_idx, uint16_t item_idx)
 {
     GuiMenubarSlot *mb = find_menubar_slot(ctx, bar_idx);
@@ -1651,6 +2376,23 @@ static void menu_open_bar_item(GuiCtx *ctx, GuiIdx bar_idx, uint16_t item_idx)
     }
 }
 
+
+/* ------------------------- scrollbar helpers ------------------------- */
+/**
+ * Test whether (x,y) falls inside the vertical or horizontal
+ * scrollbar of @p idx (track extended by 2 px).  If hit, fills
+ * the output parameters.
+ *
+ * @param ctx       Context.
+ * @param idx       Node that owns the scrollbar.
+ * @param x         Screen x.
+ * @param y         Screen y.
+ * @param out_track Output: track rect.
+ * @param out_thumb Output: thumb rect.
+ * @param out_max_s Output: maximum scroll value.
+ * @param out_axis  Output: 0 = vertical, 1 = horizontal.
+ * @return           true if the point hit a scrollbar.
+ */
 static bool scrollbar_hit_check(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y,
                                 GuiRect *out_track, GuiRect *out_thumb, int32_t *out_max_s,
                                 uint8_t *out_axis)
@@ -1680,6 +2422,19 @@ static bool scrollbar_hit_check(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_
     return false;
 }
 
+/**
+ * Walk the ancestor chain from the topmost hit node to find the
+ * first node whose scrollbar is hit by (x,y).
+ *
+ * @param ctx       Context.
+ * @param x         Screen x.
+ * @param y         Screen y.
+ * @param out_track Output: track rect.
+ * @param out_thumb Output: thumb rect.
+ * @param out_max_s Output: max scroll.
+ * @param out_axis  Output: axis.
+ * @return           Node index, or EGUI_NULL_IDX.
+ */
 static GuiIdx hit_scrollbar(GuiCtx *ctx, int16_t x, int16_t y, GuiRect *out_track,
                             GuiRect *out_thumb, int32_t *out_max_s, uint8_t *out_axis)
 {
@@ -1693,6 +2448,19 @@ static GuiIdx hit_scrollbar(GuiCtx *ctx, int16_t x, int16_t y, GuiRect *out_trac
     return EGUI_NULL_IDX;
 }
 
+/**
+ * Set the scroll position of @p idx's scrollbar to @p pos,
+ * accounting for the drag offset (distance from the thumb's
+ * leading edge where the drag started).  Dispatches to the
+ * correct scroll setter for the node's widget type.
+ *
+ * @param ctx         Context.
+ * @param idx         Node with a scrollbar.
+ * @param axis        0 = vertical, 1 = horizontal.
+ * @param pos         Screen coordinate along the drag axis.
+ * @param drag_offset Offset from the thumb edge where the drag began.
+ * Side effects: updates scroll position; invalidates the node.
+ */
 static void scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, uint8_t axis, int16_t pos,
                                 int16_t drag_offset)
 {
@@ -1760,6 +2528,14 @@ static void scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, uint8_t axis, int16_t p
 #endif
 }
 
+/**
+ * Update the scrollbar-hover state (which node and which axis).
+ * Invalidates the old and new scrollbar rects.
+ *
+ * @param ctx   Context.
+ * @param idx   Node with a scrollbar, or EGUI_NULL_IDX.
+ * @param axis  0 = vertical, 1 = horizontal.
+ */
 static void set_sb_hover(GuiCtx *ctx, GuiIdx idx, uint8_t axis)
 {
     if (ctx->sb_hover_node == idx && ctx->sb_hover_axis == axis) return;
@@ -1773,6 +2549,13 @@ static void set_sb_hover(GuiCtx *ctx, GuiIdx idx, uint8_t axis)
     }
 }
 
+/**
+ * Update which splitter sash is hovered.  Invalidates the old and
+ * new sash rects.
+ *
+ * @param ctx   Context.
+ * @param idx   Splitter node, or EGUI_NULL_IDX.
+ */
 static void set_split_hover(GuiCtx *ctx, GuiIdx idx)
 {
     if (ctx->split_hover_node == idx) return;
@@ -1785,6 +2568,25 @@ static void set_split_hover(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+
+/* ------------------------- pointer & cursor input ------------------------- */
+/**
+ * Handle a pointer-move (mouse or touch-drag) event at screen
+ * coordinate (x,y).  The handler dispatches to the correct widget
+ * based on the current interaction state:
+ *   - open message box, menu, or combobox popup: handled there
+ *   - list column resize: updates col_widths
+ *   - splitter drag: moves the sash
+ *   - scrollbar drag: updates scroll position
+ *   - open select popup: updates hover item
+ *   - otherwise: hit-test and update hover state for all widgets
+ *
+ * @param ctx  Context.
+ * @param x    Screen x.
+ * @param y    Screen y.
+ * Side effects: updates hover, press, and scroll state; invalidates
+ *   affected nodes.
+ */
 void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
@@ -1948,6 +2750,14 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
     }
 }
 
+/**
+ * Handle a pointer-leave event: clear all hover state and hide the
+ * active tooltip.
+ *
+ * @param ctx  Context.
+ * Side effects: resets ctx->hovered_node, ctx->sb_hover_node,
+ *   ctx->split_hover_node, tooltip state.
+ */
 void egui_input_pointer_leave(GuiCtx *ctx)
 {
     hide_active_tooltip(ctx);
@@ -1957,6 +2767,20 @@ void egui_input_pointer_leave(GuiCtx *ctx)
     set_hover(ctx, EGUI_NULL_IDX);
 }
 
+/**
+ * Return the mouse cursor shape that should be shown based on the
+ * current interaction state.  Priority order:
+ *   1. Column resize in progress -> RESIZE_H
+ *   2. Splitter drag in progress -> RESIZE_H / RESIZE_V
+ *   3. Splitter sash hovered      -> RESIZE_H / RESIZE_V
+ *   4. Hovered node disabled     -> NOT_ALLOWED or DEFAULT
+ *   5. List divider hovered      -> RESIZE_H
+ *   6. CSS cursor override       -> as set by stylesheet
+ *   7. Widget-specific defaults  -> TEXT, POINTER, etc.
+ *
+ * @param ctx  Context.
+ * @return     GuiCursor value.
+ */
 GuiCursor egui_get_cursor(const GuiCtx *ctx)
 {
     if (ctx->list_resize_node != EGUI_NULL_IDX && node_alive(ctx, ctx->list_resize_node)) {
@@ -2011,6 +2835,17 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
     return EGUI_CURSOR_DEFAULT;
 }
 
+
+/* ------------------------- focus management ------------------------- */
+/**
+ * Move keyboard focus to @p idx.  The previously focused node loses
+ * ST_FOCUSED; the new node gains it.  Both nodes are invalidated.
+ * Desktop: clears the IME composition buffer on focus change.
+ *
+ * @param ctx  Context.
+ * @param idx  Node to focus, or EGUI_NULL_IDX to clear focus.
+ * Side effects: updates ctx->focused_node; sets/clears ST_FOCUSED.
+ */
 static void set_focus(GuiCtx *ctx, GuiIdx idx)
 {
     if (ctx->focused_node == idx) return;
@@ -2028,16 +2863,30 @@ static void set_focus(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/**
+ * Public wrapper around set_focus for cross-TU access.
+ */
 void egui__set_focus(GuiCtx *ctx, GuiIdx idx)
 {
     set_focus(ctx, idx);
 }
 
+
+/* ------------------------- byte & UTF-8 helpers ------------------------- */
+/**
+ * Copy @p n bytes from src to dst.  No overlap handling.
+ * Used for non-overlapping string copies where memcpy is unavailable
+ * on target platforms.
+ */
 static void bytes_copy(char *dst, const char *src, uint16_t n)
 {
     for (uint16_t i = 0; i < n; i++) dst[i] = src[i];
 }
 
+/**
+ * Memmove: copy @p n bytes from src to dst, handling overlapping
+ * ranges correctly (forward or backward depending on dst vs src).
+ */
 static void bytes_move(char *dst, const char *src, uint16_t n)
 {
     if (dst == src || n == 0) return;
@@ -2048,6 +2897,10 @@ static void bytes_move(char *dst, const char *src, uint16_t n)
     }
 }
 
+/**
+ * Return the length of @p s (up to the NUL terminator), capped at
+ * @p max_len.  Returns 0 for NULL.
+ */
 static uint16_t cstr_len_cap(const char *s, uint16_t max_len)
 {
     if (!s) return 0;
@@ -2056,11 +2909,22 @@ static uint16_t cstr_len_cap(const char *s, uint16_t max_len)
     return n;
 }
 
+/**
+ * @return true if @p b is a UTF-8 continuation byte (0x80-0xBF).
+ */
 static bool utf8_is_cont(uint8_t b)
 {
     return (b & 0xC0u) == 0x80u;
 }
 
+/**
+ * Walk backward from @p pos to the start of the UTF-8 code point
+ * that contains pos.  Returns the byte index of that code point.
+ *
+ * @param s    UTF-8 string (byte buffer).
+ * @param pos  Byte index to walk back from (0-based).
+ * @return      Byte index of the leading byte of the code point.
+ */
 static uint16_t utf8_prev(const char *s, uint16_t pos)
 {
     if (pos == 0) return 0;
@@ -2069,6 +2933,15 @@ static uint16_t utf8_prev(const char *s, uint16_t pos)
     return pos;
 }
 
+/**
+ * Walk forward from @p pos to the end of the current UTF-8 code
+ * point.  Returns the byte index of the next code point.
+ *
+ * @param s    UTF-8 string.
+ * @param len  Length of s in bytes.
+ * @param pos  Byte index of the current code point's leading byte.
+ * @return      Byte index of the next code point (or len).
+ */
 static uint16_t utf8_next(const char *s, uint16_t len, uint16_t pos)
 {
     if (pos >= len) return len;
@@ -2077,6 +2950,15 @@ static uint16_t utf8_next(const char *s, uint16_t len, uint16_t pos)
     return pos;
 }
 
+/**
+ * Decode the UTF-8 code point at byte offset @p pos.
+ *
+ * @param s      UTF-8 string.
+ * @param len    Length in bytes.
+ * @param pos    Byte index of the leading byte.
+ * @param out_cp Output: decoded code point (may be NULL).
+ * @return        Byte index of the next code point.
+ */
 static uint16_t utf8_decode_cp(const char *s, uint16_t len, uint16_t pos, uint32_t *out_cp)
 {
     uint8_t b0 = (uint8_t)s[pos];
@@ -2100,21 +2982,43 @@ static uint16_t utf8_decode_cp(const char *s, uint16_t len, uint16_t pos, uint32
     return nxt;
 }
 
+/**
+ * Public wrapper around utf8_prev for cross-TU access.
+ */
 uint16_t egui__utf8_prev(const char *s, uint16_t pos)
 {
     return utf8_prev(s, pos);
 }
 
+/**
+ * Public wrapper around utf8_next for cross-TU access.
+ */
 uint16_t egui__utf8_next(const char *s, uint16_t len, uint16_t pos)
 {
     return utf8_next(s, len, pos);
 }
 
+/**
+ * Public wrapper around utf8_decode_cp for cross-TU access.
+ */
 uint16_t egui__utf8_decode_cp(const char *s, uint16_t len, uint16_t pos, uint32_t *out_cp)
 {
     return utf8_decode_cp(s, len, pos, out_cp);
 }
 
+/**
+ * Find the byte offset of the UTF-8 character that is under
+ * screen-relative x coordinate @p rel_x.  Uses the font backend
+ * (desktop) or the bitmap font advance table (MCU) to measure
+ * character widths.
+ *
+ * @param ctx        Context.
+ * @param s          UTF-8 string.
+ * @param len        Length in bytes.
+ * @param rel_x      Relative x from the start of the string, in px.
+ * @param font_size  Font size in px (used by backend).
+ * @return           Byte index of the hit character.
+ */
 uint16_t egui__hit_byte(const GuiCtx *ctx, const char *s, uint16_t len,
                         int16_t rel_x, uint8_t font_size)
 {
@@ -2177,6 +3081,18 @@ static const GuiInputSlot *get_input_slot_c(const GuiCtx *ctx, GuiIdx idx)
 #endif
 }
 
+/**
+ * Compute the pixel x offset of the caret at byte position
+ * @p byte_pos in a UTF-8 string.  Uses the font backend (desktop)
+ * or the bitmap font advance table (MCU).  Falls back to a
+ * fixed 8-px-per-char estimate when no font is set.
+ *
+ * @param ctx       Context.
+ * @param utf8      UTF-8 string.
+ * @param byte_pos  Byte index of the caret.
+ * @param font_size Font size (used by backend).
+ * @return          Pixel x offset.
+ */
 static int16_t input_caret_x(const GuiCtx *ctx, const char *utf8, uint16_t byte_pos,
                              uint8_t font_size)
 {
@@ -2204,6 +3120,16 @@ static int16_t input_caret_x(const GuiCtx *ctx, const char *utf8, uint16_t byte_
     return (int16_t)(byte_pos * 8);
 }
 
+/**
+ * Find the byte offset of the character under @p target_x in a
+ * UTF-8 string (used for input-field click-to-position-caret).
+ *
+ * @param ctx       Context.
+ * @param utf8      UTF-8 string.
+ * @param target_x  Screen-relative x, in px.
+ * @param font_size Font size.
+ * @return          Byte index of the hit character.
+ */
 static uint16_t input_hit_byte(const GuiCtx *ctx, const char *utf8, int16_t target_x,
                                uint8_t font_size)
 {
@@ -2236,12 +3162,31 @@ static uint16_t input_hit_byte(const GuiCtx *ctx, const char *utf8, int16_t targ
     return approx > len ? len : approx;
 }
 
+/**
+ * Return the pixel width of a single asterisk ('*') character,
+ * used for password-field masking.  Falls back to 8 px if the font
+ * does not have an entry.
+ *
+ * @param ctx       Context.
+ * @param font_size Font size.
+ * @return          Width in px.
+ */
 static int16_t input_star_w(const GuiCtx *ctx, uint8_t font_size)
 {
     int16_t w = input_caret_x(ctx, "*", 1u, font_size);
     return w > 0 ? w : 8;
 }
 
+/**
+ * Compute the caret x position for an input slot, accounting for
+ * password masking (asterisk width x code-point count).
+ *
+ * @param ctx       Context.
+ * @param slot      The input slot.
+ * @param byte_pos  Byte index of the caret.
+ * @param font_size Font size.
+ * @return          Pixel x offset.
+ */
 static int16_t input_caret_x_slot(const GuiCtx *ctx, const GuiInputSlot *slot, uint16_t byte_pos,
                                   uint8_t font_size)
 {
@@ -2258,6 +3203,16 @@ static int16_t input_caret_x_slot(const GuiCtx *ctx, const GuiInputSlot *slot, u
     return input_caret_x(ctx, slot->buf, byte_pos, font_size);
 }
 
+/**
+ * Find the byte offset under a screen x in an input slot,
+ * accounting for password masking.
+ *
+ * @param ctx       Context.
+ * @param slot      The input slot.
+ * @param target_x  Screen-relative x, in px.
+ * @param font_size Font size.
+ * @return          Byte index.
+ */
 static uint16_t input_hit_byte_slot(const GuiCtx *ctx, const GuiInputSlot *slot,
                                     int16_t target_x, uint8_t font_size)
 {
@@ -2277,6 +3232,15 @@ static uint16_t input_hit_byte_slot(const GuiCtx *ctx, const GuiInputSlot *slot,
     return input_hit_byte(ctx, slot->buf, target_x, font_size);
 }
 
+/**
+ * Adjust the input slot's horizontal scroll so the caret is
+ * visible within the inner content area.  Scrolls left if the
+ * caret is off the left edge, scrolls right if off the right edge.
+ *
+ * @param ctx   Context.
+ * @param n     The INPUT node.
+ * @param slot  The input slot (mutable).
+ */
 static void input_sync_scroll(const GuiCtx *ctx, const GuiNode *n, GuiInputSlot *slot)
 {
     CssComputed st;
@@ -2290,6 +3254,16 @@ static void input_sync_scroll(const GuiCtx *ctx, const GuiNode *n, GuiInputSlot 
     if (slot->scroll_x < 0) slot->scroll_x = 0;
 }
 
+/**
+ * Delete bytes [a, b) from the input buffer, compacting the tail.
+ * The caret and selection anchor are set to @p a.
+ *
+ * @param slot  The input slot (mutable).
+ * @param a     Start byte index (inclusive).
+ * @param b     End byte index (exclusive).
+ * Side effects: rewrites slot->buf, slot->len, slot->caret,
+ *   slot->sel_anchor.
+ */
 static void slot_delete_range(GuiInputSlot *slot, uint16_t a, uint16_t b)
 {
     if (a > b) {
@@ -2308,6 +3282,19 @@ static void slot_delete_range(GuiInputSlot *slot, uint16_t a, uint16_t b)
 
 #if EGUI_DESKTOP
 
+
+/* ------------------------- desktop scroll helpers ------------------------- */
+/**
+ * [Desktop] Scroll a node's content by (dx, dy) pixels, clamped to
+ * the maximum scrollable extent.  Only applies to nodes with
+ * overflow: scroll or auto.  Triggers a relayout of the subtree.
+ *
+ * @param ctx  Context.
+ * @param idx  Node to scroll.
+ * @param dx   Horizontal delta, in px.
+ * @param dy   Vertical delta, in px.
+ * @return     true if the scroll position changed.
+ */
 static bool scroll_node_by(GuiCtx *ctx, GuiIdx idx, int16_t dx, int16_t dy)
 {
     if (!node_alive(ctx, idx)) return false;
@@ -2340,6 +3327,16 @@ static bool scroll_node_by(GuiCtx *ctx, GuiIdx idx, int16_t dx, int16_t dy)
     return true;
 }
 
+/**
+ * [Desktop] Depth-first search for the first node under @p idx
+ * that has overflow scroll/auto and content taller than its box.
+ * Used as a fallback for Page-Up/Page-Down when the focused node
+ * is not itself scrollable.
+ *
+ * @param ctx  Context.
+ * @param idx  Node to start the search from.
+ * @return     First scrollable node, or EGUI_NULL_IDX.
+ */
 static GuiIdx find_first_scrollable(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!node_alive(ctx, idx)) return EGUI_NULL_IDX;
@@ -2362,6 +3359,16 @@ static GuiIdx find_first_scrollable(const GuiCtx *ctx, GuiIdx idx)
 }
 #endif
 
+
+/* ------------------------- touch input ------------------------- */
+/**
+ * Handle a click on a CHECKBOX, SWITCH, or RADIO node:
+ *   - CHECKBOX / SWITCH: toggle ST_CHECKED.
+ *   - RADIO: uncheck all sibling RADIOs, then check this one.
+ *
+ * @param ctx  Context.
+ * @param idx  Node that was clicked.
+ */
 static void activate_toggle_or_radio(GuiCtx *ctx, GuiIdx idx)
 {
     if (!node_alive(ctx, idx)) return;
@@ -2381,6 +3388,24 @@ static void activate_toggle_or_radio(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/**
+ * Handle a touch press/release event at (x,y).  This is the
+ * primary interaction entry point for touch displays.  The handler
+ * dispatches to the correct widget based on the current state:
+ *   - open message box, menu, combobox, or select popup: handled
+ *     in those subsystems
+ *   - scrollbar / list-divider / splitter / pageview drag: updates
+ *     the in-progress drag
+ *   - otherwise: hit-test and route to the target widget's
+ *     touch-down / touch-up handlers
+ *
+ * @param ctx      Context.
+ * @param x        Screen x.
+ * @param y        Screen y.
+ * @param pressed  true for touch-down, false for touch-up.
+ * Side effects: updates press/touch/hover/scroll state; fires
+ *   widget callbacks; invalidates affected nodes.
+ */
 void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
@@ -2941,6 +3966,16 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
     }
 }
 
+
+/* ------------------------- focusability ------------------------- */
+/**
+ * Walk the parent chain from @p idx to find the nearest ancestor
+ * (including idx itself) that is a MODAL, POPOVER, or DRAWER.
+ *
+ * @param ctx  Context.
+ * @param idx  Node to start from.
+ * @return      Overlay ancestor, or EGUI_NULL_IDX.
+ */
 static GuiIdx node_overlay_ancestor(const GuiCtx *ctx, GuiIdx idx)
 {
     for (GuiIdx cur = idx; cur != EGUI_NULL_IDX && node_alive(ctx, cur); cur = ctx->nodes[cur].parent) {
@@ -2950,6 +3985,15 @@ static GuiIdx node_overlay_ancestor(const GuiCtx *ctx, GuiIdx idx)
     return EGUI_NULL_IDX;
 }
 
+/**
+ * Walk the parent chain to check whether any ancestor (or the node
+ * itself) is free, hidden, or has display:none.  Used to gate
+ * focus and hit-testing.
+ *
+ * @param ctx  Context.
+ * @param idx  Node to check.
+ * @return     true if any ancestor hides the node.
+ */
 static bool ancestor_hidden(const GuiCtx *ctx, GuiIdx idx)
 {
     for (GuiIdx cur = idx; cur != EGUI_NULL_IDX && node_alive(ctx, cur); cur = ctx->nodes[cur].parent) {
@@ -2963,11 +4007,24 @@ static bool ancestor_hidden(const GuiCtx *ctx, GuiIdx idx)
     return false;
 }
 
+/**
+ * Public wrapper around ancestor_hidden for cross-TU access.
+ */
 bool egui__ancestor_hidden(const GuiCtx *ctx, GuiIdx idx)
 {
     return ancestor_hidden(ctx, idx);
 }
 
+/**
+ * Check whether @p idx can receive keyboard focus.  A node is
+ * focusable if it is a live, visible, enabled, interactive widget
+ * that is not inside a hidden ancestor and (when an overlay is
+ * open) belongs to the active overlay.
+ *
+ * @param ctx  Context.
+ * @param idx  Node to check.
+ * @return     true if the node is a valid focus target.
+ */
 static bool is_focusable(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!node_alive(ctx, idx)) return false;
@@ -2986,11 +4043,22 @@ static bool is_focusable(const GuiCtx *ctx, GuiIdx idx)
     return ov == EGUI_NULL_IDX;
 }
 
+/**
+ * Public wrapper around is_focusable for cross-TU access.
+ */
 bool egui__is_focusable(const GuiCtx *ctx, GuiIdx idx)
 {
     return is_focusable(ctx, idx);
 }
 
+/**
+ * Find the next focusable node in pool order (wrapping around).
+ *
+ * @param ctx   Context.
+ * @param from  Current focus index, or EGUI_NULL_IDX for the first
+ *              focusable node overall.
+ * @return      Next focusable node, or EGUI_NULL_IDX if none.
+ */
 GuiIdx egui_focus_next_from(const GuiCtx *ctx, GuiIdx from)
 {
     /* focusable == visible, enabled TAG_BTN; walk in pool order, wrap around */
@@ -3004,6 +4072,13 @@ GuiIdx egui_focus_next_from(const GuiCtx *ctx, GuiIdx from)
     return (next != EGUI_NULL_IDX) ? next : first;
 }
 
+/**
+ * Move focus to the next focusable node (wrapping).  No-op if
+ * there is only one focusable node or focus is already on it.
+ *
+ * @param ctx  Context.
+ * Side effects: calls set_focus; invalidates old and new nodes.
+ */
 void egui_input_focus_next(GuiCtx *ctx)
 {
     GuiIdx nxt = egui_focus_next_from(ctx, ctx->focused_node);
@@ -3011,6 +4086,13 @@ void egui_input_focus_next(GuiCtx *ctx)
     set_focus(ctx, nxt);
 }
 
+/**
+ * Find the previous focusable node in pool order (wrapping around).
+ *
+ * @param ctx   Context.
+ * @param from  Current focus index.
+ * @return      Previous focusable node, or EGUI_NULL_IDX.
+ */
 GuiIdx egui_focus_prev_from(const GuiCtx *ctx, GuiIdx from)
 {
     GuiIdx last = EGUI_NULL_IDX, prev = EGUI_NULL_IDX;
@@ -3022,6 +4104,12 @@ GuiIdx egui_focus_prev_from(const GuiCtx *ctx, GuiIdx from)
     return (prev != EGUI_NULL_IDX) ? prev : last;
 }
 
+/**
+ * Move focus to the previous focusable node (wrapping).
+ *
+ * @param ctx  Context.
+ * Side effects: calls set_focus; invalidates old and new nodes.
+ */
 void egui_input_focus_prev(GuiCtx *ctx)
 {
     GuiIdx prv = egui_focus_prev_from(ctx, ctx->focused_node);
@@ -3029,6 +4117,29 @@ void egui_input_focus_prev(GuiCtx *ctx)
     set_focus(ctx, prv);
 }
 
+
+/* ------------------------- keyboard input ------------------------- */
+/**
+ * Handle a key press/release event.  The handler dispatches to:
+ *   - message box, open menu: menu-specific key handling
+ *   - focused SLIDER / SPINBOX: value stepping
+ *   - focused TABS: tab navigation
+ *   - focused ACCORDION / TREE / ROLLER / PAGEVIEW / ARC / CHART /
+ *     COMBOBOX / DATEPICKER / COLORPICKER / SEGMENTED / CHIP /
+ *     BREADCRUMB / PAGINATION / GRIDVIEW: widget-specific keys
+ *   - focused LIST: row navigation and activation
+ *   - focused SELECT: open/close popup, navigate items
+ *   - focused INPUT: editing keys (backspace, delete, arrows,
+ *     home, end, select-all, enter)
+ *   - focused TEXTAREA: delegates to textarea handler
+ *   - any other focusable node: Enter/Space activate it
+ *
+ * @param ctx     Context.
+ * @param key     Key constant (EGUI_KEY_*).
+ * @param pressed true on key-down, false on key-up.
+ * Side effects: updates focus, selection, scroll, and value state;
+ *   fires widget callbacks.
+ */
 void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
@@ -3442,6 +4553,21 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
 }
 
 #if EGUI_DESKTOP
+
+/* ------------------------- wheel input ------------------------- */
+/**
+ * [Desktop] Handle a mouse wheel event at (x,y).  The wheel delta
+ * is dispatched to the most specific scrollable widget under the
+ * pointer: slider/spinbox step, tab scroll, list/tree/textarea/
+ * gridview scroll, roller/arc step, or generic overflow scroll.
+ *
+ * @param ctx  Context.
+ * @param x    Screen x (hover position).
+ * @param y    Screen y (hover position).
+ * @param dx   Horizontal wheel delta (in px, sign convention:
+ *             positive = scroll right/down).
+ * @param dy   Vertical wheel delta.
+ */
 void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
 {
     if (ctx->root == EGUI_NULL_IDX || (dx == 0 && dy == 0)) return;
@@ -3506,6 +4632,23 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
 }
 #endif
 
+
+/* ------------------------- input (text) field API ------------------------- */
+/**
+ * Bind a caller-owned character buffer to an INPUT node.  The
+ * buffer must remain valid for the lifetime of the node.  A new
+ * input slot is allocated from the ctx->inputs[] pool if one is
+ * not already associated with the node.
+ *
+ * @param ctx        Context.
+ * @param idx        INPUT node.
+ * @param buf        Caller-owned buffer (must outlive the node).
+ * @param cap        Buffer capacity in bytes (>= 1).
+ * @param placeholder  Placeholder text, or NULL.
+ * @return           true on success, false on error.
+ * Side effects: allocates a slot; sets n->text = buf; invalidates
+ *   the node.
+ */
 bool egui_input_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap, const char *placeholder)
 {
     if (!ctx || !node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_INPUT || !buf || cap == 0) {
@@ -3559,6 +4702,14 @@ bool egui_input_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap, const cha
     return true;
 }
 
+/**
+ * Set the on_change and on_submit callbacks for an INPUT node.
+ *
+ * @param ctx       Context.
+ * @param idx       INPUT node.
+ * @param on_change Called after every content change.
+ * @param on_submit Called on Enter.
+ */
 void egui_input_set_callbacks(GuiCtx *ctx, GuiIdx idx,
                               void (*on_change)(GuiIdx node, const char *text, void *user),
                               void (*on_submit)(GuiIdx node, const char *text, void *user))
@@ -3569,6 +4720,14 @@ void egui_input_set_callbacks(GuiCtx *ctx, GuiIdx idx,
     slot->on_submit = on_submit;
 }
 
+/**
+ * Set the flags (EGUI_INPUT_READONLY, EGUI_INPUT_PASSWORD, etc.)
+ * on an input slot.  Invalidates the node when flags change.
+ *
+ * @param ctx    Context.
+ * @param idx    INPUT node.
+ * @param flags  New flag value.
+ */
 void egui_input_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
 {
     GuiInputSlot *slot = get_input_slot(ctx, idx);
@@ -3580,18 +4739,38 @@ void egui_input_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
     }
 }
 
+/**
+ * @return the current flags of an input slot, or 0 if not found.
+ */
 uint8_t egui_input_get_flags(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiInputSlot *slot = get_input_slot_c(ctx, idx);
     return slot ? slot->flags : 0u;
 }
 
+/**
+ * Set a per-code-point filter on an input slot.  When set, only
+ * code points for which the filter returns true are inserted.
+ *
+ * @param ctx     Context.
+ * @param idx     INPUT node.
+ * @param filter  Filter function, or NULL to clear.
+ */
 void egui_input_set_filter(GuiCtx *ctx, GuiIdx idx, GuiInputFilterFn filter)
 {
     GuiInputSlot *slot = get_input_slot(ctx, idx);
     if (slot) slot->filter = filter;
 }
 
+/**
+ * Insert a UTF-8 string into the focused input field at the
+ * caret position.  Replaces any active selection.  Respects the
+ * filter (if set) and the buffer capacity.  Fires on_change.
+ *
+ * @param ctx   Context.
+ * @param utf8  UTF-8 string to insert (must be NUL-terminated).
+ * Side effects: modifies the focused slot's buffer; fires on_change.
+ */
 void egui_input_text(GuiCtx *ctx, const char *utf8)
 {
     if (!ctx || !utf8 || !utf8[0]) return;
@@ -3685,6 +4864,15 @@ void egui_input_text(GuiCtx *ctx, const char *utf8)
     if (slot->on_change) slot->on_change(f, slot->buf, ctx->user_data);
 }
 
+/**
+ * Get the current text selection range in the input slot.
+ *
+ * @param ctx   Context.
+ * @param idx   INPUT node.
+ * @param start Output: start byte index (inclusive).
+ * @param end   Output: end byte index (exclusive).
+ * @return      true if there is a non-empty selection.
+ */
 bool egui_input_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, uint16_t *end)
 {
     const GuiInputSlot *slot = get_input_slot_c(ctx, idx);
@@ -3697,6 +4885,14 @@ bool egui_input_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, ui
 }
 
 #if EGUI_DESKTOP
+/**
+ * [Desktop] Set the IME composition string for the focused input.
+ * The string is displayed above the caret while the user is
+ * composing.  NULL or empty string clears the composition.
+ *
+ * @param ctx   Context.
+ * @param utf8  Composition string, or NULL to clear.
+ */
 void egui_input_set_composition(GuiCtx *ctx, const char *utf8)
 {
     uint16_t max_len = (uint16_t)(sizeof(ctx->ime_comp) - 1);
@@ -3714,6 +4910,14 @@ void egui_input_set_composition(GuiCtx *ctx, const char *utf8)
     }
 }
 
+/**
+ * [Desktop] Get the screen rect for the IME composition window
+ * (positioned just above the caret in the focused input).
+ *
+ * @param ctx  Context.
+ * @param out  Output: IME window rect.
+ * @return     true if a valid rect was computed.
+ */
 bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out)
 {
     if (!out) return false;
@@ -3741,6 +4945,21 @@ bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out)
 }
 #endif
 
+
+/* ------------------------- range / slider / select / image setters ------------------------- */
+/**
+ * Configure a single-value range widget (SLIDER, SPINBOX, or
+ * PROGRESS).  Resets dual-mode state.  Values are clamped to
+ * [min_val, max_val]; step is clamped to >= 1.
+ *
+ * @param ctx     Context.
+ * @param idx     Range widget node.
+ * @param min_val Minimum value.
+ * @param max_val Maximum value (clamped to >= min_val).
+ * @param value   Initial value (clamped to [min_val, max_val]).
+ * @param step    Step size (clamped to >= 1).
+ * @return         true on success.
+ */
 bool egui_set_range(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_val,
                     int16_t value, int16_t step)
 {
@@ -3759,6 +4978,14 @@ bool egui_set_range(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_val,
     return true;
 }
 
+/**
+ * Set the value of a single-value range widget, clamped to range.
+ *
+ * @param ctx    Context.
+ * @param idx    Range widget node.
+ * @param value  New value.
+ * Side effects: invalidates the node if the value changed.
+ */
 void egui_set_value(GuiCtx *ctx, GuiIdx idx, int16_t value)
 {
     GuiRangeSlot *s = ensure_range_slot(ctx, idx);
@@ -3770,12 +4997,22 @@ void egui_set_value(GuiCtx *ctx, GuiIdx idx, int16_t value)
     }
 }
 
+/**
+ * @return the current value of a range widget, or 0 if not found.
+ */
 int16_t egui_get_value(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiRangeSlot *s = find_range_slot_c(ctx, idx);
     return s ? s->value : 0;
 }
 
+/**
+ * Set the value-change callback on a range widget.
+ *
+ * @param ctx       Context.
+ * @param idx       Range widget node.
+ * @param on_change Callback, or NULL.
+ */
 void egui_set_on_value_change(GuiCtx *ctx, GuiIdx idx,
                               void (*on_change)(GuiIdx node, int16_t value, void *user))
 {
@@ -3783,6 +5020,18 @@ void egui_set_on_value_change(GuiCtx *ctx, GuiIdx idx,
     if (s) s->on_change = on_change;
 }
 
+/**
+ * Enable dual-thumb mode on a SLIDER.  The two thumbs represent
+ * the low and high ends of a range; the constraint low <= high is
+ * enforced.  @p low and @p high are clamped to the widget's
+ * configured [min_val, max_val].
+ *
+ * @param ctx   Context.
+ * @param idx   SLIDER node.
+ * @param low   Initial low value.
+ * @param high  Initial high value.
+ * @return      true on success.
+ */
 bool egui_slider_set_dual(GuiCtx *ctx, GuiIdx idx, int16_t low, int16_t high)
 {
     if (!node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_SLIDER) return false;
@@ -3802,12 +5051,25 @@ bool egui_slider_set_dual(GuiCtx *ctx, GuiIdx idx, int16_t low, int16_t high)
     return true;
 }
 
+/**
+ * @return true if the slider is in dual-thumb mode.
+ */
 bool egui_slider_is_dual(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiRangeSlot *s = find_range_slot_c(ctx, idx);
     return s && s->dual != 0u;
 }
 
+/**
+ * Update both thumb values of a dual-mode slider.  Values are
+ * clamped and the constraint low <= high is enforced.
+ *
+ * @param ctx   Context.
+ * @param idx   SLIDER node.
+ * @param low   New low value.
+ * @param high  New high value.
+ * Side effects: invalidates the node if values changed.
+ */
 void egui_slider_set_values(GuiCtx *ctx, GuiIdx idx, int16_t low, int16_t high)
 {
     GuiRangeSlot *s = find_range_slot(ctx, idx);
@@ -3826,6 +5088,16 @@ void egui_slider_set_values(GuiCtx *ctx, GuiIdx idx, int16_t low, int16_t high)
     }
 }
 
+/**
+ * Get the two thumb values of a slider.  For single-value sliders
+ * both out_low and out_high are set to the same value.
+ *
+ * @param ctx      Context.
+ * @param idx      SLIDER node.
+ * @param out_low  Output: low value.
+ * @param out_high Output: high value.
+ * @return          true on success.
+ */
 bool egui_slider_get_values(const GuiCtx *ctx, GuiIdx idx, int16_t *out_low, int16_t *out_high)
 {
     const GuiRangeSlot *s = find_range_slot_c(ctx, idx);
@@ -3835,6 +5107,14 @@ bool egui_slider_get_values(const GuiCtx *ctx, GuiIdx idx, int16_t *out_low, int
     return true;
 }
 
+/**
+ * Set the dual-value change callback on a SLIDER.  Fired whenever
+ * either thumb moves.
+ *
+ * @param ctx       Context.
+ * @param idx       SLIDER node.
+ * @param on_change Callback (node, low, high, user_data).
+ */
 void egui_slider_set_on_range_change(GuiCtx *ctx, GuiIdx idx,
                                      void (*on_change)(GuiIdx node, int16_t low, int16_t high,
                                                        void *user))
@@ -3844,6 +5124,18 @@ void egui_slider_set_on_range_change(GuiCtx *ctx, GuiIdx idx,
     if (s) s->on_range_change = on_change;
 }
 
+/**
+ * Configure the options array for a SELECT widget.  The options
+ * array must outlive the node.  @p selected is the initial index
+ * (clamped to [0, count-1]).
+ *
+ * @param ctx       Context.
+ * @param idx       SELECT node.
+ * @param options   Array of option strings (NUL-terminated).
+ * @param count     Number of options.
+ * @param selected  Initial selected index.
+ * @return          true on success.
+ */
 bool egui_select_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options,
                              uint16_t count, uint16_t selected)
 {
@@ -3867,12 +5159,23 @@ bool egui_select_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options
     return true;
 }
 
+/**
+ * @return the currently selected index, or 0 if not found.
+ */
 uint16_t egui_select_get_index(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiSelectSlot *s = find_select_slot_c(ctx, idx);
     return s ? s->selected : 0;
 }
 
+/**
+ * Set the selected index of a SELECT widget (clamped to range).
+ *
+ * @param ctx    Context.
+ * @param idx    SELECT node.
+ * @param index  New index.
+ * Side effects: invalidates the node if the index changed.
+ */
 void egui_select_set_index(GuiCtx *ctx, GuiIdx idx, uint16_t index)
 {
     GuiSelectSlot *s = find_select_slot(ctx, idx);
@@ -3884,6 +5187,13 @@ void egui_select_set_index(GuiCtx *ctx, GuiIdx idx, uint16_t index)
     }
 }
 
+/**
+ * Set the change callback on a SELECT widget.
+ *
+ * @param ctx       Context.
+ * @param idx       SELECT node.
+ * @param on_change Callback (node, index, user_data).
+ */
 void egui_select_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                void (*on_change)(GuiIdx node, uint16_t index, void *user))
 {
@@ -3904,6 +5214,15 @@ void egui_select_set_on_change(GuiCtx *ctx, GuiIdx idx,
     if (s) s->on_change = on_change;
 }
 
+/**
+ * Bind an image to an IMAGE node.  The image data must outlive
+ * the node.
+ *
+ * @param ctx  Context.
+ * @param idx  IMAGE node.
+ * @param img  Pointer to the image description.
+ * @return     true on success.
+ */
 bool egui_image_set(GuiCtx *ctx, GuiIdx idx, const GuiImage *img)
 {
     if (!ctx || !node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_IMAGE) return false;
@@ -3932,6 +5251,12 @@ const GuiImage *egui_image_get(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiImage *)0;
 }
 
+
+/* ------------------------- modal dialog ------------------------- */
+/**
+ * @return true if a modal dialog is currently open and its node is
+ *         alive.
+ */
 bool egui_modal_is_open(const GuiCtx *ctx)
 {
     if (!ctx || ctx->modal.node == EGUI_NULL_IDX) return false;
@@ -3939,6 +5264,19 @@ bool egui_modal_is_open(const GuiCtx *ctx)
     return ctx->nodes[ctx->modal.node].tag == TAG_MODAL;
 }
 
+/**
+ * Open a modal dialog.  The modal node must have tag TAG_MODAL.
+ * All open popups are closed; the current focus is saved and the
+ * first focusable node inside the modal receives focus.  The
+ * entire tree is re-laid-out and the full screen is invalidated.
+ *
+ * @param ctx             Context.
+ * @param modal_node      The MODAL node to open.
+ * @param dismiss_backdrop  true if tapping the backdrop closes it.
+ * @param on_close        Callback fired when the modal is closed.
+ * Side effects: closes popups; re-layouts; sets focus; invalidates
+ *   full screen.
+ */
 void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
                      void (*on_close)(GuiIdx modal_node, void *user))
 {
@@ -3962,6 +5300,15 @@ void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
                                      (int16_t)(ctx->hal.screen_h - 1) });
 }
 
+/**
+ * Close the open modal dialog.  Focus is restored to the node that
+ * was focused before the modal opened (if still focusable).  The
+ * on_close callback is fired.  The full screen is re-laid-out.
+ *
+ * @param ctx  Context.
+ * Side effects: restores focus; re-layouts; fires on_close;
+ *   invalidates full screen.
+ */
 void egui_modal_close(GuiCtx *ctx)
 {
     if (!egui_modal_is_open(ctx)) return;
@@ -3984,11 +5331,20 @@ void egui_modal_close(GuiCtx *ctx)
     if (cb) cb(closed, ctx->user_data);
 }
 
+
+/* ------------------------- context menu & menubar ------------------------- */
+/**
+ * @return true if a context menu is currently open.
+ */
 bool egui_menu_is_open(const GuiCtx *ctx)
 {
     return ctx && ctx->menu.open && ctx->menu.items && ctx->menu.count > 0u;
 }
 
+/**
+ * @return the number of open menu levels (0 if closed), clamped to
+ *         EGUI_MENU_MAX_DEPTH.
+ */
 uint8_t egui_menu_depth(const GuiCtx *ctx)
 {
     if (!egui_menu_is_open(ctx)) return 0u;
@@ -3998,6 +5354,25 @@ uint8_t egui_menu_depth(const GuiCtx *ctx)
     return d;
 }
 
+/**
+ * Compute the screen-space bounding rectangle for a menu level.
+ * Width is derived from the widest label + shortcut + gutters,
+ * clamped to [min_w, cap_w].  Height is the sum of item heights,
+ * clamped to the screen.  Submenu levels are positioned to the
+ * right of the parent item (or to the left if there is not enough
+ * horizontal room).
+ *
+ * @param ctx       Context.
+ * @param items     Menu items array.
+ * @param count     Number of items.
+ * @param raw_x     Desired left edge (px).
+ * @param raw_y     Desired top edge (px).
+ * @param has_parent true for submenu levels (positioned relative to
+ *                   the parent rect).
+ * @param parent_r  Parent level's rect.
+ * @param out_rect  Output: computed rect.
+ * @return           true on success.
+ */
 static bool menu_compute_level_rect(const GuiCtx *ctx, const GuiMenuItem *items, uint16_t count,
                                     int16_t raw_x, int16_t raw_y, bool has_parent,
                                     GuiRect parent_r, GuiRect *out_rect)
@@ -4056,6 +5431,16 @@ static bool menu_compute_level_rect(const GuiCtx *ctx, const GuiMenuItem *items,
     return true;
 }
 
+/**
+ * Compute the screen-space rect of menu level @p level.  For
+ * level 0 this is the top-level menu; for levels > 0 the submenu
+ * chain is walked to position each level.
+ *
+ * @param ctx      Context.
+ * @param level    Menu level (0-based).
+ * @param out_rect Output: rect.
+ * @return         true on success.
+ */
 bool egui_menu_level_rect(const GuiCtx *ctx, uint8_t level, GuiRect *out_rect)
 {
     if (!out_rect || !egui_menu_is_open(ctx) || level >= egui_menu_depth(ctx)) return false;
@@ -4074,11 +5459,32 @@ bool egui_menu_level_rect(const GuiCtx *ctx, uint8_t level, GuiRect *out_rect)
     return true;
 }
 
+/**
+ * Convenience: returns the rect of the top-level menu (level 0).
+ *
+ * @param ctx      Context.
+ * @param out_rect Output: rect.
+ * @return         true on success.
+ */
 bool egui_menu_rect(const GuiCtx *ctx, GuiRect *out_rect)
 {
     return egui_menu_level_rect(ctx, 0u, out_rect);
 }
 
+/**
+ * Open a context menu at screen position (x,y) with the given
+ * items array.  All previously open popups and menus are closed
+ * first.
+ *
+ * @param ctx        Context.
+ * @param x          Screen x of the menu's top-left corner.
+ * @param y          Screen y of the menu's top-left corner.
+ * @param items      Array of GuiMenuItem (must outlive the open
+ *                   period).
+ * @param count      Number of items.
+ * @param on_select  Callback for leaf picks (level-1 selections).
+ * Side effects: sets ctx->menu; invalidates the menu rect.
+ */
 void egui_menu_open(GuiCtx *ctx, int16_t x, int16_t y, const GuiMenuItem *items, uint16_t count,
                     void (*on_select)(uint16_t index, void *user))
 {
@@ -4107,6 +5513,13 @@ void egui_menu_open(GuiCtx *ctx, int16_t x, int16_t y, const GuiMenuItem *items,
     if (egui_menu_rect(ctx, &mr)) egui_invalidate(ctx, mr);
 }
 
+/**
+ * Close the open context menu, invalidating all open level rects
+ * and the owning menubar node if applicable.
+ *
+ * @param ctx  Context.
+ * Side effects: resets ctx->menu; invalidates rects.
+ */
 void egui_menu_close(GuiCtx *ctx)
 {
     if (!egui_menu_is_open(ctx)) return;
@@ -4140,12 +5553,31 @@ void egui_menu_close(GuiCtx *ctx)
     }
 }
 
+/**
+ * Set a callback that receives the full path of a menu selection
+ * (a list of item indices from the top level to the picked leaf).
+ *
+ * @param ctx  Context.
+ * @param cb   Callback (path, depth, user_data), or NULL.
+ */
 void egui_menu_set_on_select_path(GuiCtx *ctx,
                                   void (*cb)(const uint16_t *path, uint8_t depth, void *user))
 {
     if (ctx) ctx->menu.on_select_path = cb;
 }
 
+/**
+ * Configure the dropdown menus on a MENUBAR node.  The menus array
+ * must outlive the node.  If a menu was open from this bar it is
+ * closed.
+ *
+ * @param ctx        Context.
+ * @param idx        MENUBAR node.
+ * @param menus      Array of GuiMenubarMenu.
+ * @param count      Number of top-level menus.
+ * @param on_select  Callback for item picks.
+ * @return           true on success.
+ */
 bool egui_menubar_set_menus(GuiCtx *ctx, GuiIdx idx, const GuiMenubarMenu *menus,
                             uint16_t count, GuiMenubarSelectFn on_select)
 {
@@ -4172,6 +5604,17 @@ bool egui_menubar_set_menus(GuiCtx *ctx, GuiIdx idx, const GuiMenubarMenu *menus
     return true;
 }
 
+/**
+ * Compute the screen-space rect of a specific menubar item.  Items
+ * are laid out left-to-right; each item's width is its label width
+ * plus padding.  The last item is clipped to the bar's right edge.
+ *
+ * @param ctx       Context.
+ * @param idx       MENUBAR node.
+ * @param menu_idx  Item index (0-based).
+ * @param out_rect  Output: item rect.
+ * @return          true if the item fits in the bar.
+ */
 bool egui_menubar_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t menu_idx,
                             GuiRect *out_rect)
 {
@@ -4206,12 +5649,29 @@ bool egui_menubar_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t menu_idx,
     return false;
 }
 
+/**
+ * Set a callback fired when the user right-clicks / long-presses
+ * (context menu event).  The callback receives the hit node and
+ * the screen position.
+ *
+ * @param ctx  Context.
+ * @param cb   Callback (hit_node, x, y, user_data), or NULL.
+ */
 void egui_set_on_context_menu(GuiCtx *ctx,
                               void (*cb)(GuiIdx hit_node, int16_t x, int16_t y, void *user))
 {
     if (ctx) ctx->on_context_menu = cb;
 }
 
+/**
+ * Fire the context-menu callback with the hit node at (x,y).
+ * All open popups and menus are closed first.
+ *
+ * @param ctx  Context.
+ * @param x    Screen x.
+ * @param y    Screen y.
+ * Side effects: closes popups; fires ctx->on_context_menu.
+ */
 void egui_input_context_menu(GuiCtx *ctx, int16_t x, int16_t y)
 {
     if (!ctx || ctx->root == EGUI_NULL_IDX) return;
@@ -4221,6 +5681,18 @@ void egui_input_context_menu(GuiCtx *ctx, int16_t x, int16_t y)
     if (ctx->on_context_menu) ctx->on_context_menu(hit, x, y, ctx->user_data);
 }
 
+
+/* ------------------------- tooltip & toast ------------------------- */
+/**
+ * Set or clear the tooltip text for a node.  Passing NULL or an
+ * empty string clears the tooltip.  If the tooltip is currently
+ * displayed, its old rect is invalidated.
+ *
+ * @param ctx   Context.
+ * @param idx   Node to attach the tooltip to.
+ * @param text  Tooltip string, or NULL to clear.
+ * @return      true on success.
+ */
 bool egui_set_tooltip(GuiCtx *ctx, GuiIdx idx, const char *text)
 {
     if (!ctx || !node_alive(ctx, idx)) return false;
@@ -4257,6 +5729,17 @@ const char *egui_get_tooltip(const GuiCtx *ctx, GuiIdx idx)
     return (const char *)0;
 }
 
+/**
+ * Compute the screen-space rect of the currently displayed
+ * tooltip.  The tooltip is positioned just below the anchor node
+ * (or above if there is not enough room), clamped to the screen
+ * with a 4-px margin.  Text is wrapped at 240 px max width
+ * (or screen_w - 24 if the screen is narrower).
+ *
+ * @param ctx      Context.
+ * @param out_rect Output: tooltip rect.
+ * @return         true if a valid rect was computed.
+ */
 bool egui_tooltip_rect(const GuiCtx *ctx, GuiRect *out_rect)
 {
     if (!ctx || !out_rect || !node_alive(ctx, ctx->tooltip_node)) return false;
@@ -4287,6 +5770,18 @@ bool egui_tooltip_rect(const GuiCtx *ctx, GuiRect *out_rect)
     return true;
 }
 
+/**
+ * Show a toast notification with a message and kind (INFO,
+ * SUCCESS, WARNING, ERROR).  The message is copied into the
+ * context's toast buffer (truncated to fit).  If a toast is
+ * already visible, its old rect is invalidated.
+ *
+ * @param ctx         Context.
+ * @param msg         Message string (NUL-terminated).
+ * @param kind        Toast kind.
+ * @param duration_ms How long the toast stays visible (ms).
+ * Side effects: invalidates old and new toast rects.
+ */
 void egui_toast_show(GuiCtx *ctx, const char *msg, GuiToastKind kind, uint32_t duration_ms)
 {
     if (!ctx) return;
@@ -4313,6 +5808,11 @@ void egui_toast_show(GuiCtx *ctx, const char *msg, GuiToastKind kind, uint32_t d
     if (egui_toast_rect(ctx, &new_r)) egui_invalidate(ctx, new_r);
 }
 
+/**
+ * Dismiss the current toast, invalidating its rect.
+ *
+ * @param ctx  Context.
+ */
 void egui_toast_hide(GuiCtx *ctx)
 {
     if (!ctx || !ctx->toast.visible) return;
@@ -4322,11 +5822,24 @@ void egui_toast_hide(GuiCtx *ctx)
     ctx->toast.remaining_ms = 0;
 }
 
+/**
+ * @return true if a toast is currently displayed.
+ */
 bool egui_toast_is_visible(const GuiCtx *ctx)
 {
     return ctx && ctx->toast.visible && ctx->toast.text[0] != '\0';
 }
 
+/**
+ * Compute the screen-space rect of the current toast.  The toast
+ * is centred horizontally and anchored 16 px from the bottom edge.
+ * Text is wrapped at 320 px max width (or screen_w - 48 if
+ * narrower).
+ *
+ * @param ctx      Context.
+ * @param out_rect Output: toast rect.
+ * @return         true if a valid rect was computed.
+ */
 bool egui_toast_rect(const GuiCtx *ctx, GuiRect *out_rect)
 {
     if (!ctx || !out_rect || !egui_toast_is_visible(ctx)) return false;
@@ -4351,6 +5864,20 @@ bool egui_toast_rect(const GuiCtx *ctx, GuiRect *out_rect)
     return true;
 }
 
+
+/* ------------------------- animation ------------------------- */
+/**
+ * Evaluate an easing curve.  All intermediate values are computed
+ * in fixed-point (12-bit fractional) to avoid floating-point on
+ * MCU targets.
+ *
+ * @param ease        Easing function.
+ * @param start_val  Start value.
+ * @param end_val    End value.
+ * @param elapsed_ms Elapsed time.
+ * @param duration_ms Total duration (0 = instant).
+ * @return            Interpolated value.
+ */
 int32_t egui_ease_eval(GuiEase ease, int32_t start_val, int32_t end_val,
                        uint32_t elapsed_ms, uint32_t duration_ms)
 {
@@ -4373,6 +5900,11 @@ int32_t egui_ease_eval(GuiEase ease, int32_t start_val, int32_t end_val,
     return start_val + (int32_t)((delta * (int64_t)e) / 4096);
 }
 
+/**
+ * Reset a GuiAnimSlot to its idle state (node = NULL, not active).
+ *
+ * @param a  The animation slot (mutable).
+ */
 static void clear_anim_slot(GuiAnimSlot *a)
 {
     a->node = EGUI_NULL_IDX;
@@ -4387,6 +5919,23 @@ static void clear_anim_slot(GuiAnimSlot *a)
     a->on_done = (GuiAnimDoneFn)0;
 }
 
+/**
+ * Start (or restart) an animation on a node.  If an animation with
+ * the same (node, tag) is already running it is reused; otherwise
+ * a free slot is allocated.  A zero-duration animation fires
+ * on_step and on_done immediately without storing a slot.
+ *
+ * @param ctx          Context.
+ * @param node         Node to animate (EGUI_NULL_IDX = no node).
+ * @param tag          User-defined tag (for dedup).
+ * @param start_val    Start value.
+ * @param end_val      End value.
+ * @param duration_ms  Duration in ms (0 = instant).
+ * @param ease         Easing curve.
+ * @param on_step      Called every tick with the interpolated value.
+ * @param on_done      Called once when the animation finishes.
+ * @return              true on success, false if the pool is full.
+ */
 bool egui_anim_start(GuiCtx *ctx, GuiIdx node, uint16_t tag,
                      int32_t start_val, int32_t end_val, uint32_t duration_ms,
                      GuiEase ease, GuiAnimStepFn on_step, GuiAnimDoneFn on_done)
@@ -4424,6 +5973,13 @@ bool egui_anim_start(GuiCtx *ctx, GuiIdx node, uint16_t tag,
     return true;
 }
 
+/**
+ * Stop a specific animation (node, tag).  The slot is cleared.
+ *
+ * @param ctx   Context.
+ * @param node  Node.
+ * @param tag   Tag.
+ */
 void egui_anim_stop(GuiCtx *ctx, GuiIdx node, uint16_t tag)
 {
     if (!ctx) return;
@@ -4434,6 +5990,12 @@ void egui_anim_stop(GuiCtx *ctx, GuiIdx node, uint16_t tag)
     }
 }
 
+/**
+ * Stop all animations on a node.
+ *
+ * @param ctx   Context.
+ * @param node  Node.
+ */
 void egui_anim_stop_node(GuiCtx *ctx, GuiIdx node)
 {
     if (!ctx) return;
@@ -4444,6 +6006,9 @@ void egui_anim_stop_node(GuiCtx *ctx, GuiIdx node)
     }
 }
 
+/**
+ * @return true if an animation with the given (node, tag) is active.
+ */
 bool egui_anim_is_running(const GuiCtx *ctx, GuiIdx node, uint16_t tag)
 {
     if (!ctx) return false;
@@ -4455,6 +6020,23 @@ bool egui_anim_is_running(const GuiCtx *ctx, GuiIdx node, uint16_t tag)
     return false;
 }
 
+
+/* ------------------------- tick loop ------------------------- */
+/**
+ * Advance all time-based state in the context by @p dt_ms.  This
+ * is called once per frame by the render loop.  It handles:
+ *   - toast countdown and auto-hide
+ *   - tooltip hover delay (shows the tooltip after
+ *     EGUI_TOOLTIP_DELAY_MS of continuous hover)
+ *   - spinner / blinking-LED invalidation
+ *   - animation advancement (easing, on_step, on_done)
+ *
+ * @param ctx    Context.
+ * @param dt_ms  Frame delta in milliseconds.
+ * @return       true if the context has pending visual work
+ *               (toast, tooltip, spinner, or animation still active).
+ * Side effects: invalidates nodes; fires animation callbacks.
+ */
 bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
 {
     if (!ctx) return false;
@@ -4535,6 +6117,20 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
     return (ctx->toast.visible && ctx->toast.remaining_ms > 0u) || pending_tip || has_spinner || has_anim;
 }
 
+
+/* ------------------------- tabs widget API ------------------------- */
+/**
+ * Configure the tab labels and active index for a TABS node.  The
+ * labels array must outlive the node.  Panel visibility is synced
+ * and a relayout is requested.
+ *
+ * @param ctx     Context.
+ * @param idx     TABS node.
+ * @param labels  Array of NUL-terminated tab label strings.
+ * @param count   Number of tabs.
+ * @param active  Initial active tab index (clamped to [0, count-1]).
+ * @return        true on success.
+ */
 bool egui_tabs_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *labels,
                          uint16_t count, uint16_t active)
 {
@@ -4568,6 +6164,17 @@ bool egui_tabs_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *labels,
     return true;
 }
 
+/**
+ * Associate body panels with the tabs of a TABS node.  Only the
+ * panel at the active index is shown; others are hidden.  The
+ * panels array must outlive the node.
+ *
+ * @param ctx     Context.
+ * @param idx     TABS node.
+ * @param panels  Array of node indices (one per tab).
+ * @param count   Number of panels (should equal the tab count).
+ * Side effects: calls tabs_sync_panels; shows/hides panels.
+ */
 void egui_tabs_set_panels(GuiCtx *ctx, GuiIdx idx, const GuiIdx *panels, uint16_t count)
 {
     GuiTabsSlot *ts = find_tabs_slot(ctx, idx);
@@ -4577,12 +6184,25 @@ void egui_tabs_set_panels(GuiCtx *ctx, GuiIdx idx, const GuiIdx *panels, uint16_
     tabs_sync_panels(ctx, ts);
 }
 
+/**
+ * @return the active tab index, or 0 if not found.
+ */
 uint16_t egui_tabs_get_active(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTabsSlot *ts = find_tabs_slot_c(ctx, idx);
     return ts ? ts->active : 0;
 }
 
+/**
+ * Set the active tab index.  Panel visibility is synced and the
+ * node is invalidated.
+ *
+ * @param ctx    Context.
+ * @param idx    TABS node.
+ * @param index  New active tab (clamped to [0, count-1]).
+ * Side effects: tabs_ensure_visible; tabs_sync_panels; invalidates
+ *   the node.
+ */
 void egui_tabs_set_active(GuiCtx *ctx, GuiIdx idx, uint16_t index)
 {
     GuiTabsSlot *ts = find_tabs_slot(ctx, idx);
@@ -4596,6 +6216,13 @@ void egui_tabs_set_active(GuiCtx *ctx, GuiIdx idx, uint16_t index)
     }
 }
 
+/**
+ * Set the tab-change callback on a TABS node.
+ *
+ * @param ctx       Context.
+ * @param idx       TABS node.
+ * @param on_change Callback (node, index, user_data).
+ */
 void egui_tabs_set_on_change(GuiCtx *ctx, GuiIdx idx,
                              void (*on_change)(GuiIdx node, uint16_t index, void *user))
 {
@@ -4649,6 +6276,15 @@ static GuiTabsSlot *ensure_tabs_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiTabsSlot *)0;
 }
 
+/**
+ * Set the flag bits on a TABS node (EGUI_TABS_CLOSABLE,
+ * EGUI_TABS_SCROLLABLE, EGUI_TABS_VERTICAL, …).  Requests a
+ * relayout when flags change.
+ *
+ * @param ctx    Context.
+ * @param idx    TABS node.
+ * @param flags  New flag value.
+ */
 void egui_tabs_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
 {
     GuiTabsSlot *ts = ensure_tabs_slot(ctx, idx);
@@ -4661,12 +6297,23 @@ void egui_tabs_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
     }
 }
 
+/**
+ * @return the current flags of a TABS node, or 0.
+ */
 uint8_t egui_tabs_get_flags(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTabsSlot *ts = find_tabs_slot_c(ctx, idx);
     return ts ? ts->flags : 0u;
 }
 
+/**
+ * Set the tab-close callback on a TABS node (only relevant when
+ * EGUI_TABS_CLOSABLE is set).
+ *
+ * @param ctx       Context.
+ * @param idx       TABS node.
+ * @param on_close  Callback (node, index, user_data).
+ */
 void egui_tabs_set_on_close(GuiCtx *ctx, GuiIdx idx,
                             void (*on_close)(GuiIdx node, uint16_t index, void *user))
 {
@@ -4674,6 +6321,15 @@ void egui_tabs_set_on_close(GuiCtx *ctx, GuiIdx idx,
     if (ts) ts->on_close = on_close;
 }
 
+/**
+ * Set the scroll offset of a scrollable TABS node.  The offset is
+ * clamped to [0, max_scroll].
+ *
+ * @param ctx    Context.
+ * @param idx    TABS node.
+ * @param offset New scroll offset in px.
+ * Side effects: invalidates the node if the offset changed.
+ */
 void egui_tabs_set_scroll(GuiCtx *ctx, GuiIdx idx, int16_t offset)
 {
     GuiTabsSlot *ts = find_tabs_slot(ctx, idx);
@@ -4690,6 +6346,9 @@ void egui_tabs_set_scroll(GuiCtx *ctx, GuiIdx idx, int16_t offset)
     }
 }
 
+/**
+ * @return the current scroll offset, clamped to [0, max_scroll].
+ */
 int16_t egui_tabs_get_scroll(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTabsSlot *ts = find_tabs_slot_c(ctx, idx);
@@ -4702,6 +6361,19 @@ int16_t egui_tabs_get_scroll(const GuiCtx *ctx, GuiIdx idx)
     return (ts->scroll_offset > max_s) ? max_s : ts->scroll_offset;
 }
 
+/**
+ * Fill in the scroll-related rects for a TABS node: the tab strip
+ * viewport, the prev/next arrow rects (when scrollable), and the
+ * maximum scroll offset.
+ *
+ * @param ctx            Context.
+ * @param idx            TABS node.
+ * @param out_vp         Output: tab strip viewport rect.
+ * @param out_prev       Output: prev-arrow rect.
+ * @param out_next       Output: next-arrow rect.
+ * @param out_max_scroll Output: maximum scroll offset in px.
+ * @return               true if the node has a valid viewport.
+ */
 bool egui_tabs_scroll_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_vp,
                            GuiRect *out_prev, GuiRect *out_next, int16_t *out_max_scroll)
 {
@@ -4759,6 +6431,20 @@ bool egui_tabs_scroll_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_vp,
     return true;
 }
 
+/**
+ * Compute the screen-space rect of a specific tab, and its
+ * close-button rect (if closable).  In non-scrollable mode the
+ * tabs divide the strip evenly; in scrollable mode each tab has
+ * its natural width and the offset is applied.
+ *
+ * @param ctx       Context.
+ * @param idx       TABS node.
+ * @param tab_index Tab index (0-based).
+ * @param out_tab   Output: tab rect.
+ * @param out_close Output: close-button rect (degenerate if not
+ *                  closable or too small).
+ * @return          true if a valid tab rect was computed.
+ */
 bool egui_tabs_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t tab_index,
                          GuiRect *out_tab, GuiRect *out_close)
 {
@@ -4825,6 +6511,18 @@ bool egui_tabs_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t tab_index,
     return seg.x1 <= seg.x2 && seg.y1 <= seg.y2;
 }
 
+
+/* ------------------------- canvas & list widget API ------------------------- */
+/**
+ * Set the custom draw callback on a CANVAS node.  The callback is
+ * invoked by the renderer with the node's tile for pixel-level
+ * drawing.
+ *
+ * @param ctx      Context.
+ * @param idx      CANVAS node.
+ * @param on_draw  Draw function, or NULL.
+ * @return         true on success.
+ */
 bool egui_canvas_set_draw(GuiCtx *ctx, GuiIdx idx, GuiCanvasDrawFn on_draw)
 {
     if (!ctx || !node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_CANVAS) return false;
@@ -4843,6 +6541,17 @@ bool egui_canvas_set_draw(GuiCtx *ctx, GuiIdx idx, GuiCanvasDrawFn on_draw)
     return true;
 }
 
+/**
+ * Compute the scrollable body rect of a LIST node (excluding the
+ * header row) and the maximum scroll offset.  The body is the node
+ * box minus padding, border, and header height.
+ *
+ * @param ctx           Context.
+ * @param idx           LIST node.
+ * @param out_body      Output: body rect.
+ * @param out_max_scroll Output: max scroll in px.
+ * @return              true on success.
+ */
 bool egui_list_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                         int32_t *out_max_scroll)
 {
@@ -4872,6 +6581,18 @@ bool egui_list_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
     return true;
 }
 
+/**
+ * Set the row count, row height, and cell-getter callback for a
+ * LIST node.  Out-of-range selection and multi-select entries are
+ * pruned; scroll is clamped.
+ *
+ * @param ctx        Context.
+ * @param idx        LIST node.
+ * @param row_count  Number of rows.
+ * @param row_height  Row height in px (0 = default).
+ * @param get_cell   Callback to fetch cell text (or NULL).
+ * @return           true on success.
+ */
 bool egui_list_configure(GuiCtx *ctx, GuiIdx idx, uint32_t row_count, int16_t row_height,
                          GuiListCellFn get_cell)
 {
@@ -4890,6 +6611,20 @@ bool egui_list_configure(GuiCtx *ctx, GuiIdx idx, uint32_t row_count, int16_t ro
     return true;
 }
 
+/**
+ * Configure the column layout of a LIST node: number of columns,
+ * optional header labels, column widths, and header height.
+ * @p col_widths may be NULL (all columns flex).  @p col_count
+ * must be in [1, EGUI_LIST_MAX_COLS].
+ *
+ * @param ctx           Context.
+ * @param idx           LIST node.
+ * @param col_count     Number of columns.
+ * @param headers       Array of column header strings, or NULL.
+ * @param col_widths    Array of column widths (px), or NULL.
+ * @param header_height Header row height in px (0 = no header).
+ * @return              true on success.
+ */
 bool egui_list_set_columns(GuiCtx *ctx, GuiIdx idx, uint8_t col_count,
                            const char *const *headers, const uint16_t *col_widths,
                            int16_t header_height)
@@ -4907,6 +6642,14 @@ bool egui_list_set_columns(GuiCtx *ctx, GuiIdx idx, uint8_t col_count,
     return true;
 }
 
+/**
+ * Update the row count of a LIST node.  Out-of-range selection and
+ * multi-select entries are pruned; scroll is clamped.
+ *
+ * @param ctx        Context.
+ * @param idx        LIST node.
+ * @param row_count  New row count.
+ */
 void egui_list_set_row_count(GuiCtx *ctx, GuiIdx idx, uint32_t row_count)
 {
     GuiListSlot *ls = ensure_list_slot(ctx, idx);
@@ -4923,6 +6666,15 @@ void egui_list_set_row_count(GuiCtx *ctx, GuiIdx idx, uint32_t row_count)
     egui_invalidate_node(ctx, idx);
 }
 
+/**
+ * Set the single-selection row of a LIST node.  Out-of-range values
+ * are clamped to the last valid row.  @p row = -1 clears the
+ * selection.
+ *
+ * @param ctx  Context.
+ * @param idx  LIST node.
+ * @param row  Row index, or -1.
+ */
 void egui_list_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t row)
 {
     GuiListSlot *ls = find_list_slot(ctx, idx);
@@ -4939,12 +6691,24 @@ void egui_list_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t row)
     }
 }
 
+/**
+ * @return the currently selected row, or -1.
+ */
 int32_t egui_list_get_selected(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiListSlot *ls = find_list_slot_c(ctx, idx);
     return ls ? ls->selected_row : -1;
 }
 
+/**
+ * Set the scroll offset of a LIST node.  The value is clamped to
+ * [0, max_scroll].
+ *
+ * @param ctx      Context.
+ * @param idx      LIST node.
+ * @param scroll_y  New scroll offset in px.
+ * Side effects: invalidates the node if the scroll changed.
+ */
 void egui_list_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
 {
     GuiListSlot *ls = find_list_slot(ctx, idx);
@@ -4955,6 +6719,9 @@ void egui_list_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
     if (ls->scroll_y != prev) egui_invalidate_node(ctx, idx);
 }
 
+/**
+ * @return the current scroll offset, clamped to [0, max_scroll].
+ */
 int32_t egui_list_get_scroll(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiListSlot *ls = find_list_slot_c(ctx, idx);
@@ -4968,6 +6735,14 @@ int32_t egui_list_get_scroll(const GuiCtx *ctx, GuiIdx idx)
     return ls->scroll_y;
 }
 
+/**
+ * Scroll the list so that @p row is visible in the body.  If the
+ * row is already visible, the scroll position is unchanged.
+ *
+ * @param ctx  Context.
+ * @param idx  LIST node.
+ * @param row  Row index to scroll to (clamped to row_count-1).
+ */
 void egui_list_scroll_to_row(GuiCtx *ctx, GuiIdx idx, uint32_t row)
 {
     GuiListSlot *ls = find_list_slot(ctx, idx);
@@ -4991,6 +6766,14 @@ void egui_list_scroll_to_row(GuiCtx *ctx, GuiIdx idx, uint32_t row)
     egui_list_set_scroll(ctx, idx, want);
 }
 
+/**
+ * Set the on_select and on_activate callbacks for a LIST node.
+ *
+ * @param ctx        Context.
+ * @param idx        LIST node.
+ * @param on_select  Fired on single-select change.
+ * @param on_activate  Fired on Enter/Space activation.
+ */
 void egui_list_set_callbacks(GuiCtx *ctx, GuiIdx idx,
                              void (*on_select)(GuiIdx node, uint32_t row, void *user),
                              void (*on_activate)(GuiIdx node, uint32_t row, void *user))
@@ -5001,6 +6784,15 @@ void egui_list_set_callbacks(GuiCtx *ctx, GuiIdx idx,
     ls->on_activate = on_activate;
 }
 
+/**
+ * Set the sort column and direction.  @p col = -1 with
+ * EGUI_SORT_NONE clears sorting.
+ *
+ * @param ctx  Context.
+ * @param idx  LIST node.
+ * @param col  Column index, or -1.
+ * @param dir  EGUI_SORT_ASC, EGUI_SORT_DESC, or EGUI_SORT_NONE.
+ */
 void egui_list_set_sort(GuiCtx *ctx, GuiIdx idx, int8_t col, GuiSortDir dir)
 {
     GuiListSlot *ls = ensure_list_slot(ctx, idx);
@@ -5016,18 +6808,32 @@ void egui_list_set_sort(GuiCtx *ctx, GuiIdx idx, int8_t col, GuiSortDir dir)
     }
 }
 
+/**
+ * @return the current sort column, or -1.
+ */
 int8_t egui_list_get_sort_col(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiListSlot *ls = find_list_slot_c(ctx, idx);
     return ls ? ls->sort_col : -1;
 }
 
+/**
+ * @return the current sort direction.
+ */
 GuiSortDir egui_list_get_sort_dir(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiListSlot *ls = find_list_slot_c(ctx, idx);
     return ls ? (GuiSortDir)ls->sort_dir : EGUI_SORT_NONE;
 }
 
+/**
+ * Set the header-click callback on a LIST node.  Fired when a
+ * header column is clicked.
+ *
+ * @param ctx            Context.
+ * @param idx            LIST node.
+ * @param on_header_click  Callback (node, col, user_data).
+ */
 void egui_list_set_on_header_click(GuiCtx *ctx, GuiIdx idx,
                                    void (*on_header_click)(GuiIdx node, uint8_t col, void *user))
 {
@@ -5035,6 +6841,14 @@ void egui_list_set_on_header_click(GuiCtx *ctx, GuiIdx idx,
     if (ls) ls->on_header_click = on_header_click;
 }
 
+/**
+ * Enable or disable column resizing on a LIST node.  Disabling
+ * cancels any in-progress resize drag and clears the hover state.
+ *
+ * @param ctx        Context.
+ * @param idx        LIST node.
+ * @param resizable  true to allow column resizing.
+ */
 void egui_list_set_resizable(GuiCtx *ctx, GuiIdx idx, bool resizable)
 {
     GuiListSlot *ls = ensure_list_slot(ctx, idx);
@@ -5047,6 +6861,14 @@ void egui_list_set_resizable(GuiCtx *ctx, GuiIdx idx, bool resizable)
     if (!resizable && ctx->hovered_node == idx) ctx->list_hover_div = -1;
 }
 
+/**
+ * Set a custom cell-draw callback on a LIST node.  The callback
+ * replaces the default text rendering for each visible cell.
+ *
+ * @param ctx        Context.
+ * @param idx        LIST node.
+ * @param draw_cell  Draw function, or NULL to restore defaults.
+ */
 void egui_list_set_draw_cell(GuiCtx *ctx, GuiIdx idx, GuiListDrawCellFn draw_cell)
 {
     GuiListSlot *ls = ensure_list_slot(ctx, idx);
@@ -5055,6 +6877,14 @@ void egui_list_set_draw_cell(GuiCtx *ctx, GuiIdx idx, GuiListDrawCellFn draw_cel
     egui_invalidate_node(ctx, idx);
 }
 
+/**
+ * Enable or disable multi-select on a LIST node.  Disabling clears
+ * the multi-select array.
+ *
+ * @param ctx      Context.
+ * @param idx      LIST node.
+ * @param enabled  true to allow multi-select.
+ */
 void egui_list_set_multi_select(GuiCtx *ctx, GuiIdx idx, bool enabled)
 {
     GuiListSlot *ls = ensure_list_slot(ctx, idx);
@@ -5064,6 +6894,9 @@ void egui_list_set_multi_select(GuiCtx *ctx, GuiIdx idx, bool enabled)
     egui_invalidate_node(ctx, idx);
 }
 
+/**
+ * @return true if @p row is currently selected (single or multi).
+ */
 bool egui_list_is_row_selected(const GuiCtx *ctx, GuiIdx idx, uint32_t row)
 {
     const GuiListSlot *ls = find_list_slot_c(ctx, idx);
@@ -5075,6 +6908,15 @@ bool egui_list_is_row_selected(const GuiCtx *ctx, GuiIdx idx, uint32_t row)
     return false;
 }
 
+/**
+ * Toggle the multi-select state of @p row.  Only applies when
+ * multi-select is enabled.
+ *
+ * @param ctx  Context.
+ * @param idx  LIST node.
+ * @param row  Row index.
+ * Side effects: invalidates the node.
+ */
 void egui_list_toggle_row_selected(GuiCtx *ctx, GuiIdx idx, uint32_t row)
 {
     GuiListSlot *ls = find_list_slot(ctx, idx);
@@ -5083,6 +6925,12 @@ void egui_list_toggle_row_selected(GuiCtx *ctx, GuiIdx idx, uint32_t row)
     egui_invalidate_node(ctx, idx);
 }
 
+/**
+ * Clear all selections (single and multi) on a LIST node.
+ *
+ * @param ctx  Context.
+ * @param idx  LIST node.
+ */
 void egui_list_clear_selection(GuiCtx *ctx, GuiIdx idx)
 {
     GuiListSlot *ls = find_list_slot(ctx, idx);
@@ -5094,6 +6942,10 @@ void egui_list_clear_selection(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/**
+ * @return the number of selected rows (0 or 1 for single-select,
+ *         up to EGUI_LIST_MAX_MULTI for multi-select).
+ */
 uint16_t egui_list_get_selected_count(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiListSlot *ls = find_list_slot_c(ctx, idx);
@@ -5102,6 +6954,18 @@ uint16_t egui_list_get_selected_count(const GuiCtx *ctx, GuiIdx idx)
     return ls->multi_count;
 }
 
+/**
+ * Compute the x positions and widths of all columns in a LIST node.
+ * Fixed-width columns (col_widths > 0) are laid out first; the
+ * remaining width is divided equally among flex columns (width 0),
+ * with the last flex column absorbing the remainder.
+ *
+ * @param ctx    Context.
+ * @param idx    LIST node.
+ * @param out_x  Output array of column x positions (size EGUI_LIST_MAX_COLS).
+ * @param out_w  Output array of column widths (size EGUI_LIST_MAX_COLS).
+ * @return       Number of columns written.
+ */
 uint8_t egui_list_col_rects(const GuiCtx *ctx, GuiIdx idx,
                             int16_t out_x[EGUI_LIST_MAX_COLS],
                             int16_t out_w[EGUI_LIST_MAX_COLS])
@@ -5146,6 +7010,22 @@ uint8_t egui_list_col_rects(const GuiCtx *ctx, GuiIdx idx,
     return cols;
 }
 
+
+/* ------------------------- scrollbar queries ------------------------- */
+/**
+ * Compute the screen-space rects of the vertical scrollbar for a
+ * scrollable node.  Works for LIST, TREE, TEXTAREA, GRIDVIEW, and
+ * (desktop) generic overflow-scroll nodes.  The thumb size is
+ * proportional to the viewport / content ratio, clamped to a
+ * minimum of 16 px (widget types) or 20 px (generic).
+ *
+ * @param ctx           Context.
+ * @param idx           Node.
+ * @param out_track     Output: track rect.
+ * @param out_thumb     Output: thumb rect.
+ * @param out_max_scroll Output: maximum scroll in px.
+ * @return              true if a scrollbar is shown.
+ */
 bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
                           GuiRect *out_thumb, int32_t *out_max_scroll)
 {
@@ -5262,6 +7142,18 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
     return true;
 }
 
+/**
+ * [Desktop] Compute the screen-space rects of the horizontal
+ * scrollbar for a generic overflow-scroll node.  Returns false for
+ * widget types that manage their own horizontal scroll.
+ *
+ * @param ctx           Context.
+ * @param idx           Node.
+ * @param out_track     Output: track rect.
+ * @param out_thumb     Output: thumb rect.
+ * @param out_max_scroll Output: maximum horizontal scroll in px.
+ * @return              true if a horizontal scrollbar is shown.
+ */
 bool egui_scrollbar_h_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
                             GuiRect *out_thumb, int32_t *out_max_scroll)
 {

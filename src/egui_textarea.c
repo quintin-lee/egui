@@ -1,8 +1,37 @@
 /*
  * egui_textarea.c - multi-line scrollable UTF-8 text editor (TAG_TEXTAREA).
+ *
+ * Equivalent of egui::TextEdit::multiline: an editable UTF-8 buffer with
+ * caret, selection and scroll; word wrap (optional NOWRAP flag) with soft
+ * break tracking; mouse hit test (click / drag) and keyboard editing
+ * (arrows, HOME/END, BACKSPACE, DELETE, ENTER, CTRL+C/V/X/A, CTRL+Z undo);
+ * placeholder text, read-only / password modes; IME composition on
+ * desktop platforms.
+ *
+ * Layout: one pixel buffer (TaLine) per visual line. The wrap algorithm
+ * splits text into "soft lines" at space boundaries when a line would
+ * exceed the wrap width; "\n" always forces a hard break.
  */
 #include "egui_internal.h"
 
+/*
+ * One visual line of a textarea.
+ *
+ * A visual line is either a hard line (text between two '\n') or a
+ * soft-wrapped fragment produced by the wrap algorithm. start/end are
+ * byte offsets into the slot's buffer: [start, end) holds the visible
+ * text of this line.
+ *
+ * next_start is the byte offset where the following visual line begins;
+ * it equals end + 1 when the line ended on a hard break ('\n') and
+ * equals end when the wrap is soft.
+ *
+ * hard_break reports whether this line terminates in a '\n' character.
+ * A hard-break line claims the caret only at its own end when
+ * caret == end (no trailing position after the newline belongs to it);
+ * a soft line claims the caret when caret == end as well, so the caret
+ * can rest on a soft boundary.
+ */
 typedef struct {
     uint16_t start;
     uint16_t end;
@@ -10,6 +39,13 @@ typedef struct {
     bool hard_break;
 } TaLine;
 
+/*
+ * Look up the mutable textarea slot bound to node idx.
+ *
+ * @param ctx  context; the node must be alive and tagged TAG_TEXTAREA.
+ * @param idx  node index.
+ * @return pointer into ctx->textareas[], or 0 when unbound.
+ */
 static GuiTextAreaSlot *find_ta_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TEXTAREA) {
@@ -21,6 +57,10 @@ static GuiTextAreaSlot *find_ta_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiTextAreaSlot *)0;
 }
 
+/*
+ * Const variant of find_ta_slot() for read-only callers (measure, paint,
+ * hit tests). Same liveness/tag checks, returns a const pointer.
+ */
 static const GuiTextAreaSlot *find_ta_slot_c(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TEXTAREA) {
@@ -32,11 +72,21 @@ static const GuiTextAreaSlot *find_ta_slot_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiTextAreaSlot *)0;
 }
 
+/*
+ * Plain byte copy of n bytes from src to dst. No overlap handling; use
+ * ta_bytes_move() when source and destination may overlap.
+ */
 static void ta_bytes_copy(char *dst, const char *src, uint16_t n)
 {
     for (uint16_t i = 0u; i < n; i++) dst[i] = src[i];
 }
 
+/*
+ * Copy n bytes from src to dst, handling overlapping source correctly
+ * (forward when dst < src, backward when dst > src).
+ *
+ * Used for in-place deletion shifts within the slot buffer.
+ */
 static void ta_bytes_move(char *dst, const char *src, uint16_t n)
 {
     if (dst == src || n == 0u) return;
@@ -47,6 +97,11 @@ static void ta_bytes_move(char *dst, const char *src, uint16_t n)
     }
 }
 
+/*
+ * Length of a NUL-terminated string capped at max_len bytes.
+ *
+ * @return number of bytes in s before the terminator, at most max_len.
+ */
 static uint16_t ta_cstr_len_cap(const char *s, uint16_t max_len)
 {
     if (!s) return 0u;
@@ -55,12 +110,27 @@ static uint16_t ta_cstr_len_cap(const char *s, uint16_t max_len)
     return n;
 }
 
+/*
+ * Effective line height for a font size, with a floor of 12 px so the
+ * caret and glyphs always have a usable cell even at tiny font sizes.
+ *
+ * @return egui_font_line_height() result, or 12 when that is smaller.
+ */
 static int16_t ta_eff_lh(const GuiCtx *ctx, uint8_t font_size)
 {
     int16_t lh = egui_font_line_height(ctx, font_size);
     return (lh < 12) ? 12 : lh;
 }
 
+/*
+ * Compute the wrap width in pixels for the current body rect.
+ *
+ * @param ta    slot; when NOWRAP is set, or body is degenerate, returns -1.
+ * @param body  body rect (inside border+padding).
+ * @return inner width minus 8 px (4 px each side of text) when the body is
+ *         wide enough, or the raw inner width when it is not; -1 disables
+ *         wrapping.
+ */
 static int16_t ta_wrap_width(const GuiTextAreaSlot *ta, GuiRect body)
 {
     if (!ta || (ta->flags & EGUI_TEXTAREA_NOWRAP) != 0u) return -1;
@@ -68,6 +138,18 @@ static int16_t ta_wrap_width(const GuiTextAreaSlot *ta, GuiRect body)
     return (inner_w > 16) ? (int16_t)(inner_w - 8) : inner_w;
 }
 
+/*
+ * Measure the pixel width of the UTF-8 codepoint at byte offset pos in
+ * buf[0..len), without requiring a NUL-terminated string. The bytes of
+ * the codepoint are copied into an 8-byte scratch, terminated, and passed
+ * to egui__cp_width().
+ *
+ * The next offset is clamped to at most 7 bytes past pos, so a malformed
+ * byte sequence advances by 1 rather than by the reported length.
+ *
+ * @return pixel width of the codepoint; *out_next (if non-zero) is the
+ *         byte offset of the next codepoint.
+ */
 static int16_t ta_cp_width_bounded(const GuiCtx *ctx, const char *buf, uint16_t len,
                                     uint16_t pos, uint8_t font_size, uint16_t *out_next)
 {
@@ -83,6 +165,29 @@ static int16_t ta_cp_width_bounded(const GuiCtx *ctx, const char *buf, uint16_t 
     return w;
 }
 
+/*
+ * Advance to the next visual line starting at byte offset pos.
+ *
+ * The function walks the buffer from pos, accumulating codepoint widths,
+ * until one of:
+ *  - a '\n' is hit: a hard break, the line ends just before it.
+ *  - a soft break at a space when the next word would exceed wrap_w.
+ *  - end of buffer.
+ *
+ * Soft wraps prefer to break at the last space seen (break_end) so that
+ * the word does not get split across lines. If no break point was seen
+ * and the line still overflows, the break falls back to the current
+ * position (cur_w boundary).
+ *
+ * @param ctx      context (font metrics via egui__cp_width).
+ * @param ta       slot (buf/len/flags source).
+ * @param wrap_w   wrap width in px; <= 0 or NOWRAP disables soft wrapping.
+ * @param font_size glyph size in px.
+ * @param pos      byte offset to start the line from.
+ * @param out      line info filled on success.
+ * @param out_has_next  true when the returned line is not the last.
+ * @return false when pos > ta->len; true otherwise.
+ */
 static bool ta_next_line(const GuiCtx *ctx, const GuiTextAreaSlot *ta, int16_t wrap_w,
                          uint8_t font_size, uint16_t pos, TaLine *out, bool *out_has_next)
 {
@@ -152,6 +257,13 @@ static bool ta_next_line(const GuiCtx *ctx, const GuiTextAreaSlot *ta, int16_t w
     return true;
 }
 
+/*
+ * Decide whether caret byte offset belongs to visual line ln.
+ *
+ * A caret inside [start, end) is on the line. A caret at end is on the
+ * line only when the line is a hard break (the newline itself belongs to
+ * the next line) or when it is the final line of the buffer.
+ */
 static bool ta_caret_belongs_to_line(const TaLine *ln, uint16_t len, uint16_t caret)
 {
     if (caret >= ln->start && caret < ln->end) return true;
@@ -159,6 +271,18 @@ static bool ta_caret_belongs_to_line(const TaLine *ln, uint16_t len, uint16_t ca
     return false;
 }
 
+/*
+ * Walk every visual line of the buffer and report the total line count
+ * and the index of the line containing the caret.
+ *
+ * The caret line is found by the first line for which
+ * ta_caret_belongs_to_line() returns true. When the buffer is empty, the
+ * total is clamped to 1 and the caret line is 0.
+ *
+ * @param out_total_lines  number of visual lines (>= 1).
+ * @param out_caret_line   index of the caret's line (clamped to the total).
+ * @param out_caret_ln     filled with the caret's line info, when non-zero.
+ */
 static void ta_measure_lines(const GuiCtx *ctx, const GuiTextAreaSlot *ta, GuiRect body,
                              uint8_t font_size, int32_t *out_total_lines,
                              int32_t *out_caret_line, TaLine *out_caret_ln)
@@ -192,6 +316,17 @@ static void ta_measure_lines(const GuiCtx *ctx, const GuiTextAreaSlot *ta, GuiRe
     if (out_caret_line) *out_caret_line = caret_line;
 }
 
+/*
+ * Return the visual line at index want_idx (0-based).
+ *
+ * When want_idx exceeds the last line, the last line is returned instead
+ * and true is still reported, so callers can safely clamp to the last
+ * line.
+ *
+ * @return true when at least one line exists (out_ln filled with the last
+ *         line when want_idx was out of range), false when the buffer has
+ *         no lines at all.
+ */
 static bool ta_get_line_at(const GuiCtx *ctx, const GuiTextAreaSlot *ta, GuiRect body,
                            uint8_t font_size, int32_t want_idx, TaLine *out_ln)
 {
@@ -218,6 +353,18 @@ static bool ta_get_line_at(const GuiCtx *ctx, const GuiTextAreaSlot *ta, GuiRect
     return have_any;
 }
 
+/*
+ * 2-D hit test: find the caret byte offset under screen point (x, y).
+ *
+ * The y coordinate is mapped to a line index (with scroll offset), then
+ * the x coordinate is mapped to a byte offset within that line via
+ * egui__hit_byte(). The result is clamped to the last valid codepoint
+ * boundary on soft-broken lines, so the caret never lands inside a
+ * multi-byte sequence.
+ *
+ * @return byte offset in the buffer, or the current caret when the
+ *         viewport cannot be computed.
+ */
 static uint16_t ta_hit_2d(const GuiCtx *ctx, GuiIdx idx, const GuiTextAreaSlot *ta,
                           int16_t x, int16_t y)
 {
@@ -243,6 +390,9 @@ static uint16_t ta_hit_2d(const GuiCtx *ctx, GuiIdx idx, const GuiTextAreaSlot *
     int16_t local_x = (int16_t)(x - body.x1);
     uint16_t ln_len = (uint16_t)(ln.end - ln.start);
     uint16_t max_off = ln_len;
+    // For soft-broken lines, the byte at ln.end may be the start of the
+    // next codepoint. Walk back to the previous codepoint boundary so the
+    // caret can only sit on a complete codepoint.
     if (!ln.hard_break && ln.end < ta->len && ln_len > 0u) {
         uint16_t prev_abs = egui__utf8_prev(ta->buf, ln.end);
         if (prev_abs >= ln.start) max_off = (uint16_t)(prev_abs - ln.start);
@@ -252,6 +402,13 @@ static uint16_t ta_hit_2d(const GuiCtx *ctx, GuiIdx idx, const GuiTextAreaSlot *
     return (uint16_t)(ln.start + off);
 }
 
+/*
+ * Scroll the viewport so the caret's line is visible.
+ *
+ * When the caret's top is above the viewport top, scroll up. When the
+ * caret's bottom is below the viewport bottom, scroll down. The scroll
+ * offset is clamped to [0, max_s].
+ */
 static void ta_sync_scroll(const GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta)
 {
     GuiRect body;
@@ -276,6 +433,14 @@ static void ta_sync_scroll(const GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta)
     if (ta->scroll_y > max_s) ta->scroll_y = max_s;
 }
 
+/*
+ * Delete the bytes in [a, b) from the slot buffer and shift the tail left.
+ *
+ * @param a  start of the range (inclusive); must be <= b.
+ * @param b  end of the range (exclusive); must be <= ta->len.
+ *
+ * The caret and selection anchor are reset to a.
+ */
 static void ta_delete_range(GuiTextAreaSlot *ta, uint16_t a, uint16_t b)
 {
     if (a > b) {
@@ -292,6 +457,17 @@ static void ta_delete_range(GuiTextAreaSlot *ta, uint16_t a, uint16_t b)
     ta->sel_anchor = a;
 }
 
+/*
+ * Move the caret by delta_lines visual lines, preserving the horizontal
+ * preference (preferred_x) when set, otherwise computing it from the
+ * current caret position.
+ *
+ * The target line is clamped to [0, total_lines - 1]. The caret within
+ * the target line is chosen by the closest codepoint boundary to
+ * preferred_x, never crossing a multi-byte sequence (the last codepoint
+ * boundary before preferred_x is used when preferred_x falls inside a
+ * codepoint).
+ */
 static void ta_move_vert(GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta, int32_t delta_lines)
 {
     GuiRect body;
@@ -327,6 +503,12 @@ static void ta_move_vert(GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta, int32_t d
     ta->sel_anchor = ta->caret;
 }
 
+/* ----- Slot lifecycle ----- */
+
+/*
+ * Zero every slot in ctx->textareas[] to the unbound state. Called from
+ * the top-level init; safe to re-call.
+ */
 void egui__textarea_init(GuiCtx *ctx)
 {
     if (!ctx) return;
@@ -345,6 +527,10 @@ void egui__textarea_init(GuiCtx *ctx)
     }
 }
 
+/*
+ * Release the slot bound to node idx: clear every field back to the
+ * unbound state. Other slots are left alone.
+ */
 void egui__textarea_free(GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx) return;
@@ -365,6 +551,13 @@ void egui__textarea_free(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/*
+ * Report the body rect, max scroll offset, total content height, and
+ * current scroll offset. Used by the generic scrollbar layer.
+ *
+ * @return true when the viewport can be computed and there is something
+ *         to scroll (max_scroll > 0); false otherwise.
+ */
 bool egui__textarea_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                                    int32_t *out_max_scroll, int64_t *out_total_h,
                                    int32_t *out_scroll_y)
@@ -386,6 +579,14 @@ bool egui__textarea_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_b
     return true;
 }
 
+/*
+ * Place the caret at the clicked point. The selection is collapsed to the
+ * new position and the horizontal preference is reset. On desktop, any
+ * in-progress IME composition is cancelled.
+ *
+ * The viewport is scrolled so the new caret line is visible, and the node
+ * is invalidated.
+ */
 void egui__textarea_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
@@ -401,6 +602,11 @@ void egui__textarea_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Move the caret (and the selection anchor) to the dragged-to point.
+ * No-op when the hit position is unchanged; IME composition is
+ * cancelled on any move.
+ */
 void egui__textarea_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
@@ -417,6 +623,19 @@ void egui__textarea_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/*
+ * Process a keyboard event on the textarea.
+ *
+ * Navigation keys (UP/DOWN/PAGE_UP/PAGE_DOWN/HOME/END/LEFT/RIGHT) move
+ * the caret without modifying the buffer. Editing keys (ENTER/BACKSPACE/
+ * DELETE) only work when the slot is not read-only; a pending selection
+ * is always deleted first.
+ *
+ * On desktop, IME composition is reset before every key.
+ *
+ * After any change, the viewport is re-synced, the node invalidated, and
+ * the on_change callback fires.
+ */
 void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
     GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
@@ -569,6 +788,16 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     if (changed && ta->on_change) ta->on_change(idx, ta->buf, ctx->user_data);
 }
 
+/*
+ * Insert UTF-8 text at the caret position.
+ *
+ * A pending selection is deleted first. '\r' bytes are stripped so that
+ * CRLF input from a desktop app becomes a single '\n'. The text is
+ * validated codepoint-by-codepoint against the remaining capacity, so a
+ * multi-byte sequence is never split across the buffer boundary.
+ *
+ * @param utf8  NUL-terminated UTF-8 string to insert; 0 or empty is a no-op.
+ */
 void egui__textarea_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
 {
     GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
@@ -581,12 +810,15 @@ void egui__textarea_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
     bool sel_deleted = (ta->caret != ta->sel_anchor);
     if (sel_deleted) ta_delete_range(ta, ta->caret, ta->sel_anchor);
 
+    // Capacity check: keep at least one byte for the NUL terminator.
     uint16_t avail = (ta->cap > 1u && ta->len < (uint16_t)(ta->cap - 1u))
                          ? (uint16_t)(ta->cap - 1u - ta->len)
                          : 0u;
     uint16_t raw_len = ta_cstr_len_cap(utf8, 0xFFFEu);
 
     /* strip '\r' while validating UTF-8 sequence boundaries against avail */
+    // First pass: compute the total insert length, skipping '\r' bytes
+    // and stopping when a codepoint would exceed the remaining space.
     uint16_t ins_len = 0u;
     uint16_t p = 0u;
     while (p < raw_len) {
@@ -601,6 +833,9 @@ void egui__textarea_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
         p = nxt;
     }
 
+    // Second pass: shift the tail right by ins_len bytes, then copy the
+    // filtered text into the gap. The NUL terminator is preserved by
+    // moving tail + 1 bytes.
     if (ins_len > 0u) {
         uint16_t tail = (uint16_t)(ta->len - ta->caret);
         ta_bytes_move(ta->buf + ta->caret + ins_len, ta->buf + ta->caret, (uint16_t)(tail + 1u));
@@ -633,6 +868,16 @@ void egui__textarea_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
 }
 
 #if EGUI_DESKTOP
+/*
+ * Compute the screen rect of the current caret position, for the desktop
+ * IME (input method editor) to position the candidate window.
+ *
+ * The rect is 2 px wide, one line height tall, anchored at the caret's
+ * x coordinate on its line. The y coordinate is clamped to the body.
+ *
+ * @return true when the viewport and caret are available; false when
+ *         out is 0, the slot is unbound, or the viewport cannot be computed.
+ */
 bool egui__textarea_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
 {
     if (!out) return false;
@@ -661,6 +906,15 @@ bool egui__textarea_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
 }
 #endif
 
+/*
+ * Paint one visual line by splitting it into at most 255-byte chunks.
+ *
+ * The chunk boundary is aligned to a UTF-8 codepoint start: when the
+ * 255-byte cut falls in the middle of a multi-byte sequence, the chunk
+ * is shortened to the last codepoint boundary before the cut. This
+ * prevents egui__paint_str_at from seeing a truncated multi-byte
+ * sequence.
+ */
 static void ta_paint_line_chunks(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
                                  const GuiRect *tile, const GuiRect *clip,
                                  const char *line_ptr, uint16_t line_len,
@@ -683,6 +937,18 @@ static void ta_paint_line_chunks(const GuiCtx *ctx, GuiColor *buf, int16_t strid
     }
 }
 
+/*
+ * Paint the textarea: background, border, focus ring, placeholder,
+ * selection highlight, text lines, caret, and scrollbar.
+ *
+ * The text walk uses the same TaLine iterator as measurement. For each
+ * visible line the selection is drawn as a translucent fill (sel_c),
+ * the text is painted in 255-byte chunks, and the caret is drawn as a
+ * 2-px vertical bar on the line that owns it.
+ *
+ * The placeholder is painted only when the buffer is empty and a
+ * non-empty placeholder string is set.
+ */
 void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st)
@@ -706,6 +972,8 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     int32_t max_s = 0;
     if (!ta || !ta->buf || !egui_textarea_viewport(ctx, idx, &body, &max_s)) return;
 
+    // When a scrollbar is present, text stops 8 px short of the right
+    // edge so it never runs under the thumb.
     int16_t text_x2 = (max_s > 0) ? (int16_t)(body.x2 - 8) : body.x2;
     if (text_x2 < body.x1) return;
     GuiRect text_area = { body.x1, body.y1, text_x2, body.y2 };
@@ -797,6 +1065,25 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     }
 }
 
+/* ----- Public API ----- */
+
+/*
+ * Bind a mutable UTF-8 buffer to the textarea node.
+ *
+ * @param buf  caller-owned, NUL-terminated buffer of cap bytes. The
+ *             widget treats it as the source of truth; every edit
+ *             updates it in place.
+ * @param cap  total capacity of buf in bytes, including the NUL slot.
+ * @param placeholder  optional hint painted when the buffer is empty.
+ *
+ * On a fresh binding the flags and on_change callback are cleared. The
+ * caret and selection anchor are placed at end-of-text, the scroll is
+ * reset, and the node is invalidated.
+ *
+ * @return true on success, false when the node is not an alive
+ *         TAG_TEXTAREA, buf is 0, cap is 0, or the slot table
+ *         (EGUI_MAX_TEXTAREAS) is full.
+ */
 bool egui_textarea_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
                         const char *placeholder)
 {
@@ -815,6 +1102,8 @@ bool egui_textarea_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
     }
     if (!ta) return false;
 
+    // Ensure the buffer is NUL-terminated; trust the caller's length
+    // only up to cap - 1 bytes.
     uint16_t len = ta_cstr_len_cap(buf, (uint16_t)(cap - 1u));
     buf[len] = '\0';
     if (fresh) {
@@ -835,6 +1124,13 @@ bool egui_textarea_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
     return true;
 }
 
+/*
+ * Replace the entire buffer with text (stripping '\r', as in
+ * egui__textarea_text). The caret and selection are moved to end-of-text,
+ * the scroll is reset.
+ *
+ * @param text  0 or empty clears the buffer.
+ */
 void egui_textarea_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
 {
     GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
@@ -866,12 +1162,22 @@ void egui_textarea_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Return the buffer bound to the node, or "" when no slot is bound. The
+ * caller owns the memory; the pointer is valid until the next bind or
+ * free.
+ */
 const char *egui_textarea_get_text(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
     return (ta && ta->buf) ? ta->buf : "";
 }
 
+/*
+ * Set the widget flags (NOWRAP, READONLY, PASSWORD, ...). A real change
+ * re-syncs the scroll (wrapping on/off changes line layout) and
+ * invalidates the node.
+ */
 void egui_textarea_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
 {
     GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
@@ -882,12 +1188,21 @@ void egui_textarea_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Return the current flag byte; 0 when no slot is bound to idx.
+ */
 uint8_t egui_textarea_get_flags(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
     return ta ? ta->flags : 0u;
 }
 
+/*
+ * Move the caret to byte_pos (selection collapsed). The position is
+ * clamped to the buffer length; when it lands in the middle of a
+ * multi-byte UTF-8 sequence it is walked back to the previous codepoint
+ * boundary. The viewport is re-synced and the node invalidated.
+ */
 void egui_textarea_set_caret(GuiCtx *ctx, GuiIdx idx, uint16_t byte_pos)
 {
     GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
@@ -903,12 +1218,21 @@ void egui_textarea_set_caret(GuiCtx *ctx, GuiIdx idx, uint16_t byte_pos)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Return the current caret byte offset; 0 when no slot is bound to idx.
+ */
 uint16_t egui_textarea_get_caret(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
     return ta ? ta->caret : 0u;
 }
 
+/*
+ * Report the active selection as [start, end) byte offsets.
+ *
+ * @return true when a non-degenerate selection exists; start/end may be
+ *         0 to skip either.
+ */
 bool egui_textarea_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, uint16_t *end)
 {
     const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
@@ -920,6 +1244,10 @@ bool egui_textarea_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start,
     return true;
 }
 
+/*
+ * Set the scroll offset in px, clamped to [0, max_scroll] of the current
+ * viewport. No-op when unchanged; otherwise invalidates the node.
+ */
 void egui_textarea_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
 {
     GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
@@ -934,12 +1262,19 @@ void egui_textarea_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Return the current scroll offset in px; 0 when no slot is bound to idx.
+ */
 int32_t egui_textarea_get_scroll(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
     return ta ? ta->scroll_y : 0;
 }
 
+/*
+ * Install (or clear, with 0) the on_change callback, fired after every
+ * buffer mutation (key edit, IME commit, set_text, selection delete).
+ */
 void egui_textarea_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                  void (*on_change)(GuiIdx node, const char *text, void *user))
 {
@@ -948,6 +1283,14 @@ void egui_textarea_set_on_change(GuiCtx *ctx, GuiIdx idx,
     ta->on_change = on_change;
 }
 
+/*
+ * Report the body rect (interior after border + padding) and the max
+ * scroll offset. The max is computed as (total visual lines * line step -
+ * body height) in 64-bit, clamped to INT32.
+ *
+ * @return false when the slot is unbound, the node has no area, or an
+ *         ancestor is hidden; out_* may be 0 to skip.
+ */
 bool egui_textarea_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                             int32_t *out_max_scroll)
 {

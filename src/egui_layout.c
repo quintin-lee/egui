@@ -13,11 +13,31 @@
  */
 #include "egui_internal.h"
 
+/* ------------------------------------------------------ overlay / helpers */
+
+/**
+ * True if `tag` belongs to an out-of-flow overlay component that the host
+ * framework (not the flexbox) owns: modal dialogs, popovers, drawers. These
+ * are skipped by every layout pass and hidden when the owning state is not
+ * active.
+ *
+ * @param tag  Node tag constant.
+ * @return     true for TAG_MODAL, TAG_POPOVER, TAG_DRAWER.
+ */
 static inline bool is_overlay_tag(uint8_t tag)
 {
     return tag == TAG_MODAL || tag == TAG_POPOVER || tag == TAG_DRAWER;
 }
 
+/**
+ * True if node `idx` is the currently open overlay of one of the three
+ * overlay kinds (modal, popover, drawer). Used to decide whether an
+ * overlay child participates in layout or must be hidden.
+ *
+ * @param ctx  Context holding the modal/popover/drawer state.
+ * @param idx  Candidate overlay node.
+ * @return     true iff that node owns the corresponding open overlay.
+ */
 static bool overlay_is_active(const GuiCtx *ctx, GuiIdx idx)
 {
     return (egui_modal_is_open(ctx) && ctx->modal.node == idx) ||
@@ -25,6 +45,12 @@ static bool overlay_is_active(const GuiCtx *ctx, GuiIdx idx)
            (egui_drawer_is_open(ctx) && ctx->drawer.node == idx);
 }
 
+/**
+ * Clamp `v` into the int16_t range [-32768, 32767].
+ *
+ * @param v  Any int32_t value (often a sum of many int16_t pieces).
+ * @return   The clamped value.
+ */
 static int16_t clamp16(int32_t v)
 {
     if (v < -32768) return -32768;
@@ -32,17 +58,40 @@ static int16_t clamp16(int32_t v)
     return (int16_t)v;
 }
 
+/**
+ * Compute `pct` percent of `base` with an int32 intermediate to avoid
+ * 16-bit overflow, then clamp to int16_t.
+ *
+ * @param base  Reference size in px; negative values are treated as 0.
+ * @param pct   Percentage in the range typically 0..100; negative values
+ *              yield a negative result that the caller handles.
+ * @return      base * pct / 100, clamped to int16_t range.
+ */
 static int16_t pct_of(int16_t base, int16_t pct)
 {
     if (base < 0) base = 0;
     return clamp16((int32_t)base * (int32_t)pct / 100);
 }
 
+/**
+ * True if a node with computed style `st` participates in the flexbox flow.
+ * display:none and position:absolute both remove a node from the flow.
+ *
+ * @param st  Computed style of the node under test.
+ * @return    true if in flow.
+ */
 static bool in_flow(const CssComputed *st)
 {
     return st->display != 1 && st->position != POS_ABSOLUTE;
 }
 
+/**
+ * True if the NUL-terminated string `s` contains at least one newline.
+ * A NULL pointer is treated as "no newline" (no text at all).
+ *
+ * @param s  Text to inspect; may be NULL.
+ * @return   true if any '\n' byte is present.
+ */
 static bool text_has_nl(const char *s)
 {
     if (!s) return false;
@@ -54,6 +103,32 @@ static bool text_has_nl(const char *s)
 
 /* ------------------------------------------------------------ measuring */
 
+/**
+ * Measure the final border-box size of node `idx` in px.
+ *
+ * Resolves the computed style of the node, computes the available content
+ * width (from `known_w` if supplied, or from the style's own `px` width),
+ * then measures text content, applies per-tag minimums, and sums
+ * in-flow children along the main axis. The result includes padding
+ * and border (border-box model).
+ *
+ * @param ctx      Context; provides node table, font metrics, and the
+ *                 style resolver.
+ * @param idx     Node index to measure.
+ * @param known_w  Width the parent will give this node (px), or -1 for
+ *                 "the parent does not constrain us". -1 is typical for
+ *                 the top-level measure call; positive values flow from
+ *                 a parent that has decided its own size.
+ * @param w        Out: measured border-box width in px (clamped int16_t).
+ * @param h        Out: measured border-box height in px (clamped int16_t).
+ *
+ * Side effects: none (pure measurement).
+ *
+ * Note: the function recurses for children, so the stack depth equals the
+ * node tree depth. Children with a `px` width override the measured value;
+ * percentage children count 0 during measurement because the parent's own
+ * size is not yet known.
+ */
 static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
                                int16_t *w, int16_t *h)
 {
@@ -61,7 +136,12 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
     CssComputed st;
     egui_resolve_style(ctx, n, &st);
 
+    /* frame = total padding + border on both sides of the content box */
     int32_t frame = 2 * ((int32_t)st.pad + st.border_w);
+    /* avail_w is the content width available to text/children, or -1.
+     * known_w >= 0: parent gave us an explicit width.
+     * UNIT_PX: the style pins the width.
+     * Otherwise -1: no constraint, text measures naturally. */
     int16_t avail_w = -1;
     if (known_w >= 0) {
         int32_t aw = (int32_t)known_w - frame;
@@ -83,6 +163,9 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         cw = tw;
         ch = th;
     }
+    /* Per-tag minimums: guarantee the control stays usable even when its
+     * text content is short or empty. EGUI_DESKTOP selects larger minimums
+     * than the embedded profile. */
     if (n->tag == TAG_INPUT) {
         int16_t lh = egui_font_line_height(ctx, st.font_size);
         int32_t min_w = EGUI_DESKTOP ? 120 : 96;
@@ -312,7 +395,12 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages
-     * have no base while the parent itself is being measured, so they count 0. */
+     * have no base while the parent itself is being measured, so they count 0.
+     *
+     * For wrapped rows (do_wrap), children are grouped into lines; each line
+     * contributes its max main-axis extent to `max_main` and its cross extent
+     * plus the inter-line gap to `total_cross`. The final width is the widest
+     * line, the final height is the sum of all lines. */
     bool is_row = (st.flex_dir == FLEX_ROW);
     bool do_wrap = (st.flex_wrap == FLEX_WRAP && is_row && avail_w > 0);
     int32_t main = 0, cross = 0;
@@ -326,24 +414,31 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         if (!in_flow(&cst)) continue;
         int16_t mw = 0, mh = 0;
         if (cn->reserved & EGUI_SIZE_PINNED) {
+            /* the application has pinned this node's size; use it verbatim */
             mw = cn->w; mh = cn->h;
         } else {
             int16_t c_known_w = -1;
             if (cst.w_unit == UNIT_PX) c_known_w = cst.w;
             else if (cst.w_unit == UNIT_PCT && avail_w >= 0) c_known_w = pct_of(avail_w, cst.w);
             else if (cst.w_unit == UNIT_AUTO && !is_row && st.align == ALIGN_STRETCH && avail_w >= 0) {
+                /* stretch in a column: the child's width is the available
+                 * content width minus its margins */
                 int32_t sw_c = (int32_t)avail_w - cst.margin * 2;
                 c_known_w = (sw_c > 0) ? clamp16(sw_c) : 0;
             }
+            /* only recurse if the child's size is not fully pinned in px */
             if (cst.w_unit != UNIT_PX || cst.h_unit != UNIT_PX) {
                 measure_with_width(ctx, c, c_known_w, &mw, &mh);
             }
+            /* px dimensions override the measured value; pct counts 0 here */
             if (cst.w_unit == UNIT_PX) mw = cst.w; else if (cst.w_unit == UNIT_PCT) mw = 0;
             if (cst.h_unit == UNIT_PX) mh = cst.h; else if (cst.h_unit == UNIT_PCT) mh = 0;
         }
+        /* cm/cc: main/cross extent including the child's margins on both sides */
         int32_t cm = (is_row ? mw : mh) + cst.margin * 2;
         int32_t cc = (is_row ? mh : mw) + cst.margin * 2;
         if (do_wrap) {
+            /* start a new line if this child would exceed the available width */
             if (line_cnt > 0 && line_main + st.gap + cm > avail_w) {
                 total_cross += line_cross + st.gap;
                 if (line_main > max_main) max_main = line_main;
@@ -363,6 +458,7 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
     }
     int32_t kids_w = 0, kids_h = 0;
     if (do_wrap) {
+        /* flush the last line's contribution */
         if (line_cnt > 0) {
             total_cross += line_cross;
             if (line_main > max_main) max_main = line_main;
@@ -374,25 +470,75 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         kids_w = is_row ? main : cross;
         kids_h = is_row ? cross : main;
     }
+    /* children can be larger than the node's own text content */
     if (kids_w > cw) cw = kids_w;
     if (kids_h > ch) ch = kids_h;
 
+    /* add the frame (padding + border on both sides) to get border-box size */
     *w = clamp16(cw + frame);
     *h = clamp16(ch + frame);
 }
 
+/**
+ * Internal entry point for measuring a node with a known parent-given width.
+ *
+ * @param ctx      Context.
+ * @param idx     Node index.
+ * @param known_w  Parent-constrained width in px, or -1 for unconstrained.
+ * @param w        Out: border-box width.
+ * @param h        Out: border-box height.
+ *
+ * Thin wrapper around the static `measure_with_width` so the component
+ * subsystems can call it through the internal API.
+ */
 void egui__measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
                               int16_t *w, int16_t *h)
 {
     measure_with_width(ctx, idx, known_w, w, h);
 }
 
+/**
+ * Measure a node with no parent width constraint (the intrinsic content
+ * size). Equivalent to `egui__measure_with_width(ctx, idx, -1, ...)`.
+ *
+ * @param ctx  Context.
+ * @param idx  Node index.
+ * @param w    Out: border-box width.
+ * @param h    Out: border-box height.
+ */
 void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h)
 {
     measure_with_width(ctx, idx, -1, w, h);
 }
 
-/* final border-box size of child `c` inside a content box of inner_w x inner_h */
+/**
+ * Decide the final border-box size of child `c` inside a parent whose
+ * content box is inner_w x inner_h.
+ *
+ * This is the single source of truth for child sizing: both the measuring
+ * pass (when a parent recurses into children) and the placing pass call
+ * this, so a child is sized exactly once with the same inputs.
+ *
+ * Sizing rules (in priority order):
+ *   1. EGUI_SIZE_PINNED: the application owns the size; return cn->w/h.
+ *   2. UNIT_PX: the style pins the dimension; use the px value.
+ *   3. UNIT_PCT: percentage of the parent's content box via `pct_of`.
+ *   4. UNIT_AUTO + ALIGN_STRETCH on the cross axis: fill the parent's
+ *      content axis minus the child's margins.
+ *   5. UNIT_AUTO: the intrinsic measured size (`measure_with_width`).
+ *
+ * @param ctx      Context.
+ * @param c        Child node index.
+ * @param cst      Pre-resolved computed style of the child.
+ * @param inner_w  Parent content-box width (px, already excludes pad/border).
+ * @param inner_h  Parent content-box height.
+ * @param is_row   true for a row-direction parent (main axis = horizontal).
+ * @param align    Parent's align-items value (ALIGN_START or ALIGN_STRETCH).
+ * @param cw       Out: final child border-box width.
+ * @param ch       Out: final child border-box height.
+ *
+ * Side effects: none. Output is clamped to a minimum of 0 on both axes.
+ */
 static void child_size(const GuiCtx *ctx, GuiIdx c, const CssComputed *cst, int16_t inner_w,
                        int16_t inner_h, bool is_row, uint8_t align, int16_t *cw, int16_t *ch)
 {
@@ -401,6 +547,9 @@ static void child_size(const GuiCtx *ctx, GuiIdx c, const CssComputed *cst, int1
         *cw = cn->w; *ch = cn->h;
         return;
     }
+    /* known_cw: the width to feed `measure_with_width` when the child's
+     * size is not fully pinned. Percentages resolve against the parent's
+     * content box; stretch fills the remaining cross space. */
     int16_t known_cw = -1;
     if (cst->w_unit == UNIT_PX) known_cw = cst->w;
     else if (cst->w_unit == UNIT_PCT) known_cw = pct_of(inner_w, cst->w);
@@ -409,15 +558,17 @@ static void child_size(const GuiCtx *ctx, GuiIdx c, const CssComputed *cst, int1
         known_cw = (sw_c > 0) ? clamp16(sw_c) : 0;
     }
 
+    /* only measure if at least one axis is still auto-sized */
     int16_t mw = 0, mh = 0;
     if (cst->w_unit == UNIT_AUTO || cst->h_unit == UNIT_AUTO) {
         measure_with_width(ctx, c, known_cw, &mw, &mh);
     }
 
+    /* resolve each axis independently; a negative result (e.g. a huge
+     * percentage of a small box) is clamped to 0 below */
     if (cst->w_unit == UNIT_PX) *cw = cst->w;
     else if (cst->w_unit == UNIT_PCT) *cw = pct_of(inner_w, cst->w);
     else *cw = (!is_row && align == ALIGN_STRETCH) ? (int16_t)(inner_w - cst->margin * 2) : mw;
-
     if (cst->h_unit == UNIT_PX) *ch = cst->h;
     else if (cst->h_unit == UNIT_PCT) *ch = pct_of(inner_h, cst->h);
     else *ch = (is_row && align == ALIGN_STRETCH) ? (int16_t)(inner_h - cst->margin * 2) : mh;
@@ -428,6 +579,17 @@ static void child_size(const GuiCtx *ctx, GuiIdx c, const CssComputed *cst, int1
 
 /* ------------------------------------------------------------- placement */
 
+/**
+ * Zero the size of a subtree so its descendants are not painted.
+ *
+ * Pinned nodes keep their application-owned size; every other node in the
+ * subtree gets w = h = 0. Recurses depth-first; stack depth = tree depth.
+ *
+ * @param ctx  Context owning the node table.
+ * @param idx  Root of the subtree to hide.
+ *
+ * Side effects: writes n->w / n->h for every non-pinned node under idx.
+ */
 static void hide_subtree(GuiCtx *ctx, GuiIdx idx)
 {
     GuiNode *n = &ctx->nodes[idx];
@@ -442,16 +604,61 @@ static void hide_subtree(GuiCtx *ctx, GuiIdx idx)
 /* forward decl for wrap helper */
 static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w, int16_t h);
 
+/**
+ * Internal API: hide the subtree rooted at `idx` (see `hide_subtree`).
+ *
+ * @param ctx  Context.
+ * @param idx  Subtree root.
+ */
 void egui__hide_subtree(GuiCtx *ctx, GuiIdx idx)
 {
     hide_subtree(ctx, idx);
 }
 
+/**
+ * Internal API: place node `idx` at (x, y) with final size w x h and
+ * lay out its children, re-entering the internal `layout_node`.
+ *
+ * @param ctx  Context.
+ * @param idx  Node index.
+ * @param x    Target top-left corner.
+ * @param y    Target top-left corner.
+ * @param w    Final border-box width (px).
+ * @param h    Final border-box height (px).
+ *
+ * Side effects: writes the position/size of idx and all descendants.
+ */
 void egui__layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w, int16_t h)
 {
     layout_node(ctx, idx, x, y, w, h);
 }
 
+/**
+ * Scan one line of a wrapped flex row starting at `start`.
+ *
+ * Walks siblings from `start`, sizing each with `child_size` (passing
+ * ALIGN_START because line extents are computed before justify/align are
+ * applied). A child that would exceed `main_avail` when the inter-child
+ * gap is added ends the line; the caller continues from the returned index.
+ * Grow weights are accumulated for the free-space distribution pass.
+ *
+ * @param ctx        Context.
+ * @param start      First candidate child (line head).
+ * @param inner_w    Parent content-box width; the base for percentage sizes.
+ * @param inner_h    Parent content-box height.
+ * @param is_row     true for a horizontal main axis.
+ * @param gap        Parent's flex gap in px, added between children.
+ * @param main_avail Available main-axis extent of this line (px).
+ * @param out_main   Out: total main-axis extent of the line, gaps included.
+ * @param out_cross  Out: largest cross-axis extent of any child in the line.
+ * @param out_total_grow Out: sum of flex_grow weights of unpinned children.
+ * @param out_last_grow  Out: index of the last grow child, or EGUI_NULL_IDX.
+ * @param out_cnt    Out: number of children on the line.
+ * @return            Index of the first child NOT on the line, or EGUI_NULL_IDX
+ *                    if all remaining siblings fit.
+ *
+ * Side effects: none.
+ */
 static GuiIdx scan_wrap_line(const GuiCtx *ctx, GuiIdx start, int16_t inner_w, int16_t inner_h,
                              bool is_row, uint8_t gap, int16_t main_avail,
                              int32_t *out_main, int32_t *out_cross,
@@ -470,6 +677,7 @@ static GuiIdx scan_wrap_line(const GuiCtx *ctx, GuiIdx start, int16_t inner_w, i
         child_size(ctx, c, &cst, inner_w, inner_h, is_row, ALIGN_START, &cw, &ch);
         int32_t cm = (is_row ? cw : ch) + cst.margin * 2;
         int32_t cc = (is_row ? ch : cw) + cst.margin * 2;
+        /* line break: the next child would not fit on this line */
         if (cnt > 0 && line_main + gap + cm > main_avail) break;
         if (cnt > 0) line_main += gap;
         line_main += cm;
@@ -488,6 +696,29 @@ static GuiIdx scan_wrap_line(const GuiCtx *ctx, GuiIdx start, int16_t inner_w, i
     return c;
 }
 
+/**
+ * Lay out the in-flow children of a wrapped flex container (`idx`).
+ *
+ * Three sub-passes:
+ *   1. Hide overlay children that are not active, and any child with
+ *      display:none.
+ *   2. (Desktop profile) Pre-scan every line to compute the total
+ *      content extent, update n->content_w/h, and clamp the scroll
+ *      offsets for overflow:scroll/auto.
+ *   3. Walk the lines again, distributing free space (justify + flex-grow),
+ *      applying cross-axis alignment (stretch/center/end), and placing each
+ *      child with `layout_node`.
+ *
+ * @param ctx      Context.
+ * @param idx      The container node.
+ * @param st       Pre-resolved computed style of the container.
+ * @param inset    Padding + border width on one side (px).
+ * @param inner_w  Content-box width.
+ * @param inner_h  Content-box height.
+ *
+ * Side effects: writes positions/sizes of descendants, hides subtrees,
+ * and (desktop) updates n->content_w/h and n->scroll_x/y.
+ */
 static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                                     int16_t inset, int16_t inner_w, int16_t inner_h)
 {
@@ -495,6 +726,7 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
     bool is_row = (st->flex_dir == FLEX_ROW);
     int16_t main_avail = is_row ? inner_w : inner_h;
 
+    /* pass 1: prune inactive overlays and display:none children */
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
         if (is_overlay_tag(ctx->nodes[c].tag)) {
             if (!overlay_is_active(ctx, c)) hide_subtree(ctx, c);
@@ -506,6 +738,8 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
     }
 
 #if EGUI_DESKTOP
+    /* pass 2 (desktop only): measure the total wrapped content extent so
+     * the scroll clamp can be updated before any child is placed */
     int32_t max_line_main = 0, total_cross_used = 0;
     int16_t line_idx = 0;
     GuiIdx scan_start = n->first_child;
@@ -525,6 +759,8 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
 
     n->content_w = clamp16(is_row ? max_line_main : total_cross_used);
     n->content_h = clamp16(is_row ? total_cross_used : max_line_main);
+    /* clamp any existing scroll offset into the valid range; non-scroll
+     * containers always sit at the origin */
     if (st->overflow == OVERFLOW_SCROLL || st->overflow == OVERFLOW_AUTO) {
         int16_t max_sx = (n->content_w > inner_w) ? (int16_t)(n->content_w - inner_w) : 0;
         int16_t max_sy = (n->content_h > inner_h) ? (int16_t)(n->content_h - inner_h) : 0;
@@ -538,6 +774,8 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
     }
 #endif
 
+    /* pass 3: place each line. cross_cursor walks down the cross axis as
+     * lines are laid out; lc is the current line's cross extent. */
     int16_t cross_cursor = (int16_t)((is_row ? n->y : n->x) + inset);
     GuiIdx line_start = n->first_child;
     while (line_start != EGUI_NULL_IDX) {
@@ -548,6 +786,8 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
                                          main_avail, &lm, &lc, &total_grow, &last_grow, &cnt);
         if (cnt == 0) break;
 
+        /* distribute the leftover main space: flex-grow takes priority,
+         * the remainder feeds the justify-content rule */
         int32_t free_space = main_avail - lm;
         if (free_space < 0) free_space = 0;
         int32_t grow_space = 0, grow_used = 0;
@@ -557,6 +797,7 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
         }
         int16_t cursor = (int16_t)((is_row ? n->x : n->y) + inset);
         int16_t step_gap = st->gap;
+        /* space-between spreads the free space evenly between children */
         if (st->justify == ALIGN_CENTER) cursor = (int16_t)(cursor + free_space / 2);
         else if (st->justify == ALIGN_END) cursor = (int16_t)(cursor + free_space);
         else if (st->justify == ALIGN_BETWEEN && cnt > 1) {
@@ -570,6 +811,8 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
             if (!in_flow(&cst)) continue;
             int16_t cw = 0, ch = 0;
             child_size(ctx, c, &cst, inner_w, inner_h, is_row, ALIGN_START, &cw, &ch);
+            /* flex-grow: the last grow child absorbs the leftover space so
+             * integer division does not lose pixels */
             if (grow_space > 0 && cst.flex_grow > 0 && !(ctx->nodes[c].reserved & EGUI_SIZE_PINNED)) {
                 int32_t extra = (c == last_grow)
                                     ? (grow_space - grow_used)
@@ -578,6 +821,8 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
                 if (is_row) cw = clamp16((int32_t)cw + extra);
                 else ch = clamp16((int32_t)ch + extra);
             }
+            /* align-items: stretch fills the line's cross extent (margins
+             * deducted) for auto-sized cross dimensions */
             if (st->align == ALIGN_STRETCH && !(ctx->nodes[c].reserved & EGUI_SIZE_PINNED)) {
                 if (is_row && cst.h_unit == UNIT_AUTO) {
                     int32_t sh = lc - cst.margin * 2;
@@ -587,6 +832,8 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
                     cw = (sw > 0) ? clamp16(sw) : 0;
                 }
             }
+            /* cross-axis alignment within the line: slack = lc - this
+             * child's cross size; center/end shift down the cross axis */
             int16_t cross_size = (int16_t)((is_row ? ch : cw) + cst.margin * 2);
             int16_t cross_pos = cross_cursor;
             int16_t slack = (int16_t)(lc - cross_size);
@@ -598,28 +845,60 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
             int16_t cx = is_row ? cursor : cross_pos;
             int16_t cy = is_row ? cross_pos : cursor;
 #if EGUI_DESKTOP
+            /* scrolled containers shift the placed coordinates so the
+             * scroll offset is accounted for at paint time */
             cx = (int16_t)(cx - n->scroll_x);
             cy = (int16_t)(cy - n->scroll_y);
 #endif
             layout_node(ctx, c, cx, cy, cw, ch);
             cursor = (int16_t)(cursor + (is_row ? cw : ch) + cst.margin + step_gap);
         }
+        /* advance to the next line below the current one */
         cross_cursor = (int16_t)(cross_cursor + (int16_t)lc + st->gap);
         line_start = line_end;
     }
 }
 
-/* place node `idx` at (x, y) with its final size w x h, then its children */
+/**
+ * Recursively place node `idx` at (x, y) with final size w x h, then lay
+ * out its children.
+ *
+ * The node's own computed style is resolved first. Special containers
+ * (splitter, accordion, pageview) delegate to their own layout routine;
+ * wrapped containers use `layout_wrapped_children`; everything else falls
+ * through to the standard two-pass flexbox: pass 1 sizes every in-flow
+ * child once (and, on the desktop profile, derives the scroll clamps);
+ * pass 2 distributes free space (justify + flex-grow) and cross-axis
+ * alignment, then places children left-to-right / top-to-bottom.
+ * Finally, position:absolute children are placed against the parent's
+ * full border box using their left/top offsets; they always paint on top
+ * of the in-flow siblings.
+ *
+ * @param ctx  Context.
+ * @param idx  Node index.
+ * @param x    Top-left corner of the node's border box.
+ * @param y    Top-left corner of the node's border box.
+ * @param w    Final border-box width (negative values are clamped to 0).
+ * @param h    Final border-box height.
+ *
+ * Side effects: writes n->x/y/w/h for idx and all descendants; hides
+ * inactive overlay subtrees and display:none subtrees; updates
+ * content_w/h and scroll_x/y on desktop.
+ */
 static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w, int16_t h)
 {
     GuiNode *n = &ctx->nodes[idx];
     CssComputed st;
     egui_resolve_style(ctx, n, &st);
 
+    /* negative inputs can only come from pathological percentage math;
+     * clamping keeps the paint path safe */
     n->x = x; n->y = y;
     n->w = w < 0 ? 0 : w;
     n->h = h < 0 ? 0 : h;
 
+    /* inset is the padding+border width on ONE side; the content box is
+     * the border box minus the inset on all four sides */
     int16_t inset = (int16_t)(st.pad + st.border_w);
     int16_t inner_w = (int16_t)(n->w - inset * 2);
     int16_t inner_h = (int16_t)(n->h - inset * 2);
@@ -628,6 +907,9 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
     bool is_row = (st.flex_dir == FLEX_ROW);
 
     if (n->tag == TAG_SPLITTER) {
+        /* the two panes are placed at the rects the splitter widget owns;
+         * any extra in-flow children are hidden (a splitter has exactly
+         * two panes) */
         GuiRect ra, rs, rb;
         bool ok = egui__splitter_compute_rects(ctx, idx, &ra, &rs, &rb);
         (void)rs;
@@ -671,7 +953,9 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
         layout_wrapped_children(ctx, idx, &st, inset, inner_w, inner_h);
     } else {
 
-    /* pass 1: size every in-flow child once, sum the main axis */
+    /* pass 1: size every in-flow child once, sum the main axis.
+     * Inactive overlays are hidden here; absolute children are deferred
+     * to the out-of-flow pass below. */
     int32_t total_main = 0;
     int32_t max_cross = 0;
     int32_t total_grow = 0;
@@ -699,6 +983,8 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
     }
 
 #if EGUI_DESKTOP
+    /* desktop profile: derive the scrollable content extent and clamp the
+     * user's scroll offsets into the valid range before placement */
     int32_t main_content = total_main + (child_cnt > 1 ? (int32_t)st.gap * (child_cnt - 1) : 0);
     n->content_w = clamp16(is_row ? main_content : max_cross);
     n->content_h = clamp16(is_row ? max_cross : main_content);
@@ -716,16 +1002,23 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
 #endif
 
     if (child_cnt > 0) {
+        /* leftover main-axis space after children and gaps; negative values
+         * (content overflow) count as 0 free space */
         int16_t main_avail = is_row ? inner_w : inner_h;
         int32_t free_space = main_avail - total_main - (int32_t)st.gap * (child_cnt - 1);
         if (free_space < 0) free_space = 0;
         int32_t grow_space = 0;
         int32_t grow_used = 0;
+        /* flex-grow has priority: when weights exist, the entire free
+         * space becomes grow space and nothing is left for justify */
         if (free_space > 0 && total_grow > 0) {
             grow_space = free_space;
             free_space = 0;
         }
 
+        /* cursor starts at the content origin, offset by the justify
+         * rule; space-between instead folds the free space into the
+         * effective gap between children */
         int16_t cursor = (int16_t)((is_row ? n->x : n->y) + inset);
         int16_t step_gap = st.gap;
         if (st.justify == ALIGN_CENTER) cursor = (int16_t)(cursor + free_space / 2);
@@ -735,7 +1028,9 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
         }
 
         /* pass 2: place. A child larger than the cross axis starts at the
-         * content origin and overflows instead of being centred backwards. */
+         * content origin and overflows instead of being centred backwards.
+         * The last grow child absorbs division residue so the pixels add
+         * up exactly. */
         int16_t cross_avail = is_row ? inner_h : inner_w;
         for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
             if (is_overlay_tag(ctx->nodes[c].tag)) continue;
@@ -753,6 +1048,8 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
                 else ch = clamp16((int32_t)ch + extra);
             }
 
+            /* cross-axis placement: slack is only positive when the child
+             * is smaller than the cross axis; overflow goes forward */
             int16_t cross_size = (int16_t)((is_row ? ch : cw) + cst.margin * 2);
             int16_t cross_pos = (int16_t)((is_row ? n->y : n->x) + inset);
             int16_t slack = (int16_t)(cross_avail - cross_size);
@@ -764,6 +1061,7 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
             int16_t cx = is_row ? cursor : cross_pos;
             int16_t cy = is_row ? cross_pos : cursor;
 #if EGUI_DESKTOP
+            /* apply the scroll offset so children scroll with the container */
             cx = (int16_t)(cx - n->scroll_x);
             cy = (int16_t)(cy - n->scroll_y);
 #endif
@@ -773,7 +1071,10 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
     }
     } /* end FLEX_NOWRAP */
 
-    /* out-of-flow children: sized against the parent's box, offset by left/top */
+    /* out-of-flow children: sized against the parent's box, offset by left/top.
+     * `false` as is_row means "the absolute box has no flex direction of its
+     * own", so no stretch applies and only explicit px/pct sizes matter.
+     * Placed after the in-flow children, they paint on top. */
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
         if (is_overlay_tag(ctx->nodes[c].tag)) continue;
         CssComputed cst;
@@ -785,6 +1086,27 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
     }
 }
 
+/**
+ * Root layout entry point: run the whole tree and reconcile overlay
+ * / focus / select state.
+ *
+ * Steps:
+ *   1. Clear ctx->relayout.
+ *   2. Compute the root's border-box size: pinned size wins, then px /
+ *      percentage style, otherwise the full screen.
+ *   3. Place (or hide) the root subtree with `layout_node`.
+ *   4. If a modal is open, size and center it on the screen, then call
+ *      the shared overlay layout pass (`egui__overlays_layout`).
+ *   5. Clear every node's dirty flag.
+ *   6. If the currently focused node was freed, shrunk to zero, or
+ *      disabled, drop the focus. Same rule for an open select.
+ *
+ * @param ctx  Context; must have a valid node table and HAL screen size.
+ *
+ * Side effects: writes positions/sizes of all nodes, resets scroll,
+ * clears the dirty flags, may clear ctx->focused_node and
+ * ctx->open_select.
+ */
 void egui_layout(GuiCtx *ctx)
 {
     ctx->relayout = false;
@@ -793,6 +1115,7 @@ void egui_layout(GuiCtx *ctx)
     CssComputed st;
     egui_resolve_style(ctx, r, &st);
     int16_t sw = ctx->hal.screen_w, sh = ctx->hal.screen_h;
+    /* default: fill the screen; a pinned or styled root shrinks it */
     int16_t w = sw, h = sh;
     if (r->reserved & EGUI_SIZE_PINNED) {
         w = r->w; h = r->h;
@@ -811,6 +1134,10 @@ void egui_layout(GuiCtx *ctx)
         if (mst.display == 1) {
             hide_subtree(ctx, m);
         } else {
+            /* size the modal: pinned > px/pct > measured intrinsic size,
+             * with a minimum width of 220 px when the screen is at least
+             * 260 wide and a 16-px margin reserved on each side so the
+             * dialog never hugs the screen edge */
             int16_t mw = 0, mh = 0, mmw = 0, mmh = 0;
             if (mn->reserved & EGUI_SIZE_PINNED) {
                 mw = mn->w;
@@ -829,12 +1156,15 @@ void egui_layout(GuiCtx *ctx)
                 if (mst.h_unit == UNIT_PX) mh = mst.h;
                 else if (mst.h_unit == UNIT_PCT) mh = pct_of(sh, mst.h);
                 else {
+                    /* the height depends on the settled width, so the
+                     * intrinsic measure is re-run with mw as constraint */
                     measure_with_width(ctx, m, mw, &mmw, &mmh);
                     mh = mmh;
                 }
                 if (sh > 16 && mh > sh - 16) mh = (int16_t)(sh - 16);
                 if (mh < 0) mh = 0;
             }
+            /* center the dialog on the screen */
             int16_t mx = (int16_t)((sw - mw) / 2);
             int16_t my = (int16_t)((sh - mh) / 2);
             if (mx < 0) mx = 0;
@@ -842,9 +1172,13 @@ void egui_layout(GuiCtx *ctx)
             layout_node(ctx, m, mx, my, mw, mh);
         }
     }
+    /* popovers and drawers share one pass via the overlay subsystem */
     egui__overlays_layout(ctx);
 
+    /* the layout pass consumed every pending dirty mark */
     for (GuiIdx i = 0; i < ctx->node_count; i++) ctx->nodes[i].dirty = 0;
+    /* drop focus from nodes that no longer exist, vanished, or are
+     * disabled (e.g. an input the app just freed) */
     if (ctx->focused_node != EGUI_NULL_IDX) {
         GuiNode *fn = &ctx->nodes[ctx->focused_node];
         if ((fn->reserved & EGUI_NODE_FREE) || fn->w <= 0 || fn->h <= 0 || (fn->state & ST_DISABLED)) {
@@ -852,6 +1186,8 @@ void egui_layout(GuiCtx *ctx)
             ctx->focused_node = EGUI_NULL_IDX;
         }
     }
+    /* an open select whose node was freed / shrunk / disabled is
+     * dismissed, including its hover highlight */
     if (ctx->open_select != EGUI_NULL_IDX) {
         const GuiNode *sn = &ctx->nodes[ctx->open_select];
         if (ctx->open_select >= ctx->node_count || (sn->reserved & EGUI_NODE_FREE) ||
@@ -862,7 +1198,17 @@ void egui_layout(GuiCtx *ctx)
     }
 }
 
-/* re-run placement under one node, keeping its current box */
+/**
+ * Re-run placement under node `idx`, keeping its current position and
+ * box. Used when a single node's content changed (text edit, value
+ * update) and only its subtree needs re-measuring and re-placing.
+ *
+ * @param ctx  Context.
+ * @param idx  Subtree root; nodes without a positive size fall back to
+ *             the full screen so top-level or root re-layouts work.
+ *
+ * Side effects: writes positions/sizes of idx and all descendants.
+ */
 void egui_layout_subtree(GuiCtx *ctx, GuiIdx idx)
 {
     if (idx == EGUI_NULL_IDX || idx >= ctx->node_count) return;

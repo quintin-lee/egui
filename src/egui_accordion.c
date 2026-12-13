@@ -1,8 +1,58 @@
 /*
  * egui_accordion.c - collapsible section container (TAG_ACCORDION).
+ *
+ * An accordion is a vertical stack of titled sections; each section has a
+ * clickable header row and an optional child panel (a GuiIdx) that is shown
+ * or hidden according to the slot's `open_mask` (one bit per section).
+ *
+ * Creation / configuration:
+ *   - Create the node with egui_add_node(ctx, parent, TAG_ACCORDION, mask).
+ *   - Attach titles and panels with egui_accordion_set_sections():
+ *       titles  - array of UTF-8 strings, one per section (may be NULL)
+ *       panels  - array of child GuiIdx, one per section (may be NULL)
+ *       count   - section count, clamped to EGUI_ACCORDION_MAX_SECTIONS (16)
+ *   - Behaviors:
+ *       egui_accordion_set_flags()       - EGUI_ACCORDION_MULTI allows more
+ *                                          than one section open at a time;
+ *                                          without it the open section
+ *                                          exclusives the rest (single-open).
+ *       egui_accordion_set_expanded()/is_expanded()/toggle() - programmatic
+ *                                          state control.
+ *       egui_accordion_set_header_height() - fixed header row height in px
+ *                                          (0 = auto: font line height + 12,
+ *                                          minimum 28 desktop / 22 embedded).
+ *       egui_accordion_set_on_toggle()  - fired after a real state change.
+ *
+ * Render / interaction model:
+ *   - egui__accordion_measure()  : width = max(title width + 32, open panel
+ *                                      width, 180/120 default); height = sum
+ *                                      of all headers + open panel heights +
+ *                                      inter-section gaps.
+ *   - egui__accordion_layout()   : walks the sections top-down, records each
+ *                                      header's Y offset in header_off_y[],
+ *                                      lays out expanded panels in place,
+ *                                      hides the rest; any non-panel child
+ *                                      (except an open modal) is hidden.
+ *   - Hit-testing: egui__accordion_hit_header() converts (x, y) to a section
+ *                                      index via egui_accordion_header_rect()
+ *                                      + egui__pt_in_rect().
+ *   - Mouse: header click toggles that section; hover tracks for highlight.
+ *   - Keyboard: UP/DOWN moves the active header, HOME/END jump, ENTER/SPACE
+ *                                      toggles the active section.
+ *   - egui__accordion_paint() draws the box, per-section header rows,
+ *                                      chevron indicator, title text and a
+ *                                      focus ring on the active header.
  */
 #include "egui_internal.h"
 
+/* ----- slot lookup ----- */
+
+/*
+ * find_acc_slot - locate the accordion slot bound to node `idx`.
+ *
+ * Returns the slot if the node is alive, tagged TAG_ACCORDION and registered
+ * in ctx->accordions[]; NULL otherwise. O(EGUI_MAX_ACCORDIONS) scan.
+ */
 static GuiAccordionSlot *find_acc_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_ACCORDION) {
@@ -14,6 +64,10 @@ static GuiAccordionSlot *find_acc_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiAccordionSlot *)0;
 }
 
+/*
+ * find_acc_slot_c - const variant of find_acc_slot() for read-only paths
+ * (measure / paint / hit-test) that take a const GuiCtx.
+ */
 static const GuiAccordionSlot *find_acc_slot_c(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_ACCORDION) {
@@ -25,6 +79,14 @@ static const GuiAccordionSlot *find_acc_slot_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiAccordionSlot *)0;
 }
 
+/*
+ * ensure_acc_slot - find or lazily create the slot for node `idx`.
+ *
+ * If no slot is bound to `idx` yet, one of the free EGUI_NULL_IDX entries in
+ * ctx->accordions[] is claimed and reset to defaults (zero sections, no
+ * callbacks, header height auto, no hover/active). Returns NULL if the node
+ * is not a live TAG_ACCORDION or the slot pool is exhausted.
+ */
 static GuiAccordionSlot *ensure_acc_slot(GuiCtx *ctx, GuiIdx idx)
 {
     GuiAccordionSlot *as = find_acc_slot(ctx, idx);
@@ -54,6 +116,15 @@ static GuiAccordionSlot *ensure_acc_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiAccordionSlot *)0;
 }
 
+/* ----- geometry helpers ----- */
+
+/*
+ * acc_header_height - effective header row height in px for this accordion.
+ *
+ * Uses the user-set value when `as->header_height > 0`; otherwise the font
+ * line height plus 12px of vertical padding, floored at 28px on desktop and
+ * 22px on embedded targets.
+ */
 static int16_t acc_header_height(const GuiCtx *ctx, const GuiAccordionSlot *as, uint8_t font_size)
 {
     if (as && as->header_height > 0) return as->header_height;
@@ -63,6 +134,13 @@ static int16_t acc_header_height(const GuiCtx *ctx, const GuiAccordionSlot *as, 
     return (hh < min_hh) ? min_hh : hh;
 }
 
+/*
+ * acc_sync_panels - push the current open_mask into child panel visibility.
+ *
+ * For each section i with a live panel, egui_set_visible() is called with the
+ * state of bit i of open_mask. Sections without a panel (NULL / dead node)
+ * are skipped.
+ */
 static void acc_sync_panels(GuiCtx *ctx, const GuiAccordionSlot *as)
 {
     if (!as || !as->panels) return;
@@ -74,6 +152,12 @@ static void acc_sync_panels(GuiCtx *ctx, const GuiAccordionSlot *as)
     }
 }
 
+/* ----- lifecycle ----- */
+
+/*
+ * egui__accordion_init - initialize all accordion slots in `ctx` to their
+ * empty defaults. Called once when the GuiCtx is created.
+ */
 void egui__accordion_init(GuiCtx *ctx)
 {
     if (!ctx) return;
@@ -94,6 +178,10 @@ void egui__accordion_init(GuiCtx *ctx)
     }
 }
 
+/*
+ * egui__accordion_free - release the slot bound to node `idx` when that node
+ * is destroyed. Any other slots in the pool are left untouched.
+ */
 void egui__accordion_free(GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx) return;
@@ -113,6 +201,21 @@ void egui__accordion_free(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/* ----- measure / layout ----- */
+
+/*
+ * egui__accordion_measure - intrinsic size of the accordion for layout.
+ *
+ * Writes the preferred pixel width/height into *out_w / *out_h.
+ *  - Width: max(default 180 desktop / 120 embedded, widest title + 32,
+ *    widest visible open panel measured at `avail_w`).
+ *  - Height: one header per section, plus each open panel's measured
+ *    height, plus st->gap between adjacent sections.
+ *
+ * Collapsed sections contribute only their header height. Panels with
+ * EGUI_SIZE_PINNED reuse their stored w/h instead of re-measuring; a panel
+ * styled with display:none or POS_ABSOLUTE is not measured.
+ */
 void egui__accordion_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                              int16_t avail_w, int32_t *out_w, int32_t *out_h)
 {
@@ -158,6 +261,21 @@ void egui__accordion_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *s
     if (out_h) *out_h = total_h;
 }
 
+/*
+ * egui__accordion_layout - place sections and panels inside the node.
+ *
+ * Walks sections top-down at `inner_w`/`inner_h` (the content box after
+ * insets):
+ *  - records each header's Y offset into as->header_off_y[i] so hit-test
+ *    and paint can reconstruct row geometry;
+ *  - lays out an expanded panel at the running cursor (clamps widths to the
+ *    content box, honors EGUI_SIZE_PINNED and UNIT_PX/UNIT_PCT sizes);
+ *  - hides any section that is not an expanded panel, but keeps an
+ *    open modal child and leaves POS_ABSOLUTE children untouched.
+ *
+ * On desktop builds the resulting content size is stashed in n->content_w/h
+ * and the node is treated as non-scrollable (scroll_x/y zeroed).
+ */
 void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                             int16_t inset, int16_t inner_w, int16_t inner_h)
 {
@@ -212,6 +330,8 @@ void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
         }
     }
 
+    /* Hide any direct child that is neither an expanded panel nor an open
+     * modal; POS_ABSOLUTE children manage their own visibility. */
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
         if (ctx->nodes[c].tag == TAG_MODAL) {
             if (!(egui_modal_is_open(ctx) && ctx->modal.node == c)) egui__hide_subtree(ctx, c);
@@ -243,6 +363,15 @@ void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
 #endif
 }
 
+/* ----- hit test / hover ----- */
+
+/*
+ * egui__accordion_hit_header - map a local (x, y) point to a section index.
+ *
+ * Returns the index of the section whose header row contains the point, or
+ * -1 if the point is outside every header. Uses egui_accordion_header_rect()
+ * for each section's row and egui__pt_in_rect() for the containment test.
+ */
 int16_t egui__accordion_hit_header(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     const GuiAccordionSlot *as = find_acc_slot_c(ctx, idx);
@@ -256,6 +385,10 @@ int16_t egui__accordion_hit_header(const GuiCtx *ctx, GuiIdx idx, int16_t x, int
     return -1;
 }
 
+/*
+ * egui__accordion_hover - update the hovered header from a pointer position.
+ * Invalidates the node only when the hovered section actually changes.
+ */
 void egui__accordion_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiAccordionSlot *as = find_acc_slot(ctx, idx);
@@ -267,18 +400,33 @@ void egui__accordion_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/*
+ * egui__accordion_clear_hover - drop the hovered header (pointer left the
+ * node). No invalidation is needed here: clearing hover only affects the
+ * paint of the next frame, which the pointer-movement path triggers.
+ */
 void egui__accordion_clear_hover(GuiCtx *ctx, GuiIdx idx)
 {
     GuiAccordionSlot *as = find_acc_slot(ctx, idx);
     if (as && as->hover_idx != -1) as->hover_idx = -1;
 }
 
+/*
+ * egui__accordion_is_header_hovered - true when any section header is
+ * currently hovered (used to decide whether to repaint on pointer events).
+ */
 bool egui__accordion_is_header_hovered(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiAccordionSlot *as = find_acc_slot_c(ctx, idx);
     return as && as->hover_idx >= 0;
 }
 
+/* ----- input ----- */
+
+/*
+ * egui__accordion_click - handle a click at (x, y): toggle the section
+ * whose header contains the point and mark it active for keyboard focus.
+ */
 void egui__accordion_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiAccordionSlot *as = find_acc_slot(ctx, idx);
@@ -290,6 +438,17 @@ void egui__accordion_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/*
+ * egui__accordion_key - keyboard navigation over the section headers.
+ *
+ *   UP/DOWN      : move the active header (as->active_idx), clamped to the
+ *                  section range; repaints only when the index changes.
+ *   HOME / END   : jump to first / last header.
+ *   ENTER/SPACE  : toggle the active section via egui_accordion_toggle().
+ *
+ * An out-of-range active_idx (e.g. after the model shrank) is re-anchored
+ * to 0 before handling the key.
+ */
 void egui__accordion_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
     GuiAccordionSlot *as = find_acc_slot(ctx, idx);
@@ -322,6 +481,23 @@ void egui__accordion_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     }
 }
 
+/* ----- paint ----- */
+
+/*
+ * egui__accordion_paint - draw the accordion box and all section headers.
+ *
+ * Steps:
+ *  1. Rounded-rect background + border from the resolved CSS state `st`.
+ *  2. Per section: header row fill (hover > expanded > idle color, disabled
+ *     nodes fall back to the idle palette), a 1px separator line at the row
+ *     bottom, a focus ring when this node has keyboard focus and the row is
+ *     the active header, a chevron indicator (down-pointing when expanded,
+ *     right-pointing otherwise), and the section title left-aligned with a
+ *     24px chevron gutter.
+ *
+ * Colors come from the EGUI_COLOR_DEPTH 32-bit ARGB / 16-bit RGB565
+ * pairs; `st->text_color` overrides the default foreground when set.
+ */
 void egui__accordion_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                            const GuiRect *tile, const GuiRect *clip,
                            const GuiNode *n, const CssComputed *st)
@@ -361,9 +537,11 @@ void egui__accordion_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t
         GuiColor hbg = hovered ? bg_hover : (expanded ? bg_open : bg_idle);
         egui_draw_rect(buf, stride, tile, &hclip, hr, hbg);
 
+        /* 1px separator between the header row and the section below it */
         GuiRect sep = { hr.x1, hr.y2, hr.x2, hr.y2 };
         egui_draw_rect(buf, stride, tile, &hclip, sep, line_c);
 
+        /* Focus ring on the active header when the accordion is focused */
         if (focused && as->active_idx == (int16_t)i) {
             GuiRect fr = hr;
             if (fr.x2 - fr.x1 >= 4 && fr.y2 - fr.y1 >= 4) {
@@ -371,6 +549,8 @@ void egui__accordion_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t
             }
         }
 
+        /* Chevron: down-pointing (V shape) when expanded, right-pointing
+         * (> shape) when collapsed; centered in the 12px gutter. */
         int16_t cx = (int16_t)(hr.x1 + 12);
         int16_t cy = (int16_t)((hr.y1 + hr.y2) / 2);
         if (expanded) {
@@ -396,6 +576,18 @@ void egui__accordion_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t
     }
 }
 
+/* ----- public API ----- */
+
+/*
+ * egui_accordion_set_sections - attach the section model to this accordion.
+ *
+ * `titles` and `panels` must outlive this call (pointer arrays, not
+ * copied). `count` is clamped to EGUI_ACCORDION_MAX_SECTIONS. After the
+ * call the first section is open (open_mask = 1), section 0 is active, and
+ * panel visibility is synced; the node is re-laid out immediately when it
+ * already has a size. Returns false on a dead/wrong-tag node or slot
+ * exhaustion.
+ */
 bool egui_accordion_set_sections(GuiCtx *ctx, GuiIdx idx, const char *const *titles,
                                  const GuiIdx *panels, uint16_t count)
 {
@@ -415,6 +607,14 @@ bool egui_accordion_set_sections(GuiCtx *ctx, GuiIdx idx, const char *const *tit
     return true;
 }
 
+/*
+ * egui_accordion_set_flags - set behavior flags (currently
+ * EGUI_ACCORDION_MULTI).
+ *
+ * When switching away from MULTI with several sections open, only the
+ * first open bit is kept so the single-open invariant holds immediately.
+ * Always repaints the node.
+ */
 void egui_accordion_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
 {
     GuiAccordionSlot *as = ensure_acc_slot(ctx, idx);
@@ -438,12 +638,25 @@ void egui_accordion_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * egui_accordion_get_flags - read back the current flags; 0 if this node
+ * has no accordion slot yet.
+ */
 uint8_t egui_accordion_get_flags(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiAccordionSlot *as = find_acc_slot_c(ctx, idx);
     return as ? as->flags : 0u;
 }
 
+/*
+ * egui_accordion_set_expanded - open or close section `index`.
+ *
+ * With EGUI_ACCORDION_MULTI the bits of open_mask are independent; without
+ * it opening a section clears all others (exclusive open). Closing a
+ * section that is not open, or opening one that is already the sole open
+ * section, is a no-op. On a real change: panel visibility is synced, the
+ * node is re-laid out, and on_toggle() fires with ctx->user_data.
+ */
 void egui_accordion_set_expanded(GuiCtx *ctx, GuiIdx idx, uint16_t index, bool expanded)
 {
     GuiAccordionSlot *as = find_acc_slot(ctx, idx);
@@ -468,6 +681,10 @@ void egui_accordion_set_expanded(GuiCtx *ctx, GuiIdx idx, uint16_t index, bool e
     }
 }
 
+/*
+ * egui_accordion_is_expanded - true when section `index` is currently open;
+ * false for an unknown section index.
+ */
 bool egui_accordion_is_expanded(const GuiCtx *ctx, GuiIdx idx, uint16_t index)
 {
     const GuiAccordionSlot *as = find_acc_slot_c(ctx, idx);
@@ -475,12 +692,19 @@ bool egui_accordion_is_expanded(const GuiCtx *ctx, GuiIdx idx, uint16_t index)
     return (as->open_mask & (uint16_t)(1u << index)) != 0u;
 }
 
+/*
+ * egui_accordion_toggle - flip the open state of section `index`.
+ */
 void egui_accordion_toggle(GuiCtx *ctx, GuiIdx idx, uint16_t index)
 {
     bool cur = egui_accordion_is_expanded(ctx, idx, index);
     egui_accordion_set_expanded(ctx, idx, index, !cur);
 }
 
+/*
+ * egui_accordion_set_header_height - override the auto header row height in
+ * px (0 restores auto-sizing). Triggers re-layout and repaint.
+ */
 void egui_accordion_set_header_height(GuiCtx *ctx, GuiIdx idx, int16_t height)
 {
     GuiAccordionSlot *as = ensure_acc_slot(ctx, idx);
@@ -492,6 +716,11 @@ void egui_accordion_set_header_height(GuiCtx *ctx, GuiIdx idx, int16_t height)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * egui_accordion_set_on_toggle - install the state-change callback, invoked
+ * after any real expand/collapse with (node, index, expanded, user).
+ * A NULL pointer clears the callback.
+ */
 void egui_accordion_set_on_toggle(GuiCtx *ctx, GuiIdx idx,
                                   void (*on_toggle)(GuiIdx node, uint16_t index,
                                                     bool expanded, void *user))
@@ -501,6 +730,15 @@ void egui_accordion_set_on_toggle(GuiCtx *ctx, GuiIdx idx,
     as->on_toggle = on_toggle;
 }
 
+/*
+ * egui_accordion_header_rect - screen-space rect of section `index`'s
+ * header row.
+ *
+ * The row starts at the node's content-box origin plus the recorded
+ * header_off_y[index] and extends `ih` wide; its bottom is clamped to the
+ * content box. Returns false for an unknown index, an un-laid-out or
+ * hidden node, or a zero/negative content box.
+ */
 bool egui_accordion_header_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t index, GuiRect *out_rect)
 {
     const GuiAccordionSlot *as = find_acc_slot_c(ctx, idx);

@@ -1,8 +1,47 @@
 /*
  * egui_keyboard.c - on-screen virtual keyboard widget (TAG_KEYBOARD).
+ *
+ * Implements a touch-friendly 4-row QWERTY layout that inserts text into a
+ * target widget (input / textarea / combobox).  The widget keeps all per-node
+ * state in one of the fixed GuiKeyboardSlot slots on the context; it never
+ * allocates.
+ *
+ * The key geometry is computed dynamically from the node rectangle in
+ * egui_keyboard_key_rect(): rows are split evenly across the inner height,
+ * and columns are distributed by the per-key "weight" of each mode's row
+ * table, so wide keys such as "Space" (weight 10) span more pixels than a
+ * letter (weight 2).
+ *
+ * State machine (all in GuiKeyboardSlot):
+ *   - mode          current layout: EGUI_KB_LOWER / UPPER / SYMBOLS / NUMPAD.
+ *   - pressed_*     the (row, col) under the finger since touch_down; -1 = none.
+ *   - hover_*       the (row, col) the pointer is over, or -1 when the pointer
+ *                   is not on any key.  While the pointer stays inside the
+ *                   keyboard it is tracked with the "pressed" key, so a swipe
+ *                   across keys re-targets the finger.
+ *   - on_key        optional per-keypress observer, called with the label.
+ *   - on_submit     optional callback fired after an "OK" press.
+ *
+ * Pressed-key activation (kb_activate_key) injects the label through
+ * egui_input_text()/egui_input_key() so the target widget behaves exactly as
+ * if a physical key had been pressed.  Text targets are resolved by
+ * kb_resolve_target(): an explicit target wins; otherwise the currently
+ * focused node is used when it is a text target.
  */
 #include "egui_internal.h"
 
+/* ----- Key layout tables ----- */
+
+/* Semantics of a physical key position.  A plain KB_KEY_CHAR key inserts its
+ * label into the resolved text target; the other kinds change state:
+ *   KB_KEY_SHIFT     toggles EGUI_KB_UPPER / EGUI_KB_LOWER,
+ *   KB_KEY_MODE_SYM  switches to the symbol layout,
+ *   KB_KEY_MODE_NUM  switches to the numpad layout,
+ *   KB_KEY_MODE_ABC  switches back to the letter (lower) layout,
+ *   KB_KEY_SPACE     inserts a single space,
+ *   KB_KEY_BKSP      synthesizes a Backspace keydown+keyup,
+ *   KB_KEY_ENTER     synthesizes an Enter keydown+keyup and fires on_submit.
+ */
 typedef enum {
     KB_KEY_CHAR = 0,
     KB_KEY_SPACE = 1,
@@ -14,15 +53,27 @@ typedef enum {
     KB_KEY_MODE_ABC = 7
 } KbKeyKind;
 
+/* Definition of one key position in a layout row:
+ *   label  - 0-terminated text painted on the key ("q", "SH", "Space", "OK"...).
+ *   weight - relative width share inside the row; columns are scaled so that
+ *            sum(weight) across the row fills the available width.
+ *   kind   - KbKeyKind semantics of this position.
+ */
 typedef struct {
     const char *label;
     uint8_t weight;
     uint8_t kind;
 } KbKeyDef;
 
+/* Every layout has exactly 4 rows; up to 10 columns (lower/symbol row 0). */
 #define KB_ROW_COUNT 4u
 #define KB_MAX_COLS  10u
 
+/* Lower (QWERTY) layout, one row per table entry.
+ * Row 0: QWERTYUIOP, row 1: ASDFGHJKL,
+ * row 2: shift + ZXCVBNM + backspace,
+ * row 3: "123" mode key, wide space, ".", "OK" submit.
+ */
 static const KbKeyDef k_kb_lower[KB_ROW_COUNT][KB_MAX_COLS] = {
     { { "q", 2u, KB_KEY_CHAR }, { "w", 2u, KB_KEY_CHAR }, { "e", 2u, KB_KEY_CHAR },
       { "r", 2u, KB_KEY_CHAR }, { "t", 2u, KB_KEY_CHAR }, { "y", 2u, KB_KEY_CHAR },
@@ -37,8 +88,13 @@ static const KbKeyDef k_kb_lower[KB_ROW_COUNT][KB_MAX_COLS] = {
     { { "123", 4u, KB_KEY_MODE_SYM }, { "Space", 10u, KB_KEY_SPACE },
       { ".", 2u, KB_KEY_CHAR },       { "OK", 4u, KB_KEY_ENTER } }
 };
+/* Number of valid columns per row of the lower layout (10, 9, 9, 4). */
 static const uint8_t k_kb_lower_cols[KB_ROW_COUNT] = { 10u, 9u, 9u, 4u };
 
+/* Upper-case variant of the lower layout: identical geometry, capitalized
+ * labels, and the shift key shows "sh" instead of "SH".  The per-row
+ * column counts are the same, so k_kb_lower_cols is reused for it.
+ */
 static const KbKeyDef k_kb_upper[KB_ROW_COUNT][KB_MAX_COLS] = {
     { { "Q", 2u, KB_KEY_CHAR }, { "W", 2u, KB_KEY_CHAR }, { "E", 2u, KB_KEY_CHAR },
       { "R", 2u, KB_KEY_CHAR }, { "T", 2u, KB_KEY_CHAR }, { "Y", 2u, KB_KEY_CHAR },
@@ -54,6 +110,10 @@ static const KbKeyDef k_kb_upper[KB_ROW_COUNT][KB_MAX_COLS] = {
       { ".", 2u, KB_KEY_CHAR },       { "OK", 4u, KB_KEY_ENTER } }
 };
 
+/* Symbols layout.  Row 0: 0-9, row 1: common punctuation,
+ * row 2: NUM mode key + more punctuation + backspace,
+ * row 3: "ABC" back-to-letters key, space, ".", "OK".
+ */
 static const KbKeyDef k_kb_symbols[KB_ROW_COUNT][KB_MAX_COLS] = {
     { { "1", 2u, KB_KEY_CHAR }, { "2", 2u, KB_KEY_CHAR }, { "3", 2u, KB_KEY_CHAR },
       { "4", 2u, KB_KEY_CHAR }, { "5", 2u, KB_KEY_CHAR }, { "6", 2u, KB_KEY_CHAR },
@@ -69,8 +129,12 @@ static const KbKeyDef k_kb_symbols[KB_ROW_COUNT][KB_MAX_COLS] = {
     { { "ABC", 4u, KB_KEY_MODE_ABC }, { "Space", 10u, KB_KEY_SPACE },
       { ".", 2u, KB_KEY_CHAR },       { "OK", 4u, KB_KEY_ENTER } }
 };
+/* Per-row column counts of the symbols layout (10, 10, 9, 4). */
 static const uint8_t k_kb_symbols_cols[KB_ROW_COUNT] = { 10u, 10u, 9u, 4u };
 
+/* 4x4 numpad layout: calculator-style digit grid with "-" and "." operators,
+ * an "ABC" key back to letters and an "OK" submit key.
+ */
 static const KbKeyDef k_kb_numpad[KB_ROW_COUNT][KB_MAX_COLS] = {
     { { "7", 2u, KB_KEY_CHAR }, { "8", 2u, KB_KEY_CHAR },
       { "9", 2u, KB_KEY_CHAR }, { "<-", 2u, KB_KEY_BKSP } },
@@ -81,8 +145,16 @@ static const KbKeyDef k_kb_numpad[KB_ROW_COUNT][KB_MAX_COLS] = {
     { { "ABC", 2u, KB_KEY_MODE_ABC }, { "0", 2u, KB_KEY_CHAR },
       { "+", 2u, KB_KEY_CHAR },       { "OK", 2u, KB_KEY_ENTER } }
 };
+/* Per-row column counts of the numpad layout (4 for every row). */
 static const uint8_t k_kb_numpad_cols[KB_ROW_COUNT] = { 4u, 4u, 4u, 4u };
 
+/* ----- Color helper ----- */
+
+/*
+ * Pick a compile-time default color that matches the active pixel format.
+ * In 32-bit mode `argb` (0xAARRGGBB) is used; in 16-bit mode `rgb565` is.
+ * Returns: the color value to store as GuiColor for the current EGUI_COLOR_DEPTH.
+ */
 static GuiColor kb_col(uint32_t argb, uint16_t rgb565)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -94,6 +166,16 @@ static GuiColor kb_col(uint32_t argb, uint16_t rgb565)
 #endif
 }
 
+/* ----- Slot management ----- */
+
+/*
+ * Zero a keyboard slot back to its pristine state.
+ *   - node/target  -> EGUI_NULL_IDX (no owning widget, no text target yet),
+ *   - mode         -> EGUI_KB_LOWER, flags -> EGUI_KB_AUTO_LOWER,
+ *   - pressed/hover row/col -> -1 (nothing pressed / nothing under the pointer),
+ *   - on_key/on_submit -> NULL.
+ * The caller must re-set s->node afterwards when claiming the slot.
+ */
 static void kb_reset_slot(GuiKeyboardSlot *s)
 {
     s->node = EGUI_NULL_IDX;
@@ -108,6 +190,12 @@ static void kb_reset_slot(GuiKeyboardSlot *s)
     s->on_submit = (void (*)(GuiIdx, GuiIdx, void *))0;
 }
 
+/*
+ * Look up the live keyboard slot for node `idx`.
+ * Params: ctx - owning context; idx - a node handle.
+ * Returns: the GuiKeyboardSlot* owned by `idx`, or NULL when `idx` is dead,
+ *          is not a TAG_KEYBOARD node, or no slot claims it.
+ */
 static GuiKeyboardSlot *find_kb_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_KEYBOARD) {
@@ -119,6 +207,10 @@ static GuiKeyboardSlot *find_kb_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiKeyboardSlot *)0;
 }
 
+/*
+ * const-variant of find_kb_slot for read-only (paint/measure) paths.
+ * Returns: const GuiKeyboardSlot* or NULL as find_kb_slot.
+ */
 static const GuiKeyboardSlot *find_kb_slot_c(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_KEYBOARD) {
@@ -130,6 +222,14 @@ static const GuiKeyboardSlot *find_kb_slot_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiKeyboardSlot *)0;
 }
 
+/*
+ * Find-or-create the keyboard slot for node `idx`.
+ * Params: ctx - owning context; idx - a live TAG_KEYBOARD node.
+ * Returns: the claimed GuiKeyboardSlot*, freshly zeroed (kb_reset_slot) if it
+ *          had to claim a free slot; NULL when `idx` is not a keyboard node
+ *          or the slot pool (EGUI_MAX_KEYBOARDS) is exhausted.
+ * Side effects: may reset one free slot and link its node field to `idx`.
+ */
 static GuiKeyboardSlot *ensure_kb_slot(GuiCtx *ctx, GuiIdx idx)
 {
     GuiKeyboardSlot *s = find_kb_slot(ctx, idx);
@@ -148,6 +248,15 @@ static GuiKeyboardSlot *ensure_kb_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiKeyboardSlot *)0;
 }
 
+/*
+ * Resolve the key table of one row of a layout mode.
+ * Params: mode - keyboard mode (EGUI_KB_LOWER/UPPER/SYMBOLS/NUMPAD);
+ *          row  - 0..KB_ROW_COUNT-1;
+ *          out_cols - optional out-param: valid key count of this row.
+ * Returns: pointer into the matching k_kb_* table, or NULL when row is
+ *          out of range (out_cols, when given, is then set to 0).
+ * Note: EGUI_KB_UPPER reuses k_kb_lower_cols for its column counts.
+ */
 static const KbKeyDef *kb_row_defs(GuiKeyboardMode mode, uint8_t row, uint8_t *out_cols)
 {
     if (row >= KB_ROW_COUNT) {
@@ -171,6 +280,15 @@ static const KbKeyDef *kb_row_defs(GuiKeyboardMode mode, uint8_t row, uint8_t *o
     }
 }
 
+/*
+ * Find which key (row, col) a point inside the keyboard falls on.
+ * Params: ctx/idx - the keyboard node; mode - active layout;
+ *          (x, y) - pointer position in screen pixels.
+ * Out-params: out_row/out_col - the hit row/col, or -1/-1 when the point is
+ *          outside every key rect (gaps, padding).
+ * Iterates the live geometry via egui_keyboard_key_rect() so it always
+ * agrees with what is painted.
+ */
 static void kb_hit_key(const GuiCtx *ctx, GuiIdx idx, GuiKeyboardMode mode,
                        int16_t x, int16_t y, int8_t *out_row, int8_t *out_col)
 {
@@ -190,6 +308,11 @@ static void kb_hit_key(const GuiCtx *ctx, GuiIdx idx, GuiKeyboardMode mode,
     }
 }
 
+/*
+ * Decide whether a node can receive typed text from the keyboard.
+ * Returns: true only for live, enabled TAG_INPUT, TAG_TEXTAREA or
+ *          TAG_COMBOBOX nodes.
+ */
 static bool kb_is_text_target(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx)) return false;
@@ -198,6 +321,13 @@ static bool kb_is_text_target(const GuiCtx *ctx, GuiIdx idx)
     return tn->tag == TAG_INPUT || tn->tag == TAG_TEXTAREA || tn->tag == TAG_COMBOBOX;
 }
 
+/*
+ * Resolve the text node that key presses are injected into.
+ * Returns: s->target when it is a valid text target (focus is forced onto it);
+ *          otherwise ctx->focused_node when that focus is itself a text
+ *          target; otherwise EGUI_NULL_IDX (keystrokes are dropped).
+ * Side effect: may move focus via egui__set_focus().
+ */
 static GuiIdx kb_resolve_target(GuiCtx *ctx, GuiKeyboardSlot *s)
 {
     if (kb_is_text_target(ctx, s->target)) {
@@ -210,6 +340,22 @@ static GuiIdx kb_resolve_target(GuiCtx *ctx, GuiKeyboardSlot *s)
     return EGUI_NULL_IDX;
 }
 
+/*
+ * Execute a completed key press on the keyboard.
+ * Params: ctx - context; idx - keyboard node; s - its slot (already found);
+ *          row/col - the key position that was pressed and released.
+ * Dispatches on the key kind of the current mode's table:
+ *   - letters/symbols: inject the label with egui_input_text() into the
+ *     resolved target; with EGUI_KB_AUTO_LOWER set, a press in UPPER mode
+ *     reverts the layout back to lower after the character.
+ *   - SPACE: inject a " " through egui_input_text().
+ *   - BKSP / ENTER: synthesize a keydown+keyup pair via egui_input_key();
+ *     ENTER additionally fires s->on_submit(idx, target, user_data).
+ *   - SHIFT / mode keys: only change s->mode and invalidate the node.
+ * Finally s->on_key is always notified with the key's label.
+ * Side effects: may change focus, inject input into a target widget, mutate
+ *          s->mode and invalidate the keyboard node.
+ */
 static void kb_activate_key(GuiCtx *ctx, GuiIdx idx, GuiKeyboardSlot *s, uint8_t row, uint8_t col)
 {
     uint8_t cols = 0u;
@@ -278,6 +424,12 @@ static void kb_activate_key(GuiCtx *ctx, GuiIdx idx, GuiKeyboardSlot *s, uint8_t
     }
 }
 
+/* ----- Lifecycle ----- */
+
+/*
+ * Initialize all keyboard slots of the context (called from egui__init).
+ * Resets every entry of ctx->keyboards to the pristine state; no node link.
+ */
 void egui__keyboard_init(GuiCtx *ctx)
 {
     for (uint16_t i = 0u; i < EGUI_MAX_KEYBOARDS; i++) {
@@ -285,6 +437,12 @@ void egui__keyboard_init(GuiCtx *ctx)
     }
 }
 
+/*
+ * Release any state held for a destroyed node.
+ * Params: idx - the node that is going away.
+ * Resets the slot that claims `idx` as its node, and clears the target field
+ * of every other slot that pointed at `idx` (so stale targets never fire).
+ */
 void egui__keyboard_free(GuiCtx *ctx, GuiIdx idx)
 {
     for (uint16_t i = 0u; i < EGUI_MAX_KEYBOARDS; i++) {
@@ -296,6 +454,15 @@ void egui__keyboard_free(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/* ----- Pointer events ----- */
+
+/*
+ * Track the pointer over the keyboard (mouse move / touch drag without press).
+ * Params: (x, y) - pointer position in screen pixels.
+ * Hit-tests with kb_hit_key() in the current mode; only rewrites
+ * hover_row/hover_col and invalidates the node when the hit key actually
+ * changed, to avoid repaint churn.
+ */
 void egui__keyboard_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiKeyboardSlot *s = ensure_kb_slot(ctx, idx);
@@ -309,6 +476,10 @@ void egui__keyboard_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/*
+ * Drop the hover highlight (pointer left the keyboard entirely).
+ * Only rewrites state and invalidates when a hover key was actually set.
+ */
 void egui__keyboard_clear_hover(GuiCtx *ctx, GuiIdx idx)
 {
     GuiKeyboardSlot *s = find_kb_slot(ctx, idx);
@@ -320,6 +491,13 @@ void egui__keyboard_clear_hover(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/*
+ * Pointer/touch pressed somewhere on the keyboard.
+ * Params: (x, y) - press position in screen pixels.
+ * Records the pressed key in pressed_row/pressed_col (-1/-1 when the press
+ * landed on a gap).  A press outside any key still counts as an active
+ * touch so the release path can tell "pressed and released" apart.
+ */
 void egui__keyboard_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiKeyboardSlot *s = ensure_kb_slot(ctx, idx);
@@ -333,6 +511,12 @@ void egui__keyboard_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/*
+ * Finger still down, moved to a new position (swipe across keys).
+ * Only acts when a press was registered (pressed_row >= 0); re-targets the
+ * hover/pressed key to the key under the new position so the user can
+ * swipe between keys without lifting the finger.
+ */
 void egui__keyboard_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiKeyboardSlot *s = find_kb_slot(ctx, idx);
@@ -346,6 +530,14 @@ void egui__keyboard_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/*
+ * Finger lifted.
+ * Params: (x, y) - release position; inside - true when the release point
+ *          is still within the keyboard's node rect.
+ * The key fires only when it was both pressed and released on the same key
+ * position (rr == pr && rc == pc) - a swipe off the key releases without
+ * typing.  The press state is always cleared and the node repainted.
+ */
 void egui__keyboard_touch_up(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, bool inside)
 {
     GuiKeyboardSlot *s = find_kb_slot(ctx, idx);
@@ -364,6 +556,20 @@ void egui__keyboard_touch_up(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, bool
     }
 }
 
+/*
+ * Paint the keyboard node.
+ * Draws the panel (rounded rect + border) using the resolved CSS styles
+ * from st, falling back to hard-coded defaults (panel #E2E8F0, border
+ * #CBD5E1, 4px radius / 1px border).  Then every row/column of the active
+ * mode is painted:
+ *   - normal letter keys: white fill, dark label;
+ *   - function keys (shift / mode / space / backspace): light-gray fill;
+ *   - "OK" enter key: blue (#2563EB) fill, white label;
+ *   - pressed keys / active shift: darker blue fill, white label;
+ *   - hovered key (not pressed): light-blue fill.
+ * A 1px key border (#94A3B8) is drawn around each key.
+ * The label font size is st->font_size (0 = default).
+ */
 void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st)
@@ -371,6 +577,7 @@ void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     const GuiKeyboardSlot *s = find_kb_slot_c(ctx, idx);
     GuiKeyboardMode mode = s ? (GuiKeyboardMode)s->mode : EGUI_KB_LOWER;
 
+    // Panel chrome: use CSS values when present, otherwise built-in defaults.
     GuiColor panel_bg = st->has_bg ? st->bg_color : kb_col(0xFFE2E8F0u, 0xDEFB);
     GuiColor panel_bd = st->border_w ? st->border_color : kb_col(0xFFCBD5E1u, 0xBDF7);
     GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
@@ -378,6 +585,7 @@ void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     egui_draw_rrect_border(buf, stride, tile, clip, nb, st->radius ? st->radius : 4u,
                            st->border_w ? st->border_w : 1u, panel_bd);
 
+    // Key fills / labels per visual state (see the paint doc above).
     GuiColor key_bg = kb_col(0xFFFFFFFFu, 0xFFFF);
     GuiColor key_fn = kb_col(0xFFCBD5E1u, 0xCE79);
     GuiColor key_hover = kb_col(0xFFEFF6FFu, 0xE71F);
@@ -405,9 +613,14 @@ void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
             bool is_hover = (!is_press && s && s->hover_row == (int8_t)r && s->hover_col == (int8_t)c);
             uint8_t kind = defs[c].kind;
             bool is_ok = (kind == KB_KEY_ENTER);
+            // "function" keys: everything that is neither a plain letter nor space,
+            // except the blue OK key which gets its own color.
             bool is_fn = (kind != KB_KEY_CHAR && kind != KB_KEY_SPACE && !is_ok);
+            // The shift key looks pressed when the upper layout is active.
             bool shift_active = (kind == KB_KEY_SHIFT && mode == EGUI_KB_UPPER);
 
+            // Fill priority: OK (blue, darker when pressed) > pressed/active-shift >
+            // hover > function-gray > white.  Labels on blue fills use inverted fg.
             GuiColor fill = is_ok ? (is_press ? key_ok_press : key_ok)
                           : (is_press || shift_active) ? key_press
                           : is_hover ? key_hover
@@ -423,6 +636,18 @@ void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     }
 }
 
+/* ----- Public configuration API ----- */
+
+/*
+ * Configure a keyboard node in one shot.
+ * Params: mode - initial layout (clamped to EGUI_KB_LOWER..EGUI_KB_NUMPAD);
+ *         target - the text node that key presses are injected into, or
+ *                 EGUI_NULL_IDX to fall back to the focused node.  Invalid
+ *                 targets (not input/textarea/combobox, or disabled) are
+ *                 stored as EGUI_NULL_IDX.
+ * Returns: true on success, false when the node is not a live keyboard.
+ * Side effects: resets press/hover state and invalidates the node.
+ */
 bool egui_keyboard_configure(GuiCtx *ctx, GuiIdx idx, GuiKeyboardMode mode, GuiIdx target)
 {
     GuiKeyboardSlot *s = ensure_kb_slot(ctx, idx);
@@ -437,6 +662,12 @@ bool egui_keyboard_configure(GuiCtx *ctx, GuiIdx idx, GuiKeyboardMode mode, GuiI
     return true;
 }
 
+/*
+ * Switch the active layout.  No-op (and cheap) when the mode already is
+ * `mode`.  An out-of-range mode (> EGUI_KB_NUMPAD) is ignored.
+ * A mode switch clears press/hover because the key under the pointer has
+ * changed meaning (or disappeared).
+ */
 void egui_keyboard_set_mode(GuiCtx *ctx, GuiIdx idx, GuiKeyboardMode mode)
 {
     GuiKeyboardSlot *s = ensure_kb_slot(ctx, idx);
@@ -450,12 +681,21 @@ void egui_keyboard_set_mode(GuiCtx *ctx, GuiIdx idx, GuiKeyboardMode mode)
     egui_invalidate_node(ctx, idx);
 }
 
+/*
+ * Get the active layout.  Defaults to EGUI_KB_LOWER when the node has no
+ * claimed slot yet.
+ */
 GuiKeyboardMode egui_keyboard_get_mode(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiKeyboardSlot *s = find_kb_slot_c(ctx, idx);
     return s ? (GuiKeyboardMode)s->mode : EGUI_KB_LOWER;
 }
 
+/*
+ * Set the explicit text target.  Same validation as egui_keyboard_configure:
+ * only a live, enabled input/textarea/combobox is accepted; anything else
+ * (including EGUI_NULL_IDX) stores EGUI_NULL_IDX.
+ */
 void egui_keyboard_set_target(GuiCtx *ctx, GuiIdx idx, GuiIdx target)
 {
     GuiKeyboardSlot *s = ensure_kb_slot(ctx, idx);
@@ -463,12 +703,20 @@ void egui_keyboard_set_target(GuiCtx *ctx, GuiIdx idx, GuiIdx target)
     s->target = kb_is_text_target(ctx, target) ? target : EGUI_NULL_IDX;
 }
 
+/*
+ * Get the stored text target; EGUI_NULL_IDX when unset/invalid.
+ */
 GuiIdx egui_keyboard_get_target(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiKeyboardSlot *s = find_kb_slot_c(ctx, idx);
     return s ? s->target : EGUI_NULL_IDX;
 }
 
+/*
+ * Set behavior flags.  Currently only EGUI_KB_AUTO_LOWER is defined:
+ * auto-revert the layout from UPPER back to LOWER after every character.
+ * Defaults to EGUI_KB_AUTO_LOWER when the slot is unclaimed.
+ */
 void egui_keyboard_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
 {
     GuiKeyboardSlot *s = ensure_kb_slot(ctx, idx);
@@ -476,12 +724,25 @@ void egui_keyboard_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
     s->flags = flags;
 }
 
+/*
+ * Get the current behavior flags (EGUI_KB_AUTO_LOWER by default).
+ */
 uint8_t egui_keyboard_get_flags(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiKeyboardSlot *s = find_kb_slot_c(ctx, idx);
     return s ? s->flags : EGUI_KB_AUTO_LOWER;
 }
 
+/*
+ * Register key-press observers.
+ *   on_key    - called for every completed keypress with the pressed key's
+ *               label (may be NULL);
+ *   on_submit - called only after an "OK" (ENTER) keypress with the resolved
+ *               text target (may be NULL).  Fires even when the target is
+ *               EGUI_NULL_IDX, so apps can distinguish "OK pressed, no
+ *               target" from "OK not pressed".
+ * Either pointer may be NULL to disable that callback.
+ */
 void egui_keyboard_set_callbacks(GuiCtx *ctx, GuiIdx idx,
                                  void (*on_key)(GuiIdx node, const char *label, void *user),
                                  void (*on_submit)(GuiIdx node, GuiIdx target, void *user))
@@ -492,12 +753,22 @@ void egui_keyboard_set_callbacks(GuiCtx *ctx, GuiIdx idx,
     s->on_submit = on_submit;
 }
 
+/* ----- Geometry introspection API ----- */
+
+/*
+ * Number of rows in a layout mode.  Every mode has KB_ROW_COUNT (4) rows;
+ * `mode` is accepted for API symmetry but does not change the result.
+ */
 uint8_t egui_keyboard_row_count(GuiKeyboardMode mode)
 {
     (void)mode;
     return KB_ROW_COUNT;
 }
 
+/*
+ * Number of valid keys in one row of a mode.
+ * Params: row - 0-based row; out of range returns 0.
+ */
 uint8_t egui_keyboard_col_count(GuiKeyboardMode mode, uint8_t row)
 {
     uint8_t cols = 0u;
@@ -505,6 +776,11 @@ uint8_t egui_keyboard_col_count(GuiKeyboardMode mode, uint8_t row)
     return cols;
 }
 
+/*
+ * Get the printed label of a key position.
+ * Returns: the label string, or NULL when (row, col) is not a valid key in
+ *          the given mode.
+ */
 const char *egui_keyboard_key_label(GuiKeyboardMode mode, uint8_t row, uint8_t col)
 {
     uint8_t cols = 0u;
@@ -513,6 +789,22 @@ const char *egui_keyboard_key_label(GuiKeyboardMode mode, uint8_t row, uint8_t c
     return defs[col].label;
 }
 
+/*
+ * Compute the on-screen rectangle of one key of the live layout.
+ * Params: row/col - key position in the node's active mode;
+ *          out_rect - receives {x1,y1,x2,y2} in screen pixels.
+ * Returns: true when the rect was filled, false when the node is not a
+ *          live keyboard, the key position does not exist in the active
+ *          mode, the node has no area, an ancestor hides it, or the
+ *          inner region is too small to lay out the grid.
+ *
+ * Layout math: the node's padding+border (st.pad/st.border_w, defaults
+ * 6px/1px on desktop, 3px/1px on embedded) define the inner box; the rows
+ * split the inner height evenly (gaps of st.gap, default 4/2 px); every
+ * row distributes its remaining width across keys in proportion to each
+ * key's KbKeyDef.weight, with st.gap between neighbors.  The last key of a
+ * row is stretched to the inner edge so the row always fills exactly.
+ */
 bool egui_keyboard_key_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t row, uint8_t col,
                             GuiRect *out_rect)
 {
@@ -530,14 +822,18 @@ bool egui_keyboard_key_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t row, uint8_t 
 
     CssComputed st;
     egui_resolve_style(ctx, n, &st);
+    // Padding / border / gap: CSS values win, built-in defaults otherwise.
     int16_t pad = st.pad ? (int16_t)st.pad : (EGUI_DESKTOP ? 6 : 3);
     int16_t bw = st.border_w ? (int16_t)st.border_w : 1;
     int16_t inset = (int16_t)(pad + bw);
     int16_t inner_w = (int16_t)(n->w - inset * 2);
     int16_t inner_h = (int16_t)(n->h - inset * 2);
     int16_t gap = st.gap ? (int16_t)st.gap : (EGUI_DESKTOP ? 4 : 2);
+    // Refuse to lay out when the inner box cannot hold the minimum grid.
     if (inner_w < (int16_t)cols * 4 || inner_h < (int16_t)KB_ROW_COUNT * 4) return false;
 
+    // Rows: split the inner height evenly, counting inter-row gaps only for
+    // the rows above the current one; the bottom row reaches the inner edge.
     int32_t row_avail_h = (int32_t)inner_h - (int32_t)(KB_ROW_COUNT - 1u) * gap;
     int32_t y1 = (int32_t)n->y + inset + (int32_t)row * row_avail_h / (int32_t)KB_ROW_COUNT +
                  (int32_t)row * gap;
@@ -546,6 +842,7 @@ bool egui_keyboard_key_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t row, uint8_t 
                      : ((int32_t)n->y + inset + (int32_t)(row + 1u) * row_avail_h / (int32_t)KB_ROW_COUNT +
                         (int32_t)row * gap - 1);
 
+    // Columns: width share of each key is weight / row_weight_sum.
     int32_t sum_w = 0;
     int32_t pref_w = 0;
     for (uint8_t i = 0u; i < cols; i++) {
@@ -557,6 +854,8 @@ bool egui_keyboard_key_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t row, uint8_t 
     int32_t row_avail_w = (int32_t)inner_w - (int32_t)(cols - 1u) * gap;
     int32_t x_base = (int32_t)n->x + inset;
     int32_t x1 = x_base + pref_w * row_avail_w / sum_w + (int32_t)col * gap;
+    // The last column is extended to the inner right edge to absorb
+    // rounding so the row always fills the available width exactly.
     int32_t x2 = (col + 1u == cols)
                      ? ((int32_t)n->x + n->w - 1 - inset)
                      : (x_base + (pref_w + defs[col].weight) * row_avail_w / sum_w +

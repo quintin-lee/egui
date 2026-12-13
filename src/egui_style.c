@@ -9,6 +9,22 @@
  */
 #include "egui.h"
 
+/**
+ * Upper bound on the specificity that can ever match node `n`.
+ *
+ * `escape` packs (specificity << 8) | source_order. Specificity counts the
+ * matched class bits plus pseudo-class state bits, shifted left by 4, plus 1
+ * when a tag selector is present. A node whose class_mask/state fields carry
+ * `classes + states` set bits can match at most that many selectors, so the
+ * maximum possible specificity is ((classes + states) << 4) | 1. The caller
+ * uses this to early-exit the sorted rule walk.
+ *
+ * @param n  The node being bounded; any valid GuiNode.
+ * @return   Max `escape >> 8` value for this node; fits in uint16_t by
+ *           construction (at most 32 classes + 32 states << 4 + 1).
+ *
+ * No side effects.
+ */
 static uint16_t upper_bound(const GuiNode *n)
 {
     uint16_t count = 0;
@@ -22,6 +38,21 @@ static uint16_t upper_bound(const GuiNode *n)
     return (uint16_t)(((uint32_t)count << 4) | 1u);
 }
 
+/**
+ * Resolve all computed CSS properties for node `n` into `out`.
+ *
+ * Walks the AOT-sorted rule table once, low to high, letting later (higher
+ * specificity, or equal specificity but later source order) rules override
+ * earlier ones. The table is sorted so a single pass is sufficient; the
+ * `escape` field enables an early exit when the remaining rules can no
+ * longer beat the current match count.
+ *
+ * @param ctx   GUI context; provides the active sheet and node table.
+ * @param n     The node to style.
+ * @param out   Output computed style; fully overwritten on entry.
+ *
+ * Side effects: none (pure read of ctx->sheet and n, writes only *out).
+ */
 void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
 {
     *out = (CssComputed) {
@@ -94,6 +125,15 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
     if (n->reserved & EGUI_NODE_HIDDEN) out->display = 1u;
 }
 
+/**
+ * Replace the active stylesheet and mark the full screen dirty.
+ *
+ * @param ctx    Context to update.
+ * @param sheet  New stylesheet (may be NULL to clear styling).
+ *
+ * Side effects: sets ctx->sheet, sets ctx->relayout = true, and invalidates
+ * the entire screen rect so the next paint re-runs layout and style.
+ */
 void egui_set_theme(GuiCtx *ctx, const GuiStylesheet *sheet)
 {
     ctx->sheet = sheet;

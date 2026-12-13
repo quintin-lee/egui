@@ -1,6 +1,27 @@
 /*
  * egui_font_ft.c - PC desktop FreeType2 + Fontconfig UTF-8 font renderer.
- * Supports multi-size glyphs, ASCII + CJK fallback, and 8-bit AA alpha blending.
+ *
+ * Supports multi-size glyphs, ASCII + CJK fallback, and 8-bit AA alpha
+ * blending.  This file implements the EguiFontBackend callback vtable
+ * (measure, line_height, caret_x, hit_byte, paint) used by egui_font.c
+ * when a desktop FreeType engine is attached to a GuiCtx; on embedded or
+ * no-FT builds the #else block provides inert stubs so callers can still
+ * link unchanged.
+ *
+ * Architecture:
+ *  - One EguiFtEngine owns an FT_Library, two faces (primary + optional
+ *    CJK fallback), a small 2-way set-associative LRU glyph cache, and
+ *    the backend vtable.
+ *  - Each cache entry holds one rendered glyph (8-bit alpha bitmap,
+ *    left/top offsets, advance width) for a (codepoint, pixel size)
+ *    pair.  Misses render via FreeType and evict the LRU way of the
+ *    bucket selected by a (cp, px) hash.
+ *  - All pixel sizes are clamped by norm_px to [8, 96]; each face
+ *    caches its current pixel size so FreeType only re-hints when the
+ *    requested size changes.
+ *  - CJK fallback: any codepoint missing from the primary face is
+ *    looked up in the CJK face; '?' is the final fallback for
+ *    unrenderable codepoints.
  */
 #include "egui_ft.h"
 
@@ -17,9 +38,44 @@
 #include <stdlib.h>
 #include <string.h>
 
+/*
+ * Glyph cache geometry.  512 buckets x 2 ways = 1024 entries.  Each
+ * entry carries the rendered bitmap (malloc'd, freed on eviction or
+ * destroy) plus metadata.  The bucket index is (cp * 2654435761u ^ px)
+ * & 511 — a Fibonacci hash on the codepoint mixed with the pixel size,
+ * so the same char at two sizes lands in different buckets and the
+ * cache naturally supports multi-size rendering without thrashing.
+ */
 #define FT_CACHE_BUCKETS 512u
 #define FT_CACHE_WAYS    2u
 
+/*
+ * FtGlyphEntry - one (codepoint, pixel-size) pair's rendered glyph plus
+ * bookkeeping for the LRU cache.
+ *
+ * Fields:
+ * - cp: the codepoint this entry was rendered for.
+ * - size: pixel size in px (post norm_px clamp).
+ * - valid: true when cp/size/alpha/advance belong to a real render; a
+ *      zeroed or invalid entry is a cold cache slot.
+ * - lru: 1 if this entry was the most recently touched of its bucket's
+ *      two ways; 0 means it is the eviction candidate on a miss.  The
+ *      two ways of a bucket always have opposite lru values after any
+ *      access, which is the invariant fetch_glyph relies on to pick
+ *      the eviction target in O(1).
+ * - alpha: malloc'd row-major 8-bit coverage bitmap of w x h bytes;
+ *      NULL when the glyph has no raster (empty advance-only slot, or
+ *      malloc failure).  Owned by this entry; freed on eviction and
+ *      on egui_ft_destroy.
+ * - w, h: bitmap dimensions in pixels (0 when no bitmap).
+ * - left, top: FreeType bitmap_left / bitmap_top — offsets from the pen
+ *      (baseline) to the top-left of the bitmap.  Both can be negative
+ *      (left) or positive (top, above the baseline).
+ * - advance: horizontal advance in pixels ((advance.x + 32) >> 6, the
+ *      16.16 fixed-point to px conversion); falls back to px/2 when no
+ *      glyph could be rendered, so unrenderable codepoints still
+ *      advance the pen and do not stack up at the same x.
+ */
 typedef struct {
     uint32_t cp;
     uint8_t size;
@@ -33,6 +89,24 @@ typedef struct {
     int16_t advance;
 } FtGlyphEntry;
 
+/*
+ * EguiFtEngine - the desktop FreeType engine (public layout in egui_ft.h;
+ * fields are internal to this file).
+ *
+ * - ft: the FreeType library handle (owned).
+ * - primary: main face, used for Latin / ASCII / symbols.
+ * - cjk: optional CJK fallback face (NULL when no CJK font is available
+ *      or when it resolved to the same file as the primary).
+ * - primary_px / cjk_px: the pixel size each face is currently set to
+ *      (FreeType re-hints on every change, so these track the cached
+ *      size so ensure_face_px skips the redundant FT_Set_Pixel_Sizes).
+ * - primary_path / cjk_path: malloc'd file paths used to open the
+ *      faces (NULL when discovery failed).
+ * - cache: the 2-way set-associative glyph cache (FT_CACHE_BUCKETS x
+ *      FT_CACHE_WAYS entries, zeroed by calloc).
+ * - backend: the GuiFontBackend vtable; its user pointer is set to the
+ *      engine itself, so every callback receives the engine as `user`.
+ */
 struct EguiFtEngine {
     FT_Library ft;
     FT_Face primary;
@@ -45,6 +119,14 @@ struct EguiFtEngine {
     GuiFontBackend backend;
 };
 
+/*
+ * dup_str - malloc'd copy of a NUL-terminated string (NULL-in, NULL-out).
+ *
+ * s: source string; NULL yields NULL.
+ *
+ * Used to keep owned copies of font paths so the engine does not alias
+ * caller-owned buffers.
+ */
 static char *dup_str(const char *s)
 {
     if (!s) return NULL;
@@ -54,6 +136,14 @@ static char *dup_str(const char *s)
     return p;
 }
 
+/*
+ * file_exists - cheap "can we fopen this path" probe (no stat).
+ *
+ * p: file path; NULL/empty returns false.
+ *
+ * Only used on the Fontconfig-less build to pick a usable fallback TTF;
+ * the file need not be readable, just openable.
+ */
 static bool file_exists(const char *p)
 {
     if (!p || !p[0]) return false;
@@ -63,6 +153,19 @@ static bool file_exists(const char *p)
     return true;
 }
 
+/*
+ * discover_font - resolve a TTF path for a font request.
+ *
+ * fc_query: Fontconfig match string (e.g. "sans-serif" or
+ *      ":lang=zh:family=sans-serif") — used only when
+ *      EGUI_HAVE_FONTCONFIG is defined.
+ * fallbacks, fallback_cnt: an ordered list of well-known absolute TTF
+ *      paths to try when Fontconfig is unavailable (or does not match).
+ *
+ * Returns a malloc'd path (caller owns, free on destroy) or NULL when
+ * nothing could be found.  The Fontconfig path is tried first; the
+ * first fallback that exists on disk wins; if neither, NULL.
+ */
 static char *discover_font(const char *fc_query, const char *const *fallbacks, size_t fallback_cnt)
 {
 #ifdef EGUI_HAVE_FONTCONFIG
@@ -98,6 +201,17 @@ static char *discover_font(const char *fc_query, const char *const *fallbacks, s
     return NULL;
 }
 
+/*
+ * norm_px - clamp a requested font size into the supported pixel range.
+ *
+ * font_size: requested size in px.
+ *
+ * 0 maps to the default 14 px; anything below 8 px is bumped up to 8
+ * (FreeType's practical minimum) and anything above 96 is capped at 96
+ * (the cache and the tile buffers cannot cope with arbitrarily large
+ * glyphs).  Every entry point in this file normalizes before touching a
+ * face so the cache key is always a clamped value.
+ */
 static uint8_t norm_px(uint8_t font_size)
 {
     if (font_size == 0) return 14;
@@ -106,6 +220,21 @@ static uint8_t norm_px(uint8_t font_size)
     return font_size;
 }
 
+/*
+ * utf8_next - decode one UTF-8 codepoint and advance `*p`.
+ *
+ * p: IN/OUT pointer to the byte just past the next codepoint to decode
+ *      (or the end of the string); on return it points at the byte
+ *      past the decoded sequence.
+ *
+ * Returns the codepoint, or 0 at the end of the string, or U+FFFD (the
+ * Unicode replacement character) for any malformed sequence.  Malformed
+ * sequences consume only their lead byte so a stray high byte does not
+ * skip the rest of the string.  Two-byte sequences that decode below
+ * U+0080 and three-byte sequences that decode below U+0800 are also
+ * rejected (overlong encodings), as is any four-byte sequence that
+ * decodes above U+10FFFF.
+ */
 static uint32_t utf8_next(const char **p)
 {
     const unsigned char *s = (const unsigned char *)*p;
@@ -136,18 +265,73 @@ static uint32_t utf8_next(const char **p)
     return 0xFFFDu;
 }
 
+/*
+ * ensure_face_px - set a face's pixel size, only when it actually changed.
+ *
+ * face: the FT_Face to resize (NULL-safe).
+ * cur_px: IN/OUT the pixel size the face is currently set to; on a
+ *      successful resize *cur_px is updated to px.
+ * px: the desired pixel size.
+ *
+ * FT_Set_Pixel_Sizes re-hints the face, which is expensive; callers
+ * (fetch_glyph / face_metrics) track each face's size through the
+ * engine's primary_px / cjk_px fields so the resize is skipped when the
+ * size is unchanged.  A failed resize leaves *cur_px alone so the next
+ * call retries.
+ */
 static void ensure_face_px(FT_Face face, uint8_t *cur_px, uint8_t px)
 {
     if (!face || *cur_px == px) return;
     if (FT_Set_Pixel_Sizes(face, 0, px) == 0) *cur_px = px;
 }
 
+/*
+ * fetch_glyph - look up (or render and cache) one glyph.
+ *
+ * eng: engine; cp: codepoint; px: pixel size (callers pre-clamp via
+ *      norm_px).
+ *
+ * Returns a stable pointer into the engine's cache for (cp, px).  The
+ * entry's fields are:
+ *  - cp, size: the requested key (always written, even on a render
+ *    failure, so a later hit returns the same entry).
+ *  - alpha / w / h: the rasterized bitmap (NULL when the glyph has no
+ *    ink — e.g. a space — or when rendering / allocation failed).
+ *  - left / top: FreeType bitmap offsets relative to the pen baseline.
+ *  - advance: horizontal advance in pixels; px/2 when nothing could be
+ *    rendered, so unrenderable codepoints still move the pen.
+ *
+ * Cache lookup: bucket = Fibonacci hash of (cp, px) — the same char at
+ * two sizes lives in two different buckets, so switching font sizes
+ * does not evict the other size's glyphs.  A 2-way set: each bucket
+ * holds two entries with opposite lru flags; a hit marks its entry as
+ * the MRU and demotes the other.  A miss picks the entry to evict
+ * (the one with lru == 0, preferring the invalid one), frees its
+ * bitmap, and re-renders.
+ *
+ * Render path: the codepoint is looked up in the primary face first,
+ * then the CJK face (any missing CJK char), then '?' in whichever face
+ * is alive.  Once a glyph index is chosen, the owning face is
+ * resized to px (ensure_face_px), the glyph is loaded (hinted, normal
+ * mode), and rendered (FT_RENDER_MODE_NORMAL, 8-bit grayscale —
+ * FT_GLYPH_FORMAT_BITMAP means FreeType already rasterized during load
+ * and the render call is skipped).  The FreeType bitmap is
+ * row-major-copied into a malloc'd alpha buffer (MONO bitmaps are
+ * unpacked to 0/255, and negative pitch means the rows are stored
+ * bottom-up so the copy flips them); w/h/advance are recorded and the
+ * entry is returned.
+ */
 static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t px)
 {
     uint32_t b = ((cp * 2654435761u) ^ (uint32_t)px) & (FT_CACHE_BUCKETS - 1u);
     FtGlyphEntry *slot0 = &eng->cache[b * FT_CACHE_WAYS];
     FtGlyphEntry *slot1 = slot0 + 1;
 
+    // Hit path: a fully-matching (cp, px) entry in either way of this
+    // bucket is returned immediately; its way is marked MRU (lru=1) and
+    // the other way is demoted (lru=0) so a subsequent miss knows which
+    // way to evict.  The opposite-lru invariant is restored on every
+    // access, keeping eviction O(1).
     if (slot0->valid && slot0->cp == cp && slot0->size == px) {
         slot0->lru = 1;
         slot1->lru = 0;
@@ -159,6 +343,9 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t p
         return slot1;
     }
 
+    // Miss: pick the eviction target.  Prefer an invalid way; otherwise
+    // evict the LRU one (lru == 0).  Free the old bitmap, zero the
+    // entry, and stamp the key so a later hit finds the same slot.
     FtGlyphEntry *dst = (!slot0->valid || (slot1->valid && slot0->lru == 0)) ? slot0 : slot1;
     FtGlyphEntry *other = (dst == slot0) ? slot1 : slot0;
     free(dst->alpha);
@@ -169,6 +356,12 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t p
     dst->lru = 1;
     other->lru = 0;
 
+    // Resolve the face + glyph index with CJK fallback: primary first,
+    // then the CJK face for any missing CJK codepoint, then '?' in
+    // whichever face is alive as the last resort (so a stray byte
+    // renders a visible question mark instead of nothing).  When no
+    // face can produce the glyph, leave advance = px/2 so the pen
+    // still moves forward.
     FT_Face face = eng->primary;
     FT_UInt gi = face ? FT_Get_Char_Index(face, cp) : 0;
     if (gi == 0 && eng->cjk) {
@@ -192,9 +385,14 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t p
         return dst;
     }
 
+    // Resize the owning face to px only when the cached size differs —
+    // re-hinting the whole face on every glyph would be too slow.
     if (face == eng->primary) ensure_face_px(face, &eng->primary_px, px);
     else ensure_face_px(face, &eng->cjk_px, px);
 
+    // Load the glyph (hinted) and rasterize to 8-bit grayscale.  Some
+    // glyph slots come pre-rasterized (FT_GLYPH_FORMAT_BITMAP), in
+    // which case the render call is skipped.
     if (FT_Load_Glyph(face, gi, FT_LOAD_DEFAULT | FT_LOAD_TARGET_NORMAL) != 0) {
         dst->advance = (int16_t)(px / 2);
         return dst;
@@ -206,12 +404,22 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t p
         }
     }
 
+    // Record metrics: advance is the FreeType 16.16 fixed-point value
+    // rounded to pixels (clamped to >= 0); left/top are the bitmap
+    // offsets relative to the pen baseline.
     FT_GlyphSlot gs = face->glyph;
     dst->advance = (int16_t)((gs->advance.x + 32) >> 6);
     if (dst->advance < 0) dst->advance = 0;
     dst->left = (int16_t)gs->bitmap_left;
     dst->top = (int16_t)gs->bitmap_top;
 
+    // Copy the raster into a malloc'd row-major buffer.  MONO bitmaps
+    // are unpacked one bit at a time (MSB first) to 0/255; 8-bit
+    // grayscale is a straight memcpy.  A negative pitch means FreeType
+    // stored the rows bottom-up, so the copy walks the source rows in
+    // reverse to produce top-down output.  Spaces (bw or bh == 0) and
+    // allocation failures leave alpha NULL; the caller's advance is
+    // still valid.
     unsigned int bw = gs->bitmap.width;
     unsigned int bh = gs->bitmap.rows;
     if (bw > 0 && bh > 0 && gs->bitmap.buffer) {
@@ -242,6 +450,20 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t p
     return dst;
 }
 
+/*
+ * face_metrics - ascender and line height of the reference face at `px`.
+ *
+ * eng: engine; px: pixel size (callers pre-clamp via norm_px).
+ * ascender, line_h: OUT metrics in pixels.
+ *
+ * The reference face is the primary when set, else the CJK face.  A
+ * faceless engine (no font could be discovered) estimates ascender = px
+ * and line height = px + 4 so callers can still lay out text.  The face
+ * is resized to px when the cached size differs (ensure_face_px), and
+ * both metrics are clamped to sane minimums (ascender >= px, line
+ * height >= px + 4) so a face with degenerate metrics does not
+ * produce zero-height lines.
+ */
 static void face_metrics(EguiFtEngine *eng, uint8_t px, int16_t *ascender, int16_t *line_h)
 {
     FT_Face ref = eng->primary ? eng->primary : eng->cjk;
@@ -260,6 +482,16 @@ static void face_metrics(EguiFtEngine *eng, uint8_t px, int16_t *ascender, int16
     *line_h = lh;
 }
 
+/*
+ * ft_line_height_cb - GuiFontBackend.line_height: line height at a font
+ * size.
+ *
+ * user: the engine; font_size: requested size in px (clamped).
+ *
+ * Returns face_metrics' line height, i.e. the vertical space one text
+ * line occupies (ascender + descender).  Used by egui_font.c for
+ * layout and caret/line-height math.
+ */
 static int16_t ft_line_height_cb(void *user, uint8_t font_size)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
@@ -268,6 +500,19 @@ static int16_t ft_line_height_cb(void *user, uint8_t font_size)
     return lh;
 }
 
+/*
+ * ft_measure_cb - GuiFontBackend.measure: pixel size of a UTF-8 string
+ * at a font size.
+ *
+ * user: the engine; utf8: NUL-terminated UTF-8 (or ASCII) string;
+ * font_size: requested size in px; w, h: OUT width/height in pixels
+ * (either may be NULL).
+ *
+ * Walks the string codepoint by codepoint (utf8_next) summing each
+ * glyph's advance from the cache; the height is the face's line height
+ * at the clamped size.  Saturates at 32767 px wide so an absurdly long
+ * string cannot overflow int16.
+ */
 static void ft_measure_cb(void *user, const char *utf8, uint8_t font_size, int16_t *w, int16_t *h)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
@@ -286,6 +531,17 @@ static void ft_measure_cb(void *user, const char *utf8, uint8_t font_size, int16
     if (h) *h = lh;
 }
 
+/*
+ * ft_caret_x_cb - GuiFontBackend.caret_x: x offset of the caret at a
+ * byte position.
+ *
+ * user: the engine; utf8: the string; byte_pos: caret position in bytes
+ * (0..strlen(utf8)); font_size: requested size in px.
+ *
+ * Walks codepoints until the cumulative byte count reaches byte_pos,
+ * summing advances along the way; a truncated tail sequence at
+ * byte_pos is ignored.  Saturates at 32767.
+ */
 static int16_t ft_caret_x_cb(void *user, const char *utf8, uint16_t byte_pos, uint8_t font_size)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
@@ -308,6 +564,20 @@ static int16_t ft_caret_x_cb(void *user, const char *utf8, uint16_t byte_pos, ui
     return (int16_t)total;
 }
 
+/*
+ * ft_hit_byte_cb - GuiFontBackend.hit_byte: byte index of the codepoint
+ * whose x range contains `target_x` (hit-testing for click / caret
+ * placement).
+ *
+ * user: the engine; utf8: the string; target_x: screen x to hit-test
+ *      (a value <= 0 yields byte 0, i.e. the start); font_size:
+ *      requested size in px.
+ *
+ * Walks codepoints accumulating advances; the first codepoint whose
+ * center (start + advance/2) is at or past target_x wins, and its
+ * start byte is returned.  A target_x past the end of the string
+ * returns the string's total byte length.
+ */
 static uint16_t ft_hit_byte_cb(void *user, const char *utf8, int16_t target_x, uint8_t font_size)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
@@ -325,6 +595,21 @@ static uint16_t ft_hit_byte_cb(void *user, const char *utf8, int16_t target_x, u
     return (uint16_t)(p - utf8);
 }
 
+/*
+ * blend_text_px - per-pixel src-over blend of one text pixel.
+ *
+ * dst: the destination pixel (ARGB32, alpha ignored).
+ * src: the ink color (ARGB32).
+ * cov: the glyph's 8-bit coverage (0..255) — how much of this pixel the
+ *      ink covers.
+ *
+ * Effective alpha = src alpha * coverage / 255 (rounded).  Zero is a
+ * no-op; full (>= 255) overwrites with forced opaque alpha; anything in
+ * between is a standard src-over blend (new = src*eff_a + dst*(255-
+ * eff_a), +127 rounding) with the result written back forced-opaque
+ * (0xFF alpha) so partially-blended pixels do not stack their alpha on
+ * later overdraws.
+ */
 static GuiColor blend_text_px(GuiColor dst, GuiColor src, uint8_t cov)
 {
     uint32_t src_a = (src >> 24) & 0xFFu;
@@ -340,6 +625,24 @@ static GuiColor blend_text_px(GuiColor dst, GuiColor src, uint8_t cov)
     return 0xFF000000u | (r << 16) | (g << 8) | b;
 }
 
+/*
+ * ft_paint_cb - GuiFontBackend.paint: rasterize a UTF-8 string into a
+ * tile buffer with 8-bit antialiasing.
+ *
+ * user: the engine; buf, stride: tile buffer and row pitch; tile: tile
+ *      being rendered (all pixel indexing is tile-local); clip: global
+ *      clip window; pen_x, pen_y: top-left pen in screen coordinates.
+ * utf8: NUL-terminated string; font_size: requested size in px;
+ * color: ink (ARGB32, alpha honored per-pixel via blend_text_px).
+ *
+ * The baseline sits at pen_y + ascender (face_metrics), so each
+ * glyph's bitmap is blitted at (pen_x + left, baseline - top) and
+ * clipped against `clip` before any write (pixels outside the clip are
+ * skipped, not blended).  The pen advances by each glyph's cached
+ * advance; glyphs that start a whole pixel-size past the clip's right
+ * edge terminate the loop early.  Transparent ink (alpha 0) or empty
+ * input is a no-op.
+ */
 static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect *tile,
                         const GuiRect *clip, int16_t pen_x, int16_t pen_y,
                         const char *utf8, uint8_t font_size, GuiColor color)
@@ -383,6 +686,23 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
     }
 }
 
+/*
+ * egui_ft_create - create a desktop FreeType engine (public API).
+ *
+ * primary_ttf: path to the primary TTF/OTF/TTC; NULL triggers font
+ *      discovery via Fontconfig ("sans-serif") or the built-in
+ *      fallback list (Liberation Sans, DejaVu Sans, GNU FreeSans).
+ * fallback_cjk_ttf: path to a CJK fallback face; NULL triggers
+ *      discovery (":lang=zh:family=sans-serif" or the Noto CJK / Wen
+ *      Quan Yi fallback list).
+ *
+ * Returns a heap-allocated engine (caller must egui_ft_destroy) whose
+ * backend vtable is ready to be attached to a GuiCtx.  The CJK face is
+ * dropped when it resolves to the same file as the primary, and when
+ * neither face is available but one is, the survivor becomes the
+ * primary.  NULL when allocation fails, FreeType cannot be
+ * initialized, or no face could be opened at all.
+ */
 EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_ttf)
 {
     static const char *const prim_fallbacks[] = {
@@ -437,6 +757,15 @@ EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_t
     return eng;
 }
 
+/*
+ * egui_ft_destroy - free a desktop FreeType engine (public API).
+ *
+ * eng: engine to free (NULL-safe).
+ *
+ * Releases every cached glyph bitmap, both faces, the FreeType library
+ * handle, the owned font paths, and the engine struct itself.  Safe to
+ * call with the pointer returned by a failed egui_ft_create (NULL).
+ */
 void egui_ft_destroy(EguiFtEngine *eng)
 {
     if (!eng) return;
@@ -451,11 +780,31 @@ void egui_ft_destroy(EguiFtEngine *eng)
     free(eng);
 }
 
+/*
+ * egui_ft_backend - the engine's backend vtable (public API).
+ *
+ * eng: engine (NULL-safe); returns the address of eng->backend, or
+ *      NULL when eng is NULL.
+ *
+ * Callers pass the result to GuiCtx's font backend slot; every callback
+ * receives `user` = the engine itself, so the vtable can be shared
+ * across contexts without extra state.
+ */
 const GuiFontBackend *egui_ft_backend(EguiFtEngine *eng)
 {
     return eng ? &eng->backend : NULL;
 }
 
+/*
+ * #else block: embedded / no-FT builds.
+ *
+ * When EGUI_DESKTOP is 0 or EGUI_USE_FREETYPE is undefined, the above
+ * FreeType implementation is not compiled.  These inert stubs keep the
+ * three public symbols linkable so callers (egui.c, apps) can unconditionally
+ * call egui_ft_create / egui_ft_destroy / egui_ft_backend without
+ * #ifdef guards: create always returns NULL, destroy is a no-op, and
+ * backend always returns NULL.
+ */
 #else
 
 EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_ttf)

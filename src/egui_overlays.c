@@ -1,10 +1,41 @@
 /*
  * egui_overlays.c - anchored Popover (TAG_POPOVER) and edge-sliding Drawer (TAG_DRAWER).
+ *
+ * Both are "modal" single-instance overlays: only one popover and only one
+ * drawer can be open at a time (they live as ctx->popover / ctx->drawer,
+ * not in per-node slot pools).  They are excluded from the main layout;
+ * egui__overlays_layout() places them relative to the screen:
+ *
+ *   - Popover: an auto-placement floating panel anchored to another node.
+ *     The requested side (top/bottom/left/right or AUTO) is resolved
+ *     against the available screen space and the panel is clamped to stay
+ *     on screen.  An optional pointer "arrow" (a 6 px filled triangle)
+ *     connects the panel to the anchor center.  Opening moves focus into
+ *     the popover subtree; closing restores focus to the node that had
+ *     focus before it opened.
+ *
+ *   - Drawer: a panel that slides in from one screen edge and dims the
+ *     rest of the screen with a backdrop (egui__paint_backdrop).  The
+ *     slide position is animated by a per-node animation tagged
+ *     EGUI_DRAWER_ANIM_TAG; egui_drawer_close_animated() runs the
+ *     slide-out and finishes by calling egui_drawer_close().  A backdrop
+ *     dismiss (when enabled) closes the drawer on a pointer down outside
+ *     of it.
  */
 #include "egui_internal.h"
 
+/*
+ * Tag used to register / stop the drawer slide animation
+ * (EGUI_EASE_OUT_QUAD, on the drawer node, id 0x5101).
+ */
 #define EGUI_DRAWER_ANIM_TAG 0x5101u
 
+/* ----- helpers ----- */
+
+/*
+ * Pick the compile-time default color matching the active pixel format
+ * (0xAARRGGBB in 32-bit mode, RGB565 in 16-bit mode).
+ */
 static GuiColor ov_col(uint32_t argb, uint16_t rgb565)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -16,6 +47,11 @@ static GuiColor ov_col(uint32_t argb, uint16_t rgb565)
 #endif
 }
 
+/*
+ * Clamp an int32 into the int16 range (-32768..32767); the final
+ * coordinate conversion used when egui__layout_node() receives computed
+ * int32 values.
+ */
 static int16_t ov_clamp16(int32_t v)
 {
     if (v > 32767) return 32767;
@@ -23,11 +59,21 @@ static int16_t ov_clamp16(int32_t v)
     return (int16_t)v;
 }
 
+/*
+ * `pct` percent of `base` (32-bit intermediate to avoid int16 overflow).
+ * Used for CSS UNIT_PCT sizes against the screen dimensions.
+ */
 static int16_t ov_pct_of(int16_t base, int16_t pct)
 {
     return (int16_t)(((int32_t)base * pct) / 100);
 }
 
+/*
+ * Called from egui_new() to initialize both overlay singletons to the
+ * closed state: no node/anchor/prev-focus, auto placement, bottom side,
+ * arrow on, no callback; drawer edge left, backdrop-dismiss on, zero
+ * slide offset, no animation.
+ */
 void egui__overlays_init(GuiCtx *ctx)
 {
     ctx->popover.node = EGUI_NULL_IDX;
@@ -48,6 +94,19 @@ void egui__overlays_init(GuiCtx *ctx)
     ctx->drawer.on_close = (void (*)(GuiIdx, void *))0;
 }
 
+/*
+ * Called from the node-removal path when node `idx` is destroyed.
+ *
+ * Popover side:
+ *   - if `idx` is the open popover node, clear the whole popover state;
+ *   - if `idx` was the anchor or the remembered prev-focus node, just
+ *     clear that field (the popover itself may keep running).
+ *
+ * Drawer side:
+ *   - if `idx` is the open drawer node, stop any running slide
+ *     animation (EGUI_DRAWER_ANIM_TAG) and reset the whole drawer state;
+ *   - otherwise, if `idx` was the remembered prev-focus node, clear it.
+ */
 void egui__overlays_free(GuiCtx *ctx, GuiIdx idx)
 {
     if (ctx->popover.node == idx) {
@@ -71,6 +130,10 @@ void egui__overlays_free(GuiCtx *ctx, GuiIdx idx)
     if (ctx->drawer.prev_focus == idx) ctx->drawer.prev_focus = EGUI_NULL_IDX;
 }
 
+/*
+ * True when a popover is currently open: a non-NULL node id that is
+ * still alive and is really a TAG_POPOVER node.
+ */
 bool egui_popover_is_open(const GuiCtx *ctx)
 {
     if (!ctx || ctx->popover.node == EGUI_NULL_IDX) return false;
@@ -78,6 +141,10 @@ bool egui_popover_is_open(const GuiCtx *ctx)
     return ctx->nodes[ctx->popover.node].tag == TAG_POPOVER;
 }
 
+/*
+ * True when a drawer is currently open: a non-NULL node id that is still
+ * alive and is really a TAG_DRAWER node.
+ */
 bool egui_drawer_is_open(const GuiCtx *ctx)
 {
     if (!ctx || ctx->drawer.node == EGUI_NULL_IDX) return false;
@@ -85,6 +152,12 @@ bool egui_drawer_is_open(const GuiCtx *ctx)
     return ctx->nodes[ctx->drawer.node].tag == TAG_DRAWER;
 }
 
+/*
+ * The on-screen rect of the popover's anchor node.  When the anchor is
+ * missing, dead, or has zero size, a degenerate 1x1 rect at the screen
+ * center is returned so the caller can still place the panel.
+ * Returns: a GuiRect {x1,y1,x2,y2} (inclusive).
+ */
 static GuiRect popover_anchor_rect(const GuiCtx *ctx)
 {
     int16_t sw = ctx->hal.screen_w;
@@ -102,6 +175,31 @@ static GuiRect popover_anchor_rect(const GuiCtx *ctx)
     return (GuiRect) { cx, cy, cx, cy };
 }
 
+/*
+ * Place the open popover on screen (called by egui__overlays_layout).
+ *
+ *   1. If the popover's CSS display is "none", hide its subtree and bail
+ *      out.
+ *   2. Resolve the panel size (pw, ph):
+ *        - EGUI_SIZE_PINNED: use the node's own w/h.
+ *        - CSS UNIT_PX / UNIT_PCT: fixed or screen-relative.
+ *        - otherwise: auto-measure (content width/height), with a minimum
+ *          of 120 px (desktop) and 48 px height.  Both are clamped to
+ *          (screen - 16 px).
+ *   3. Resolve the placement side.  AUTO picks the side with the most
+ *      free space (bottom > top > right > left, each requiring the panel
+ *      to fit in that space; the last resort falls back to the side with
+ *      more vertical space).
+ *   4. Compute the panel top-left: by default centered on the anchor
+ *      center; a chosen side pins the panel against the anchor edge with
+ *      a gap (8 px when an arrow is drawn, 4 px otherwise).
+ *   5. Clamp the top-left to a 4 px screen margin on every side so the
+ *      panel never leaves the screen.
+ *   6. egui__layout_node() applies the final position and size.
+ *
+ * The resolved side is stored in ctx->popover.resolved_side so the paint
+ * path knows where to draw the arrow.
+ */
 static void layout_popover_node(GuiCtx *ctx)
 {
     if (!egui_popover_is_open(ctx)) return;
@@ -142,11 +240,15 @@ static void layout_popover_node(GuiCtx *ctx)
     }
 
     GuiRect ar = popover_anchor_rect(ctx);
+    // Arrow takes more room (8 px gap) than a plain anchor (4 px gap).
     int16_t gap = ctx->popover.show_arrow ? 8 : 4;
     uint8_t side = ctx->popover.placement;
     if (side > (uint8_t)EGUI_POPOVER_RIGHT) side = (uint8_t)EGUI_POPOVER_AUTO;
 
     if (side == (uint8_t)EGUI_POPOVER_AUTO) {
+        // Free space on each side of the anchor, minus the 4 px screen
+        // margin.  The first side that fits the panel (in that order)
+        // wins; if none fits, the vertical side with more space wins.
         int32_t space_bottom = (int32_t)(sh - 4) - ((int32_t)ar.y2 + 1 + gap);
         int32_t space_top = (int32_t)ar.y1 - gap - 4;
         int32_t space_right = (int32_t)(sw - 4) - ((int32_t)ar.x2 + 1 + gap);
@@ -166,10 +268,12 @@ static void layout_popover_node(GuiCtx *ctx)
     }
     ctx->popover.resolved_side = side;
 
+    // Default position: centered on the anchor center.
     int32_t acx = ((int32_t)ar.x1 + ar.x2 + 1) / 2;
     int32_t acy = ((int32_t)ar.y1 + ar.y2 + 1) / 2;
     int32_t px = acx - pw / 2;
     int32_t py = acy - ph / 2;
+    // Pin the panel against the chosen side of the anchor.
     if (side == (uint8_t)EGUI_POPOVER_BOTTOM) {
         py = (int32_t)ar.y2 + 1 + gap;
     } else if (side == (uint8_t)EGUI_POPOVER_TOP) {
@@ -180,6 +284,7 @@ static void layout_popover_node(GuiCtx *ctx)
         px = (int32_t)ar.x2 + 1 + gap;
     }
 
+    // Keep the panel at least 4 px away from the screen edges.
     int32_t max_x = (int32_t)sw - pw - 4;
     int32_t max_y = (int32_t)sh - ph - 4;
     if (max_x < 4) max_x = 4;
@@ -192,6 +297,21 @@ static void layout_popover_node(GuiCtx *ctx)
     egui__layout_node(ctx, p, ov_clamp16(px), ov_clamp16(py), pw, ph);
 }
 
+/*
+ * Resolve the drawer panel thickness (pixels away from its edge).
+ *
+ * When ctx->drawer.size_px is 0 (or was reset), the size comes from the
+ * drawer node's CSS:
+ *   - EGUI_SIZE_PINNED: the node's own w/h.
+ *   - UNIT_PX / UNIT_PCT on the relevant axis (width for horizontal
+ *     edges, height for vertical edges).
+ *   - otherwise: a default of 280 px (desktop) / 200 px (embedded) for
+ *     horizontal drawers and 200 px (desktop) / 120 px (embedded) for
+ *     vertical drawers.
+ * The result is clamped to [24 px, screen - 16 px] (the whole screen
+ * when screen < 32 px).
+ * Returns: the drawer thickness in pixels.
+ */
 static int16_t drawer_resolve_size(const GuiCtx *ctx, GuiIdx d, uint8_t edge)
 {
     int16_t sw = ctx->hal.screen_w;
@@ -225,6 +345,19 @@ static int16_t drawer_resolve_size(const GuiCtx *ctx, GuiIdx d, uint8_t edge)
     return sz;
 }
 
+/*
+ * Position the open drawer at its screen edge (called by
+ * egui__overlays_layout).
+ *
+ * The panel thickness is drawer_resolve_size(); the current slide
+ * progress is ctx->drawer.anim_offset (0 = fully open, thickness = fully
+ * off-screen).  Depending on the edge:
+ *   LEFT:  x = -off, w = sz, full height;
+ *   RIGHT: x = sw - sz + off, w = sz, full height;
+ *   TOP:   y = -off, h = sz, full width;
+ *   BOTTOM:y = sh - sz + off, h = sz, full width.
+ * A CSS display:none hides the drawer subtree and skips positioning.
+ */
 static void layout_drawer_node(GuiCtx *ctx)
 {
     if (!egui_drawer_is_open(ctx)) return;
@@ -268,12 +401,29 @@ static void layout_drawer_node(GuiCtx *ctx)
     egui__layout_node(ctx, d, x, y, w, h);
 }
 
+/*
+ * Place the open drawer and the open popover on screen.  Called from the
+ * layout pass after the main tree has been laid out, so the overlays can
+ * be positioned relative to the (possibly moved) anchor node and the
+ * full-screen backdrop.
+ */
 void egui__overlays_layout(GuiCtx *ctx)
 {
     layout_drawer_node(ctx);
     layout_popover_node(ctx);
 }
 
+/*
+ * Paint the open popover panel plus its optional pointer arrow.
+ *
+ * The panel is painted first (egui__paint_node walks its subtree).
+ * When the arrow is enabled a 6 px filled triangle is drawn from the
+ * panel edge towards the anchor center.  The arrow tip is clamped to
+ * stay inside the panel (10 px from each edge) so a very small panel
+ * still has a sensible arrow position.  The fill color is the panel's
+ * CSS background (white when unset), so the arrow blends in with the
+ * panel.
+ */
 void egui__popover_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
 {
     if (!egui_popover_is_open(ctx)) return;
@@ -290,6 +440,7 @@ void egui__popover_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t strid
     GuiRect ar = popover_anchor_rect(ctx);
     int16_t acx = (int16_t)(((int32_t)ar.x1 + ar.x2) / 2);
     int16_t acy = (int16_t)(((int32_t)ar.y1 + ar.y2) / 2);
+    // Keep the arrow tip at least 10 px inside the panel on every side.
     int16_t min_cx = (int16_t)(pn->x + 10);
     int16_t max_cx = (int16_t)(pn->x + pn->w - 11);
     int16_t min_cy = (int16_t)(pn->y + 10);
@@ -307,6 +458,9 @@ void egui__popover_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t strid
         acy = (int16_t)(pn->y + pn->h / 2);
     }
 
+    // The arrow is a 6 px tall/wide filled triangle.  Each row `r`
+    // (from the panel edge outwards) spans `ah - 1 - r` pixels around
+    // the center, i.e. the triangle narrows away from the panel.
     const int16_t ah = 6;
     uint8_t side = ctx->popover.resolved_side;
     if (side == (uint8_t)EGUI_POPOVER_BOTTOM) {
@@ -344,6 +498,10 @@ void egui__popover_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t strid
     }
 }
 
+/*
+ * Paint the open drawer: first the full-screen backdrop (dims the
+ * content behind), then the drawer panel on top.
+ */
 void egui__drawer_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
 {
     if (!egui_drawer_is_open(ctx)) return;
@@ -351,6 +509,20 @@ void egui__drawer_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride
     egui__paint_node(ctx, ctx->drawer.node, tile, tile, buf, stride);
 }
 
+/*
+ * Open a popover anchored to another node.
+ * Params: popover_node - the TAG_POPOVER node to show;
+ *         anchor_node  - the node the popover points at (may be NULL /
+ *                        dead, in which case the screen center is used);
+ *         placement    - preferred side (EGUI_POPOVER_AUTO picks the side
+ *                        with the most free space);
+ *         on_close     - optional callback fired from egui_popover_close().
+ *
+ * Opening a second popover closes any open popups first.  Focus moves to
+ * the first focusable node in the popover; the node that had focus before
+ * opening is remembered in ctx->popover.prev_focus and restored on close.
+ * Side effects: relays the whole tree and invalidates the full screen.
+ */
 void egui_popover_open(GuiCtx *ctx, GuiIdx popover_node, GuiIdx anchor_node,
                        GuiPopoverPlacement placement,
                        void (*on_close)(GuiIdx popover_node, void *user))
@@ -361,6 +533,9 @@ void egui_popover_open(GuiCtx *ctx, GuiIdx popover_node, GuiIdx anchor_node,
     }
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
     egui__clear_hover(ctx);
+    // Remember who had focus so close() can restore it (only when a
+    // different popover node takes over; re-opening the same one keeps
+    // the original prev-focus).
     if (ctx->popover.node != popover_node) {
         ctx->popover.prev_focus = ctx->focused_node;
     }
@@ -369,6 +544,8 @@ void egui_popover_open(GuiCtx *ctx, GuiIdx popover_node, GuiIdx anchor_node,
     ctx->popover.placement = (uint8_t)placement;
     ctx->popover.show_arrow = true;
     ctx->popover.on_close = on_close;
+    // Drop any in-flight pointer state so the new popup does not
+    // inherit a pressed/touch node from the closed one.
     ctx->pressed_node = EGUI_NULL_IDX;
     ctx->touch_node = EGUI_NULL_IDX;
     ctx->touch_active = false;
@@ -379,6 +556,13 @@ void egui_popover_open(GuiCtx *ctx, GuiIdx popover_node, GuiIdx anchor_node,
                                      (int16_t)(ctx->hal.screen_h - 1) });
 }
 
+/*
+ * Close the open popover.
+ * Restores focus to the node that had focus before the popover opened
+ * (when still focusable), drops in-flight pointer state, relays and
+ * invalidates the full screen, and fires the on_close callback with the
+ * closed popover node.  No-op when no popover is open.
+ */
 void egui_popover_close(GuiCtx *ctx)
 {
     if (!egui_popover_is_open(ctx)) return;
@@ -401,6 +585,11 @@ void egui_popover_close(GuiCtx *ctx)
     if (cb) cb(closed, ctx->user_data);
 }
 
+/*
+ * Toggle the pointer arrow of the open popover.  No-op when the value is
+ * unchanged.  Changing it re-relays (the arrow changes the layout gap
+ * and screen clamp) and repaints the full screen when a popover is open.
+ */
 void egui_popover_set_arrow(GuiCtx *ctx, bool show_arrow)
 {
     if (!ctx) return;
@@ -413,6 +602,11 @@ void egui_popover_set_arrow(GuiCtx *ctx, bool show_arrow)
     }
 }
 
+/*
+ * Get the on-screen rect of the open popover ({x1,y1,x2,y2} inclusive).
+ * Returns: false when no popover is open or the panel has zero size;
+ *          otherwise writes *out_rect (when non-NULL) and returns true.
+ */
 bool egui_popover_rect(const GuiCtx *ctx, GuiRect *out_rect)
 {
     if (!egui_popover_is_open(ctx)) return false;
@@ -425,6 +619,14 @@ bool egui_popover_rect(const GuiCtx *ctx, GuiRect *out_rect)
     return true;
 }
 
+/*
+ * Per-frame step of the drawer slide animation.
+ * `value` is the current animation value (0 = fully open, thickness =
+ * fully off-screen; see egui_anim_start() calls below).  It is written
+ * to ctx->drawer.anim_offset, the drawer is re-positioned, and the full
+ * screen is invalidated.  No-ops when the drawer node was destroyed
+ * while the animation was still running.
+ */
 static void drawer_anim_step(GuiCtx *ctx, GuiIdx node, int32_t value, void *user)
 {
     (void)user;
@@ -435,6 +637,12 @@ static void drawer_anim_step(GuiCtx *ctx, GuiIdx node, int32_t value, void *user
                                      (int16_t)(ctx->hal.screen_h - 1) });
 }
 
+/*
+ * Done-callback of the slide-OUT animation: when the animation finishes
+ * (offset reached the fully-closed value) the drawer is finally closed
+ * with egui_drawer_close().  No-ops when the drawer node was destroyed
+ * while the animation was still running.
+ */
 static void drawer_anim_close_done(GuiCtx *ctx, GuiIdx node, void *user)
 {
     (void)user;
@@ -442,6 +650,29 @@ static void drawer_anim_close_done(GuiCtx *ctx, GuiIdx node, void *user)
     egui_drawer_close(ctx);
 }
 
+/*
+ * Shared implementation of egui_drawer_open() / egui_drawer_open_animated().
+ *
+ * Params: drawer_node    - the TAG_DRAWER node to show;
+ *         edge           - which screen edge the panel slides in from;
+ *         size_px        - panel thickness in pixels (0 = resolve from
+ *                          the node's CSS / defaults, see
+ *                          drawer_resolve_size);
+ *         dismiss_backdrop- when true, a pointer down outside the panel
+ *                          (on the dimmed backdrop) closes the drawer;
+ *         duration_ms    - 0 = instant open (offset 0), otherwise the
+ *                          slide-in animation duration;
+ *         on_close       - optional callback fired from
+ *                          egui_drawer_close().
+ *
+ * Opening a second drawer stops any animation of the old one and, when
+ * replacing a *different* drawer, keeps the original prev-focus so
+ * focus returns to the right node later.  Focus moves to the first
+ * focusable node in the drawer.  For an animated open, the drawer starts
+ * fully off-screen (offset = thickness) and slides in over `duration_ms`
+ * with EGUI_EASE_OUT_QUAD.  Side effects: relays the tree, invalidates
+ * the full screen.
+ */
 static void drawer_open_common(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge edge, int16_t size_px,
                                bool dismiss_backdrop, uint16_t duration_ms,
                                void (*on_close)(GuiIdx drawer_node, void *user))
@@ -452,6 +683,8 @@ static void drawer_open_common(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge ed
     }
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
     egui__clear_hover(ctx);
+    // When replacing a different drawer, stop its animation; when
+    // opening the very first drawer, remember who had focus.
     if (ctx->drawer.node != EGUI_NULL_IDX && ctx->drawer.node != drawer_node) {
         egui_anim_stop(ctx, ctx->drawer.node, EGUI_DRAWER_ANIM_TAG);
     } else if (ctx->drawer.node == EGUI_NULL_IDX) {
@@ -465,6 +698,7 @@ static void drawer_open_common(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge ed
     ctx->drawer.on_close = on_close;
     int16_t resolved = drawer_resolve_size(ctx, drawer_node, (uint8_t)edge);
     ctx->drawer.size_px = resolved;
+    // Animated open starts fully off-screen; instant open sits fully in.
     ctx->drawer.anim_offset = (duration_ms > 0u) ? resolved : 0;
     ctx->pressed_node = EGUI_NULL_IDX;
     ctx->touch_node = EGUI_NULL_IDX;
@@ -482,12 +716,22 @@ static void drawer_open_common(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge ed
                                      (int16_t)(ctx->hal.screen_h - 1) });
 }
 
+/*
+ * Open a drawer instantly (no slide animation): the panel appears fully
+ * in place on its edge.  See drawer_open_common() for the parameter
+ * semantics.
+ */
 void egui_drawer_open(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge edge, int16_t size_px,
                       bool dismiss_backdrop, void (*on_close)(GuiIdx drawer_node, void *user))
 {
     drawer_open_common(ctx, drawer_node, edge, size_px, dismiss_backdrop, 0u, on_close);
 }
 
+/*
+ * Open a drawer with a slide-in animation of `duration_ms` (EGUI_EASE_OUT_QUAD).
+ * The panel starts fully off-screen and glides in over the duration.  See
+ * drawer_open_common() for the parameter semantics.
+ */
 void egui_drawer_open_animated(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge edge, int16_t size_px,
                                bool dismiss_backdrop, uint16_t duration_ms,
                                void (*on_close)(GuiIdx drawer_node, void *user))
@@ -495,6 +739,15 @@ void egui_drawer_open_animated(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge ed
     drawer_open_common(ctx, drawer_node, edge, size_px, dismiss_backdrop, duration_ms, on_close);
 }
 
+/*
+ * Close the open drawer immediately.
+ *
+ * Stops any running slide animation, resets the whole drawer state,
+ * restores focus to the node that had focus before the drawer opened
+ * (when still focusable), drops in-flight pointer state, relays the
+ * tree and invalidates the full screen, then fires the on_close
+ * callback with the closed drawer node.  No-op when no drawer is open.
+ */
 void egui_drawer_close(GuiCtx *ctx)
 {
     if (!egui_drawer_is_open(ctx)) return;
@@ -520,6 +773,17 @@ void egui_drawer_close(GuiCtx *ctx)
     if (cb) cb(closed, ctx->user_data);
 }
 
+/*
+ * Close the open drawer with a slide-OUT animation of `duration_ms`.
+ * The animation runs from the current offset to the fully-closed
+ * position (thickness) with EGUI_EASE_OUT_QUAD, stepping through
+ * drawer_anim_step() and finishing in drawer_anim_close_done(), which
+ * calls egui_drawer_close().
+ *
+ * duration_ms == 0 is a shortcut to egui_drawer_close().  A second
+ * call while a close animation is already in flight is ignored
+ * (ctx->drawer.closing guard).
+ */
 void egui_drawer_close_animated(GuiCtx *ctx, uint16_t duration_ms)
 {
     if (!egui_drawer_is_open(ctx)) return;
@@ -534,6 +798,12 @@ void egui_drawer_close_animated(GuiCtx *ctx, uint16_t duration_ms)
                     duration_ms, EGUI_EASE_OUT_QUAD, drawer_anim_step, drawer_anim_close_done);
 }
 
+/*
+ * Get the on-screen rect of the open drawer ({x1,y1,x2,y2} inclusive),
+ * which follows the current slide position during an animation.
+ * Returns: false when no drawer is open or its size is zero; otherwise
+ *          writes *out_rect (when non-NULL) and returns true.
+ */
 bool egui_drawer_rect(const GuiCtx *ctx, GuiRect *out_rect)
 {
     if (!egui_drawer_is_open(ctx)) return false;
@@ -546,6 +816,11 @@ bool egui_drawer_rect(const GuiCtx *ctx, GuiRect *out_rect)
     return true;
 }
 
+/*
+ * Current slide offset of the open drawer (pixels the panel has moved
+ * towards its closed edge; 0 = fully open, thickness = fully
+ * off-screen).  Returns 0 when no drawer is open.
+ */
 int16_t egui_drawer_get_offset(const GuiCtx *ctx)
 {
     if (!egui_drawer_is_open(ctx)) return 0;

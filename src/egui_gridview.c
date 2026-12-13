@@ -1,8 +1,46 @@
 /*
  * egui_gridview.c - virtualized 2D tile grid widget (TAG_GRIDVIEW).
+ *
+ * A gridview is a virtualized 2D tile grid: only the items in the
+ * visible viewport are drawn, so it can host very large collections
+ * without O(n) draw cost.
+ *
+ * Creation / configuration:
+ *   - Node: egui_add_node(ctx, parent, TAG_GRIDVIEW, mask).
+ *   - egui_gridview_set_model(ctx, idx, item_count, get_label) sets the
+ *     total item count and the label-provider callback (may be NULL;
+ *     the fallback label is the decimal hash "#N").
+ *   - egui_gridview_set_cell_size(ctx, idx, cell_w, cell_h, gap) sets the
+ *     tile geometry; egui_gridview_set_cols() fixes the column count
+ *     (0 = auto-fit to the available width).
+ *   - egui_gridview_set_draw_cell() installs a custom cell renderer
+ *     (may be NULL; the built-in renderer paints a rounded tile with
+ *     a centered label).
+ *   - egui_gridview_set_on_select() / set_on_activate() install the
+ *     selection-change and activate (click on already-selected)
+ *     callbacks.
+ *
+ * Interaction model:
+ *   - egui__gridview_click() commits a selection on click (fires
+ *     on_select); clicking an already-selected item fires on_activate.
+ *   - egui__gridview_key() drives keyboard navigation: LEFT/RIGHT move
+ *     one item, UP/DOWN move one column, PAGE_UP/PAGE_DOWN jump two
+ *     rows, HOME/END jump to the ends, ENTER/SPACE activate.
+ *   - egui__gridview_hover() / clear_hover() track the hovered item
+ *     (drawn with a light-grey tile fill).
+ *   - egui_gridview_scroll_to() scrolls so the given item is visible.
+ *
+ * Render / scrollbar:
+ *   - egui__gridview_paint() draws the grid (CSS background, border,
+ *     visible tiles, built-in scrollbar via egui_scrollbar_rects).
+ *   - egui__gridview_scrollbar_info() reports the body rect and
+ *     scroll state so the host can draw / route its own scrollbar.
  */
 #include "egui_internal.h"
 
+/* gv_col - pick the 32-bit ARGB or 16-bit RGB565
+ * representation of a color, matching the EGUI_COLOR_DEPTH
+ * build setting. */
 static GuiColor gv_col(uint32_t argb, uint16_t rgb565)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -14,6 +52,7 @@ static GuiColor gv_col(uint32_t argb, uint16_t rgb565)
 #endif
 }
 
+/* gv_fmt_hash - format \#\ + decimal into buf (capacity cap). */
 static void gv_fmt_hash(uint32_t v, char *buf, uint16_t cap)
 {
     if (!buf || cap < 3u) return;
@@ -33,6 +72,10 @@ static void gv_fmt_hash(uint32_t v, char *buf, uint16_t cap)
     buf[p] = '\0';
 }
 
+/* gv_reset - reset a gridview slot to its defaults:
+ * no items, 0 cols (auto), desktop 88x72 / 8px-gap cells
+ * (embedded 68x52 / 4px), scroll 0, no selection/hover, no
+ * callbacks. */
 static void gv_reset(GuiGridViewSlot *s)
 {
     s->node = EGUI_NULL_IDX;
@@ -50,6 +93,8 @@ static void gv_reset(GuiGridViewSlot *s)
     s->on_activate = (void (*)(GuiIdx, uint32_t, void *))0;
 }
 
+/* find_gv - locate the gridview slot bound to a live
+ * TAG_GRIDVIEW node (mutable context); NULL when unbound. */
 static GuiGridViewSlot *find_gv(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_GRIDVIEW) {
@@ -61,6 +106,7 @@ static GuiGridViewSlot *find_gv(GuiCtx *ctx, GuiIdx idx)
     return (GuiGridViewSlot *)0;
 }
 
+/* find_gv_c - const-context variant of find_gv. */
 static const GuiGridViewSlot *find_gv_c(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_GRIDVIEW) {
@@ -72,6 +118,8 @@ static const GuiGridViewSlot *find_gv_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiGridViewSlot *)0;
 }
 
+/* ensure_gv - find the slot, or claim a free pool entry for
+ * the node and initialize it. NULL when the pool is full. */
 static GuiGridViewSlot *ensure_gv(GuiCtx *ctx, GuiIdx idx)
 {
     GuiGridViewSlot *s = find_gv(ctx, idx);
@@ -89,6 +137,9 @@ static GuiGridViewSlot *ensure_gv(GuiCtx *ctx, GuiIdx idx)
     return (GuiGridViewSlot *)0;
 }
 
+/* gv_cols_for_width - the effective column count: the explicit
+ * s->cols when set (> 0), otherwise auto-fit: floor((avail_w +
+ * gap) / (cell_w + gap)), clamped to [1, 255]. */
 static uint16_t gv_cols_for_width(const GuiGridViewSlot *s, int32_t avail_w)
 {
     if (s && s->cols > 0u) return s->cols;
@@ -102,6 +153,19 @@ static uint16_t gv_cols_for_width(const GuiGridViewSlot *s, int32_t avail_w)
     return (uint16_t)c;
 }
 
+/* gv_metrics - resolve the grid body rect and tile geometry.
+ *
+ * The body is the node rect inset by (pad + border_w), minimum
+ * 2px. A 7px column is reserved on the right when the grid is
+ * scrollable (total_h > body height) to make room for the
+ * built-in scrollbar. The column count, cell width, cell height
+ * and gap are returned; max_scroll is the maximum vertical scroll
+ * offset (0 when the grid fits) and total_h the full content
+ * height in pixels.
+ *
+ * All out-params may be NULL. Returns false when the node is
+ * dead/hidden or the body is too small (< 12px in either axis).
+ */
 static bool gv_metrics(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body, uint16_t *out_cols,
                        int16_t *out_col_w, int16_t *out_cell_h, int16_t *out_gap,
                        int32_t *out_max_scroll, int64_t *out_total_h)
@@ -155,6 +219,8 @@ static bool gv_metrics(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body, uint16_
     return true;
 }
 
+/* gv_clamp_scroll - clamp s->scroll_y into [0, max_scroll];
+ * reset to 0 when the node is no longer measurable. */
 static void gv_clamp_scroll(const GuiCtx *ctx, GuiIdx idx, GuiGridViewSlot *s)
 {
     int32_t max_s = 0;
@@ -167,6 +233,9 @@ static void gv_clamp_scroll(const GuiCtx *ctx, GuiIdx idx, GuiGridViewSlot *s)
     }
 }
 
+/* gv_commit_select - commit a selection change: update
+ * selected_idx, invalidate the node, fire on_select. No-op when
+ * the index is out of range or unchanged. */
 static void gv_commit_select(GuiCtx *ctx, GuiIdx idx, GuiGridViewSlot *s, uint32_t item_idx)
 {
     if (!s || item_idx >= s->item_count) return;
@@ -178,11 +247,15 @@ static void gv_commit_select(GuiCtx *ctx, GuiIdx idx, GuiGridViewSlot *s, uint32
     }
 }
 
+/* egui__gridview_init - initialize every gridview slot to its
+ * defaults. Called once at context creation. */
 void egui__gridview_init(GuiCtx *ctx)
 {
     for (uint16_t i = 0u; i < EGUI_MAX_GRIDVIEWS; i++) gv_reset(&ctx->gridviews[i]);
 }
 
+/* egui__gridview_free - reset the gridview slot bound to node
+ *  when that node is destroyed. */
 void egui__gridview_free(GuiCtx *ctx, GuiIdx idx)
 {
     for (uint16_t i = 0u; i < EGUI_MAX_GRIDVIEWS; i++) {
@@ -190,6 +263,10 @@ void egui__gridview_free(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/* egui__gridview_scrollbar_info - report the body rect, max
+ * scroll offset, total content height and current (clamped)
+ * scroll_y for this gridview. Returns false when the node is
+ * dead/hidden or too small. Out-params may be NULL. */
 bool egui__gridview_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                                    int32_t *out_max_scroll, int64_t *out_total_h,
                                    int32_t *out_scroll_y)
@@ -212,6 +289,12 @@ bool egui__gridview_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_b
     return true;
 }
 
+/* egui_gridview_set_model - set the item count and label
+ * provider.  may be NULL (the \#N\ decimal hash is
+ * used instead). The hover is cleared and the selection is
+ * reset when the new count no longer covers it; the scroll is
+ * re-clamped.
+ */
 bool egui_gridview_set_model(GuiCtx *ctx, GuiIdx idx, uint32_t item_count, GuiGridLabelFn get_label)
 {
     GuiGridViewSlot *s = ensure_gv(ctx, idx);
@@ -227,6 +310,9 @@ bool egui_gridview_set_model(GuiCtx *ctx, GuiIdx idx, uint32_t item_count, GuiGr
     return true;
 }
 
+/* egui_gridview_set_cell_size - set the tile geometry:
+ * cell_w/cell_h (positive values only) and the inter-tile gap
+ * (>= 0). The scroll is re-clamped afterward. */
 void egui_gridview_set_cell_size(GuiCtx *ctx, GuiIdx idx, int16_t cell_w, int16_t cell_h,
                                  int16_t gap)
 {
@@ -239,6 +325,8 @@ void egui_gridview_set_cell_size(GuiCtx *ctx, GuiIdx idx, int16_t cell_w, int16_
     egui_invalidate_node(ctx, idx);
 }
 
+/* egui_gridview_set_cols - fix the column count (0 = auto-fit
+ * to the available width). The scroll is re-clamped. */
 void egui_gridview_set_cols(GuiCtx *ctx, GuiIdx idx, uint16_t cols)
 {
     GuiGridViewSlot *s = ensure_gv(ctx, idx);
@@ -248,6 +336,10 @@ void egui_gridview_set_cols(GuiCtx *ctx, GuiIdx idx, uint16_t cols)
     egui_invalidate_node(ctx, idx);
 }
 
+/* egui_gridview_set_draw_cell - install a custom cell renderer
+ * (NULL restores the built-in renderer). The renderer returns
+ * true when it fully painted the cell; the built-in renderer
+ * runs only when the custom one returns false. */
 void egui_gridview_set_draw_cell(GuiCtx *ctx, GuiIdx idx, GuiGridDrawCellFn draw_cell)
 {
     GuiGridViewSlot *s = ensure_gv(ctx, idx);
@@ -256,6 +348,9 @@ void egui_gridview_set_draw_cell(GuiCtx *ctx, GuiIdx idx, GuiGridDrawCellFn draw
     egui_invalidate_node(ctx, idx);
 }
 
+/* egui_gridview_set_on_select - install the selection-change
+ * callback (NULL clears it). Fired on every selection commit,
+ * including via egui_gridview_set_selected(). */
 void egui_gridview_set_on_select(GuiCtx *ctx, GuiIdx idx,
                                  void (*on_select)(GuiIdx node, uint32_t item_idx, void *user))
 {
@@ -263,6 +358,9 @@ void egui_gridview_set_on_select(GuiCtx *ctx, GuiIdx idx,
     if (s) s->on_select = on_select;
 }
 
+/* egui_gridview_set_on_activate - install the activate
+ * callback (NULL clears it). Fired when the user clicks an
+ * already-selected item or presses ENTER/SPACE on it. */
 void egui_gridview_set_on_activate(GuiCtx *ctx, GuiIdx idx,
                                    void (*on_activate)(GuiIdx node, uint32_t item_idx, void *user))
 {
@@ -270,6 +368,10 @@ void egui_gridview_set_on_activate(GuiCtx *ctx, GuiIdx idx,
     if (s) s->on_activate = on_activate;
 }
 
+/* egui_gridview_set_selected - set the selected item index;
+ * negative or out-of-range indices clear the selection. Does not
+ * scroll to the item (use egui_gridview_scroll_to() for that).
+ */
 void egui_gridview_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t item_idx)
 {
     GuiGridViewSlot *s = ensure_gv(ctx, idx);
@@ -281,12 +383,17 @@ void egui_gridview_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t item_idx)
     }
 }
 
+/* egui_gridview_get_selected - the selected item index (-1 when
+ * none selected or the slot is unbound). */
 int32_t egui_gridview_get_selected(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiGridViewSlot *s = find_gv_c(ctx, idx);
     return s ? s->selected_idx : -1;
 }
 
+/* egui_gridview_set_scroll - set the vertical scroll offset,
+ * clamped to [0, max_scroll]. No-op when the node is unbound.
+ */
 void egui_gridview_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
 {
     GuiGridViewSlot *s = find_gv(ctx, idx);
@@ -304,12 +411,18 @@ void egui_gridview_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
     }
 }
 
+/* egui_gridview_get_scroll - the current vertical scroll
+ * offset (0 when the slot is unbound). */
 int32_t egui_gridview_get_scroll(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiGridViewSlot *s = find_gv_c(ctx, idx);
     return s ? s->scroll_y : 0;
 }
 
+/* egui_gridview_scroll_to - scroll so the given item is fully
+ * visible: the item's row is brought into the viewport from the
+ * top when above it, or from the bottom when below it. No-op
+ * when the item index is out of range. */
 void egui_gridview_scroll_to(GuiCtx *ctx, GuiIdx idx, uint32_t item_idx)
 {
     GuiGridViewSlot *s = find_gv(ctx, idx);
@@ -331,6 +444,9 @@ void egui_gridview_scroll_to(GuiCtx *ctx, GuiIdx idx, uint32_t item_idx)
     egui_gridview_set_scroll(ctx, idx, sy);
 }
 
+/* egui_gridview_effective_cols - the column count that will
+ * actually be used for the current node width (explicit cols or
+ * auto-fit); 1 when the node is dead/hidden/too small. */
 uint16_t egui_gridview_effective_cols(const GuiCtx *ctx, GuiIdx idx)
 {
     uint16_t cols = 1u;
@@ -341,12 +457,18 @@ uint16_t egui_gridview_effective_cols(const GuiCtx *ctx, GuiIdx idx)
     return cols;
 }
 
+/* egui_gridview_viewport - the body rect and max scroll offset
+ * for this gridview. Out-params may be NULL. */
 bool egui_gridview_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body, int32_t *out_max_scroll)
 {
     return gv_metrics(ctx, idx, out_body, (uint16_t *)0, (int16_t *)0, (int16_t *)0,
                       (int16_t *)0, out_max_scroll, (int64_t *)0);
 }
 
+/* egui_gridview_item_rect - the screen-space rect of the
+ * given item (accounting for the current scroll offset). Returns
+ * false when the item is out of range or the rect does not
+ * fit in int16_t. */
 bool egui_gridview_item_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t item_idx, GuiRect *out_rect)
 {
     const GuiGridViewSlot *s = find_gv_c(ctx, idx);
@@ -374,6 +496,10 @@ bool egui_gridview_item_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t item_idx, G
     return true;
 }
 
+/* gv_hit_item - map a screen pixel to the item under it (the
+ * one whose tile contains the point after accounting for
+ * scroll_y), or -1 when the point is in a gap, outside the
+ * body, or past the last item. */
 static int32_t gv_hit_item(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     const GuiGridViewSlot *s = find_gv_c(ctx, idx);
@@ -410,6 +536,9 @@ static int32_t gv_hit_item(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     return (int32_t)item;
 }
 
+/* egui__gridview_hover - update the hovered item to the one
+ * under the given screen point (-1 when none); invalidates the
+ * node when the hover target changes. */
 void egui__gridview_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiGridViewSlot *s = find_gv(ctx, idx);
@@ -421,6 +550,8 @@ void egui__gridview_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/* egui__gridview_clear_hover - clear the hovered item
+ * (pointer left the node); invalidates when it was set. */
 void egui__gridview_clear_hover(GuiCtx *ctx, GuiIdx idx)
 {
     GuiGridViewSlot *s = find_gv(ctx, idx);
@@ -430,6 +561,10 @@ void egui__gridview_clear_hover(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/* egui__gridview_click - commit the item under the click:
+ * a click on a non-selected item commits the selection
+ * (on_select); a click on the already-selected item fires
+ * on_activate. No-op when the click lands in a gap. */
 void egui__gridview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiGridViewSlot *s = find_gv(ctx, idx);
@@ -444,6 +579,18 @@ void egui__gridview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/* egui__gridview_key - keyboard navigation:
+ *
+ *   ENTER / SPACE : activate the selected item (on_activate).
+ *   LEFT / RIGHT  : move to the previous / next item.
+ *   UP / DOWN     : move up / down one row (clamped to the grid
+ *                  edges).
+ *   PAGE_UP / PAGE_DOWN : jump up / down two rows.
+ *   HOME / END    : jump to the first / last item.
+ *
+ * After a move the selection is committed and the view is
+ * scrolled to the new item (egui_gridview_scroll_to).
+ */
 void egui__gridview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
     GuiGridViewSlot *s = find_gv(ctx, idx);
@@ -491,6 +638,20 @@ void egui__gridview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     egui_gridview_scroll_to(ctx, idx, next);
 }
 
+/* egui__gridview_paint - render the gridview.
+ *
+ * 1. CSS background / border (rounded rect + 1px border; blue
+ *    border when focused).
+ * 2. Visible tiles: only the rows intersecting the clip are
+ *    drawn. Each tile is a rounded rect with a 1px border and a
+ *    centered label; the built-in label is \#N\ (decimal) when
+ *    no get_label is installed. The custom draw_cell callback
+ *    runs first and can fully paint the tile (return true to
+ *    suppress the built-in rendering).
+ * 3. Scrollbar: the built-in scrollbar track + thumb, drawn when
+ *    the grid is scrollable and egui_scrollbar_rects reports the
+ *    rects (the thumb is highlighted when hovered/dragged).
+ */
 void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st)

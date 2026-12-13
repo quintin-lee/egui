@@ -1,8 +1,55 @@
 /*
- * egui_combobox.c - editable & filterable combobox dropdown widget (TAG_COMBOBOX).
+ * egui_combobox.c - editable & filterable combobox dropdown widget
+ * (TAG_COMBOBOX).
+ *
+ * A combobox is an editable text field with a dropdown list of
+ * filterable options. Typing in the field filters the option list
+ * (case-insensitive substring match, done in egui_combobox_filtered_
+ * count/item); the matching options are shown in a popup anchored
+ * below (or above, when the screen is too short) the field. The
+ * popup shows at most EGUI_COMBO_MAX_VISIBLE rows at a time and
+ * scrolls by row when the filtered list is longer.
+ *
+ * Creation / configuration:
+ *   - Node: egui_add_node(ctx, parent, TAG_COMBOBOX, mask).
+ *   - egui_combobox_bind(ctx, idx, buf, cap, placeholder) attaches the
+ *     host-owned edit buffer (must outlive the widget) and optional
+ *     placeholder text.
+ *   - egui_combobox_set_items(ctx, idx, items, count) installs the
+ *     option list (item_count = 0 disables the popup).
+ *   - egui_combobox_set_selected() / set_text() / set_flags() /
+ *     set_callbacks() configure state, EGUI_COMBO_* flags
+ *     (READONLY, STRICT, OPEN_ON_TYPE) and the on_select/on_change
+ *     callbacks.
+ *
+ * Render / interaction model:
+ *   - egui__combobox_paint() draws the field box (CSS background/
+ *     border, white/slate when unstyled, blue border when focused)
+ *     with the edit text (scrolled by s->scroll_x), a placeholder
+ *     when empty, a blinking caret, a vertical divider and a
+ *     chevron (down when closed, up when open) in the right arrow
+ *     zone.
+ *   - egui__combobox_paint_popup() (a top-level overlay, drawn after
+ *     all nodes) renders the option list: rows are highlighted when
+ *     hovered or selected (a 25% / 25% blue fill in 32-bit mode; in
+ *     16-bit mode the color is pre-blended toward white), the
+ *     selected item in the list shows a darker fill, and a
+ *     proportional scrollbar thumb is drawn on the right when the
+ *     filtered list exceeds the visible row count.
+ *   - Input routing: egui__combobox_touch_down() handles button /
+ *     caret placement on press; egui__combobox_key() handles
+ *     keyboard editing and list navigation; egui__combobox_popup_
+ *     touch/move/wheel drive the open popup; typing calls
+ *     egui__combobox_text() (IME path) or the keyboard handlers.
+ *   - Global state lives in ctx->open_combo (the open node, or
+ *     EGUI_NULL_IDX); ctx->touch_active/touch_node track an active
+ *     touch session for the popup.
  */
 #include "egui_internal.h"
 
+/* combo_col - pick the 32-bit ARGB or 16-bit RGB565 representation of
+ * a color literal so the same call site compiles for either
+ * EGUI_COLOR_DEPTH. */
 static GuiColor combo_col(uint32_t argb, uint16_t rgb565)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -14,6 +61,8 @@ static GuiColor combo_col(uint32_t argb, uint16_t rgb565)
 #endif
 }
 
+/* combo_len_cap - length of `s`, capped at max_len bytes; 0 for a
+ * NULL pointer. */
 static uint16_t combo_len_cap(const char *s, uint16_t max_len)
 {
     if (!s) return 0u;
@@ -22,11 +71,16 @@ static uint16_t combo_len_cap(const char *s, uint16_t max_len)
     return n;
 }
 
+/* combo_copy - copy n bytes from src to dst (no overlap support; use
+ * combo_move for overlapping regions). No terminator handling. */
 static void combo_copy(char *dst, const char *src, uint16_t n)
 {
     for (uint16_t i = 0u; i < n; i++) dst[i] = src[i];
 }
 
+/* combo_move - memmove() for char buffers: move n bytes from src to
+ * dst, copying forwards when dst is before src and backwards when
+ * after; same-address is a no-op. */
 static void combo_move(char *dst, const char *src, uint16_t n)
 {
     if (dst == src || n == 0u) return;
@@ -37,11 +91,17 @@ static void combo_move(char *dst, const char *src, uint16_t n)
     }
 }
 
+/* combo_tolower - ASCII lowercasing of a byte (used by the filter
+ * match); non-ASCII bytes pass through unchanged. */
 static char combo_tolower(char c)
 {
     return (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
 }
 
+/* combo_contains_ci - case-insensitive "does hay contain needle"
+ * substring test over byte strings. An empty needle matches
+ * everything; a NULL hay (but non-empty needle) matches nothing.
+ * The match is anchored at every start offset in hay. */
 static bool combo_contains_ci(const char *hay, const char *needle)
 {
     if (!needle || !needle[0]) return true;
@@ -57,6 +117,7 @@ static bool combo_contains_ci(const char *hay, const char *needle)
     return false;
 }
 
+/* combo_str_eq - byte-string equality test treating NULL as "". */
 static bool combo_str_eq(const char *a, const char *b)
 {
     if (!a) a = "";
@@ -69,6 +130,9 @@ static bool combo_str_eq(const char *a, const char *b)
     return a[i] == b[i];
 }
 
+/* combo_reset_slot - reset a GuiComboboxSlot to its empty default:
+ * no buffer, no items, nothing selected, popup closed,
+ * OPEN_ON_TYPE on, no callbacks. */
 static void combo_reset_slot(GuiComboboxSlot *s)
 {
     s->node = EGUI_NULL_IDX;
@@ -89,6 +153,10 @@ static void combo_reset_slot(GuiComboboxSlot *s)
     s->on_change = (void (*)(GuiIdx, const char *, void *))0;
 }
 
+/* find_combo_slot - locate the combo box slot bound to a live
+ * TAG_COMBOBOX node (mutable context); NULL when unbound or on a
+ * pool miss. */
+
 static GuiComboboxSlot *find_combo_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_COMBOBOX) {
@@ -99,6 +167,8 @@ static GuiComboboxSlot *find_combo_slot(GuiCtx *ctx, GuiIdx idx)
     }
     return (GuiComboboxSlot *)0;
 }
+
+/* find_combo_slot_c - const-context variant of find_combo_slot. */
 
 static const GuiComboboxSlot *find_combo_slot_c(const GuiCtx *ctx, GuiIdx idx)
 {
@@ -111,6 +181,11 @@ static const GuiComboboxSlot *find_combo_slot_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiComboboxSlot *)0;
 }
 
+/* combo_arrow_x1 - left edge of the right-side chevron zone: 24px
+ * wide on desktop, 20px embedded, measured from the right content
+ * edge; clamped to the left content edge when the node is narrower
+ * than the zone would allow. */
+
 static int16_t combo_arrow_x1(const GuiNode *n, const CssComputed *st)
 {
     int16_t inset = (int16_t)(st->pad + st->border_w);
@@ -119,6 +194,12 @@ static int16_t combo_arrow_x1(const GuiNode *n, const CssComputed *st)
     if (ax1 < (int16_t)(n->x + inset)) ax1 = (int16_t)(n->x + inset);
     return ax1;
 }
+
+/* combo_sync_scroll - keep the edit text horizontally scrolled so
+ * the caret is visible: when the caret is left of the window's left
+ * edge, snap scroll_x to it; when it is right of the right edge,
+ * shift the window so the caret sits 4px from the right edge; never
+ * below 0. */
 
 static void combo_sync_scroll(const GuiCtx *ctx, const GuiNode *n, GuiComboboxSlot *s)
 {
@@ -136,6 +217,12 @@ static void combo_sync_scroll(const GuiCtx *ctx, const GuiNode *n, GuiComboboxSl
     if (s->scroll_x < 0) s->scroll_x = 0;
 }
 
+/* combo_write_buf - replace the edit buffer's content with `text`
+ * (NULL treated as empty). The text is truncated to fit (cap - 1)
+ * bytes. Returns true when the content actually changed (so the
+ * caller knows to fire on_change / re-sync the filter); on a no-op
+ * change the caret is still repositioned to the end. */
+
 static bool combo_write_buf(GuiComboboxSlot *s, const char *text)
 {
     if (!s || !s->buf || s->cap == 0u) return false;
@@ -152,6 +239,13 @@ static bool combo_write_buf(GuiComboboxSlot *s, const char *text)
     s->caret = n;
     return true;
 }
+
+/* combo_commit_orig_item - the shared "commit this original
+ * option" path used by click-release, keyboard ENTER and STRICT
+ * enforcement: writes the option's label into the buffer, marks it
+ * selected, resets the popup scroll to the top, closes the popup,
+ * invalidates the field and fires on_change (when the text changed)
+ * and on_select. Out-of-range indices just close the popup. */
 
 static void combo_commit_orig_item(GuiCtx *ctx, GuiIdx idx, GuiComboboxSlot *s, uint16_t orig_idx)
 {
@@ -171,6 +265,13 @@ static void combo_commit_orig_item(GuiCtx *ctx, GuiIdx idx, GuiComboboxSlot *s, 
     if (s->on_select) s->on_select(idx, orig_idx, label, ctx->user_data);
 }
 
+/* combo_ensure_vis_in_view - clamp hover_vis into [0, fcnt)
+ * (reset to 0 when negative) and scroll the popup window
+ * (scroll_item .. scroll_item + max_vis - 1) so the hovered row is
+ * visible: when the hover is above the window top, the window slides
+ * up to it; when it is at or past the window bottom, the window
+ * slides down so the hover is its last visible row. */
+
 static void combo_ensure_vis_in_view(GuiComboboxSlot *s, uint16_t fcnt)
 {
     if (!s || fcnt == 0u) {
@@ -189,6 +290,14 @@ static void combo_ensure_vis_in_view(GuiComboboxSlot *s, uint16_t fcnt)
         s->scroll_item = (uint16_t)((uint16_t)s->hover_vis - max_vis + 1u);
     }
 }
+
+/* combo_enforce_strict - EGUI_COMBO_STRICT behavior: when the
+ * buffer does not exactly match a known item, snap it to one -
+ * first to the first item matching the current filter text
+ * (committed as a selection); failing that, to the last valid
+ * selection (or the current selection when that was already valid);
+ * failing even that, to the empty string. Fires on_change when the
+ * buffer was rewritten. */
 
 static void combo_enforce_strict(GuiCtx *ctx, GuiIdx idx, GuiComboboxSlot *s)
 {
@@ -217,11 +326,19 @@ static void combo_enforce_strict(GuiCtx *ctx, GuiIdx idx, GuiComboboxSlot *s)
     }
 }
 
+/* egui__combobox_init - initialize every combo box slot and the
+ * global open_combo to EGUI_NULL_IDX. Called once at context
+ * creation. */
+
 void egui__combobox_init(GuiCtx *ctx)
 {
     ctx->open_combo = EGUI_NULL_IDX;
     for (uint16_t i = 0u; i < EGUI_MAX_COMBOBOXES; i++) combo_reset_slot(&ctx->comboboxes[i]);
 }
+
+/* egui__combobox_free - release the combo box slot bound to node
+ * `idx` when that node is destroyed; clears open_combo when this
+ * combo's popup was open. */
 
 void egui__combobox_free(GuiCtx *ctx, GuiIdx idx)
 {
@@ -231,11 +348,19 @@ void egui__combobox_free(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/* egui__combobox_has_popup - true when some combo box's popup is
+ * currently open (open_combo is a live TAG_COMBOBOX node). */
+
 bool egui__combobox_has_popup(const GuiCtx *ctx)
 {
     return ctx && ctx->open_combo != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->open_combo) &&
            ctx->nodes[ctx->open_combo].tag == TAG_COMBOBOX;
 }
+
+/* combo_popup_row_at - map a Y pixel to a visible row index within
+ * the popup rect. The popup has a 4px top margin; rows are ih px
+ * tall and there are vis_cnt of them. Pixels outside that band map
+ * to -1. */
 
 static int16_t combo_popup_row_at(GuiRect pr, int16_t ih, uint16_t vis_cnt, int16_t y)
 {
@@ -246,6 +371,25 @@ static int16_t combo_popup_row_at(GuiRect pr, int16_t ih, uint16_t vis_cnt, int1
     if (row < 0 || row >= (int32_t)vis_cnt) return -1;
     return (int16_t)row;
 }
+
+/* egui__combobox_popup_touch - drive the open combo box popup with
+ * touch events.
+ *
+ * Press: if the press lands inside the popup, start a touch session
+ * on that node and set the hover to the hit row. If the press lands
+ * on the field's arrow zone (or the field is read-only), close the
+ * popup. Otherwise, enforce strict mode and close.
+ *
+ * Move (touch still down): if the pointer stays inside the popup,
+ * update the hover row.
+ *
+ * Release: if the release lands inside the popup on a valid row,
+ * commit that item (combo_commit_orig_item). Always ends the
+ * session.
+ *
+ * Returns true when a popup was open and the event was consumed; the
+ * caller (the global input loop) knows not to route it to a node.
+ */
 
 bool egui__combobox_popup_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
@@ -322,6 +466,11 @@ bool egui__combobox_popup_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
     return true;
 }
 
+/* egui__combobox_popup_move - mouse-move hover update for the open
+ * popup: set hover_vis to the hit row (or -1 when the pointer
+ * leaves the popup), invalidating the popup rect on change.
+ * Returns true when the event was consumed. */
+
 bool egui__combobox_popup_move(GuiCtx *ctx, int16_t x, int16_t y)
 {
     if (!egui__combobox_has_popup(ctx)) return false;
@@ -345,6 +494,12 @@ bool egui__combobox_popup_move(GuiCtx *ctx, int16_t x, int16_t y)
     }
     return false;
 }
+
+/* egui__combobox_popup_wheel - scroll the open popup with the
+ * wheel: when the filtered list is longer than the visible row
+ * count, dy > 0 (scroll down) advances scroll_item by one row,
+ * dy < 0 retreats by one row, clamped to [0, fcnt - vis]. No-op
+ * when the pointer is not inside the popup. */
 
 bool egui__combobox_popup_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy)
 {
@@ -371,6 +526,11 @@ bool egui__combobox_popup_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy)
     return true;
 }
 
+/* egui__combobox_touch_down - button-press handling: a press on the
+ * arrow zone (or a read-only field) toggles the popup open/closed.
+ * A press on the text zone places the caret at the hit byte (via
+ * egui__hit_byte) and re-syncs the horizontal scroll. */
+
 void egui__combobox_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     (void)y;
@@ -393,6 +553,24 @@ void egui__combobox_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
         egui_invalidate_node(ctx, idx);
     }
 }
+
+/* egui__combobox_key - keyboard handling for the focused combo box.
+ *
+ *   DOWN/UP    : open the popup (when closed) and move the hover to
+ *                the next/previous filtered row.
+ *   ENTER      : commit the hovered (or first) item when the popup
+ *                is open; otherwise enforce strict mode.
+ *   BACKSPACE  : delete the previous UTF-8 character at the caret
+ *                (no-op when read-only or at position 0).
+ *   DELETE     : delete the next UTF-8 character at the caret
+ *                (no-op when read-only or at the end).
+ *   LEFT/RIGHT : move the caret one UTF-8 character.
+ *   HOME/END   : jump the caret to start / end of the buffer.
+ *
+ * After a content change the selection is cleared, the popup
+ * re-opens/closes to follow the filter (EGUI_COMBO_OPEN_ON_TYPE),
+ * and on_change fires.
+ */
 
 void egui__combobox_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
@@ -478,6 +656,13 @@ void egui__combobox_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     if (changed && s->on_change) s->on_change(idx, s->buf, ctx->user_data);
 }
 
+/* egui__combobox_text - IME / text-insertion path: insert the UTF-8
+ * string at the caret position, truncated to the available buffer
+ * space and split on a UTF-8 boundary (no partial multi-byte
+ * sequences are inserted). After the insert, the filter is
+ * re-evaluated and the popup follows the OPEN_ON_TYPE flag.
+ * No-op when read-only, no buffer, or empty input. */
+
 void egui__combobox_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
 {
     GuiComboboxSlot *s = find_combo_slot(ctx, idx);
@@ -510,6 +695,11 @@ void egui__combobox_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
     if (s->on_change) s->on_change(idx, s->buf, ctx->user_data);
 }
 
+/* egui__combobox_cursor - the cursor to show when the pointer is
+ * over this combo box: the pointer cursor over the arrow zone, the
+ * I-beam over the text zone; read-only fields always show the
+ * pointer cursor. */
+
 GuiCursor egui__combobox_cursor(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiComboboxSlot *s = find_combo_slot_c(ctx, idx);
@@ -521,6 +711,11 @@ GuiCursor egui__combobox_cursor(const GuiCtx *ctx, GuiIdx idx)
 }
 
 #if EGUI_DESKTOP
+/* egui__combobox_ime_rect - the screen rectangle for an IME input
+ * window, centered on the caret. Desktop-only (EGUI_DESKTOP). The
+ * rect is 2px wide and spans the font line height, offset by the
+ * current horizontal scroll. */
+
 bool egui__combobox_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
 {
     if (!out) return false;
@@ -541,6 +736,20 @@ bool egui__combobox_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
     return true;
 }
 #endif
+
+/* egui__combobox_paint - render the combo box field.
+ *
+ * 1. Background: CSS background (white when unset) + border (slate
+ *    grey, blue when focused).
+ * 2. Text: the edit buffer (scrolled left by scroll_x) in the
+ *    content box; when the buffer is empty, the placeholder in grey.
+ * 3. Caret: a 1px vertical bar at the caret position when the field
+ *    is focused and editable.
+ * 4. Divider: a vertical line between the text and the chevron zone
+ *    when the node is tall enough (h > 8px).
+ * 5. Chevron: a 2px V-shape pointing down (closed) or up (open),
+ *    centered in the arrow zone.
+ */
 
 void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                           const GuiRect *tile, const GuiRect *clip,
@@ -614,6 +823,19 @@ void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                        (int16_t)(acx + 4), (int16_t)(acy - 2), 2u, chev_c);
     }
 }
+
+/* egui__combobox_paint_popup - render the open popup as a top-level
+ * overlay (called after all nodes have been painted).
+ *
+ * 1. White (or CSS background, darkened in 32-bit mode when alpha
+ *    < 240) rounded rect + 1px border.
+ * 2. One row per visible item: the hovered or selected row gets a
+ *    translucent blue rounded highlight; all rows show the item's
+ *    label left-padded by the node's padding (6px default).
+ * 3. A proportional scrollbar thumb on the right when the filtered
+ *    list exceeds the visible row count; the thumb position tracks
+ *    scroll_item.
+ */
 
 void egui__combobox_paint_popup(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
 {
@@ -689,6 +911,13 @@ void egui__combobox_paint_popup(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, 
     }
 }
 
+/* egui_combobox_bind - attach the host-owned edit buffer to the
+ * combo box. `buf` must outlive the widget; its current content
+ * (up to cap-1 bytes) is adopted and the caret is placed at the
+ * end. A new slot is claimed when none is bound yet. Returns false
+ * when the node is not a live TAG_COMBOBOX or the buffer is
+ * invalid. */
+
 bool egui_combobox_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
                         const char *placeholder)
 {
@@ -722,6 +951,11 @@ bool egui_combobox_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
     return true;
 }
 
+/* egui_combobox_set_items - replace the option list. `items` must
+ * outlive the widget; a NULL list disables the popup (item_count
+ * = 0). The selection and hover are reset when the list shrinks.
+ * A new slot is claimed when none is bound yet. */
+
 bool egui_combobox_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *items, uint16_t count)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_COMBOBOX) return false;
@@ -747,6 +981,10 @@ bool egui_combobox_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *items, 
     return true;
 }
 
+/* egui_combobox_set_text - programmatic text write: replaces the
+ * buffer content (truncated to cap-1). The selection is cleared and
+ * the filter re-synced. No-op when no buffer is attached. */
+
 void egui_combobox_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
 {
     GuiComboboxSlot *s = find_combo_slot(ctx, idx);
@@ -759,11 +997,19 @@ void egui_combobox_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
     }
 }
 
+/* egui_combobox_get_text - read the current buffer content; empty
+ * string when no buffer is attached. */
+
 const char *egui_combobox_get_text(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiComboboxSlot *s = find_combo_slot_c(ctx, idx);
     return (s && s->buf) ? s->buf : "";
 }
+
+/* egui_combobox_set_selected - set the selected item index.
+ * Negative or out-of-range indices clear the selection. When a
+ * buffer is attached, the selected item's label is written into it
+ * (truncated) and the filter re-synced. */
 
 void egui_combobox_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t item_idx)
 {
@@ -785,11 +1031,18 @@ void egui_combobox_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t item_idx)
     egui_invalidate_node(ctx, idx);
 }
 
+/* egui_combobox_get_selected - read the selected item index (-1
+ * when none selected or the slot is unbound). */
+
 int32_t egui_combobox_get_selected(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiComboboxSlot *s = find_combo_slot_c(ctx, idx);
     return s ? s->selected : -1;
 }
+
+/* egui_combobox_set_flags - replace the flag byte
+ * (EGUI_COMBO_READONLY | EGUI_COMBO_STRICT | EGUI_COMBO_OPEN_ON_
+ * TYPE). No-op when already that value. */
 
 void egui_combobox_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
 {
@@ -799,11 +1052,19 @@ void egui_combobox_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
     egui_invalidate_node(ctx, idx);
 }
 
+/* egui_combobox_get_flags - read the flag byte (0 when the slot is
+ * unbound). */
+
 uint8_t egui_combobox_get_flags(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiComboboxSlot *s = find_combo_slot_c(ctx, idx);
     return s ? s->flags : 0u;
 }
+
+/* egui_combobox_open - open this combo box's popup. Closes any
+ * other open popup (including select popups) first. No-op when the
+ * item list is empty or the filter yields zero matches. Invalidates
+ * the popup rect and the field. */
 
 void egui_combobox_open(GuiCtx *ctx, GuiIdx idx)
 {
@@ -826,6 +1087,10 @@ void egui_combobox_open(GuiCtx *ctx, GuiIdx idx)
     egui_invalidate_node(ctx, idx);
 }
 
+/* egui_combobox_close - close the currently-open combo box popup
+ * (ctx->open_combo). No-op when none is open. Invalidates the
+ * popup rect and the field node; resets the hover. */
+
 void egui_combobox_close(GuiCtx *ctx)
 {
     if (!ctx || ctx->open_combo == EGUI_NULL_IDX) return;
@@ -840,10 +1105,17 @@ void egui_combobox_close(GuiCtx *ctx)
     if (egui__node_alive(ctx, old)) egui_invalidate_node(ctx, old);
 }
 
+/* egui_combobox_is_open - whether this node's popup is currently
+ * open. */
+
 bool egui_combobox_is_open(const GuiCtx *ctx, GuiIdx idx)
 {
     return egui__combobox_has_popup(ctx) && ctx->open_combo == idx;
 }
+
+/* egui_combobox_filtered_count - the number of items that match the
+ * current buffer content (case-insensitive substring; an empty
+ * buffer matches all items). 0 when no items are bound. */
 
 uint16_t egui_combobox_filtered_count(const GuiCtx *ctx, GuiIdx idx)
 {
@@ -856,6 +1128,10 @@ uint16_t egui_combobox_filtered_count(const GuiCtx *ctx, GuiIdx idx)
     }
     return cnt;
 }
+
+/* egui_combobox_filtered_item - the original item index of the
+ * visible_idx-th item in the filtered list; -1 when out of range
+ * or no items are bound. */
 
 int32_t egui_combobox_filtered_item(const GuiCtx *ctx, GuiIdx idx, uint16_t visible_idx)
 {
@@ -870,6 +1146,20 @@ int32_t egui_combobox_filtered_item(const GuiCtx *ctx, GuiIdx idx, uint16_t visi
     }
     return -1;
 }
+
+/* egui_combobox_popup_rect - the popup's screen rectangle and
+ * geometry, resolved from the current filter state.
+ *
+ * The popup is anchored 3px below the field (or 3px above when it
+ * would overflow the screen bottom and the field is high enough).
+ * Each visible row is the font line height + 10px, clamped to a
+ * minimum of 24px (desktop) / 20px (embedded); the popup shows at
+ * most EGUI_COMBO_MAX_VISIBLE rows plus an 8px top/bottom margin.
+ * The rect is clamped to the screen. Returns false when the node
+ * is dead/unlaid-out or the filter yields zero matches.
+ *
+ * Out-params may be NULL.
+ */
 
 bool egui_combobox_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect,
                               int16_t *out_item_h, uint16_t *out_visible_count)
@@ -908,6 +1198,10 @@ bool egui_combobox_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect,
     if (out_visible_count) *out_visible_count = vis;
     return true;
 }
+
+/* egui_combobox_set_callbacks - install the on_select and on_change
+ * callbacks (NULL clears them). A new slot is claimed when none is
+ * bound yet. */
 
 void egui_combobox_set_callbacks(GuiCtx *ctx, GuiIdx idx,
                                  void (*on_select)(GuiIdx node, uint16_t item_idx,

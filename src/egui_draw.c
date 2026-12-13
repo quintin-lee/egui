@@ -1,5 +1,6 @@
 /*
- * egui_draw.c - tile rendering, rectangle/rounded-rect rasterizer, borders.
+ * egui_draw.c - tile rendering, rectangle/rounded-rect rasterizer, borders,
+ *               and per-node paint routines for every widget type.
  *
  * Two entry points share the rasterizer:
  *   egui_render_frame - every dirty tile, then clears the dirty flag
@@ -7,11 +8,29 @@
  *                       that want a deterministic surface)
  * Both write into caller-supplied tile buffers and hand finished tiles to
  * hal.flush_cb, so nothing is ever buffered for the whole screen.
+ *
+ * All geometry in this file is in the global (screen) coordinate space unless
+ * converted by to_local(); writes into a tile buffer always use tile-local
+ * offsets.  Alpha blending is ARGB8888 at 32-bit depth, RGB565 at 16-bit
+ * depth; rounded-rect antialiasing (4x4 subpixel supersampling) and overflow
+ * scrollbars only compile when EGUI_COLOR_DEPTH == 32 or on desktop.
  */
 #include "egui_internal.h"
 
 /* ----------------------------------------------------------- HAL helpers */
 
+/*
+ * egui_hal_fill_rect - overwrite a rectangle of pixels with one color.
+ *
+ * buf: destination tile buffer in row-major order; coordinates are tile-local.
+ * stride: pixels per row (>= r.x2 - r.x1 + 1); may exceed the row span so the
+ *         buffer can be shared between tiles of different heights.
+ * r: tile-local rectangle, inclusive edges; no-op when inverted (x1>x2 / y1>y2).
+ * c: solid color, written with no blending (opaque over).
+ *
+ * No return; no side effects other than writing the pixels.  This is a
+ * hardware-agnostic helper: ports may back it with a DMA/BLIT call.
+ */
 void egui_hal_fill_rect(GuiColor *buf, int16_t stride, GuiRect r, GuiColor c)
 {
     if (r.x1 > r.x2 || r.y1 > r.y2 || !buf) return;
@@ -21,6 +40,15 @@ void egui_hal_fill_rect(GuiColor *buf, int16_t stride, GuiRect r, GuiColor c)
     }
 }
 
+/*
+ * egui_hal_draw_hline - overwrite one pixel row (horizontal line, opaque).
+ *
+ * buf: tile buffer; y and x coordinates tile-local.
+ * stride: pixels per row.
+ * x1, x2: inclusive column range; no-op when x1 > x2 or buf is NULL.
+ * y: row index.
+ * c: solid color.
+ */
 void egui_hal_draw_hline(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, int16_t y, GuiColor c)
 {
     if (!buf || x1 > x2) return;
@@ -30,6 +58,17 @@ void egui_hal_draw_hline(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, 
 
 /* ------------------------------------------------------------- geometry */
 
+/*
+ * rect_intersect - axis-aligned rectangle intersection.
+ *
+ * a, b: input rectangles (inclusive edges, any coordinate space as long as
+ *      both are in the same space).
+ * out: intersection written back: edges are max of lower corners, min of
+ *      upper corners.
+ *
+ * Returns true when the result is non-empty (x1<=x2 && y1<=y2); an
+ * inverted input does not crash, it just yields no overlap.
+ */
 static bool rect_intersect(GuiRect a, GuiRect b, GuiRect *out)
 {
     out->x1 = a.x1 > b.x1 ? a.x1 : b.x1;
@@ -40,6 +79,17 @@ static bool rect_intersect(GuiRect a, GuiRect b, GuiRect *out)
 }
 
 #if EGUI_COLOR_DEPTH != 32
+/*
+ * blend_rgb565 - RGB565 source-over blend (16-bit depth profile only).
+ *
+ * dst: destination RGB565 pixel.
+ * src: source RGB565 pixel.
+ * a: source alpha 0..255.
+ *
+ * Fast paths: a==0 returns dst unchanged, a==255 returns src.  Otherwise the
+ * R/G/B channels are interpolated with round-to-nearest (+127/255).  No alpha
+ * channel exists in 565, so the result is a straight color.
+ */
 static uint16_t blend_rgb565(uint16_t dst, uint16_t src, uint8_t a)
 {
     if (a == 0u) return dst;
@@ -77,7 +127,17 @@ static int16_t corner_inset(int16_t radius, int16_t dy)
     return dx;
 }
 
-/* inset of row y inside a box spanning [top, bottom] with corner radius r */
+/*
+ * row_inset - left/right inset of a horizontal row inside a box (16-bit path).
+ *
+ * y: global row index.
+ * top, bottom: box top/bottom rows (inclusive).
+ * r: corner radius in pixels.
+ *
+ * Returns the number of pixels the rounded corner hides on that row: a corner
+ * inset near the top edge, a bottom corner inset near the bottom edge, or 0 in
+ * the straight (full-width) middle rows.
+ */
 static int16_t row_inset(int16_t y, int16_t top, int16_t bottom, int16_t r)
 {
     int16_t dt = (int16_t)(y - top), db = (int16_t)(bottom - y);
@@ -87,6 +147,17 @@ static int16_t row_inset(int16_t y, int16_t top, int16_t bottom, int16_t r)
 }
 #endif
 
+/*
+ * fill_run - opaque horizontal fill run with clamping to [lx, rx].
+ *
+ * buf, stride, x1, x2, y: destination tile buffer and the horizontal run to
+ *        paint (tile-local, inclusive).
+ * lx, rx: allowed column window; the run is clipped to it before writing.
+ * c: solid color (opaque over, no blending).
+ *
+ * No return.  Used by the 16-bit rounded-rect and ring paths, which compute
+ * per-row insets and then fill [box.x1+inset, box.x2-inset].
+ */
 static void fill_run(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, int16_t y,
                      int16_t lx, int16_t rx, GuiColor c)
 {
@@ -98,6 +169,17 @@ static void fill_run(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, int1
 }
 
 #if EGUI_COLOR_DEPTH == 32
+/*
+ * blend_argb - premultiplied-free ARGB8888 source-over blend.
+ *
+ * dst: destination pixel (alpha ignored on read, result is always opaque).
+ * src: source pixel; its own alpha byte (top byte) scales the coverage.
+ * cov: extra coverage 0..255 (antialiasing); effective alpha is
+ *      round(src.a * cov / 255), so AA edges get a partial source-over.
+ *
+ * Fast paths: eff_a==0 returns dst, eff_a==255 returns src (opaque).  The
+ * color channels are interpolated with round-to-nearest (+127/255).
+ */
 static GuiColor blend_argb(GuiColor dst, GuiColor src, uint8_t cov)
 {
     uint32_t src_a = (src >> 24) & 0xFFu;
@@ -113,6 +195,15 @@ static GuiColor blend_argb(GuiColor dst, GuiColor src, uint8_t cov)
     return 0xFF000000u | (r << 16) | (g << 8) | b;
 }
 
+/*
+ * blend_hline - alpha-blend a horizontal run (32-bit depth profile).
+ *
+ * buf, stride: tile buffer, pixels per row.
+ * x1, x2: inclusive columns (tile-local).
+ * y: row (tile-local).
+ * c: source color; its alpha byte is applied per pixel.  Alpha 255 uses the
+ *      opaque HAL hline for speed; alpha 0 or an inverted run is a no-op.
+ */
 static void blend_hline(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, int16_t y,
                         GuiColor c)
 {
@@ -126,6 +217,12 @@ static void blend_hline(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, i
     for (int16_t x = x1; x <= x2; x++) row[x] = blend_argb(row[x], c, 255u);
 }
 
+/*
+ * blend_run - alpha-blend a horizontal run clamped to the column window
+ * [lx, rx] (32-bit depth profile).  Mirrors fill_run but blends instead of
+ * overwriting; used for the straight middle rows of rounded rects/rings where
+ * no AA sampling is needed.
+ */
 static void blend_run(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, int16_t y,
                       int16_t lx, int16_t rx, GuiColor c)
 {
@@ -135,6 +232,11 @@ static void blend_run(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, int
     blend_hline(buf, stride, x1, x2, y, c);
 }
 
+/*
+ * blend_fill_rect - alpha-blend an axis-aligned rectangle (32-bit depth
+ * profile).  Opaque (alpha 255) falls back to the HAL solid fill; alpha 0 or
+ * an inverted rect is a no-op; otherwise each row goes through blend_hline.
+ */
 static void blend_fill_rect(GuiColor *buf, int16_t stride, GuiRect r, GuiColor c)
 {
     uint32_t a = (c >> 24) & 0xFFu;
@@ -146,6 +248,20 @@ static void blend_fill_rect(GuiColor *buf, int16_t stride, GuiRect r, GuiColor c
     for (int16_t y = r.y1; y <= r.y2; y++) blend_hline(buf, stride, r.x1, r.x2, y, c);
 }
 
+/*
+ * subpixel_in_rrect - is a point inside a rounded rectangle, all in 1/8-pixel
+ * units (the supersampling lattice).
+ *
+ * px8, py8: sample point relative to the box top-left, 0..w8/0..h8.
+ * w8, h8: box size in 1/8 px.
+ * r8: corner radius in 1/8 px.
+ *
+ * In the straight bands only the in-box check matters.  In a corner band
+ * (both distances from the corner positive) the point must additionally lie
+ * inside the quarter circle centered `radius` in from both edges; distances
+ * are taken to that center, so dx8/dy8 are 0 in the straight band and the
+ * circle test is skipped (return true).
+ */
 static bool subpixel_in_rrect(int32_t px8, int32_t py8, int32_t w8, int32_t h8, int32_t r8)
 {
     if (px8 < 0 || px8 > w8 || py8 < 0 || py8 > h8) return false;
@@ -156,6 +272,17 @@ static bool subpixel_in_rrect(int32_t px8, int32_t py8, int32_t w8, int32_t h8, 
     return true;
 }
 
+/*
+ * rrect_pixel_cov - 4x4 supersampled coverage of one pixel of a rounded rect.
+ *
+ * lx, ly: pixel position in box-local coordinates (0 = box top-left pixel).
+ * w8, h8, r8: box size and corner radius in 1/8 px (see subpixel_in_rrect).
+ *
+ * Samples 16 points on a 4x4 grid at 1/4-pixel spacing (offsets +1, +5, +9,
+ * +13 in the 8x lattice) and counts how many fall inside the shape.  Returns
+ * hits scaled to 0..255 (round-half-up).  0 = pixel fully outside, 255 =
+ * fully inside; intermediate values feed blend_argb() as coverage.
+ */
 static uint8_t rrect_pixel_cov(int16_t lx, int16_t ly, int32_t w8, int32_t h8, int32_t r8)
 {
     int32_t hits = 0;
@@ -170,6 +297,19 @@ static uint8_t rrect_pixel_cov(int16_t lx, int16_t ly, int32_t w8, int32_t h8, i
     return (uint8_t)((hits * 255 + 8) / 16);
 }
 
+/*
+ * rring_pixel_cov - 4x4 supersampled coverage of one pixel of a rounded-rect
+ * border ring (outer rounded box minus the inner box inset by the border).
+ *
+ * bx/ly, w8, h8, r8: outer box in 1/8 px, as for rrect_pixel_cov.
+ * bw8: border width in 1/8 px; iw8, ih8: inner box size; ir8: inner radius.
+ *
+ * A sample counts when it is inside the outer shape AND outside the inner one
+ * (a sample inside the inner shape is the "hole" of the ring).  When the
+ * inner box is degenerate (has_in false) every in-outer sample counts.  The
+ * inner test uses the sample shifted by -bw8, i.e. coordinates in the inner
+ * box's top-left frame.
+ */
 static uint8_t rring_pixel_cov(int16_t lx, int16_t ly, int32_t w8, int32_t h8, int32_t r8,
                                int32_t bw8, int32_t iw8, int32_t ih8, int32_t ir8)
 {
@@ -191,6 +331,16 @@ static uint8_t rring_pixel_cov(int16_t lx, int16_t ly, int32_t w8, int32_t h8, i
 }
 #endif
 
+/*
+ * clamp_radius - keep the corner radius geometrically valid for the box.
+ *
+ * radius: requested radius (may be negative or larger than the box).
+ * bw, bh: box width/height in pixels.
+ *
+ * A radius larger than half the short side would produce overlapping corner
+ * circles, so it is clamped to min(bw,bh)/2; negative values clamp to 0
+ * (square corners).
+ */
 static int16_t clamp_radius(int16_t radius, int16_t bw, int16_t bh)
 {
     int16_t max_r = (int16_t)((bw < bh ? bw : bh) / 2);
@@ -199,7 +349,13 @@ static int16_t clamp_radius(int16_t radius, int16_t bw, int16_t bh)
 }
 
 /* Software rounded-rectangle fill. Everything is tile-local: `clip` bounds the
- * writes, `box` is the node's full border box. */
+ * writes, `box` is the node's full border box.
+ *
+ * 32-bit profile: straight rows are blended opaquely (blend_run); corner-band
+ * rows use rrect_pixel_cov() supersampling per pixel.  The left and right
+ * corner runs are kept separate so the middle stays on the fast path.
+ * 16-bit profile: per-row row_inset() + opaque fill_run, no AA.
+ */
 static void fill_rounded_rect(GuiColor *buf, int16_t stride, GuiRect clip, GuiRect box,
                               int16_t radius, GuiColor c)
 {
@@ -244,8 +400,25 @@ static void fill_rounded_rect(GuiColor *buf, int16_t stride, GuiRect clip, GuiRe
 #endif
 }
 
-/* Border ring: the outer rounded box minus the inner one (inset by bw, radius
- * shrunk by bw), so the stroke follows the corners instead of squaring them. */
+/*
+ * fill_rounded_ring - rounded-rectangle border stroke.
+ *
+ * Border ring: the outer rounded box minus the inner one (inset by bw, radius
+ * shrunk by bw), so the stroke follows the corners instead of squaring them.
+ *
+ * buf, stride: tile buffer and row pitch (tile-local coords).
+ * clip: tile-local window bounding all writes.
+ * box: node border box (tile-local).
+ * radius: requested outer corner radius, clamped by clamp_radius.
+ * bw: border width in pixels; no-op when 0.
+ * c: stroke color (32-bit profile blends by coverage; 16-bit opaque).
+ *
+ * 32-bit profile: a crisp fast path exists for radius==0 && opaque.  Otherwise
+ * the corner band uses rring_pixel_cov() (outer minus inner supersampled),
+ * where cspan = max(radius, bw) spans the band in which the stroke exists.
+ * Top/bottom rows inside the inner box are painted as two edge runs; when the
+ * inner box is degenerate the whole row is a single run.
+ */
 static void fill_rounded_ring(GuiColor *buf, int16_t stride, GuiRect clip, GuiRect box,
                               int16_t radius, int16_t bw, GuiColor c)
 {
@@ -329,6 +502,17 @@ static void fill_rounded_ring(GuiColor *buf, int16_t stride, GuiRect clip, GuiRe
 
 /* -------------------------------------------------------------- painting */
 
+/*
+ * to_local - convert a global-screen rectangle into tile-local coordinates.
+ *
+ * r: rectangle in global screen coordinates (any edge may be outside the
+ *      tile; the caller clips separately).
+ * tile: the tile being rendered; the result is relative to its top-left.
+ *
+ * Returns the translated rect unchanged (no clamping).  All write helpers in
+ * this file index buf by tile-local offsets, so a global rect must pass
+ * through here before use.
+ */
 static GuiRect to_local(GuiRect r, const GuiRect *tile)
 {
     GuiRect o = { (int16_t)(r.x1 - tile->x1), (int16_t)(r.y1 - tile->y1),
@@ -336,6 +520,20 @@ static GuiRect to_local(GuiRect r, const GuiRect *tile)
     return o;
 }
 
+/*
+ * paint_background - draw a node's background (fill only, no border).
+ *
+ * ctx: context; only its HAL fill_rect_cb is used.
+ * buf, stride: tile buffer and row pitch; all rects tile-local.
+ * clip: global clip window, converted to tile-local before use.
+ * box: node border box in global coordinates.
+ * st: resolved CSS values (bg_color, has_bg, radius).
+ * tile: tile being rendered.
+ *
+ * 32-bit profile: alpha==0 is a no-op; radius==0 + opaque + HAL callback
+ * takes the fast fill path, otherwise blend_fill_rect / fill_rounded_rect.
+ * 16-bit profile: HAL fill when available, else the generic fill_rect.
+ */
 static void paint_background(GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *clip,
                              const GuiRect *box, const CssComputed *st, const GuiRect *tile)
 {
@@ -364,6 +562,15 @@ static void paint_background(GuiCtx *ctx, GuiColor *buf, int16_t stride, const G
 #endif
 }
 
+/*
+ * paint_border - draw a node's border ring (no fill).
+ *
+ * buf, stride: tile buffer and row pitch.
+ * clip: global clip window.
+ * box: node border box (global).
+ * st: resolved CSS (border_w, border_color, radius); no-op when border_w==0.
+ * tile: tile being rendered.
+ */
 static void paint_border(GuiColor *buf, int16_t stride, const GuiRect *clip,
                          const GuiRect *box, const CssComputed *st, const GuiRect *tile)
 {
@@ -372,6 +579,23 @@ static void paint_border(GuiColor *buf, int16_t stride, const GuiRect *clip,
                       st->radius, st->border_w, st->border_color);
 }
 
+/*
+ * draw_box_with_border - fill and/or border a rounded box, both clipped.
+ *
+ * buf, stride: tile buffer and row pitch.
+ * tile: tile being rendered (rects are converted via to_local).
+ * clip: global clip window.
+ * box: border box in global coordinates.
+ * radius: corner radius (clamped internally by the fill/ring helpers).
+ * fill_c: fill color; drawn only when draw_fill is true.
+ * draw_fill: fill the interior.
+ * bw: border width in pixels; border is drawn only when bw > 0.
+ * border_c: border color.
+ *
+ * The intersection of box and clip is computed once; the fill and the ring
+ * share it.  32-bit profile uses the blending variants; 16-bit uses the
+ * opaque HAL fill.
+ */
 static void draw_box_with_border(GuiColor *buf, int16_t stride, const GuiRect *tile,
                                  const GuiRect *clip, GuiRect box, int16_t radius,
                                  GuiColor fill_c, bool draw_fill, int16_t bw, GuiColor border_c)
@@ -392,6 +616,16 @@ static void draw_box_with_border(GuiColor *buf, int16_t stride, const GuiRect *t
     }
 }
 
+/*
+ * put_px_clipped - write one pixel, no-op when outside the clip window.
+ *
+ * buf, stride: tile buffer and row pitch.
+ * tile: tile being rendered (x,y are global; indexing is tile-local).
+ * clip: global clip window.
+ * x, y: pixel to write (global coordinates).
+ * c: color; the 32-bit profile blends with full coverage, the 16-bit profile
+ *      overwrites opaquely.
+ */
 static void put_px_clipped(GuiColor *buf, int16_t stride, const GuiRect *tile,
                            const GuiRect *clip, int16_t x, int16_t y, GuiColor c)
 {
@@ -404,6 +638,12 @@ static void put_px_clipped(GuiColor *buf, int16_t stride, const GuiRect *tile,
 #endif
 }
 
+/*
+ * put_px_cov - write one pixel with partial coverage (32-bit profile only).
+ *
+ * Same contract as put_px_clipped, plus:
+ * cov: coverage 0..255; 0 is a no-op, otherwise blend_argb(dst, c, cov).
+ */
 #if EGUI_COLOR_DEPTH == 32
 static void put_px_cov(GuiColor *buf, int16_t stride, const GuiRect *tile,
                        const GuiRect *clip, int16_t x, int16_t y, GuiColor c, uint8_t cov)
@@ -414,6 +654,20 @@ static void put_px_cov(GuiColor *buf, int16_t stride, const GuiRect *tile,
 }
 #endif
 
+/*
+ * draw_disk - fill a solid circle of radius r centered at (cx, cy).
+ *
+ * buf, stride, tile, clip: tile buffer, row pitch, tile being rendered, and
+ *      global clip window.
+ * cx, cy, r: center and radius in pixels; r <= 0 degrades to a single pixel
+ *      at (cx, cy).
+ * c: color.
+ *
+ * The bounding box is clamped to the clip up front, then every pixel inside
+ * is tested with the exact circle equation dx*dx+dy*dy <= r*r and written
+ * via put_px_clipped (no AA; the disk is used for thick line brushes and
+ * spinner knobs).
+ */
 static void draw_disk(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                       int16_t cx, int16_t cy, int16_t r, GuiColor c)
 {
@@ -441,6 +695,17 @@ static void draw_disk(GuiColor *buf, int16_t stride, const GuiRect *tile, const 
     }
 }
 
+/*
+ * egui_draw_rect - fill a clipped axis-aligned rectangle (public API).
+ *
+ * buf, stride: caller-supplied tile buffer and row pitch (tile-local
+ *      indexing).
+ * tile: the tile being rendered; r is intersected with both *clip and the
+ *      tile and must hit both for any write to occur.
+ * clip: global clip window.
+ * r: rectangle in global coordinates (inclusive).
+ * color: 32-bit profile alpha-blends; 16-bit profile overwrites.
+ */
 void egui_draw_rect(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                     GuiRect r, GuiColor color)
 {
@@ -454,6 +719,15 @@ void egui_draw_rect(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gu
 #endif
 }
 
+/*
+ * egui_draw_rrect - fill a clipped rounded rectangle (public API).
+ *
+ * buf, stride, tile, clip: as egui_draw_rect.
+ * r: rectangle in global coordinates.
+ * radius: corner radius in pixels; 0 dispatches to egui_draw_rect, otherwise
+ *      fill_rounded_rect handles the AA/16-bit profiles.
+ * color: fill color (blended on 32-bit, opaque on 16-bit).
+ */
 void egui_draw_rrect(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                      GuiRect r, uint8_t radius, GuiColor color)
 {
@@ -467,6 +741,17 @@ void egui_draw_rrect(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
     fill_rounded_rect(buf, stride, to_local(c, tile), to_local(r, tile), (int16_t)radius, color);
 }
 
+/*
+ * egui_draw_rrect_border - draw a rounded-rectangle border stroke (public API).
+ *
+ * buf, stride, tile, clip: as egui_draw_rect.
+ * r: rectangle in global coordinates.
+ * radius: outer corner radius; border_w: stroke width in pixels (0 = no-op).
+ * color: stroke color.
+ *
+ * Delegates to fill_rounded_ring, which keeps the stroke following the
+ * corners (no squared-off inside edges).
+ */
 void egui_draw_rrect_border(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                             GuiRect r, uint8_t radius, uint8_t border_w, GuiColor color)
 {
@@ -477,6 +762,17 @@ void egui_draw_rrect_border(GuiColor *buf, int16_t stride, const GuiRect *tile, 
                       (int16_t)border_w, color);
 }
 
+/*
+ * egui_draw_line - Bresenham line with an optional disk brush (public API).
+ *
+ * buf, stride, tile, clip: as egui_draw_rect; the effective window is the
+ *      intersection of clip and tile.
+ * x0, y0, x1, y1: endpoints in global coordinates.
+ * thickness: brush diameter in pixels; 1 (or 0 -> no-op) stamps a single
+ *      pixel per step, >= 2 stamps a draw_disk of radius thickness/2 so the
+ *      line gets round caps/joins.
+ * color: stroke color.
+ */
 void egui_draw_line(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                     int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t thickness,
                     GuiColor color)
@@ -512,6 +808,22 @@ void egui_draw_line(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gu
     }
 }
 
+/*
+ * egui_draw_circle - fill or outline a circle, with 32-bit-profile AA.
+ *
+ * buf, stride, tile, clip: as egui_draw_rect.
+ * cx, cy: center (global coordinates).
+ * radius: in pixels; negative is a no-op.
+ * color: fill/stroke color.
+ * filled: true fills the disk; false draws only the outermost pixel ring
+ *      (annulus between radius-1 and radius).
+ *
+ * 32-bit profile: supersamples each pixel on a 4x4 lattice in 1/8-pixel
+ * units (r8 = radius*8+4 centers the circle on the lattice); a pixel is
+ * written with coverage = hits/16 scaled to 0..255 via put_px_cov.  For the
+ * ring case a sample counts only when outside the inner circle ir8.
+ * 16-bit profile: exact integer circle test, no AA.
+ */
 void egui_draw_circle(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                       int16_t cx, int16_t cy, int16_t radius, GuiColor color, bool filled)
 {
@@ -570,6 +882,17 @@ void egui_draw_circle(GuiColor *buf, int16_t stride, const GuiRect *tile, const 
 #endif
 }
 
+/*
+ * sin_q12 - integer sine in Q12 fixed point, lookup-table based.
+ *
+ * deg: angle in whole degrees, any value (reduced mod 360, negative angles
+ *      normalized into 0..359).
+ *
+ * Returns sin(deg) * 4096, rounded to the nearest integer, using the 91-entry
+ * 0..90 degree table and quadrant symmetry.  Q12 gives sub-pixel precision
+ * when scaled by a radius of up to a few thousand pixels (the table's max
+ * value 4096 = 1.0 in Q12).
+ */
 static int32_t sin_q12(int32_t deg)
 {
     static const int16_t k_sin_q12[91] = {
@@ -592,11 +915,30 @@ static int32_t sin_q12(int32_t deg)
     return -k_sin_q12[360 - deg];
 }
 
+/*
+ * cos_q12 - integer cosine in Q12 fixed point (see sin_q12).
+ *
+ * deg: angle in whole degrees.
+ *
+ * Returns cos(deg) * 4096 as sin(deg+90).
+ */
 static int32_t cos_q12(int32_t deg)
 {
     return sin_q12(deg + 90);
 }
 
+/*
+ * arc_pt - project an angle onto a circle, Q12 fixed point.
+ *
+ * cx, cy: circle center in global coordinates.
+ * r: radius in pixels.
+ * deg: angle in degrees (0 = +x axis, clockwise positive in screen coords).
+ * ox, oy: output point (rounded to whole pixels).
+ *
+ * Both components use round-half-away-from-zero: the +2048/-2048 bias is
+ * applied to the Q12 value before dividing by 4096, so the result is the
+ * nearest pixel to the true projection.
+ */
 static void arc_pt(int16_t cx, int16_t cy, int16_t r, int32_t deg, int16_t *ox, int16_t *oy)
 {
     int32_t cv = cos_q12(deg);
@@ -607,11 +949,32 @@ static void arc_pt(int16_t cx, int16_t cy, int16_t r, int32_t deg, int16_t *ox, 
     *oy = (int16_t)(cy + dy);
 }
 
+/*
+ * egui__arc_pt - public wrapper around arc_pt (used by ports/tests that need
+ * a single projected point without rasterizing an arc).  Same parameters and
+ * semantics as arc_pt.
+ */
 void egui__arc_pt(int16_t cx, int16_t cy, int16_t r, int32_t deg, int16_t *ox, int16_t *oy)
 {
     arc_pt(cx, cy, r, deg, ox, oy);
 }
 
+/*
+ * egui_draw_arc - draw a circular arc as a chain of short line segments.
+ *
+ * buf, stride, tile, clip: as egui_draw_rect.
+ * cx, cy: center (global coordinates).
+ * radius: circle radius in pixels (no-op when <= 0).
+ * thickness: line brush diameter passed to egui_draw_line.
+ * start_deg: starting angle in degrees.
+ * sweep_deg: signed sweep in degrees; |sweep| is clamped to 360, sign sets
+ *      direction; 0 is a no-op.
+ * color: stroke color.
+ *
+ * The arc is tessellated in 3-degree steps (dir = ±3), the last segment
+ * landing exactly on end_deg.  Each step is a straight segment, so a small
+ * sweep looks polygonal; that is acceptable at UI scales.
+ */
 void egui_draw_arc(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                    int16_t cx, int16_t cy, int16_t radius, uint8_t thickness,
                    int16_t start_deg, int16_t sweep_deg, GuiColor color)
@@ -637,6 +1000,19 @@ void egui_draw_arc(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gui
     }
 }
 
+/*
+ * draw_seg_2px - 2-pixel-tall segment (used for check marks, arrows and
+ * spinbox +/- glyphs).
+ *
+ * buf, stride, tile, clip: tile buffer, row pitch, tile and global clip
+ *      window.
+ * x0, y0, x1, y1: endpoints of the segment in global coordinates.
+ * c: color.
+ *
+ * Interpolates `steps` = max(|dx|, |dy|) samples between the endpoints and
+ * writes each sample plus the pixel below it (py, py+1), giving a 2-px-thick
+ * stroke with no gaps on diagonals.
+ */
 static void draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
                          const GuiRect *clip, int16_t x0, int16_t y0,
                          int16_t x1, int16_t y1, GuiColor c)
@@ -658,6 +1034,18 @@ static void draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
     }
 }
 
+/*
+ * paint_divider - render a horizontal/vertical divider node (thin filled box).
+ *
+ * ctx: unused (kept for a uniform paint_* signature).
+ * buf, stride: tile buffer and row pitch.
+ * tile: tile being rendered.
+ * clip: global clip window.
+ * n: the divider node (its full box n->x/n->y/n->w/n->h).
+ * st: resolved CSS.  The color priority is bg_color when has_bg, else
+ *      border_color when border_w > 0, else the depth-dependent default
+ *      (ARGB 0xFFE2E8F0 / RGB565 0xDEFB).
+ */
 static void paint_divider(GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                           const GuiRect *clip, const GuiNode *n, const CssComputed *st)
 {
@@ -669,6 +1057,22 @@ static void paint_divider(GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiR
     draw_box_with_border(buf, stride, tile, clip, nb, st->radius, c, true, 0, c);
 }
 
+/*
+ * egui_draw_image - blit a small image at native resolution (public API).
+ *
+ * buf, stride, tile, clip: tile buffer, row pitch, tile and global clip
+ *      window.
+ * dst_x, dst_y: top-left of the destination in global coordinates.
+ * img: source image; supported formats are EGUI_IMG_ARGB8888 (alpha
+ *      blended), EGUI_IMG_RGB565 (opaque, upscaled to the target depth) and
+ *      EGUI_IMG_A8 (single-channel alpha mask tinted by `tint`).
+ * tint: color used for A8 masks (per-pixel alpha from the source byte).
+ *
+ * The source/destination window is clamped against both clip and the tile so
+ * a blit can never write outside its tile.  32-bit target: alpha 255 copies,
+ * otherwise source-over ARGB blend.  16-bit target: RGB565 sources copy
+ * directly; A8/ARGB sources go through blend_rgb565.
+ */
 void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                      int16_t dst_x, int16_t dst_y, const GuiImage *img, GuiColor tint)
 {
@@ -742,6 +1146,19 @@ void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
     }
 }
 
+/*
+ * paint_image - render an image node: background/border, then the image
+ * itself centered in the content box.
+ *
+ * ctx, idx: context and the image registry index (egui_image_get).
+ * buf, stride: tile buffer and row pitch.
+ * tile, clip: tile being rendered and global clip window.
+ * n: the image node; st: resolved CSS (pad, border, colors).
+ *
+ * The image is placed at the top-left of the content box and offset to
+ * center it when it is smaller than the box.  text_color acts as the tint
+ * for A8 alpha masks.
+ */
 static void paint_image(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                         const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                         const CssComputed *st)
@@ -768,6 +1185,22 @@ static void paint_image(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
     egui_draw_image(buf, stride, tile, &iclip, dx, dy, img, st->text_color);
 }
 
+/*
+ * paint_checkbox - render a checkbox node (indicator + optional label).
+ *
+ * ctx, buf, stride, tile, clip: as paint_image (ctx is needed for the font
+ *      line height).
+ * n: the checkbox node; ST_CHECKED in n->state toggles the mark.
+ * st: resolved CSS.
+ *
+ * Layout: the indicator is a square of side ind = 14/18 px (chosen from the
+ * font line height), clamped to n->h, placed at the left edge inset by pad
+ * and vertically centered.  Checked state paints the box in the accent
+ * color and draws a white two-segment check mark with draw_seg_2px; the
+ * mark points are proportional to ind (22%,50% -> 42%,72% -> 76%,28%).
+ * An optional label is painted left-aligned in the space right of the
+ * indicator (egui_paint_str_in_rect).
+ */
 static void paint_checkbox(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                            const GuiRect *clip, const GuiNode *n, const CssComputed *st)
 {
@@ -807,6 +1240,17 @@ static void paint_checkbox(const GuiCtx *ctx, GuiColor *buf, int16_t stride, con
     }
 }
 
+/*
+ * paint_radio - render a radio node (circular indicator + optional label).
+ *
+ * ctx, buf, stride, tile, clip, n, st: as paint_checkbox.
+ *
+ * Layout: a circular indicator (radius ind/2) of the same ind size as a
+ * checkbox, vertically centered at the left edge.  Checked: 2px accent ring
+ * plus an inner dot (side ind-8, min 4) centered in the ring; the dot uses
+ * the border color when one is set, otherwise the accent.  Unchecked: 2px
+ * grey ring, white fill.  Label painted like a checkbox when present.
+ */
 static void paint_radio(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                         const GuiRect *clip, const GuiNode *n, const CssComputed *st)
 {
@@ -844,6 +1288,18 @@ static void paint_radio(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const 
     }
 }
 
+/*
+ * paint_switch - render a toggle switch node (track + knob + optional label).
+ *
+ * ctx, buf, stride, tile, clip, n, st: as paint_checkbox.
+ *
+ * Layout: a pill-shaped track (sw = 28/38 px wide, sh = 16/20 px tall, chosen
+ * from the font line height and clamped to n->h) at the left edge, vertically
+ * centered.  ON: green track (0xFF16A34A / 0x1407), OFF: grey track
+ * (0xFF94A3B8 / 0x9517); st->bg_color overrides.  The knob is a white circle
+ * of diameter sh-4, 2 px inset from the track edge, parked at the left when
+ * off and the right when on.  Label painted to the right of the track.
+ */
 static void paint_switch(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                          const GuiRect *clip, const GuiNode *n, const CssComputed *st)
 {
@@ -880,6 +1336,15 @@ static void paint_switch(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const
     }
 }
 
+/*
+ * find_draw_range - look up the value-range slot (min/max/value) that a
+ * range-bound node (progress bar / slider) owns, by node index.
+ *
+ * ctx: context; idx: the node index.
+ *
+ * Linear scan over ctx->ranges (EGUI_MAX_RANGES small slots); NULL when the
+ * node is not range-bound.  Callers fall back to a 0..100 range.
+ */
 static const GuiRangeSlot *find_draw_range(const GuiCtx *ctx, GuiIdx idx)
 {
     for (uint16_t i = 0; i < EGUI_MAX_RANGES; i++) {
@@ -888,6 +1353,11 @@ static const GuiRangeSlot *find_draw_range(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiRangeSlot *)0;
 }
 
+/*
+ * find_draw_select - look up the selection slot (value/selection count) that
+ * a select-bound node owns, by node index.  Same scan semantics as
+ * find_draw_range over ctx->selects; NULL when unbound.
+ */
 static const GuiSelectSlot *find_draw_select(const GuiCtx *ctx, GuiIdx idx)
 {
     for (uint16_t i = 0; i < EGUI_MAX_SELECTS; i++) {
@@ -896,6 +1366,18 @@ static const GuiSelectSlot *find_draw_select(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiSelectSlot *)0;
 }
 
+/*
+ * paint_progress - render a progress-bar node.
+ *
+ * ctx, idx: context and the owning node's index (for the range slot).
+ * buf, stride, tile, clip, n, st: as paint_image.
+ *
+ * Layout: the track is the node box (radius defaults to h/2, i.e. a pill);
+ * grey 0xFFE2E8F0/0xDEFB when no bg_color.  The filled portion is a rounded
+ * rect from the left edge whose width is (val-min)/(max-min) of the inner
+ * width (border-aware), clamped into the track.  Fill color: st->bg_color or
+ * the accent; the fill radius is shrunk by the border width.
+ */
 static void paint_progress(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                            const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                            const CssComputed *st)
@@ -936,6 +1418,27 @@ static void paint_progress(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t
     }
 }
 
+/*
+ * paint_slider - render a slider node (single or dual thumb).
+ *
+ * ctx, idx: context and the owning node's index (for the range slot).
+ * buf, stride, tile, clip, n, st: as paint_image.
+ *
+ * Layout: a 6 px tall rail centered vertically, inset by tr=8 px on both
+ * sides (the knob radius) so the knob never overhangs the node; the inset
+ * is dropped when the rail would be empty.  Track color: st->bg_color or
+ * grey 0xFFCBD5E1/0xCE79; the accent (fill + knob ring) is st->text_color
+ * unless white.
+ *
+ * Single thumb: the fill runs from the rail start to the value position
+ * (linear map of [min,max] onto the rail); the knob is a 16 px white circle
+ * (radius tr) with a 2 px ring — the ring turns the focus color when
+ * ST_FOCUSED + border_w.
+ *
+ * Dual thumb (rs->dual): value and high_value mark two thumbs; the fill
+ * spans between them and each thumb gets a ring colored by its active
+ * thumb index (rs->active_thumb).
+ */
 static void paint_slider(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                          const CssComputed *st)
@@ -1015,6 +1518,19 @@ static void paint_slider(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
     draw_box_with_border(buf, stride, tile, clip, kbox, tr, EGUI_COLOR_WHITE, true, 2, ring_c);
 }
 
+/*
+ * paint_select - render a select/combobox node (closed state).
+ *
+ * ctx, idx: context and the owning node's index (for the selection slot
+ *      and the open_select bookkeeping).
+ * buf, stride, tile, clip, n, st: as paint_image.
+ *
+ * Layout: background + border of the full box, then the current label —
+ * ss->options[ss->selected] when a selection slot is bound, otherwise
+ * n->text — left-aligned in the content box (right edge reserved 18 px for
+ * the chevron).  The chevron is two 2 px segments forming a "v" (closed) or
+ * a "^" (open, when ctx->open_select == idx), centered on the right edge.
+ */
 static void paint_select(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                          const CssComputed *st)
@@ -1051,6 +1567,22 @@ static void paint_select(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
     }
 }
 
+/*
+ * paint_select_popup - render the open dropdown list of a select node.
+ *
+ * ctx, idx: context and the owning node index; egui_select_popup_rect
+ *      computes the popup's global rect pr and per-row height ih (returns
+ *      false when the popup is closed for this idx).
+ * tile: tile being rendered; pclip is the intersection of pr and the tile,
+ *      which bounds every write.
+ *
+ * The popup frame: rounded box (radius 8 default), white bg (a semi-opaque
+ * 32-bit bg is forced opaque, alpha 255, so the list is readable over any
+ * background), 1 px grey edge.  Each row is 4 px inset; the hovered row
+ * (ctx->select_hover_item) and the selected row (ss->selected) get a
+ * rounded highlight (light-blue / blue respectively, semi-transparent on
+ * 32-bit).  Row labels are painted via egui_paint_str_in_rect.
+ */
 static void paint_select_popup(const GuiCtx *ctx, GuiIdx idx, GuiRect tile,
                                GuiColor *buf, int16_t stride)
 {
@@ -1094,6 +1626,21 @@ static void paint_select_popup(const GuiCtx *ctx, GuiIdx idx, GuiRect tile,
     }
 }
 
+/*
+ * paint_scrollbar - render a scrollable area's scrollbars (desktop-only).
+ *
+ * ctx, idx: context and the scroll node index.
+ * buf, stride, tile, clip_bounds: tile buffer, row pitch, tile, and the
+ *      global clip window (scrollbars are painted even when the content
+ *      clip would hide them).
+ *
+ * egui_scrollbar_rects / egui_scrollbar_h_rects produce the vertical/horizontal
+ * track+thumb rects; each is clipped against clip_bounds and drawn as a
+ * rounded (r=2) semi-transparent overlay:
+ *   track: 0x2664748B (very faint grey)
+ *   thumb: 0x9964748B idle, 0xCC2563EB hot (the matching sb_hover/sb_drag
+ *           axis is active for this node).
+ */
 #if EGUI_DESKTOP
 static void paint_scrollbar(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                             const GuiRect *tile, const GuiRect *clip_bounds)
@@ -1131,6 +1678,23 @@ static void paint_scrollbar(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
 }
 #endif
 
+/*
+ * paint_menu - render every open menu level (menubar drop-downs, including
+ * nested submenus up to the max submenu depth).
+ *
+ * ctx: context; the open menu stack lives in ctx->menu.
+ * tile: tile being rendered; every rect is intersected with the tile.
+ * buf, stride: tile buffer and row pitch.
+ *
+ * Per level: the frame is a rounded (r=8) near-white box with a 1 px grey
+ * edge.  Rows are 26 px (desktop) / 20 px otherwise; separators are 9 px.
+ * Gutter L widens to 22 px when any item is checkable, gutter R to 18 px
+ * when any item has a submenu.  A row highlights (rounded, light blue) when
+ * hovered or when it is the open submenu's parent; a checked item gets a
+ * 2-segment check mark, a shortcut is right-aligned at 12 px in the muted
+ * color, the label is left-aligned at 13 px (muted when disabled), and a
+ * submenu gets a ">" chevron drawn with two 1 px segments.
+ */
 static void paint_menu(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
 {
     uint8_t depth = egui_menu_depth(ctx);
@@ -1229,6 +1793,21 @@ static void paint_menu(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t s
     }
 }
 
+/*
+ * paint_menubar - render a menubar node: the bar itself and its top-level
+ * entries (the open dropdowns are drawn separately by paint_menu).
+ *
+ * ctx, idx: context and the owning menubar node index (for the menubar
+ *      slot lookup).
+ * buf, stride, tile, clip, n, st: as paint_image.
+ *
+ * Layout: bar background (default light 0xFFF8FAFC/0xF7BE) + border; when
+ * there is no border a 1 px bottom line (the default edge color) is drawn
+ * instead.  Each entry (egui_menubar_item_rect) highlights with a rounded
+ * light-blue when open (ctx->menu open for this menubar) or a grey hover
+ * bg when ST_HOVERED + matching hover_idx; labels are centered, accent
+ * colored while open, default text color otherwise.
+ */
 static void paint_menubar(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                           const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                           const CssComputed *st)
@@ -1283,15 +1862,41 @@ static void paint_menubar(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride
     }
 }
 
+/*
+ * paint_node - full node paint dispatch (forward declaration; see the body
+ * below).  Paints one node's visuals into a tile: background, border, then
+ * the tag-specific content (text, widgets, lists, scrollbars, toasts, ...).
+ *
+ * ctx: context; idx: node index.
+ * tile: tile being rendered (all indexing is tile-local).
+ * clip_bounds: global clip window.
+ * buf, stride: tile buffer and row pitch.
+ */
 static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
                        GuiColor *buf, int16_t stride);
 
+/*
+ * egui__paint_node - public entry: paint one node into a tile.
+ *
+ * Same parameters as paint_node; delegates to it.  Ports use this for
+ * partial repaints of a single node's tile.
+ */
 void egui__paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
                       GuiColor *buf, int16_t stride)
 {
     paint_node(ctx, idx, tile, clip_bounds, buf, stride);
 }
 
+/*
+ * egui__paint_backdrop - fill a tile with the modal/dim backdrop.
+ *
+ * tile: tile being rendered (the fill spans the whole tile in local coords).
+ * buf, stride: tile buffer and row pitch.
+ *
+ * 32-bit: blends 0x780F172A (dark blue-grey, ~47% alpha) over the whole
+ * tile.  16-bit: writes an opaque dark pixel row by row (the depth has no
+ * alpha channel).
+ */
 void egui__paint_backdrop(GuiRect tile, GuiColor *buf, int16_t stride)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -1307,6 +1912,20 @@ void egui__paint_backdrop(GuiRect tile, GuiColor *buf, int16_t stride)
 #endif
 }
 
+/*
+ * paint_modal_overlay - paint a modal dialog's backdrop and the dialog node
+ * itself, for a tile.
+ *
+ * ctx: context; the modal state (open flag + dialog node) lives in
+ *      ctx->modal.
+ * tile: tile being rendered; the dialog is painted against the whole tile as
+ *      its clip (the tile itself provides the windowing).
+ * buf, stride: tile buffer and row pitch.
+ *
+ * No-op when no modal is open.  The dialog node is painted with the tile as
+ * clip_bounds so its own content clips correctly; the backdrop goes under
+ * it.
+ */
 static void paint_modal_overlay(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
 {
     if (!egui_modal_is_open(ctx)) return;
@@ -1314,6 +1933,17 @@ static void paint_modal_overlay(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_
     paint_node(ctx, ctx->modal.node, tile, tile, buf, stride);
 }
 
+/*
+ * paint_tooltip - paint the active tooltip for a tile.
+ *
+ * ctx: context; egui_tooltip_rect gives the tooltip box (false when none),
+ *      egui_get_tooltip the text of ctx->tooltip_node.
+ * tile: tile being rendered; the tooltip box is intersected with it.
+ * buf, stride: tile buffer and row pitch.
+ *
+ * The tooltip is a dark rounded box (0xF20F172A, 1 px 0xFF334155 edge) with
+ * the text white, 12 px, wrapped, 8/5 px inset.
+ */
 static void paint_tooltip(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
 {
     GuiRect tr;
@@ -1332,6 +1962,18 @@ static void paint_tooltip(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_
                            EGUI_COLOR_WHITE, TEXT_ALIGN_LEFT);
 }
 
+/*
+ * paint_toast - paint the active toast notification for a tile.
+ *
+ * ctx: context; egui_toast_rect gives the toast box (false when none).
+ * tile: tile being rendered; the toast is intersected with it.
+ * buf, stride: tile buffer and row pitch.
+ *
+ * The toast is a dark rounded box (0xF21E293B, 8 px radius) whose 1 px edge
+ * is the kind's accent color (success/warn/error/info); a 3 px rounded
+ * accent bar runs down the left edge, and the message text is white, 13 px,
+ * wrapped, left-aligned with 16/8 px inset.
+ */
 static void paint_toast(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
 {
     GuiRect tr;
@@ -1362,6 +2004,18 @@ static void paint_toast(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t 
                            EGUI_COLOR_WHITE, TEXT_ALIGN_LEFT);
 }
 
+/*
+ * has_bound_input - does an editable-text slot bound to this node exist?
+ *
+ * ctx: context (used in the non-desktop path to scan ctx->inputs).
+ * idx: the node index.
+ * n: the node (desktop builds bind inputs directly on the node).
+ *
+ * Desktop: n->input_slot is valid when below EGUI_MAX_INPUTS.  Embedded
+ * (non-desktop) builds have no per-node input field, so the answer comes
+ * from scanning ctx->inputs for a slot whose node field is idx with a live
+ * buffer.
+ */
 static bool has_bound_input(const GuiCtx *ctx, GuiIdx idx, const GuiNode *n)
 {
 #if EGUI_DESKTOP
@@ -1377,6 +2031,11 @@ static bool has_bound_input(const GuiCtx *ctx, GuiIdx idx, const GuiNode *n)
 #endif
 }
 
+/*
+ * find_draw_tabs - look up the tab strip slot that a tabs node owns, by
+ * node index.  Same scan semantics as find_draw_range over ctx->tabs; NULL
+ * when the node is not bound to a tab strip.
+ */
 static const GuiTabsSlot *find_draw_tabs(const GuiCtx *ctx, GuiIdx idx)
 {
     for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
@@ -1385,6 +2044,19 @@ static const GuiTabsSlot *find_draw_tabs(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiTabsSlot *)0;
 }
 
+/*
+ * i16_to_str - format an int16 into a NUL-terminated buffer, no stdio.
+ *
+ * val: value to format (full int16 range).
+ * suffix: appended after the digits, or NULL for none.
+ * out: destination; cap: its capacity in bytes.  When cap is too small the
+ *      output is truncated to cap-1 chars + NUL (the suffix drops off
+ *      first; the number keeps as many trailing digits as fit).
+ *
+ * Digits are generated backwards into a 16-byte scratch buffer (more than
+ * enough for INT16_MIN + sign), then copied forward with the '-' prepended
+ * when negative.
+ */
 static void i16_to_str(int16_t val, const char *suffix, char *out, uint16_t cap)
 {
     if (!out || cap == 0) return;
@@ -1407,6 +2079,22 @@ static void i16_to_str(int16_t val, const char *suffix, char *out, uint16_t cap)
     out[pos] = '\0';
 }
 
+/*
+ * paint_tabs - render a tab strip node: frame, tab pills, close buttons,
+ * and the prev/next scroll arrows for an overflowing strip.
+ *
+ * ctx, idx: context and the owning node index (tab strip slot lookup).
+ * buf, stride, tile, clip, n, st: as paint_image.
+ *
+ * Frame: light rounded box (default 0xFFF1F5F9/0xEF7D), bottom hairline
+ * when borderless.  Each tab pill (egui_tabs_item_rect) is rounded and
+ * colored by state: active = white bg + accent, hovered = grey highlight,
+ * otherwise transparent.  A closable tab shows an "x" (two crossed 2 px
+ * segments) on its right; the close button hot area is from the same
+ * rect call (close_r) and highlights red-ish on hover.  When the strip
+ * overflows, the prev/next arrows (egui_tabs_scroll_info) are painted in
+ * the 2 px segment style.
+ */
 static void paint_tabs(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                        const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                        const CssComputed *st)
@@ -1533,6 +2221,22 @@ static void paint_tabs(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
     }
 }
 
+/*
+ * paint_spinbox - render a stepper node: value text flanked by -/+ buttons.
+ *
+ * ctx, idx: context and the owning node index (range slot for the value).
+ * buf, stride, tile, clip, n, st: as paint_image.
+ *
+ * Layout: white rounded box (r=6 default, 1 px grey edge when borderless).
+ * Two equal square buttons (width = inner height, clamped 20..32 and to a
+ * third of the width) sit on the left and right edges; the center shows
+ * the value via i16_to_str (n->text acts as a suffix, e.g. "%").  The
+ * left button carries a minus glyph (a 2 px horizontal bar), the right a
+ * plus glyph (horizontal + vertical bars); glyphs dim to the muted color
+ * when the value is at min/max.  Button colors come from ST_HOVERED/
+ * ST_PRESSED + ctx->spin_hover_part/spin_press_part (-1 left, +1 right).
+ * 1 px separator hairlines frame the value column.
+ */
 static void paint_spinbox(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                           const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                           const CssComputed *st)
@@ -1613,6 +2317,19 @@ static void paint_spinbox(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride
     }
 }
 
+/*
+ * paint_canvas - render a custom-canvas node: frame, then the user draw
+ * callback.
+ *
+ * ctx, idx: context and the owning node index; the registered callback is
+ *      looked up in ctx->canvases (a GuiCanvasDrawFn per node).
+ * buf, stride, tile, clip, n, st: as paint_image.
+ *
+ * The node's background/border are painted first; then the registered
+ * callback is invoked with the content rect (inner = box inset by pad +
+ * border, clipped to `clip`), the tile and clip, and ctx->user_data.  No
+ * callback registered means no content.
+ */
 static void paint_canvas(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                          const CssComputed *st)
@@ -1637,6 +2354,18 @@ static void paint_canvas(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
     fn(ctx, idx, buf, stride, tile, &iclip, inner, ctx->user_data);
 }
 
+/*
+ * paint_spinner - render an animated "loading" spinner node.
+ *
+ * ctx: context; ctx->anim_ms drives the rotation (no repaint needed from
+ *      the caller; the host ticks the animation clock).
+ * buf, stride, tile, clip, n, st: as paint_image.
+ *
+ * Layout: a full grey track circle (radius = min(inner w,h)/2 - 2, min 4;
+ * thickness 3 when rad >= 14, else 2) and a 250-degree foreground arc in
+ * the text color (accent when the text color is white).  The arc start
+ * angle is (anim_ms * 360 / 900) % 360, i.e. one revolution per 900 ms.
+ */
 static void paint_spinner(GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                           const GuiRect *clip, const GuiNode *n, const CssComputed *st)
 {
@@ -1663,6 +2392,11 @@ static void paint_spinner(GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiR
     egui_draw_arc(buf, stride, tile, clip, cx, cy, rad, thick, start_deg, 250, fg_c);
 }
 
+/*
+ * find_draw_list - look up the list-view slot that a list node owns, by
+ * node index.  Same scan semantics as find_draw_range over ctx->lists;
+ * NULL when the node is not a bound list.
+ */
 static const GuiListSlot *find_draw_list(const GuiCtx *ctx, GuiIdx idx)
 {
     for (uint16_t i = 0; i < EGUI_MAX_LISTS; i++) {
@@ -1671,6 +2405,21 @@ static const GuiListSlot *find_draw_list(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiListSlot *)0;
 }
 
+/*
+ * paint_list - render a list-view node: frame, columns, and visible rows.
+ *
+ * ctx, idx: context and the owning node index (list slot lookup).
+ * buf, stride, tile, clip, n, st: as paint_image.
+ *
+ * Layout: a white rounded frame (1 px grey edge when borderless) with an
+ * optional 8 px vertical scrollbar gutter on the right when the content
+ * overflows (egui_list_viewport gives the scrolled body rect + max_scroll).
+ * Column x/widths come from egui_list_col_rects (max EGUI_LIST_MAX_COLS).
+ * Rows inside the visible viewport are painted via find_draw_list's
+ * data provider (row height from egui_list_row_height): the selected row
+ * gets a blue highlight, the hovered row a grey one, and each cell's text
+ * is clipped to its column box.
+ */
 static void paint_list(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                        const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                        const CssComputed *st)
@@ -1841,6 +2590,36 @@ static void paint_list(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
     }
 }
 
+/*
+ * paint_node - paint one node (and its descendants) into a tile.
+ *
+ * ctx: context (node tree, styles, widget state).
+ * idx: node index to paint.
+ * tile: tile being rendered; every write is bounded by the tile.
+ * clip_bounds: global clip window for this node's subtree (the caller's
+ *      clip; a scrolling container passes its content viewport).
+ * buf, stride: tile buffer and row pitch.
+ *
+ * Dispatch on n->tag: each widget tag has a dedicated paint_* function
+ * (checkbox, slider, list, ...); tags owned by other translation units
+ * (splitter, accordion, tree, textarea, keyboard, roller, pageview, arc,
+ * led, chart, gauge, combobox, datepicker, colorpicker, segmented, chip,
+ * breadcrumb, pagination, gridview, richtext) call their public
+ * egui__<tag>_paint.  A plain TAG_INPUT with a bound input slot paints the
+ * editable text via egui_paint_input; anything else with n->text paints
+ * the label via egui_paint_text_ex; a bare node with bg/border only gets
+ * the frame.
+ *
+ * Children: in-flow children are painted before absolutely positioned ones
+ * (z-order); modal/popover/drawer children are skipped here — they belong to
+ * the overlay pass in egui_render_rect.  The child clip is the container's
+ * content viewport when overflow is hidden (or the pageview viewport), so
+ * scrollable content clips at the container edge.  Desktop overflow-hidden
+ * nodes get their scrollbar overlays painted last (paint_scrollbar).
+ *
+ * No-op when the node is hidden (w/h <= 0, i.e. display:none or unsized) or
+ * when its resolved style says display == 1 (hidden).
+ */
 static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
                        GuiColor *buf, int16_t stride)
 {
@@ -1979,6 +2758,25 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
 #endif
 }
 
+/*
+ * egui_render_rect - render a screen sub-rect into a ping-pong tile pair
+ * (public API, per-tile pipeline).
+ *
+ * ctx: context; a pending relayout is executed first (egui_layout).
+ * r: screen region to repaint, inclusive; it is clamped into the screen
+ *      bounds — a region that misses the screen entirely is a no-op.
+ * tile_bufs: two tile buffers of EGUI_TILE_H rows, stride = r width; the
+ *      buffers are ping-ponged (buf_idx ^= 1) so the HAL flush can double-
+ *      buffer.
+ *
+ * Per tile row band: when the root is not opaque+square-cornered covering
+ * the band, the band is cleared to black first (semi-transparent roots must
+ * not show stale tile data underneath).  Then the node tree is painted
+ * (paint_node on the root, clipped to the tile), followed by every open
+ * overlay in z-order: drawer, modal, popover, message box, select popup,
+ * combobox popup, menu, tooltip, toast.  Each band ends with
+ * ctx->hal.flush_cb(&tile, buf) so the port can upload/merge the tile.
+ */
 void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
 {
     if (ctx->root == EGUI_NULL_IDX) return;
@@ -2043,6 +2841,18 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
     }
 }
 
+/*
+ * egui_render_frame - dirty-driven frame entry point (public API).
+ *
+ * ctx: context; tile_bufs: two tile buffers (as egui_render_rect).
+ *
+ * A pending relayout invalidates the whole screen first: node geometry may
+ * move anywhere, so the pre-layout dirty rect cannot know where nodes used
+ * to be — repaint the full frame once.  Otherwise the frame renders only
+ * ctx->dirty_rect (the union of invalidated regions since the last frame)
+ * and clears the dirty flag.  A frame with no relayout and no dirty rect
+ * is a no-op (nothing uploaded to the HAL).
+ */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2])
 {
     if (ctx->relayout && ctx->root != EGUI_NULL_IDX) {
