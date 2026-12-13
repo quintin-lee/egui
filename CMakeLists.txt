@@ -310,6 +310,11 @@ if(EGUI_BUILD_DESKTOP)
                "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--size', '960x640', '--focus-search', '--type', 'UTF8', '--slider', '85', '--spin', '45', '--select', '1', '--list-row', '42', '--wheel', '72', '--tab', '1', '--tick', '180', '--menu', '--modal', '--toast', '--theme', 'dark', '--resize', '640x480', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n640 480\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 640 * 480 * 3; p.unlink()"
                $<TARGET_FILE:egui_pc_demo>
                ${CMAKE_CURRENT_BINARY_DIR}/pc_headless_smoke.ppm)
+      add_test(NAME egui_pc_ai_headless
+               COMMAND ${Python3_EXECUTABLE} -c
+               "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--size', '960x640', '--tab', '7', '--drop', '/tmp/egui_docview.c', '--ai-prompt', 'Inspect streaming Markdown blocks', '--tick', '120', '--tick', '480', '--tick', '1200', '--wheel', '-60', '--theme', 'dark', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n960 640\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 960 * 640 * 3; p.unlink()"
+               $<TARGET_FILE:egui_pc_demo>
+               ${CMAKE_CURRENT_BINARY_DIR}/pc_ai_headless_smoke.ppm)
     endif()
   endif()
 endif()

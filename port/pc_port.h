@@ -32,6 +32,7 @@ void pc_shutdown(void);
 typedef void (*PcDropFileFn)(const char *path, void *user);
 void pc_wake(void);
 void pc_set_drop_file_cb(PcDropFileFn cb, void *user);
+void pc_set_clipboard_text(const char *utf8);
 
 /* application hook toggled on F2 / Ctrl+D */
 void egui_pc_toggle_theme(void);

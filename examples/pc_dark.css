@@ -839,3 +839,28 @@ box.pane {
     padding: 10px;
     gap: 8px;
 }
+
+textarea.grow {
+    flex-grow: 1;
+    height: 80px;
+}
+
+docview {
+    background-color: var(--surface);
+    color: var(--text);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 10px;
+    padding: 10px;
+    font-size: 13px;
+}
+
+docview:focused {
+    border-color: var(--focus);
+    border-width: 2px;
+}
+
+docview.grow {
+    width: 100%;
+    flex-grow: 1;
+}

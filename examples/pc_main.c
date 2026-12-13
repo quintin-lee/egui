@@ -4,7 +4,8 @@
  *   - True resizable OS window + HiDPI + dynamic responsive flexbox/wrap layout
  *   - 32-bit ARGB8888 alpha blending + 4x4 integer AA rounded corners
  *   - FreeType2 + Fontconfig UTF-8 Chinese/English multi-size rendering
- *   - Complete 41-widget & unified overlay showcase:
+ *   - Complete 42-widget & unified overlay showcase:
+ *     AI Worker (DocView + incremental Markdown + Streaming + Tool Calls),
  *     MenuBar, Popover, Drawer, Modal, MessageBox, File Dialog Hook,
  *     Virtual Table (sort/resize/multi-select), Chart (line/bar/area/scatter),
  *     Gauge, Arc, LED, Canvas, Spinner, Splitter, TreeView, TextArea, Accordion,
@@ -56,7 +57,12 @@ static WorkItem g_items[] = {
 
 #define ITEM_COUNT ((int)(sizeof(g_items) / sizeof(g_items[0])))
 #define VLIST_TOTAL 200u
-#define TAB_COUNT   7u
+#define TAB_COUNT   8u
+#define NAV_COUNT   5u
+#define AI_MAX_TURNS 8u
+#define AI_MAX_BLOCKS 128u
+#define AI_ANIM_TAG 4201u
+#define AI_TOOL_PHASE_STEPS 24
 
 static const char *const g_view_opts[] = {
     "All · 全部模块",
@@ -73,13 +79,15 @@ static const char *const g_tab_labels[TAB_COUNT] = {
     "Grid & Nav · 网格",
     "HMI · 触控嵌入",
     "Overlays · 浮层",
+    "AI Worker · 智能体",
 };
 
-static const char *const g_nav_titles[4] = {
+static const char *const g_nav_titles[NAV_COUNT] = {
     "Overview · 系统概览",
     "Telemetry · 遥测图表",
     "Components · 控件工坊",
-    "Settings · 外观与浮层",
+    "Overlays · 外观与浮层",
+    "AI Worker · 流式智能体",
 };
 
 static const char *const g_bc_roots[4] = {
@@ -147,20 +155,47 @@ static const GuiColor g_cp_swatches[8] = {
 
 static const char *const g_seg_modes[4] = { "Line", "Bar", "Area", "Scatter" };
 
-static const GuiRichSpan g_rich_spans[7] = {
+static const GuiRichSpan g_rich_spans[9] = {
     { "eGUI RichText: ", 0u, EGUI_RICH_BOLD, 0u },
-    { "41 widgets", 0xFF2563EBu, EGUI_RICH_HAS_COLOR | EGUI_RICH_BOLD, 0u },
-    { ", pure C11 & zero malloc. Quick actions: ", 0u, 0u, 0u },
-    { "[Open MsgBox]", 0u, EGUI_RICH_LINK | EGUI_RICH_UNDERLINE, 1u },
-    { "  ", 0u, 0u, 0u },
-    { "[Toggle Drawer]", 0xFF16A34Au, EGUI_RICH_LINK | EGUI_RICH_HAS_COLOR | EGUI_RICH_UNDERLINE, 2u },
+    { "42 widgets", 0xFF2563EBu, EGUI_RICH_HAS_COLOR | EGUI_RICH_BOLD, 0u },
+    { ", pure C11 & ", 0u, 0u, 0u },
+    { "malloc", 0u, EGUI_RICH_STRIKE, 0u },
+    { " zero-heap ", 0u, 0u, 0u },
+    { "egui_md_parse_blocks()", 0u, EGUI_RICH_CODE | EGUI_RICH_MONO, 0u },
+    { "  [Open MsgBox]", 0u, EGUI_RICH_LINK | EGUI_RICH_UNDERLINE, 1u },
+    { "  [Toggle Drawer]", 0xFF16A34Au, EGUI_RICH_LINK | EGUI_RICH_HAS_COLOR | EGUI_RICH_UNDERLINE, 2u },
     { "  [Pick File...]", 0u, EGUI_RICH_LINK | EGUI_RICH_BOLD, 3u },
 };
+
+/* AI Worker zero-malloc conversation state */
+typedef struct {
+    char user_prompt[512];
+    char tool_title[96];
+    char tool_output[384];
+    char reply_md[1536];
+    uint32_t reply_full_len;
+    uint32_t reply_visible_len;
+    uint8_t tool_status;
+    bool tool_collapsed_default;
+} AiTurn;
+
+static AiTurn g_ai_turns[AI_MAX_TURNS];
+static uint32_t g_ai_turn_count;
+static GuiDocBlock g_ai_blocks[AI_MAX_BLOCKS];
+static uint32_t g_ai_block_count;
+static bool g_ai_blocks_bound;
+static bool g_ai_streaming;
+static uint32_t g_ai_demo_seq;
+static char g_ai_prompt_buf[1024];
+static char g_ai_attach_path[256];
+static char g_ai_attach_label[64];
+static char g_ai_status_buf[128] = "Ready · Enter 发送 · Shift+Enter 换行 · 拖拽文件可直接附加";
+static char g_ai_copy_buf[2048];
 
 /* Widget node handles */
 static GuiIdx g_menubar;
 static GuiIdx g_popover_btn, g_drawer_btn;
-static GuiIdx g_nav_btns[4], g_radios[3];
+static GuiIdx g_nav_btns[NAV_COUNT], g_radios[3];
 static GuiIdx g_search, g_heading, g_breadcrumb, g_count_label, g_level_label;
 static GuiIdx g_progress, g_slider, g_spinbox, g_select, g_tabs;
 static GuiIdx g_theme_switch, g_badges_chk, g_multi_chk;
@@ -173,6 +208,8 @@ static GuiIdx g_combobox, g_date_label, g_datepicker, g_color_label, g_colorpick
 static GuiIdx g_panel_grid, g_chips[4], g_gridview, g_pagination, g_page_label;
 static GuiIdx g_panel_hmi, g_pageview, g_roller, g_roller_label, g_kb_target, g_keyboard;
 static GuiIdx g_list_card, g_richtext, g_file_label;
+static GuiIdx g_panel_ai, g_ai_docview, g_ai_prompt, g_ai_status_label;
+static GuiIdx g_ai_attach_chip, g_ai_mono_chip, g_ai_send_btn, g_ai_stop_btn;
 static GuiIdx g_modal, g_popover, g_drawer;
 static GuiIdx g_tab_panels[TAB_COUNT];
 
@@ -396,7 +433,7 @@ static void update_breadcrumb_for_tab(uint16_t tab_idx)
 {
     static const char *items[4];
     static const char *const leaf[TAB_COUNT] = {
-        "Table", "Charts", "IDE", "Pickers", "Grid & Nav", "HMI", "Overlays"
+        "Table", "Charts", "IDE", "Pickers", "Grid & Nav", "HMI", "Overlays", "AI Worker"
     };
     items[0] = g_bc_roots[0];
     items[1] = g_bc_roots[1];
@@ -405,13 +442,22 @@ static void update_breadcrumb_for_tab(uint16_t tab_idx)
     if (g_breadcrumb != EGUI_NULL_IDX) egui_breadcrumb_set_items(&g_ctx, g_breadcrumb, items, 4u);
 }
 
+static uint16_t nav_for_tab(uint16_t index)
+{
+    if (index == 0u) return 0u;
+    if (index == 1u) return 1u;
+    if (index <= 5u) return 2u;
+    if (index == 6u) return 3u;
+    return 4u;
+}
+
 static void switch_tab(uint16_t index)
 {
     if (index >= TAB_COUNT) index = 0u;
     egui_tabs_set_active(&g_ctx, g_tabs, index);
     update_breadcrumb_for_tab(index);
-    uint16_t nav = (index == 0u) ? 0u : ((index == 1u) ? 1u : ((index <= 5u) ? 2u : 3u));
-    for (uint16_t i = 0u; i < 4u; i++) {
+    uint16_t nav = nav_for_tab(index);
+    for (uint16_t i = 0u; i < NAV_COUNT; i++) {
         egui_set_state(&g_ctx, g_nav_btns[i], ST_CHECKED, i == nav);
     }
     egui_set_text(&g_ctx, g_heading, g_nav_titles[nav]);
@@ -422,8 +468,8 @@ static void on_tab_change(GuiIdx node, uint16_t index, void *user)
     (void)node;
     (void)user;
     update_breadcrumb_for_tab(index);
-    uint16_t nav = (index == 0u) ? 0u : ((index == 1u) ? 1u : ((index <= 5u) ? 2u : 3u));
-    for (uint16_t i = 0u; i < 4u; i++) {
+    uint16_t nav = nav_for_tab(index);
+    for (uint16_t i = 0u; i < NAV_COUNT; i++) {
         egui_set_state(&g_ctx, g_nav_btns[i], ST_CHECKED, i == nav);
     }
     egui_set_text(&g_ctx, g_heading, g_nav_titles[nav]);
@@ -602,9 +648,9 @@ static void on_toast_demo_btn(GuiIdx node, void *user)
 static void on_nav_click(GuiIdx node, void *user)
 {
     (void)user;
-    for (uint16_t i = 0u; i < 4u; i++) {
+    for (uint16_t i = 0u; i < NAV_COUNT; i++) {
         if (g_nav_btns[i] == node) {
-            static const uint16_t map[4] = { 0u, 1u, 3u, 6u };
+            static const uint16_t map[NAV_COUNT] = { 0u, 1u, 3u, 6u, 7u };
             switch_tab(map[i]);
             break;
         }
@@ -663,13 +709,14 @@ static void on_open_menu_btn(GuiIdx node, void *user)
 
 /* Top menubar definitions with cascading submenu */
 static const GuiMenuItem g_mb_panel_sub[TAB_COUNT] = {
-    { .label = "Table · 虚拟数据表", .flags = 0u },
-    { .label = "Charts · 图表仪表",   .flags = 0u },
-    { .label = "IDE · 分栏树编辑",    .flags = 0u },
-    { .label = "Pickers · 表单选择",  .flags = 0u },
-    { .label = "Grid & Nav · 网格",   .flags = 0u },
-    { .label = "HMI · 触控嵌入",      .flags = 0u },
-    { .label = "Overlays · 浮层文档", .flags = 0u },
+    { .label = "Table · 虚拟数据表",   .flags = 0u },
+    { .label = "Charts · 图表仪表",     .flags = 0u },
+    { .label = "IDE · 分栏树编辑",      .flags = 0u },
+    { .label = "Pickers · 表单选择",    .flags = 0u },
+    { .label = "Grid & Nav · 网格",     .flags = 0u },
+    { .label = "HMI · 触控嵌入",        .flags = 0u },
+    { .label = "Overlays · 浮层文档",   .flags = 0u },
+    { .label = "AI Worker · 智能体",    .flags = 0u },
 };
 
 static const GuiMenuItem g_mb_file_items[4] = {
@@ -1004,6 +1051,428 @@ static void on_richtext_link(GuiIdx node, uint16_t link_id, void *user)
     else if (link_id == 3u) trigger_file_dialog();
 }
 
+/* Tab 7: AI Worker helpers & callbacks (pure C11, zero malloc) */
+static const char *ai_basename(const char *path)
+{
+    if (!path) return "";
+    const char *base = path;
+    for (const char *p = path; *p; p++) {
+        if (*p == '/' || *p == '\\') base = p + 1;
+    }
+    return base[0] ? base : path;
+}
+
+static uint32_t ai_utf8_snap(const char *s, uint32_t len, uint32_t pos)
+{
+    if (pos >= len) return len;
+    while (pos > 0u && (((uint8_t)s[pos] & 0xC0u) == 0x80u)) pos--;
+    return pos;
+}
+
+static void ai_set_status(const char *msg)
+{
+    snprintf(g_ai_status_buf, sizeof(g_ai_status_buf), "%s", msg ? msg : "");
+    if (g_ai_status_label != EGUI_NULL_IDX) {
+        egui_set_text(&g_ctx, g_ai_status_label, g_ai_status_buf);
+    }
+}
+
+static void ai_set_streaming_ui(bool streaming)
+{
+    g_ai_streaming = streaming;
+    if (g_ai_stop_btn != EGUI_NULL_IDX) {
+        egui_set_state(&g_ctx, g_ai_stop_btn, ST_DISABLED, !streaming);
+    }
+}
+
+static void ai_rebuild_blocks(bool follow_bottom)
+{
+    if (g_ai_docview == EGUI_NULL_IDX) return;
+    uint32_t n = 0u;
+    for (uint32_t t = 0u; t < g_ai_turn_count && n < AI_MAX_BLOCKS; t++) {
+        const AiTurn *turn = &g_ai_turns[t];
+        if (t > 0u && n < AI_MAX_BLOCKS) {
+            GuiDocBlock *b = &g_ai_blocks[n++];
+            memset(b, 0, sizeof(*b));
+            b->kind = EGUI_DOC_DIVIDER;
+        }
+        if (n < AI_MAX_BLOCKS) {
+            GuiDocBlock *b = &g_ai_blocks[n++];
+            memset(b, 0, sizeof(*b));
+            b->kind = EGUI_DOC_PARAGRAPH;
+            b->flags = EGUI_DOC_ROLE_USER;
+            b->text = turn->user_prompt;
+            b->text_len = (uint32_t)strlen(turn->user_prompt);
+        }
+        if (turn->tool_title[0] && n < AI_MAX_BLOCKS) {
+            GuiDocBlock *b = &g_ai_blocks[n++];
+            memset(b, 0, sizeof(*b));
+            b->kind = EGUI_DOC_TOOL_CALL;
+            b->flags = (uint8_t)(turn->tool_status |
+                                 (turn->tool_collapsed_default ? EGUI_DOC_COLLAPSED : 0u));
+            b->title = turn->tool_title;
+            b->title_len = (uint16_t)strlen(turn->tool_title);
+            b->text = turn->tool_output;
+            b->text_len = (uint32_t)strlen(turn->tool_output);
+        }
+        if (turn->reply_visible_len > 0u && n < AI_MAX_BLOCKS) {
+            uint32_t parsed = egui_md_parse_blocks(turn->reply_md, turn->reply_visible_len,
+                                                   &g_ai_blocks[n], AI_MAX_BLOCKS - n);
+            n += parsed;
+        }
+    }
+    if (!g_ai_blocks_bound || n != g_ai_block_count) {
+        g_ai_block_count = n;
+        g_ai_blocks_bound = true;
+        egui_docview_set_blocks(&g_ctx, g_ai_docview, g_ai_blocks, g_ai_block_count);
+    } else {
+        egui_docview_notify_changed(&g_ctx, g_ai_docview, follow_bottom);
+    }
+}
+
+static void ai_seed_welcome(void)
+{
+    if (g_ai_docview != EGUI_NULL_IDX) {
+        egui_anim_stop(&g_ctx, g_ai_docview, AI_ANIM_TAG);
+    }
+    ai_set_streaming_ui(false);
+    g_ai_turn_count = 1u;
+    g_ai_blocks_bound = false;
+    g_ai_demo_seq = 0u;
+    AiTurn *t0 = &g_ai_turns[0];
+    memset(t0, 0, sizeof(*t0));
+    snprintf(t0->user_prompt, sizeof(t0->user_prompt), "%s",
+             "Summarize eGUI's AI Worker architecture and streaming Markdown rendering.");
+    snprintf(t0->tool_title, sizeof(t0->tool_title), "%s",
+             "read_file(\"src/egui_docview.c\")");
+    snprintf(t0->tool_output, sizeof(t0->tool_output), "%s",
+             "Scanned 1934 lines: checkpoint index (int32_t >32767px), bounded UTF-8 text walk, "
+             "sticky-bottom follow mode, and zero-malloc egui_md_parse_blocks().");
+    snprintf(t0->reply_md, sizeof(t0->reply_md), "%s",
+             "# eGUI AI Worker Workspace\n"
+             "Virtualizes long conversations with zero malloc across desktop & MCU.\n\n"
+             "> Scroll up to pause auto-follow; click tool cards to inspect traces, "
+             "drag across blocks and press Ctrl+C to copy.\n\n"
+             "- TAG_DOCVIEW: 7 block kinds, int32_t scroll & cross-block selection\n"
+             "- TAG_TEXTAREA: Enter submit, Shift+Enter newline, Ctrl+Z/Y undo & Mono\n"
+             "- SDL2 Port: Cross-thread pc_wake() and SDL_DROPFILE attachment\n\n"
+             "```c\n"
+             "uint32_t n = egui_md_parse_blocks(md, visible_len, blocks, 128u);\n"
+             "egui_docview_set_blocks(&g_ctx, dv, blocks, n);\n"
+             "```");
+    t0->reply_full_len = (uint32_t)strlen(t0->reply_md);
+    t0->reply_visible_len = t0->reply_full_len;
+    t0->tool_status = EGUI_DOC_STATUS_OK;
+    t0->tool_collapsed_default = true;
+    ai_rebuild_blocks(false);
+    if (g_ai_docview != EGUI_NULL_IDX) {
+        egui_docview_set_scroll(&g_ctx, g_ai_docview, 0);
+    }
+    ai_set_status("Ready · Enter 发送 · Shift+Enter 换行 · 拖拽文件可直接附加");
+}
+
+static void on_ai_stream_step(GuiCtx *ctx, GuiIdx node, int32_t value, void *user)
+{
+    (void)ctx;
+    (void)node;
+    (void)user;
+    if (g_ai_turn_count == 0u) return;
+    AiTurn *t = &g_ai_turns[g_ai_turn_count - 1u];
+    if (value < AI_TOOL_PHASE_STEPS) {
+        t->tool_status = EGUI_DOC_STATUS_RUNNING;
+        t->reply_visible_len = 0u;
+    } else {
+        t->tool_status = EGUI_DOC_STATUS_OK;
+        uint32_t raw = (uint32_t)(value - AI_TOOL_PHASE_STEPS);
+        if (raw > t->reply_full_len) raw = t->reply_full_len;
+        t->reply_visible_len = ai_utf8_snap(t->reply_md, t->reply_full_len, raw);
+    }
+    ai_rebuild_blocks(true);
+}
+
+static void on_ai_stream_done(GuiCtx *ctx, GuiIdx node, void *user)
+{
+    (void)ctx;
+    (void)node;
+    (void)user;
+    if (g_ai_turn_count > 0u) {
+        AiTurn *t = &g_ai_turns[g_ai_turn_count - 1u];
+        t->tool_status = EGUI_DOC_STATUS_OK;
+        t->reply_visible_len = t->reply_full_len;
+        ai_rebuild_blocks(true);
+    }
+    ai_set_streaming_ui(false);
+    ai_set_status("Ready · Reply complete · 可拖拽选择文本 Ctrl+C 复制");
+}
+
+static void ai_submit_prompt(const char *raw_prompt)
+{
+    char trimmed[512];
+    size_t len = raw_prompt ? strlen(raw_prompt) : 0u;
+    size_t start = 0u;
+    while (start < len && isspace((unsigned char)raw_prompt[start])) start++;
+    while (len > start && isspace((unsigned char)raw_prompt[len - 1u])) len--;
+    size_t tlen = len - start;
+    if (tlen >= sizeof(trimmed)) tlen = sizeof(trimmed) - 1u;
+    if (tlen > 0u) memcpy(trimmed, raw_prompt + start, tlen);
+    trimmed[tlen] = '\0';
+
+    if (trimmed[0] == '\0' && g_ai_attach_path[0] == '\0') {
+        ai_set_status("Enter a prompt or drop a file first · 请先输入指令或拖入文件");
+        return;
+    }
+    if (trimmed[0] == '\0') {
+        snprintf(trimmed, sizeof(trimmed), "Inspect attached file and summarize key points.");
+    }
+
+    if (g_ai_docview != EGUI_NULL_IDX && g_ai_streaming) {
+        egui_anim_stop(&g_ctx, g_ai_docview, AI_ANIM_TAG);
+        if (g_ai_turn_count > 0u) {
+            g_ai_turns[g_ai_turn_count - 1u].tool_status = EGUI_DOC_STATUS_OK;
+        }
+    }
+
+    if (g_ai_turn_count >= AI_MAX_TURNS) {
+        memmove(&g_ai_turns[0], &g_ai_turns[1], (AI_MAX_TURNS - 1u) * sizeof(AiTurn));
+        g_ai_turn_count = AI_MAX_TURNS - 1u;
+        g_ai_blocks_bound = false;
+    }
+    AiTurn *nt = &g_ai_turns[g_ai_turn_count++];
+    memset(nt, 0, sizeof(*nt));
+
+    const char *att_base = g_ai_attach_path[0] ? ai_basename(g_ai_attach_path) : NULL;
+    if (att_base) {
+        snprintf(nt->user_prompt, sizeof(nt->user_prompt),
+                 "%.380s\n[Attached: %.96s]", trimmed, att_base);
+    } else {
+        snprintf(nt->user_prompt, sizeof(nt->user_prompt), "%s", trimmed);
+    }
+
+    uint32_t variant = g_ai_demo_seq % 3u;
+    g_ai_demo_seq++;
+    if (att_base) {
+        snprintf(nt->tool_title, sizeof(nt->tool_title), "read_file(\"%.72s\")", att_base);
+        snprintf(nt->tool_output, sizeof(nt->tool_output),
+                 "Attached path: %.256s\nValidated UTF-8 stream context; zero dynamic allocations.",
+                 g_ai_attach_path);
+        snprintf(nt->reply_md, sizeof(nt->reply_md),
+                 "## File Analysis: %s\n"
+                 "Prompt received: **%s**\n\n"
+                 "> Streaming through egui_md_parse_blocks() supports partial code fences "
+                 "without flicker or heap allocation.\n\n"
+                 "- Attachment routed via SDL_DROPFILE -> pc_set_drop_file_cb()\n"
+                 "- Cross-block copy & [Copy] button active on code cards\n\n"
+                 "```c\n"
+                 "/* Zero-copy slice inspection */\n"
+                 "egui_docview_notify_changed(&g_ctx, g_ai_docview, true);\n"
+                 "```",
+                 att_base, trimmed);
+    } else if (variant == 0u) {
+        snprintf(nt->tool_title, sizeof(nt->tool_title), "search_code(\"egui_md_parse_blocks\")");
+        snprintf(nt->tool_output, sizeof(nt->tool_output),
+                 "Matched include/egui.h:2736, src/egui_docview.c, tests/test_egui.c\n"
+                 "Supports headings, quotes, lists, dividers & unclosed streaming fences.");
+        snprintf(nt->reply_md, sizeof(nt->reply_md),
+                 "## Streaming Markdown Report\n"
+                 "Processing: %s\n\n"
+                 "> Incremental parsing closes unfinished ``` fences until the final chunk arrives.\n\n"
+                 "- Bounded UTF-8 measurement never overreads un-terminated slices\n"
+                 "- Tool card toggles preserve user state across stream ticks\n\n"
+                 "```c\n"
+                 "if (follow_bottom && sticky_bottom) {\n"
+                 "    egui_docview_scroll_to_bottom(ctx, dv);\n"
+                 "}\n"
+                 "```",
+                 trimmed);
+    } else if (variant == 1u) {
+        snprintf(nt->tool_title, sizeof(nt->tool_title), "run_checks(\"ctest --test-dir build-san\")");
+        snprintf(nt->tool_output, sizeof(nt->tool_output),
+                 "Checking MCU & Desktop targets with AddressSanitizer + UBSan...\n"
+                 "All widget struct size budgets verified (GuiNode <= 40B, CssComputed <= 32B).");
+        snprintf(nt->reply_md, sizeof(nt->reply_md),
+                 "## Verification Plan\n"
+                 "Task: %s\n\n"
+                 "1. Build static MCU + Desktop libraries with -Werror\n"
+                 "2. Run headless smoke and ASan/UBSan test suites\n"
+                 "3. Copy snippet below with the [Copy] action\n\n"
+                 "```sh\n"
+                 "cmake --build build-san -j && ctest --test-dir build-san --output-on-failure\n"
+                 "```",
+                 trimmed);
+    } else {
+        snprintf(nt->tool_title, sizeof(nt->tool_title), "inspect_input(\"TAG_TEXTAREA\")");
+        snprintf(nt->tool_output, sizeof(nt->tool_output),
+                 "Undo/Redo ring active (0 malloc), Mono font loaded=%s.",
+                 (g_ft && egui_ft_has_mono(g_ft)) ? "true" : "fallback");
+        snprintf(nt->reply_md, sizeof(nt->reply_md),
+                 "## Worker Notes\n"
+                 "Request: %s\n\n"
+                 "> Press Enter to send, Shift+Enter for newline, or Ctrl+Z / Ctrl+Y in the composer.\n\n"
+                 "- Cross-thread workers can wake SDL via pc_wake()\n"
+                 "- Code pills copy directly via SDL_SetClipboardText()",
+                 trimmed);
+    }
+
+    nt->reply_full_len = (uint32_t)strlen(nt->reply_md);
+    nt->reply_visible_len = 0u;
+    nt->tool_status = EGUI_DOC_STATUS_RUNNING;
+    nt->tool_collapsed_default = false;
+
+    g_ai_attach_path[0] = '\0';
+    if (g_ai_attach_chip != EGUI_NULL_IDX) {
+        egui_set_visible(&g_ctx, g_ai_attach_chip, false);
+    }
+    if (g_ai_prompt != EGUI_NULL_IDX) {
+        egui_textarea_set_text(&g_ctx, g_ai_prompt, "");
+        egui_textarea_clear_history(&g_ctx, g_ai_prompt);
+    }
+
+    ai_rebuild_blocks(true);
+    if (g_ai_docview != EGUI_NULL_IDX) {
+        egui_docview_scroll_to_bottom(&g_ctx, g_ai_docview);
+        ai_set_streaming_ui(true);
+        ai_set_status("Streaming... 正在执行工具并流式输出 Markdown");
+        egui_anim_start(&g_ctx, g_ai_docview, AI_ANIM_TAG, 0,
+                        (int32_t)nt->reply_full_len + AI_TOOL_PHASE_STEPS,
+                        1500u, EGUI_EASE_LINEAR, on_ai_stream_step, on_ai_stream_done);
+    }
+}
+
+static void on_ai_prompt_submit(GuiIdx node, const char *text, void *user)
+{
+    (void)user;
+    ai_submit_prompt(text ? text : egui_textarea_get_text(&g_ctx, node));
+}
+
+static void on_ai_send_click(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    ai_submit_prompt(egui_textarea_get_text(&g_ctx, g_ai_prompt));
+}
+
+static void on_ai_stop_click(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    if (!g_ai_streaming) return;
+    egui_anim_stop(&g_ctx, g_ai_docview, AI_ANIM_TAG);
+    if (g_ai_turn_count > 0u) {
+        g_ai_turns[g_ai_turn_count - 1u].tool_status = EGUI_DOC_STATUS_OK;
+    }
+    ai_rebuild_blocks(false);
+    ai_set_streaming_ui(false);
+    ai_set_status("Stopped · 已中止流式生成");
+    egui_toast_show(&g_ctx, "Generation stopped · 已停止生成", EGUI_TOAST_INFO, 1500u);
+}
+
+static void on_ai_demo_prompt_click(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    static const char *const prompts[3] = {
+        "Trace incremental Markdown fence streaming in egui_docview",
+        "Verify ASan/UBSan test plan for desktop and MCU",
+        "Explain TAG_TEXTAREA Undo/Redo and pc_wake integration"
+    };
+    ai_submit_prompt(prompts[g_ai_demo_seq % 3u]);
+}
+
+static void on_ai_clear_click(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_ai_attach_path[0] = '\0';
+    if (g_ai_attach_chip != EGUI_NULL_IDX) {
+        egui_set_visible(&g_ctx, g_ai_attach_chip, false);
+    }
+    if (g_ai_prompt != EGUI_NULL_IDX) {
+        egui_textarea_set_text(&g_ctx, g_ai_prompt, "");
+        egui_textarea_clear_history(&g_ctx, g_ai_prompt);
+    }
+    ai_seed_welcome();
+    ai_set_status("Session reset · 会话已重置");
+}
+
+static void on_ai_scroll_end_click(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    if (g_ai_docview != EGUI_NULL_IDX) {
+        egui_docview_scroll_to_bottom(&g_ctx, g_ai_docview);
+    }
+}
+
+static void on_ai_mono_toggle(GuiIdx node, void *user)
+{
+    (void)user;
+    if (g_ai_prompt == EGUI_NULL_IDX) return;
+    uint8_t flags = egui_textarea_get_flags(&g_ctx, g_ai_prompt);
+    if (egui_chip_is_checked(&g_ctx, node)) flags |= EGUI_TEXTAREA_MONO;
+    else flags = (uint8_t)(flags & (uint8_t)~EGUI_TEXTAREA_MONO);
+    egui_textarea_set_flags(&g_ctx, g_ai_prompt, flags);
+}
+
+static void on_ai_copy_code(GuiIdx node, uint32_t block_idx, const char *code,
+                            uint32_t len, void *user)
+{
+    (void)node;
+    (void)user;
+    uint32_t copy_n = len;
+    if (copy_n >= (uint32_t)sizeof(g_ai_copy_buf)) {
+        copy_n = (uint32_t)sizeof(g_ai_copy_buf) - 1u;
+    }
+    if (code && copy_n > 0u) memcpy(g_ai_copy_buf, code, copy_n);
+    g_ai_copy_buf[copy_n] = '\0';
+    pc_set_clipboard_text(g_ai_copy_buf);
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Copied code block #%u (%u bytes)",
+             (unsigned)block_idx, (unsigned)copy_n);
+    ai_set_status(msg);
+    egui_toast_show(&g_ctx, "Code copied to clipboard · 已复制代码", EGUI_TOAST_SUCCESS, 1800u);
+}
+
+static void on_ai_toggle_block(GuiIdx node, uint32_t block_idx, bool collapsed, void *user)
+{
+    (void)node;
+    (void)user;
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Tool block #%u %s",
+             (unsigned)block_idx, collapsed ? "collapsed · 已折叠" : "expanded · 已展开");
+    ai_set_status(msg);
+}
+
+static void on_ai_attach_close(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_ai_attach_path[0] = '\0';
+    if (g_ai_attach_chip != EGUI_NULL_IDX) {
+        egui_set_visible(&g_ctx, g_ai_attach_chip, false);
+    }
+    ai_set_status("Attachment removed · 已移除附件");
+}
+
+static void on_pc_drop_file(const char *path, void *user)
+{
+    (void)user;
+    if (!path || !path[0]) return;
+    snprintf(g_ai_attach_path, sizeof(g_ai_attach_path), "%s", path);
+    snprintf(g_ai_attach_label, sizeof(g_ai_attach_label), "File: %.56s", ai_basename(path));
+    if (g_ai_attach_chip != EGUI_NULL_IDX) {
+        egui_set_text(&g_ctx, g_ai_attach_chip, g_ai_attach_label);
+        egui_set_visible(&g_ctx, g_ai_attach_chip, true);
+    }
+    if (g_tabs != EGUI_NULL_IDX && egui_tabs_get_active(&g_ctx, g_tabs) != 7u) {
+        switch_tab(7u);
+    }
+    char msg[128];
+    snprintf(msg, sizeof(msg), "Attached %.64s · 按 Send 或 Enter 发送解析", ai_basename(path));
+    ai_set_status(msg);
+    egui_toast_show(&g_ctx, "File attached to AI Worker · 已附加文件", EGUI_TOAST_INFO, 1800u);
+    pc_wake();
+}
+
 void egui_pc_toggle_theme(void)
 {
     g_dark = !g_dark;
@@ -1024,6 +1493,7 @@ static void build_desktop_ui(void)
     egui_set_user_data(&g_ctx, &g_level);
     egui_set_on_context_menu(&g_ctx, on_context_menu);
     egui_set_file_dialog_handler(&g_ctx, demo_file_dialog_handler, NULL);
+    pc_set_drop_file_cb(on_pc_drop_file, NULL);
 
     GuiIdx root = egui_add_node(&g_ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
 
@@ -1033,7 +1503,7 @@ static void build_desktop_ui(void)
     egui_menubar_set_menus(&g_ctx, g_menubar, g_mb_menus, 3u, on_menubar_select);
     (void)egui_add_node(&g_ctx, mb_row, TAG_BOX, CLS_GROW);
     GuiIdx ver_top = egui_add_node(&g_ctx, mb_row, TAG_LABEL, CLS_MUTED);
-    egui_set_text(&g_ctx, ver_top, "F2 切换主题 · 右键菜单 · 41 Widgets");
+    egui_set_text(&g_ctx, ver_top, "F2 切换主题 · 右键菜单 · 42 Widgets");
 
     /* Topbar */
     GuiIdx topbar = egui_add_node(&g_ctx, root, TAG_BOX, CLS_TOPBAR);
@@ -1076,10 +1546,11 @@ static void build_desktop_ui(void)
     GuiIdx nav_hdr = egui_add_node(&g_ctx, sidebar, TAG_LABEL, CLS_SECTION);
     egui_set_text(&g_ctx, nav_hdr, "WORKBENCH 导航");
 
-    static const char *nav_labels[4] = {
-        "Overview 概览", "Telemetry 图表", "Components 组件", "Overlays 浮层"
+    static const char *nav_labels[NAV_COUNT] = {
+        "Overview 概览", "Telemetry 图表", "Components 组件",
+        "Overlays 浮层", "AI Worker 智能体"
     };
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < (int)NAV_COUNT; i++) {
         g_nav_btns[i] = egui_add_node(&g_ctx, sidebar, TAG_BTN, CLS_NAV);
         egui_set_text(&g_ctx, g_nav_btns[i], nav_labels[i]);
         egui_set_on_click(&g_ctx, g_nav_btns[i], on_nav_click);
@@ -1119,7 +1590,7 @@ static void build_desktop_ui(void)
 
     (void)egui_add_node(&g_ctx, sidebar, TAG_BOX, CLS_GROW);
     GuiIdx ver = egui_add_node(&g_ctx, sidebar, TAG_LABEL, CLS_MUTED);
-    egui_set_text(&g_ctx, ver, "41 Widgets · ARGB8888");
+    egui_set_text(&g_ctx, ver, "42 Widgets · ARGB8888");
 
     GuiIdx main_pane = egui_add_node(&g_ctx, workspace, TAG_BOX, CLS_MAIN_PANE);
 
@@ -1246,6 +1717,7 @@ static void build_desktop_ui(void)
     egui_set_size(&g_ctx, g_textarea, 320, 140);
     egui_textarea_bind(&g_ctx, g_textarea, g_notes_buf, (uint16_t)sizeof(g_notes_buf),
                        "Type multiline text here...");
+    egui_textarea_set_flags(&g_ctx, g_textarea, EGUI_TEXTAREA_MONO);
 
     g_accordion = egui_add_node(&g_ctx, ide_right, TAG_ACCORDION, 0);
     egui_accordion_set_flags(&g_ctx, g_accordion, EGUI_ACCORDION_MULTI);
@@ -1424,8 +1896,9 @@ static void build_desktop_ui(void)
     GuiIdx wrap_title = egui_add_node(&g_ctx, g_list_card, TAG_LABEL, CLS_HEADING);
     egui_set_text(&g_ctx, wrap_title, "RichText, Overlays & Scrollable Module Inventory");
     g_richtext = egui_add_node(&g_ctx, g_list_card, TAG_RICHTEXT, 0);
-    egui_set_size(&g_ctx, g_richtext, 600, 48);
-    egui_richtext_set_spans(&g_ctx, g_richtext, g_rich_spans, 7u);
+    egui_set_size(&g_ctx, g_richtext, 600, 52);
+    egui_richtext_set_spans(&g_ctx, g_richtext, g_rich_spans, 9u);
+    egui_richtext_set_flags(&g_ctx, g_richtext, EGUI_RICHTEXT_SELECTABLE);
     egui_richtext_set_on_link(&g_ctx, g_richtext, on_richtext_link);
 
     GuiIdx play_row = egui_add_node(&g_ctx, g_list_card, TAG_BOX, CLS_WRAP_ROW);
@@ -1464,6 +1937,60 @@ static void build_desktop_ui(void)
         g_items[i].badge_btn = b;
     }
 
+    /* Tab 7: Interactive AI Worker Workspace (DocView + Streaming Markdown + TextArea) */
+    g_panel_ai = egui_add_node(&g_ctx, main_pane, TAG_BOX, CLS_PANE);
+    GuiIdx ai_bar = egui_add_node(&g_ctx, g_panel_ai, TAG_BOX, CLS_WRAP_ROW);
+    GuiIdx ai_hdr = egui_add_node(&g_ctx, ai_bar, TAG_LABEL, CLS_HEADING);
+    egui_set_text(&g_ctx, ai_hdr, "AI Worker");
+
+    g_ai_attach_chip = egui_add_node(&g_ctx, ai_bar, TAG_CHIP, 0);
+    egui_chip_set_flags(&g_ctx, g_ai_attach_chip, EGUI_CHIP_CLOSABLE);
+    egui_chip_set_on_close(&g_ctx, g_ai_attach_chip, on_ai_attach_close);
+    egui_set_visible(&g_ctx, g_ai_attach_chip, false);
+
+    g_ai_mono_chip = egui_add_node(&g_ctx, ai_bar, TAG_CHIP, 0);
+    egui_set_text(&g_ctx, g_ai_mono_chip, "Mono");
+    egui_chip_set_flags(&g_ctx, g_ai_mono_chip, EGUI_CHIP_CHECKABLE);
+    egui_set_on_click(&g_ctx, g_ai_mono_chip, on_ai_mono_toggle);
+
+    (void)egui_add_node(&g_ctx, ai_bar, TAG_BOX, CLS_GROW);
+    GuiIdx ai_demo_btn = egui_add_node(&g_ctx, ai_bar, TAG_BTN, CLS_ACTION);
+    egui_set_text(&g_ctx, ai_demo_btn, "Demo Prompt");
+    egui_set_on_click(&g_ctx, ai_demo_btn, on_ai_demo_prompt_click);
+
+    GuiIdx ai_bot_btn = egui_add_node(&g_ctx, ai_bar, TAG_BTN, CLS_ACTION);
+    egui_set_text(&g_ctx, ai_bot_btn, "Bottom");
+    egui_set_on_click(&g_ctx, ai_bot_btn, on_ai_scroll_end_click);
+
+    GuiIdx ai_clr_btn = egui_add_node(&g_ctx, ai_bar, TAG_BTN, CLS_ACTION);
+    egui_set_text(&g_ctx, ai_clr_btn, "Clear");
+    egui_set_on_click(&g_ctx, ai_clr_btn, on_ai_clear_click);
+
+    g_ai_status_label = egui_add_node(&g_ctx, g_panel_ai, TAG_LABEL, CLS_MUTED);
+    egui_set_text(&g_ctx, g_ai_status_label, g_ai_status_buf);
+
+    g_ai_docview = egui_add_node(&g_ctx, g_panel_ai, TAG_DOCVIEW, CLS_GROW);
+    egui_docview_set_flags(&g_ctx, g_ai_docview,
+                           (uint8_t)(EGUI_DOCVIEW_SELECTABLE | EGUI_DOCVIEW_FOLLOW_BOTTOM));
+    egui_docview_set_on_copy_code(&g_ctx, g_ai_docview, on_ai_copy_code);
+    egui_docview_set_on_toggle_block(&g_ctx, g_ai_docview, on_ai_toggle_block);
+
+    GuiIdx ai_comp = egui_add_node(&g_ctx, g_panel_ai, TAG_BOX, CLS_ROW);
+    g_ai_prompt = egui_add_node(&g_ctx, ai_comp, TAG_TEXTAREA, CLS_GROW);
+    egui_textarea_bind(&g_ctx, g_ai_prompt, g_ai_prompt_buf, (uint16_t)sizeof(g_ai_prompt_buf),
+                       "Ask AI Worker... (Enter=Send, Shift+Enter=Newline, Ctrl+Z=Undo)");
+    egui_textarea_set_flags(&g_ctx, g_ai_prompt, EGUI_TEXTAREA_ENTER_SUBMIT);
+    egui_textarea_set_on_submit(&g_ctx, g_ai_prompt, on_ai_prompt_submit);
+
+    GuiIdx ai_btn_col = egui_add_node(&g_ctx, ai_comp, TAG_BOX, CLS_COL);
+    g_ai_send_btn = egui_add_node(&g_ctx, ai_btn_col, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&g_ctx, g_ai_send_btn, "Send 发送");
+    egui_set_on_click(&g_ctx, g_ai_send_btn, on_ai_send_click);
+    g_ai_stop_btn = egui_add_node(&g_ctx, ai_btn_col, TAG_BTN, CLS_ACTION);
+    egui_set_text(&g_ctx, g_ai_stop_btn, "Stop 停止");
+    egui_set_state(&g_ctx, g_ai_stop_btn, ST_DISABLED, true);
+    egui_set_on_click(&g_ctx, g_ai_stop_btn, on_ai_stop_click);
+
     g_tab_panels[0] = g_vlist;
     g_tab_panels[1] = g_panel_charts;
     g_tab_panels[2] = g_panel_ide;
@@ -1471,6 +1998,7 @@ static void build_desktop_ui(void)
     g_tab_panels[4] = g_panel_grid;
     g_tab_panels[5] = g_panel_hmi;
     g_tab_panels[6] = g_list_card;
+    g_tab_panels[7] = g_panel_ai;
     egui_tabs_set_panels(&g_ctx, g_tabs, g_tab_panels, TAB_COUNT);
 
     /* Root overlays: Modal, Popover, Drawer */
@@ -1520,6 +2048,7 @@ static void build_desktop_ui(void)
     update_breadcrumb_for_tab(0u);
     sync_level_ui((int16_t)g_level);
     apply_filter();
+    ai_seed_welcome();
 }
 
 static void run_headless_script(int argc, char **argv, const char *dump)
@@ -1588,9 +2117,15 @@ static void run_headless_script(int argc, char **argv, const char *dump)
             egui_input_touch(&g_ctx, (int16_t)(sn->x + 6), (int16_t)(sn->y + 6), false);
         } else if (!strcmp(argv[i], "--type") && i + 1 < argc) {
             egui_input_text(&g_ctx, argv[++i]);
+        } else if (!strcmp(argv[i], "--drop") && i + 1 < argc) {
+            on_pc_drop_file(argv[++i], NULL);
+        } else if (!strcmp(argv[i], "--ai-prompt") && i + 1 < argc) {
+            switch_tab(7u);
+            ai_submit_prompt(argv[++i]);
         } else if (!strcmp(argv[i], "--wheel") && i + 1 < argc) {
             dy = atoi(argv[++i]);
-            GuiIdx wt = egui_is_visible(&g_ctx, g_list_card) ? g_list_card : g_vlist;
+            GuiIdx wt = egui_is_visible(&g_ctx, g_panel_ai) ? g_ai_docview
+                        : (egui_is_visible(&g_ctx, g_list_card) ? g_list_card : g_vlist);
             const GuiNode *ln = &g_ctx.nodes[wt];
             egui_input_wheel(&g_ctx, (int16_t)(ln->x + 20), (int16_t)(ln->y + 20), 0, (int16_t)dy);
         } else if (!strcmp(argv[i], "--key") && i + 1 < argc) {
@@ -1614,7 +2149,7 @@ static void run_headless_script(int argc, char **argv, const char *dump)
 int main(int argc, char **argv)
 {
     PcPortConfig cfg = {
-        .title = "eGUI Desktop · 41-Widget 原生工作台",
+        .title = "eGUI Desktop · 42-Widget 原生工作台",
         .width = 1080,
         .height = 720,
         .min_width = 600,

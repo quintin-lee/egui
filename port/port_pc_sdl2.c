@@ -317,6 +317,11 @@ void pc_set_drop_file_cb(PcDropFileFn cb, void *user)
     g_pc.drop_file_user = user;
 }
 
+void pc_set_clipboard_text(const char *utf8)
+{
+    if (!g_pc.headless && utf8) SDL_SetClipboardText(utf8);
+}
+
 static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
 {
     if (g_pc.wake_event != 0u && g_pc.wake_event != (Uint32)-1 &&
