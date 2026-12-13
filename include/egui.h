@@ -41,6 +41,14 @@ enum { UNIT_PX = 0, UNIT_PCT = 1, UNIT_AUTO = 2, UNIT_RAW = 3 };
 enum { FLEX_ROW = 0, FLEX_COL = 1 };
 enum { ALIGN_START = 0, ALIGN_CENTER = 1, ALIGN_END = 2, ALIGN_BETWEEN = 3, ALIGN_STRETCH = 4 };
 enum { POS_STATIC = 0, POS_ABSOLUTE = 1 };
+enum { TEXT_ALIGN_AUTO = 0, TEXT_ALIGN_LEFT = 1, TEXT_ALIGN_CENTER = 2, TEXT_ALIGN_RIGHT = 3 };
+
+typedef enum {
+    EGUI_KEY_TAB = 0,
+    EGUI_KEY_SHIFT_TAB = 1,
+    EGUI_KEY_ENTER = 2,
+    EGUI_KEY_SPACE = 3
+} GuiKey;
 
 typedef enum {
     PROP_BG_COLOR,
@@ -60,6 +68,8 @@ typedef enum {
     PROP_POSITION, /* 0 = static (in flow), 1 = absolute (out of flow) */
     PROP_LEFT,     /* px offset from the parent's box, absolute only */
     PROP_TOP,
+    PROP_TEXT_ALIGN,
+    PROP_FLEX_GROW,
     PROP_ID_COUNT
 } CssPropId;
 
@@ -104,6 +114,7 @@ typedef struct {
     uint8_t w_unit, h_unit;
     uint8_t pad, margin, gap, radius, border_w;
     uint8_t flex_dir, justify, align, display, position;
+    uint8_t text_align, flex_grow;
     bool has_bg;
 } CssComputed; /* lives on the caller's stack only */
 
@@ -154,6 +165,7 @@ typedef struct {
     const GuiStylesheet *sheet;
     const GuiFont *font;
     GuiHal hal;
+    void *user_data;
     GuiRect dirty_rect;
     bool has_dirty;
     bool relayout;
@@ -164,10 +176,18 @@ typedef struct {
 
 /* core */
 void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet);
+void egui_clear(GuiCtx *ctx);
 void egui_set_theme(GuiCtx *ctx, const GuiStylesheet *sheet);
+void egui_set_font(GuiCtx *ctx, const GuiFont *font);
+void egui_set_user_data(GuiCtx *ctx, void *user);
 GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, uint16_t class_mask);
 void egui_remove_node(GuiCtx *ctx, GuiIdx idx);
 void egui_set_text(GuiCtx *ctx, GuiIdx idx, const char *text);
+void egui_set_on_click(GuiCtx *ctx, GuiIdx idx, void (*on_click)(GuiIdx node, void *user));
+void egui_set_size(GuiCtx *ctx, GuiIdx idx, int16_t w, int16_t h);
+void egui_add_class(GuiCtx *ctx, GuiIdx idx, uint16_t cls);
+void egui_remove_class(GuiCtx *ctx, GuiIdx idx, uint16_t cls);
+void egui_toggle_class(GuiCtx *ctx, GuiIdx idx, uint16_t cls);
 void egui_set_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit, bool on);
 void egui_toggle_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit);
 void egui_invalidate(GuiCtx *ctx, GuiRect r);
@@ -182,7 +202,10 @@ void egui_layout_subtree(GuiCtx *ctx, GuiIdx idx);
 /* input */
 void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed);
 void egui_input_focus_next(GuiCtx *ctx);
+void egui_input_focus_prev(GuiCtx *ctx);
+void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed);
 GuiIdx egui_focus_next_from(const GuiCtx *ctx, GuiIdx from);
+GuiIdx egui_focus_prev_from(const GuiCtx *ctx, GuiIdx from);
 GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y);
 
 /* drawing */

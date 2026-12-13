@@ -135,6 +135,8 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
 
     /* pass 1: size every in-flow child once, sum the main axis */
     int32_t total_main = 0;
+    int32_t total_grow = 0;
+    GuiIdx last_grow = EGUI_NULL_IDX;
     int16_t child_cnt = 0;
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
         CssComputed cst;
@@ -144,6 +146,10 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
         int16_t cw, ch;
         child_size(ctx, c, &cst, inner_w, inner_h, is_row, st.align, &cw, &ch);
         total_main += (is_row ? cw : ch) + cst.margin * 2;
+        if (cst.flex_grow > 0 && !(ctx->nodes[c].reserved & EGUI_SIZE_PINNED)) {
+            total_grow += cst.flex_grow;
+            last_grow = c;
+        }
         child_cnt++;
     }
 
@@ -151,6 +157,12 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
         int16_t main_avail = is_row ? inner_w : inner_h;
         int32_t free_space = main_avail - total_main - (int32_t)st.gap * (child_cnt - 1);
         if (free_space < 0) free_space = 0;
+        int32_t grow_space = 0;
+        int32_t grow_used = 0;
+        if (free_space > 0 && total_grow > 0) {
+            grow_space = free_space;
+            free_space = 0;
+        }
 
         int16_t cursor = (int16_t)((is_row ? n->x : n->y) + inset);
         int16_t step_gap = st.gap;
@@ -169,6 +181,14 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
             if (!in_flow(&cst)) continue;
             int16_t cw, ch;
             child_size(ctx, c, &cst, inner_w, inner_h, is_row, st.align, &cw, &ch);
+            if (grow_space > 0 && cst.flex_grow > 0 && !(ctx->nodes[c].reserved & EGUI_SIZE_PINNED)) {
+                int32_t extra = (c == last_grow)
+                                    ? (grow_space - grow_used)
+                                    : (grow_space * (int32_t)cst.flex_grow / total_grow);
+                grow_used += extra;
+                if (is_row) cw = clamp16((int32_t)cw + extra);
+                else ch = clamp16((int32_t)ch + extra);
+            }
 
             int16_t cross_size = (int16_t)((is_row ? ch : cw) + cst.margin * 2);
             int16_t cross_pos = (int16_t)((is_row ? n->y : n->x) + inset);

@@ -57,10 +57,12 @@ static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const
     int16_t tw = (int16_t)egui_text_width(f, n->text);
     int16_t cw = (int16_t)(cb.x2 - cb.x1 + 1);
     int16_t chh = (int16_t)(cb.y2 - cb.y1 + 1);
-    /* buttons center their caption; everything else is start-aligned. Both
-     * center vertically so a label lines up with the controls in its row. */
+    /* buttons center their caption by default; text-align overrides when set */
+    uint8_t ta = st->text_align;
+    if (ta == TEXT_ALIGN_AUTO) ta = (n->tag == TAG_BTN) ? TEXT_ALIGN_CENTER : TEXT_ALIGN_LEFT;
     int16_t pen_x = cb.x1;
-    if (n->tag == TAG_BTN && tw < cw) pen_x = (int16_t)(cb.x1 + (cw - tw) / 2);
+    if (ta == TEXT_ALIGN_CENTER && tw < cw) pen_x = (int16_t)(cb.x1 + (cw - tw) / 2);
+    else if (ta == TEXT_ALIGN_RIGHT && tw < cw) pen_x = (int16_t)(cb.x1 + (cw - tw));
     int16_t pen_y = (int16_t)(cb.y1 + (chh - th) / 2);
     if (pen_y < cb.y1 && n->tag != TAG_BTN) pen_y = cb.y1;
 

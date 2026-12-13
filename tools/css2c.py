@@ -26,11 +26,13 @@ STATES = {
     "checked": 1 << 2,
     "disabled": 1 << 3,
 }
-ENUMS = {
-    "row": 0, "column": 1,
-    "start": 0, "center": 1, "end": 2, "space-between": 3, "stretch": 4,
-    "flex": 0, "none": 1,
-    "static": 0, "absolute": 1,
+PROP_ENUMS = {
+    "flex-direction": {"row": 0, "column": 1},
+    "justify-content": {"start": 0, "center": 1, "end": 2, "space-between": 3},
+    "align-items": {"start": 0, "center": 1, "end": 2, "stretch": 4},
+    "display": {"flex": 0, "none": 1},
+    "position": {"static": 0, "absolute": 1},
+    "text-align": {"auto": 0, "left": 1, "center": 2, "right": 3},
 }
 PROPS = {
     "background-color": ("PROP_BG_COLOR", "color"),
@@ -50,6 +52,8 @@ PROPS = {
     "position": ("PROP_POSITION", "enum"),
     "left": ("PROP_LEFT", "px"),
     "top": ("PROP_TOP", "px"),
+    "text-align": ("PROP_TEXT_ALIGN", "enum"),
+    "flex-grow": ("PROP_FLEX_GROW", "u8"),
 }
 MAX_CLASS_BITS = 16
 SPEC_TAG_BIT = 0x0001
@@ -169,10 +173,16 @@ def compile_css(css_text: str, strict_hash: bool = True, prefix: str = "g_ui") -
             elif kind == "px":
                 val, unit = parse_length(v, k)
                 decls.append((pid, 0, val, False))
+            elif kind == "u8":
+                val = _i16(int(v[:-2] if v.endswith("px") else v), k)
+                if not 0 <= val <= 255:
+                    raise CssError(f"{k} = {val} out of uint8_t range")
+                decls.append((pid, 0, val, False))
             else:  # enum
-                if v not in ENUMS:
+                enum_map = PROP_ENUMS[k]
+                if v not in enum_map:
                     raise CssError(f"{k}: '{v}' is not in the supported subset")
-                decls.append((pid, 3, ENUMS[v], True))
+                decls.append((pid, 3, enum_map[v], True))
 
         for sel in sel_group.split(","):
             sel = sel.strip()

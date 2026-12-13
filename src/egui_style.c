@@ -29,7 +29,8 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
         .w = 0, .h = 0, .left = 0, .top = 0, .w_unit = UNIT_AUTO, .h_unit = UNIT_AUTO,
         .pad = 0, .margin = 0, .gap = 0, .radius = 0, .border_w = 0,
         .flex_dir = FLEX_COL, .justify = ALIGN_START, .align = ALIGN_START,
-        .display = 0, .position = POS_STATIC, .has_bg = false,
+        .display = 0, .position = POS_STATIC,
+        .text_align = TEXT_ALIGN_AUTO, .flex_grow = 0, .has_bg = false,
     };
 
     const GuiStylesheet *s = ctx->sheet;
@@ -68,6 +69,8 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
             case PROP_POSITION:     out->position = (uint8_t)p->v.u16; break;
             case PROP_LEFT:         out->left = p->v.i16; break;
             case PROP_TOP:          out->top = p->v.i16; break;
+            case PROP_TEXT_ALIGN:   out->text_align = (uint8_t)p->v.u16; break;
+            case PROP_FLEX_GROW:    out->flex_grow = (uint8_t)p->v.i16; break;
             default: break; /* unknown ids are ignored, never crash */
             }
         }
