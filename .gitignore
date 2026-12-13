@@ -2,3 +2,5 @@ build*/
 *.o
 *.ppm
 egui_frame.ppm
+__pycache__/
+*.pyc
