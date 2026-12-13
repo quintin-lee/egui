@@ -155,6 +155,21 @@ class Css2cTests(unittest.TestCase):
         out = css2c.compile_css(css, prefix="g_ws")
         self.assertIn("PROP_WHITE_SPACE, 3, {.u16 = 0x0001}", out)
 
+    def test_extended_cursors(self) -> None:
+        css = """
+        box.rh { cursor: ew-resize; }
+        box.rh2 { cursor: col-resize; }
+        box.rv { cursor: ns-resize; }
+        box.rv2 { cursor: row-resize; }
+        box.gr { cursor: grab; }
+        box.na { cursor: not-allowed; }
+        """
+        out = css2c.compile_css(css, prefix="g_cur")
+        self.assertIn("PROP_CURSOR, 3, {.u16 = 0x0003}", out)
+        self.assertIn("PROP_CURSOR, 3, {.u16 = 0x0004}", out)
+        self.assertIn("PROP_CURSOR, 3, {.u16 = 0x0005}", out)
+        self.assertIn("PROP_CURSOR, 3, {.u16 = 0x0006}", out)
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

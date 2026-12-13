@@ -20,6 +20,10 @@ typedef struct {
     SDL_Cursor *cur_default;
     SDL_Cursor *cur_pointer;
     SDL_Cursor *cur_text;
+    SDL_Cursor *cur_resize_h;
+    SDL_Cursor *cur_resize_v;
+    SDL_Cursor *cur_grab;
+    SDL_Cursor *cur_not_allowed;
     GuiCursor active_cursor;
     bool text_input_active;
     bool mouse_down;
@@ -142,6 +146,10 @@ int pc_init(const PcPortConfig *cfg)
     g_pc.cur_default = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
     g_pc.cur_pointer = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
     g_pc.cur_text = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_IBEAM);
+    g_pc.cur_resize_h = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZEWE);
+    g_pc.cur_resize_v = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZENS);
+    g_pc.cur_grab = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZEALL);
+    g_pc.cur_not_allowed = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_NO);
     g_pc.active_cursor = EGUI_CURSOR_DEFAULT;
     return 0;
 }
@@ -178,8 +186,15 @@ static void sync_cursor(const GuiCtx *ctx)
     if (c == g_pc.active_cursor) return;
     g_pc.active_cursor = c;
     SDL_Cursor *sc = g_pc.cur_default;
-    if (c == EGUI_CURSOR_POINTER && g_pc.cur_pointer) sc = g_pc.cur_pointer;
-    else if (c == EGUI_CURSOR_TEXT && g_pc.cur_text) sc = g_pc.cur_text;
+    switch (c) {
+    case EGUI_CURSOR_POINTER:     if (g_pc.cur_pointer) sc = g_pc.cur_pointer; break;
+    case EGUI_CURSOR_TEXT:        if (g_pc.cur_text) sc = g_pc.cur_text; break;
+    case EGUI_CURSOR_RESIZE_H:    if (g_pc.cur_resize_h) sc = g_pc.cur_resize_h; break;
+    case EGUI_CURSOR_RESIZE_V:    if (g_pc.cur_resize_v) sc = g_pc.cur_resize_v; break;
+    case EGUI_CURSOR_GRAB:        if (g_pc.cur_grab) sc = g_pc.cur_grab; break;
+    case EGUI_CURSOR_NOT_ALLOWED: if (g_pc.cur_not_allowed) sc = g_pc.cur_not_allowed; break;
+    default: break;
+    }
     if (sc) SDL_SetCursor(sc);
 }
 
@@ -459,6 +474,10 @@ void pc_shutdown(void)
     if (g_pc.cur_default) SDL_FreeCursor(g_pc.cur_default);
     if (g_pc.cur_pointer) SDL_FreeCursor(g_pc.cur_pointer);
     if (g_pc.cur_text) SDL_FreeCursor(g_pc.cur_text);
+    if (g_pc.cur_resize_h) SDL_FreeCursor(g_pc.cur_resize_h);
+    if (g_pc.cur_resize_v) SDL_FreeCursor(g_pc.cur_resize_v);
+    if (g_pc.cur_grab) SDL_FreeCursor(g_pc.cur_grab);
+    if (g_pc.cur_not_allowed) SDL_FreeCursor(g_pc.cur_not_allowed);
     if (g_pc.screen) SDL_FreeSurface(g_pc.screen);
     if (g_pc.tex) SDL_DestroyTexture(g_pc.tex);
     if (g_pc.ren) SDL_DestroyRenderer(g_pc.ren);

@@ -123,6 +123,8 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->sb_drag_node = EGUI_NULL_IDX;
     ctx->sb_hover_node = EGUI_NULL_IDX;
     ctx->sb_drag_offset = 0;
+    ctx->sb_drag_axis = 0u;
+    ctx->sb_hover_axis = 0u;
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -274,8 +276,14 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     }
     if (ctx->focused_node == idx) ctx->focused_node = EGUI_NULL_IDX;
     if (ctx->hovered_node == idx) ctx->hovered_node = EGUI_NULL_IDX;
-    if (ctx->sb_drag_node == idx) ctx->sb_drag_node = EGUI_NULL_IDX;
-    if (ctx->sb_hover_node == idx) ctx->sb_hover_node = EGUI_NULL_IDX;
+    if (ctx->sb_drag_node == idx) {
+        ctx->sb_drag_node = EGUI_NULL_IDX;
+        ctx->sb_drag_axis = 0u;
+    }
+    if (ctx->sb_hover_node == idx) {
+        ctx->sb_hover_node = EGUI_NULL_IDX;
+        ctx->sb_hover_axis = 0u;
+    }
     if (ctx->open_select == idx) {
         ctx->open_select = EGUI_NULL_IDX;
         ctx->select_hover_item = -1;
@@ -1067,40 +1075,84 @@ static void menu_step_hover(GuiCtx *ctx, int32_t dir)
 }
 
 static bool scrollbar_hit_check(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y,
-                                GuiRect *out_track, GuiRect *out_thumb, int32_t *out_max_s)
+                                GuiRect *out_track, GuiRect *out_thumb, int32_t *out_max_s,
+                                uint8_t *out_axis)
 {
     GuiRect tr, th;
     int32_t ms = 0;
-    if (!egui_scrollbar_rects(ctx, idx, &tr, &th, &ms)) return false;
-    GuiRect hit_r = { (int16_t)(tr.x1 - 2), tr.y1, (int16_t)(tr.x2 + 1), tr.y2 };
-    if (!pt_in_rect(hit_r, x, y)) return false;
-    if (out_track) *out_track = tr;
-    if (out_thumb) *out_thumb = th;
-    if (out_max_s) *out_max_s = ms;
-    return true;
+    if (egui_scrollbar_rects(ctx, idx, &tr, &th, &ms)) {
+        GuiRect hit_r = { (int16_t)(tr.x1 - 2), tr.y1, (int16_t)(tr.x2 + 1), tr.y2 };
+        if (pt_in_rect(hit_r, x, y)) {
+            if (out_track) *out_track = tr;
+            if (out_thumb) *out_thumb = th;
+            if (out_max_s) *out_max_s = ms;
+            if (out_axis) *out_axis = 0u;
+            return true;
+        }
+    }
+    if (egui_scrollbar_h_rects(ctx, idx, &tr, &th, &ms)) {
+        GuiRect hit_r = { tr.x1, (int16_t)(tr.y1 - 2), tr.x2, (int16_t)(tr.y2 + 1) };
+        if (pt_in_rect(hit_r, x, y)) {
+            if (out_track) *out_track = tr;
+            if (out_thumb) *out_thumb = th;
+            if (out_max_s) *out_max_s = ms;
+            if (out_axis) *out_axis = 1u;
+            return true;
+        }
+    }
+    return false;
 }
 
 static GuiIdx hit_scrollbar(GuiCtx *ctx, int16_t x, int16_t y, GuiRect *out_track,
-                            GuiRect *out_thumb, int32_t *out_max_s)
+                            GuiRect *out_thumb, int32_t *out_max_s, uint8_t *out_axis)
 {
     GuiIdx cur = egui_hit_test(ctx, x, y);
     while (cur != EGUI_NULL_IDX && node_alive(ctx, cur)) {
-        if (scrollbar_hit_check(ctx, cur, x, y, out_track, out_thumb, out_max_s)) return cur;
+        if (scrollbar_hit_check(ctx, cur, x, y, out_track, out_thumb, out_max_s, out_axis)) {
+            return cur;
+        }
         cur = ctx->nodes[cur].parent;
     }
     return EGUI_NULL_IDX;
 }
 
-static void scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, int16_t y, int16_t drag_offset)
+static void scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, uint8_t axis, int16_t pos,
+                                int16_t drag_offset)
 {
     GuiRect tr, th;
     int32_t ms = 0;
+    if (axis == 1u) {
+#if EGUI_DESKTOP
+        if (!egui_scrollbar_h_rects(ctx, idx, &tr, &th, &ms) || ms <= 0) return;
+        int32_t track_w = (int32_t)tr.x2 - tr.x1 + 1;
+        int32_t thumb_w = (int32_t)th.x2 - th.x1 + 1;
+        int32_t span = track_w - thumb_w;
+        if (span <= 0) return;
+        int32_t rel = ((int32_t)pos - drag_offset) - tr.x1;
+        if (rel < 0) rel = 0;
+        if (rel > span) rel = span;
+        int32_t scroll = (int32_t)((int64_t)rel * ms / span);
+        if (scroll > 32767) scroll = 32767;
+        GuiNode *n = &ctx->nodes[idx];
+        if (n->scroll_x != (int16_t)scroll) {
+            n->scroll_x = (int16_t)scroll;
+            egui_layout_subtree(ctx, idx);
+            egui_invalidate_node(ctx, idx);
+        }
+#else
+        (void)ctx;
+        (void)idx;
+        (void)pos;
+        (void)drag_offset;
+#endif
+        return;
+    }
     if (!egui_scrollbar_rects(ctx, idx, &tr, &th, &ms) || ms <= 0) return;
     int32_t track_h = (int32_t)tr.y2 - tr.y1 + 1;
     int32_t thumb_h = (int32_t)th.y2 - th.y1 + 1;
     int32_t span = track_h - thumb_h;
     if (span <= 0) return;
-    int32_t rel = ((int32_t)y - drag_offset) - tr.y1;
+    int32_t rel = ((int32_t)pos - drag_offset) - tr.y1;
     if (rel < 0) rel = 0;
     if (rel > span) rel = span;
     int32_t scroll = (int32_t)((int64_t)rel * ms / span);
@@ -1119,13 +1171,14 @@ static void scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, int16_t y, int16_t drag
 #endif
 }
 
-static void set_sb_hover(GuiCtx *ctx, GuiIdx idx)
+static void set_sb_hover(GuiCtx *ctx, GuiIdx idx, uint8_t axis)
 {
-    if (ctx->sb_hover_node == idx) return;
+    if (ctx->sb_hover_node == idx && ctx->sb_hover_axis == axis) return;
     if (ctx->sb_hover_node != EGUI_NULL_IDX && node_alive(ctx, ctx->sb_hover_node)) {
         egui_invalidate_node(ctx, ctx->sb_hover_node);
     }
     ctx->sb_hover_node = idx;
+    ctx->sb_hover_axis = (idx == EGUI_NULL_IDX) ? 0u : axis;
     if (idx != EGUI_NULL_IDX && node_alive(ctx, idx)) {
         egui_invalidate_node(ctx, idx);
     }
@@ -1145,12 +1198,13 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
                 egui_invalidate(ctx, mr);
             }
         }
-        set_sb_hover(ctx, EGUI_NULL_IDX);
+        set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
         set_hover(ctx, EGUI_NULL_IDX);
         return;
     }
     if (ctx->sb_drag_node != EGUI_NULL_IDX && node_alive(ctx, ctx->sb_drag_node)) {
-        scrollbar_apply_pos(ctx, ctx->sb_drag_node, y, ctx->sb_drag_offset);
+        scrollbar_apply_pos(ctx, ctx->sb_drag_node, ctx->sb_drag_axis,
+                            ctx->sb_drag_axis ? x : y, ctx->sb_drag_offset);
         return;
     }
     if (egui_has_open_popup(ctx)) {
@@ -1162,7 +1216,7 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
                 ctx->select_hover_item = item;
                 egui_invalidate(ctx, pr);
             }
-            set_sb_hover(ctx, EGUI_NULL_IDX);
+            set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
             set_hover(ctx, ctx->open_select);
             return;
         }
@@ -1174,8 +1228,9 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
     }
     GuiRect sb_tr, sb_th;
     int32_t sb_ms = 0;
-    GuiIdx sb_h = hit_scrollbar(ctx, x, y, &sb_tr, &sb_th, &sb_ms);
-    set_sb_hover(ctx, sb_h);
+    uint8_t sb_axis = 0u;
+    GuiIdx sb_h = hit_scrollbar(ctx, x, y, &sb_tr, &sb_th, &sb_ms, &sb_axis);
+    set_sb_hover(ctx, sb_h, sb_axis);
     GuiIdx hit = pressable_from(ctx, egui_hit_test(ctx, x, y));
     set_hover(ctx, hit);
     if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_TABS) {
@@ -1204,7 +1259,7 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
 void egui_input_pointer_leave(GuiCtx *ctx)
 {
     hide_active_tooltip(ctx);
-    set_sb_hover(ctx, EGUI_NULL_IDX);
+    set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
     set_hover(ctx, EGUI_NULL_IDX);
 }
 
@@ -1212,9 +1267,12 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
 {
     if (!node_alive(ctx, ctx->hovered_node)) return EGUI_CURSOR_DEFAULT;
     const GuiNode *n = &ctx->nodes[ctx->hovered_node];
-    if (n->state & ST_DISABLED) return EGUI_CURSOR_DEFAULT;
     CssComputed st;
     egui_resolve_style(ctx, n, &st);
+    if (n->state & ST_DISABLED) {
+        return (st.cursor == EGUI_CURSOR_NOT_ALLOWED) ? EGUI_CURSOR_NOT_ALLOWED
+                                                      : EGUI_CURSOR_DEFAULT;
+    }
     if (st.cursor != EGUI_CURSOR_DEFAULT) return (GuiCursor)st.cursor;
     if (n->tag == TAG_INPUT) return EGUI_CURSOR_TEXT;
     if (is_interactive_tag(n->tag) || n->on_click) return EGUI_CURSOR_POINTER;
@@ -1546,17 +1604,29 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         if (!ctx->touch_active) {
             GuiRect sb_tr, sb_th;
             int32_t sb_ms = 0;
-            GuiIdx sb = hit_scrollbar(ctx, x, y, &sb_tr, &sb_th, &sb_ms);
+            uint8_t sb_axis = 0u;
+            GuiIdx sb = hit_scrollbar(ctx, x, y, &sb_tr, &sb_th, &sb_ms, &sb_axis);
             if (sb != EGUI_NULL_IDX) {
                 ctx->touch_active = true;
                 ctx->touch_node = EGUI_NULL_IDX;
                 ctx->sb_drag_node = sb;
-                if (y >= sb_th.y1 && y <= sb_th.y2) {
-                    ctx->sb_drag_offset = (int16_t)(y - sb_th.y1);
+                ctx->sb_drag_axis = sb_axis;
+                if (sb_axis == 1u) {
+                    if (x >= sb_th.x1 && x <= sb_th.x2) {
+                        ctx->sb_drag_offset = (int16_t)(x - sb_th.x1);
+                    } else {
+                        int16_t th_w = (int16_t)(sb_th.x2 - sb_th.x1 + 1);
+                        ctx->sb_drag_offset = (int16_t)(th_w / 2);
+                        scrollbar_apply_pos(ctx, sb, 1u, x, ctx->sb_drag_offset);
+                    }
                 } else {
-                    int16_t th_h = (int16_t)(sb_th.y2 - sb_th.y1 + 1);
-                    ctx->sb_drag_offset = (int16_t)(th_h / 2);
-                    scrollbar_apply_pos(ctx, sb, y, ctx->sb_drag_offset);
+                    if (y >= sb_th.y1 && y <= sb_th.y2) {
+                        ctx->sb_drag_offset = (int16_t)(y - sb_th.y1);
+                    } else {
+                        int16_t th_h = (int16_t)(sb_th.y2 - sb_th.y1 + 1);
+                        ctx->sb_drag_offset = (int16_t)(th_h / 2);
+                        scrollbar_apply_pos(ctx, sb, 0u, y, ctx->sb_drag_offset);
+                    }
                 }
                 egui_invalidate_node(ctx, sb);
                 return;
@@ -1604,7 +1674,8 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 #endif
         } else {
             if (ctx->sb_drag_node != EGUI_NULL_IDX && node_alive(ctx, ctx->sb_drag_node)) {
-                scrollbar_apply_pos(ctx, ctx->sb_drag_node, y, ctx->sb_drag_offset);
+                scrollbar_apply_pos(ctx, ctx->sb_drag_node, ctx->sb_drag_axis,
+                                    ctx->sb_drag_axis ? x : y, ctx->sb_drag_offset);
                 return;
             }
             if (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
@@ -1658,6 +1729,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
     if (ctx->sb_drag_node != EGUI_NULL_IDX) {
         GuiIdx old_sb = ctx->sb_drag_node;
         ctx->sb_drag_node = EGUI_NULL_IDX;
+        ctx->sb_drag_axis = 0u;
         ctx->touch_node = EGUI_NULL_IDX;
         ctx->touch_active = false;
         if (node_alive(ctx, old_sb)) egui_invalidate_node(ctx, old_sb);
@@ -2941,6 +3013,7 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
         tx1 = (int16_t)(tx2 - 4);
         ty1 = (int16_t)(n->y + inset);
         ty2 = (int16_t)(n->y + n->h - 1 - inset);
+        if (n->content_w > inner_w && inner_w > 12) ty2 = (int16_t)(ty2 - 8);
         if (ty2 <= ty1 + 6) return false;
         max_s = (int32_t)n->content_h - inner_h;
         track_h = (int32_t)ty2 - ty1 + 1;
@@ -2963,4 +3036,56 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
     if (out_thumb) *out_thumb = (GuiRect) { tx1, (int16_t)thumb_y, tx2, (int16_t)(thumb_y + thumb_h - 1) };
     if (out_max_scroll) *out_max_scroll = max_s;
     return true;
+}
+
+bool egui_scrollbar_h_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
+                            GuiRect *out_thumb, int32_t *out_max_scroll)
+{
+#if EGUI_DESKTOP
+    if (!ctx || !node_alive(ctx, idx)) return false;
+    const GuiNode *n = &ctx->nodes[idx];
+    if (n->w <= 0 || n->h <= 0 || n->tag == TAG_LIST || ancestor_hidden(ctx, idx)) return false;
+
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    if (st.overflow != OVERFLOW_SCROLL && st.overflow != OVERFLOW_AUTO) return false;
+
+    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t inner_w = (int16_t)(n->w - inset * 2);
+    int16_t inner_h = (int16_t)(n->h - inset * 2);
+    if (inner_w <= 12 || inner_h <= 8 || n->content_w <= inner_w) return false;
+
+    int16_t ty2 = (int16_t)(n->y + n->h - 1 - st.border_w - 2);
+    int16_t ty1 = (int16_t)(ty2 - 4);
+    int16_t tx1 = (int16_t)(n->x + inset);
+    int16_t tx2 = (int16_t)(n->x + n->w - 1 - inset);
+    if (n->content_h > inner_h && inner_h > 12) tx2 = (int16_t)(tx2 - 8);
+    if (tx2 <= tx1 + 6) return false;
+
+    int32_t max_s = (int32_t)n->content_w - inner_w;
+    int32_t track_w = (int32_t)tx2 - tx1 + 1;
+    int32_t thumb_w = track_w * inner_w / n->content_w;
+    if (thumb_w < 20) thumb_w = 20;
+    if (thumb_w > track_w) thumb_w = track_w;
+
+    int32_t cur_scroll = n->scroll_x;
+    if (cur_scroll < 0) cur_scroll = 0;
+    if (cur_scroll > max_s) cur_scroll = max_s;
+
+    int32_t thumb_x = tx1;
+    if (max_s > 0 && track_w > thumb_w) {
+        thumb_x = tx1 + (int32_t)((int64_t)(track_w - thumb_w) * cur_scroll / max_s);
+    }
+    if (out_track) *out_track = (GuiRect) { tx1, ty1, tx2, ty2 };
+    if (out_thumb) *out_thumb = (GuiRect) { (int16_t)thumb_x, ty1, (int16_t)(thumb_x + thumb_w - 1), ty2 };
+    if (out_max_scroll) *out_max_scroll = max_s;
+    return true;
+#else
+    (void)ctx;
+    (void)idx;
+    (void)out_track;
+    (void)out_thumb;
+    (void)out_max_scroll;
+    return false;
+#endif
 }

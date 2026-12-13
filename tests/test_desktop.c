@@ -918,6 +918,116 @@ static void test_scrollbar_menu_and_drag_select_desktop(void)
     CHECK(sel_s == 0u && sel_e >= 4u && sel_e <= 10u);
 }
 
+static void noop_click(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+}
+
+static void test_extended_cursors_and_h_scrollbar(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFFFFFFFu} },
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 40} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 24} },
+        { PROP_CURSOR, UNIT_RAW, {.u16 = EGUI_CURSOR_RESIZE_H} },
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 40} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 24} },
+        { PROP_CURSOR, UNIT_RAW, {.u16 = EGUI_CURSOR_RESIZE_V} },
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 40} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 24} },
+        { PROP_CURSOR, UNIT_RAW, {.u16 = EGUI_CURSOR_GRAB} },
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 40} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 24} },
+        { PROP_CURSOR, UNIT_RAW, {.u16 = EGUI_CURSOR_NOT_ALLOWED} },
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 160} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 100} },
+        { PROP_PAD, UNIT_PX, {.i16 = 4} },
+        { PROP_GAP, UNIT_PX, {.i16 = 4} },
+        { PROP_FLEX_DIR, UNIT_RAW, {.u16 = FLEX_ROW} },
+        { PROP_OVERFLOW, UNIT_RAW, {.u16 = OVERFLOW_AUTO} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFF1F5F9u} },
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 120} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 160} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFF2563EBu} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x00000001u, 0, 3 },
+        { 0x0101u, TAG_BOX, 0u, 0x00000002u, 3, 3 },
+        { 0x0102u, TAG_BOX, 0u, 0x00000004u, 6, 3 },
+        { 0x0103u, TAG_BOX, 0u, 0x00000008u, 9, 3 },
+        { 0x0104u, TAG_BTN, 0u, 0x00000010u, 12, 3 },
+        { 0x0105u, TAG_BOX, 0u, 0x00000020u, 15, 7 },
+        { 0x0106u, TAG_BOX, 0u, 0x00000040u, 22, 3 },
+    };
+    static const GuiStylesheet sheet = { rules, 7, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(400, 300), &sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x01u);
+    GuiIdx h = egui_add_node(&ctx, root, TAG_BOX, 0x02u);
+    GuiIdx v = egui_add_node(&ctx, root, TAG_BOX, 0x04u);
+    GuiIdx g = egui_add_node(&ctx, root, TAG_BOX, 0x08u);
+    GuiIdx na = egui_add_node(&ctx, root, TAG_BTN, 0x10u);
+    egui_set_state(&ctx, na, ST_DISABLED, true);
+
+    GuiIdx sc = egui_add_node(&ctx, root, TAG_BOX, 0x20u);
+    for (int i = 0; i < 3; i++) egui_add_node(&ctx, sc, TAG_BOX, 0x40u);
+    egui_layout(&ctx);
+
+    egui_set_on_click(&ctx, h, noop_click);
+    egui_set_on_click(&ctx, v, noop_click);
+    egui_set_on_click(&ctx, g, noop_click);
+
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[h].x + 5), (int16_t)(ctx.nodes[h].y + 5));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_RESIZE_H);
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[v].x + 5), (int16_t)(ctx.nodes[v].y + 5));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_RESIZE_V);
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[g].x + 5), (int16_t)(ctx.nodes[g].y + 5));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_GRAB);
+    ctx.hovered_node = na;
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_NOT_ALLOWED);
+    egui_input_pointer_leave(&ctx);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_DEFAULT);
+
+    /* Both V and H scrollbars active -> tracks must not overlap at bottom-right corner */
+    GuiRect vtr, vth, htr, hth;
+    int32_t vms = 0, hms = 0;
+    CHECK(egui_scrollbar_rects(&ctx, sc, &vtr, &vth, &vms));
+    CHECK(egui_scrollbar_h_rects(&ctx, sc, &htr, &hth, &hms));
+    CHECK(vms > 0 && hms > 0);
+    CHECK(vtr.y2 < htr.y1);
+    CHECK(htr.x2 < vtr.x1);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    /* horizontal thumb painted inside thumb rect (alpha-blended onto slate bg) */
+    CHECK(px_at((hth.x1 + hth.x2) / 2, hth.y1 + 2) != 0xFFF1F5F9u);
+
+    /* drag horizontal thumb to the right end */
+    int16_t sby = (int16_t)((htr.y1 + htr.y2) / 2);
+    int16_t start_x = (int16_t)(hth.x1 + 2);
+    egui_input_touch(&ctx, start_x, sby, true);
+    CHECK(ctx.sb_drag_node == sc && ctx.sb_drag_axis == 1u);
+    egui_input_pointer_move(&ctx, (int16_t)(start_x + (htr.x2 - hth.x2)), sby);
+    egui_input_touch(&ctx, (int16_t)(start_x + (htr.x2 - hth.x2)), sby, false);
+    CHECK(ctx.sb_drag_node == EGUI_NULL_IDX);
+    CHECK(ctx.nodes[sc].scroll_x == hms);
+
+    /* click track near left end jumps scroll back left */
+    egui_input_touch(&ctx, (int16_t)(htr.x1 + 1), sby, true);
+    egui_input_touch(&ctx, (int16_t)(htr.x1 + 1), sby, false);
+    CHECK(ctx.nodes[sc].scroll_x < hms / 2);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -939,6 +1049,7 @@ int main(void)
     test_canvas_and_spinner_desktop();
     test_virtual_list_desktop();
     test_scrollbar_menu_and_drag_select_desktop();
+    test_extended_cursors_and_h_scrollbar();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

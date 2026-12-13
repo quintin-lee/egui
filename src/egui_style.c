@@ -83,7 +83,7 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
             case PROP_FLEX_GROW:    out->flex_grow = (uint8_t)p->v.i16; break;
             case PROP_OVERFLOW:     out->overflow = (uint8_t)(p->v.u16 & 3u); break;
             case PROP_FONT_SIZE:    out->font_size = (uint8_t)p->v.i16; break;
-            case PROP_CURSOR:       out->cursor = (uint8_t)(p->v.u16 & 3u); break;
+            case PROP_CURSOR:       out->cursor = (uint8_t)(p->v.u16 & 7u); break;
             case PROP_WHITE_SPACE:  out->white_space = (uint8_t)(p->v.u16 & 1u); break;
             default: break; /* unknown ids are ignored, never crash */
             }

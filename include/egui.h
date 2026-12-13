@@ -182,7 +182,11 @@ enum { WHITE_SPACE_NOWRAP = 0, WHITE_SPACE_NORMAL = 1 };
 typedef enum {
     EGUI_CURSOR_DEFAULT = 0,
     EGUI_CURSOR_POINTER = 1,
-    EGUI_CURSOR_TEXT = 2
+    EGUI_CURSOR_TEXT = 2,
+    EGUI_CURSOR_RESIZE_H = 3,
+    EGUI_CURSOR_RESIZE_V = 4,
+    EGUI_CURSOR_GRAB = 5,
+    EGUI_CURSOR_NOT_ALLOWED = 6
 } GuiCursor;
 
 typedef enum {
@@ -282,7 +286,7 @@ typedef struct {
     uint8_t has_bg : 1;
     uint8_t text_align : 2;
     uint8_t overflow : 2;
-    uint8_t cursor : 2;
+    uint8_t cursor : 3;
     uint8_t white_space : 1;
 } CssComputed; /* lives on the caller's stack only (<= 32 bytes on MCU) */
 
@@ -504,6 +508,8 @@ typedef struct GuiCtx {
     GuiIdx sb_drag_node;
     GuiIdx sb_hover_node;
     int16_t sb_drag_offset;
+    uint8_t sb_drag_axis;  /* 0 = vertical, 1 = horizontal */
+    uint8_t sb_hover_axis; /* 0 = vertical, 1 = horizontal */
     GuiModalState modal;
     GuiMenuState menu;
     void (*on_context_menu)(GuiIdx hit_node, int16_t x, int16_t y, void *user);
@@ -672,6 +678,8 @@ bool egui_list_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                         int32_t *out_max_scroll);
 bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
                           GuiRect *out_thumb, int32_t *out_max_scroll);
+bool egui_scrollbar_h_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
+                            GuiRect *out_thumb, int32_t *out_max_scroll);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

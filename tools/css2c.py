@@ -58,7 +58,17 @@ PROP_ENUMS = {
     "position": {"static": 0, "absolute": 1},
     "text-align": {"auto": 0, "left": 1, "center": 2, "right": 3},
     "overflow": {"visible": 0, "hidden": 1, "scroll": 2, "auto": 3},
-    "cursor": {"default": 0, "pointer": 1, "text": 2},
+    "cursor": {
+        "default": 0,
+        "pointer": 1,
+        "text": 2,
+        "ew-resize": 3,
+        "col-resize": 3,
+        "ns-resize": 4,
+        "row-resize": 4,
+        "grab": 5,
+        "not-allowed": 6,
+    },
     "white-space": {"nowrap": 0, "normal": 1},
 }
 PROPS = {

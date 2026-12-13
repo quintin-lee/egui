@@ -1066,17 +1066,33 @@ static void paint_scrollbar(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
 {
     GuiRect track, thumb;
     int32_t max_s = 0;
-    if (!egui_scrollbar_rects(ctx, idx, &track, &thumb, &max_s)) return;
-    GuiRect tr_clip;
-    if (rect_intersect(track, *clip_bounds, &tr_clip)) {
-        fill_rounded_rect(buf, stride, to_local(tr_clip, tile), to_local(track, tile),
-                          2, 0x2664748Bu);
+    if (egui_scrollbar_rects(ctx, idx, &track, &thumb, &max_s)) {
+        GuiRect tr_clip;
+        if (rect_intersect(track, *clip_bounds, &tr_clip)) {
+            fill_rounded_rect(buf, stride, to_local(tr_clip, tile), to_local(track, tile),
+                              2, 0x2664748Bu);
+        }
+        GuiRect th_clip;
+        if (rect_intersect(thumb, *clip_bounds, &th_clip)) {
+            bool hot = ((ctx->sb_hover_node == idx && ctx->sb_hover_axis == 0u) ||
+                        (ctx->sb_drag_node == idx && ctx->sb_drag_axis == 0u));
+            fill_rounded_rect(buf, stride, to_local(th_clip, tile), to_local(thumb, tile),
+                              2, hot ? 0xCC2563EBu : 0x9964748Bu);
+        }
     }
-    GuiRect th_clip;
-    if (rect_intersect(thumb, *clip_bounds, &th_clip)) {
-        bool hot = (ctx->sb_hover_node == idx || ctx->sb_drag_node == idx);
-        fill_rounded_rect(buf, stride, to_local(th_clip, tile), to_local(thumb, tile),
-                          2, hot ? 0xCC2563EBu : 0x9964748Bu);
+    if (egui_scrollbar_h_rects(ctx, idx, &track, &thumb, &max_s)) {
+        GuiRect tr_clip;
+        if (rect_intersect(track, *clip_bounds, &tr_clip)) {
+            fill_rounded_rect(buf, stride, to_local(tr_clip, tile), to_local(track, tile),
+                              2, 0x2664748Bu);
+        }
+        GuiRect th_clip;
+        if (rect_intersect(thumb, *clip_bounds, &th_clip)) {
+            bool hot = ((ctx->sb_hover_node == idx && ctx->sb_hover_axis == 1u) ||
+                        (ctx->sb_drag_node == idx && ctx->sb_drag_axis == 1u));
+            fill_rounded_rect(buf, stride, to_local(th_clip, tile), to_local(thumb, tile),
+                              2, hot ? 0xCC2563EBu : 0x9964748Bu);
+        }
     }
 }
 #endif
