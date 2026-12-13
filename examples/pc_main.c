@@ -4,12 +4,13 @@
  *   - True resizable OS window + HiDPI + dynamic responsive layout
  *   - 32-bit ARGB8888 alpha blending + 4x4 AA rounded corners
  *   - FreeType2 + Fontconfig UTF-8 Chinese/English multi-size rendering
- *   - Full widget set: box, btn, label, input, checkbox, switch, radio,
- *     progress, slider, select, divider
+ *   - Full widget set: box, btn, label (wrapped), input, checkbox, switch, radio,
+ *     progress, slider, select, divider, image, modal, tabs, spinbox + tooltip/toast
  */
 #include "egui.h"
 #include "egui_ft.h"
 #include "font_ui.h"
+#include "pc_logo.h"
 #include "pc_port.h"
 #include "pc_style_dark.h"
 #include "pc_style_light.h"
@@ -66,8 +67,9 @@ static char g_filter[128];
 static GuiIdx g_nav_btns[4];
 static GuiIdx g_radios[3];
 static GuiIdx g_search, g_heading, g_count_label, g_level_label;
-static GuiIdx g_progress, g_slider, g_select, g_theme_switch, g_badges_chk;
-static GuiIdx g_status_dot, g_modal_overlay, g_list_card;
+static GuiIdx g_progress, g_slider, g_spinbox, g_select, g_tabs, g_theme_switch, g_badges_chk;
+static GuiIdx g_status_dot, g_modal, g_list_card, g_panel_wrap, g_panel_arch;
+static GuiIdx g_tab_panels[3];
 
 static const char *g_nav_titles[4] = {
     "Overview · 系统概览",
@@ -95,6 +97,8 @@ static void sync_level_ui(int16_t val)
 {
     g_level = val;
     egui_set_value(&g_ctx, g_progress, val);
+    egui_set_value(&g_ctx, g_slider, val);
+    egui_set_value(&g_ctx, g_spinbox, val);
     static char bufs[2][32];
     static int cur;
     cur ^= 1;
@@ -149,6 +153,25 @@ static void on_slider_change(GuiIdx node, int16_t value, void *user)
     sync_level_ui(value);
 }
 
+static void on_spin_change(GuiIdx node, int16_t value, void *user)
+{
+    (void)node;
+    (void)user;
+    sync_level_ui(value);
+}
+
+static void on_tab_change(GuiIdx node, uint16_t index, void *user)
+{
+    (void)node;
+    (void)user;
+    static const char *const msg[3] = {
+        "视图: 模块列表 / Modules",
+        "视图: 排版与浮层 / Layout & Overlays",
+        "视图: 双端架构 / Architecture"
+    };
+    if (index < 3) egui_toast_show(&g_ctx, msg[index], EGUI_TOAST_INFO, 1800u);
+}
+
 static void on_select_change(GuiIdx node, uint16_t index, void *user)
 {
     (void)node;
@@ -176,13 +199,15 @@ static void on_switch_theme(GuiIdx node, void *user)
     (void)user;
     g_dark = (g_ctx.nodes[node].state & ST_CHECKED) != 0;
     egui_set_theme(&g_ctx, g_dark ? &g_pc_dark_sheet : &g_pc_light_sheet);
+    egui_toast_show(&g_ctx, g_dark ? "Dark Theme · 暗色主题" : "Light Theme · 亮色主题",
+                    EGUI_TOAST_INFO, 2000u);
 }
 
 static void on_open_modal(GuiIdx node, void *user)
 {
     (void)node;
     (void)user;
-    egui_add_class(&g_ctx, g_modal_overlay, CLS_SHOWN);
+    egui_modal_open(&g_ctx, g_modal, true, NULL);
     egui_remove_class(&g_ctx, g_status_dot, CLS_DOT_OFF);
     egui_add_class(&g_ctx, g_status_dot, CLS_DOT_OK);
 }
@@ -191,7 +216,16 @@ static void on_close_modal(GuiIdx node, void *user)
 {
     (void)node;
     (void)user;
-    egui_remove_class(&g_ctx, g_modal_overlay, CLS_SHOWN);
+    egui_modal_close(&g_ctx);
+    egui_toast_show(&g_ctx, "Confirmed · 对话框已确认关闭", EGUI_TOAST_SUCCESS, 2200u);
+}
+
+static void on_toast_demo_btn(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    egui_toast_show(&g_ctx, "Toast 通知支持自动倒计时与多行文本自动折行。",
+                    EGUI_TOAST_WARN, 2500u);
 }
 
 static void on_nav_click(GuiIdx node, void *user)
@@ -215,6 +249,8 @@ void egui_pc_toggle_theme(void)
     g_dark = !g_dark;
     egui_set_state(&g_ctx, g_theme_switch, ST_CHECKED, g_dark);
     egui_set_theme(&g_ctx, g_dark ? &g_pc_dark_sheet : &g_pc_light_sheet);
+    egui_toast_show(&g_ctx, g_dark ? "Dark Theme · 暗色主题" : "Light Theme · 亮色主题",
+                    EGUI_TOAST_INFO, 2000u);
 }
 
 static void build_desktop_ui(void)
@@ -231,6 +267,8 @@ static void build_desktop_ui(void)
 
     /* top bar */
     GuiIdx topbar = egui_add_node(&g_ctx, root, TAG_BOX, CLS_TOPBAR);
+    GuiIdx logo = egui_add_node(&g_ctx, topbar, TAG_IMAGE, 0);
+    egui_image_set(&g_ctx, logo, &g_pc_logo);
     GuiIdx brand = egui_add_node(&g_ctx, topbar, TAG_LABEL, CLS_BRAND);
     egui_set_text(&g_ctx, brand, "eGUI Desktop · 桌面工作台");
 
@@ -241,10 +279,12 @@ static void build_desktop_ui(void)
     GuiIdx theme_btn = egui_add_node(&g_ctx, topbar, TAG_BTN, CLS_ACTION);
     egui_set_text(&g_ctx, theme_btn, "Theme · 主题");
     egui_set_on_click(&g_ctx, theme_btn, on_theme_click);
+    egui_set_tooltip(&g_ctx, theme_btn, "切换 Light / Dark 主题 (F2)");
 
     GuiIdx modal_btn = egui_add_node(&g_ctx, topbar, TAG_BTN, CLS_PRIMARY);
     egui_set_text(&g_ctx, modal_btn, "Dialog · 弹窗");
     egui_set_on_click(&g_ctx, modal_btn, on_open_modal);
+    egui_set_tooltip(&g_ctx, modal_btn, "打开原生居中 Modal 对话框 (焦点陷阱 + Esc)");
 
     /* split body: sidebar + main content */
     GuiIdx workspace = egui_add_node(&g_ctx, root, TAG_BOX, CLS_WORKSPACE);
@@ -277,7 +317,7 @@ static void build_desktop_ui(void)
 
     (void)egui_add_node(&g_ctx, sidebar, TAG_BOX, CLS_GROW);
     GuiIdx ver = egui_add_node(&g_ctx, sidebar, TAG_LABEL, CLS_MUTED);
-    egui_set_text(&g_ctx, ver, "12 Widgets · ARGB8888");
+    egui_set_text(&g_ctx, ver, "15 Widgets · ARGB8888");
 
     GuiIdx main_pane = egui_add_node(&g_ctx, workspace, TAG_BOX, CLS_MAIN_PANE);
 
@@ -309,13 +349,27 @@ static void build_desktop_ui(void)
     egui_set_state(&g_ctx, g_radios[0], ST_CHECKED, true);
 
     (void)egui_add_node(&g_ctx, ctrl_row, TAG_BOX, CLS_GROW);
+    g_spinbox = egui_add_node(&g_ctx, ctrl_row, TAG_SPINBOX, 0);
+    egui_set_range(&g_ctx, g_spinbox, 0, 100, (int16_t)g_level, 5);
+    egui_set_text(&g_ctx, g_spinbox, "%");
+    egui_set_on_value_change(&g_ctx, g_spinbox, on_spin_change);
+    egui_set_tooltip(&g_ctx, g_spinbox, "SpinBox 数字步进器 (支持点击/方向键/滚轮)");
+
     g_count_label = egui_add_node(&g_ctx, ctrl_row, TAG_LABEL, CLS_MUTED);
     g_select = egui_add_node(&g_ctx, ctrl_row, TAG_SELECT, 0);
     egui_select_set_options(&g_ctx, g_select, g_view_opts,
                             (uint16_t)(sizeof(g_view_opts) / sizeof(g_view_opts[0])), 0);
     egui_select_set_on_change(&g_ctx, g_select, on_select_change);
 
-    /* scrollable items container */
+    /* tabs bar switching 3 live panels */
+    static const char *const tab_labels[3] = {
+        "Modules · 模块列表", "Wrap & Overlay · 折行与浮层", "Architecture · 双端架构"
+    };
+    g_tabs = egui_add_node(&g_ctx, main_pane, TAG_TABS, 0);
+    egui_tabs_set_items(&g_ctx, g_tabs, tab_labels, 3, 0);
+    egui_tabs_set_on_change(&g_ctx, g_tabs, on_tab_change);
+
+    /* tab 0: scrollable items container */
     g_list_card = egui_add_node(&g_ctx, main_pane, TAG_BOX, CLS_LIST_CARD);
     for (int i = 0; i < ITEM_COUNT; i++) {
         GuiIdx row = egui_add_node(&g_ctx, g_list_card, TAG_BOX, CLS_LIST_ITEM);
@@ -329,17 +383,51 @@ static void build_desktop_ui(void)
         g_items[i].badge_btn = b;
     }
 
-    /* centered translucent overlay modal */
-    g_modal_overlay = egui_add_node(&g_ctx, root, TAG_BOX, CLS_OVERLAY);
-    GuiIdx mcard = egui_add_node(&g_ctx, g_modal_overlay, TAG_BOX, CLS_MODAL_CARD);
-    GuiIdx mtitle = egui_add_node(&g_ctx, mcard, TAG_LABEL, CLS_HEADING);
-    egui_set_text(&g_ctx, mtitle, "Desktop Modal · 确认对话框");
-    GuiIdx mdesc = egui_add_node(&g_ctx, mcard, TAG_LABEL, CLS_BODY);
-    egui_set_text(&g_ctx, mdesc, "32-bit RGBA 半透明背景遮罩与居中布局");
-    GuiIdx mrow = egui_add_node(&g_ctx, mcard, TAG_BOX, CLS_ROW);
+    /* tab 1: wrapped text + overlay/toast playground */
+    g_panel_wrap = egui_add_node(&g_ctx, main_pane, TAG_BOX, CLS_LIST_CARD);
+    GuiIdx wrap_title = egui_add_node(&g_ctx, g_panel_wrap, TAG_LABEL, CLS_HEADING);
+    egui_set_text(&g_ctx, wrap_title, "Multi-line Word Wrap & Unified Overlays");
+    GuiIdx wrap_body = egui_add_node(&g_ctx, g_panel_wrap, TAG_LABEL, CLS_WRAP);
+    egui_set_text(&g_ctx, wrap_body,
+                  "eGUI 支持零堆分配的中英文自动折行 (white-space: normal)、"
+                  "AOT 图像资源编译 (tools/img2c.py) 以及统一浮层管理："
+                  "居中模态对话框 Modal (焦点陷阱与 Esc 关闭)、悬停提示 Tooltip 与定时通知 Toast。");
+    (void)egui_add_node(&g_ctx, g_panel_wrap, TAG_DIVIDER, 0);
+    GuiIdx play_row = egui_add_node(&g_ctx, g_panel_wrap, TAG_BOX, CLS_ROW);
+    GuiIdx toast_btn = egui_add_node(&g_ctx, play_row, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&g_ctx, toast_btn, "Trigger Toast · 触发通知");
+    egui_set_on_click(&g_ctx, toast_btn, on_toast_demo_btn);
+    GuiIdx dlg_btn2 = egui_add_node(&g_ctx, play_row, TAG_BTN, CLS_ACTION);
+    egui_set_text(&g_ctx, dlg_btn2, "Open Modal · 打开模态框");
+    egui_set_on_click(&g_ctx, dlg_btn2, on_open_modal);
+
+    /* tab 2: dual-profile architecture panel */
+    g_panel_arch = egui_add_node(&g_ctx, main_pane, TAG_BOX, CLS_LIST_CARD);
+    GuiIdx arch_title = egui_add_node(&g_ctx, g_panel_arch, TAG_LABEL, CLS_HEADING);
+    egui_set_text(&g_ctx, arch_title, "MCU (EGUI_DESKTOP=0) + PC (EGUI_DESKTOP=1)");
+    GuiIdx arch_body = egui_add_node(&g_ctx, g_panel_arch, TAG_LABEL, CLS_WRAP);
+    egui_set_text(&g_ctx, arch_body,
+                  "同一套 C11 核心同时服务 STM32/ESP32/RISC-V (RGB565、零 malloc、零浮点) "
+                  "与桌面操作系统 (ARGB8888、FreeType2 UTF-8、4x4 抗锯齿圆角、原生 SDL2 窗口)。\n"
+                  "新增控件：Image、Modal、Tabs、SpinBox，以及通用 Tooltip/Toast/egui_tick 调度。");
+
+    g_tab_panels[0] = g_list_card;
+    g_tab_panels[1] = g_panel_wrap;
+    g_tab_panels[2] = g_panel_arch;
+    egui_tabs_set_panels(&g_ctx, g_tabs, g_tab_panels, 3);
+
+    /* native TAG_MODAL overlay */
+    g_modal = egui_add_node(&g_ctx, root, TAG_MODAL, 0);
+    GuiIdx mtitle = egui_add_node(&g_ctx, g_modal, TAG_LABEL, CLS_HEADING);
+    egui_set_text(&g_ctx, mtitle, "Native Modal · 原生模态对话框");
+    GuiIdx mdesc = egui_add_node(&g_ctx, g_modal, TAG_LABEL, CLS_WRAP);
+    egui_set_text(&g_ctx, mdesc,
+                  "自动居中对齐并半透明遮罩背景。支持焦点锁定 (Tab 循环限制在弹窗内)、"
+                  "点击外部关闭及 Esc 快捷键退出。");
+    GuiIdx mrow = egui_add_node(&g_ctx, g_modal, TAG_BOX, CLS_ROW);
     (void)egui_add_node(&g_ctx, mrow, TAG_BOX, CLS_GROW);
     GuiIdx ok = egui_add_node(&g_ctx, mrow, TAG_BTN, CLS_PRIMARY);
-    egui_set_text(&g_ctx, ok, "Close 关闭");
+    egui_set_text(&g_ctx, ok, "Confirm 确认");
     egui_set_on_click(&g_ctx, ok, on_close_modal);
 
     sync_level_ui((int16_t)g_level);
@@ -361,8 +449,18 @@ static void run_headless_script(int argc, char **argv, const char *dump)
             egui_set_theme(&g_ctx, g_dark ? &g_pc_dark_sheet : &g_pc_light_sheet);
         } else if (!strcmp(argv[i], "--slider") && i + 1 < argc) {
             v = atoi(argv[++i]);
-            egui_set_value(&g_ctx, g_slider, (int16_t)v);
-            sync_level_ui((int16_t)egui_get_value(&g_ctx, g_slider));
+            sync_level_ui((int16_t)v);
+        } else if (!strcmp(argv[i], "--spin") && i + 1 < argc) {
+            v = atoi(argv[++i]);
+            egui_set_value(&g_ctx, g_spinbox, (int16_t)v);
+            sync_level_ui((int16_t)egui_get_value(&g_ctx, g_spinbox));
+        } else if (!strcmp(argv[i], "--tab") && i + 1 < argc) {
+            v = atoi(argv[++i]);
+            if (v >= 0) egui_tabs_set_active(&g_ctx, g_tabs, (uint16_t)v);
+        } else if (!strcmp(argv[i], "--modal")) {
+            egui_modal_open(&g_ctx, g_modal, true, NULL);
+        } else if (!strcmp(argv[i], "--toast")) {
+            egui_toast_show(&g_ctx, "Headless Toast · 通知展示", EGUI_TOAST_SUCCESS, 2000u);
         } else if (!strcmp(argv[i], "--select") && i + 1 < argc) {
             v = atoi(argv[++i]);
             egui_select_set_index(&g_ctx, g_select, (uint16_t)v);

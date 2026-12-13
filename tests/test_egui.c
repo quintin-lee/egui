@@ -1047,6 +1047,92 @@ static void test_overlay_modal_tooltip_toast_mcu(void)
     CHECK(!egui_toast_is_visible(&ctx));
 }
 
+static int16_t g_mcu_spin_val;
+static uint16_t g_mcu_tab_idx;
+
+static void on_mcu_spin(GuiIdx node, int16_t v, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_spin_val = v;
+}
+
+static void on_mcu_tab(GuiIdx node, uint16_t idx, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_tab_idx = idx;
+}
+
+static void test_tabs_and_spinbox_mcu(void)
+{
+    static const char *const tlabels[] = { "A", "B", "C" };
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx tabs = egui_add_node(&ctx, root, TAG_TABS, 0);
+    GuiIdx p0 = egui_add_node(&ctx, root, TAG_BOX, CLS_CARD);
+    GuiIdx p1 = egui_add_node(&ctx, root, TAG_BOX, CLS_CARD);
+    GuiIdx p2 = egui_add_node(&ctx, root, TAG_BOX, CLS_CARD);
+    GuiIdx panels[3] = { p0, p1, p2 };
+    CHECK(egui_tabs_set_items(&ctx, tabs, tlabels, 3, 0));
+    egui_tabs_set_panels(&ctx, tabs, panels, 3);
+    egui_tabs_set_on_change(&ctx, tabs, on_mcu_tab);
+
+    GuiIdx spin = egui_add_node(&ctx, root, TAG_SPINBOX, 0);
+    CHECK(egui_set_range(&ctx, spin, 0, 20, 10, 5));
+    egui_set_text(&ctx, spin, "ms");
+    egui_set_on_value_change(&ctx, spin, on_mcu_spin);
+
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[tabs].w >= 120 && ctx.nodes[tabs].h >= 24);
+    CHECK(ctx.nodes[spin].w >= 96 && ctx.nodes[spin].h >= 24);
+    CHECK(egui_is_visible(&ctx, p0) && !egui_is_visible(&ctx, p1) && !egui_is_visible(&ctx, p2));
+
+    /* click middle tab ("B") -> activates tab 1 and switches panels */
+    g_mcu_tab_idx = 0;
+    int16_t tx_mid = (int16_t)(ctx.nodes[tabs].x + ctx.nodes[tabs].w / 2);
+    int16_t ty_mid = (int16_t)(ctx.nodes[tabs].y + ctx.nodes[tabs].h / 2);
+    egui_input_touch(&ctx, tx_mid, ty_mid, true);
+    egui_input_touch(&ctx, tx_mid, ty_mid, false);
+    CHECK(egui_tabs_get_active(&ctx, tabs) == 1 && g_mcu_tab_idx == 1);
+    CHECK(!egui_is_visible(&ctx, p0) && egui_is_visible(&ctx, p1));
+
+    /* keyboard navigation on focused tabs */
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(egui_tabs_get_active(&ctx, tabs) == 2 && egui_is_visible(&ctx, p2));
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    CHECK(egui_tabs_get_active(&ctx, tabs) == 0 && egui_is_visible(&ctx, p0));
+
+    /* spinbox '-' and '+' clicks + keyboard + bounds clamping */
+    g_mcu_spin_val = -1;
+    int16_t sy = (int16_t)(ctx.nodes[spin].y + ctx.nodes[spin].h / 2);
+    int16_t s_minus_x = (int16_t)(ctx.nodes[spin].x + 8);
+    int16_t s_plus_x = (int16_t)(ctx.nodes[spin].x + ctx.nodes[spin].w - 8);
+    egui_input_touch(&ctx, s_minus_x, sy, true);
+    egui_input_touch(&ctx, s_minus_x, sy, false);
+    CHECK(egui_get_value(&ctx, spin) == 5 && g_mcu_spin_val == 5);
+    egui_input_touch(&ctx, s_plus_x, sy, true);
+    egui_input_touch(&ctx, s_plus_x, sy, false);
+    CHECK(egui_get_value(&ctx, spin) == 10 && g_mcu_spin_val == 10);
+
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+    CHECK(egui_get_value(&ctx, spin) == 20);
+    egui_input_key(&ctx, EGUI_KEY_UP, true);
+    CHECK(egui_get_value(&ctx, spin) == 20);
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    CHECK(egui_get_value(&ctx, spin) == 0);
+
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    egui_remove_node(&ctx, tabs);
+    egui_remove_node(&ctx, spin);
+    CHECK(egui_tabs_get_active(&ctx, tabs) == 0);
+    CHECK(egui_get_value(&ctx, spin) == 0);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1069,6 +1155,7 @@ int main(void)
     test_image_widget_mcu();
     test_wrap_and_visible_mcu();
     test_overlay_modal_tooltip_toast_mcu();
+    test_tabs_and_spinbox_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

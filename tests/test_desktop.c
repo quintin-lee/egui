@@ -631,6 +631,79 @@ static void test_overlay_modal_tooltip_toast_desktop(void)
     CHECK(!egui_toast_is_visible(&ctx));
 }
 
+static int16_t g_desk_spin_val;
+static uint16_t g_desk_tab_idx;
+
+static void on_desk_spin(GuiIdx node, int16_t v, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_spin_val = v;
+}
+
+static void on_desk_tab(GuiIdx node, uint16_t idx, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_tab_idx = idx;
+}
+
+static void test_tabs_and_spinbox_desktop(void)
+{
+    static const char *const labels[] = { "Overview", "Controls" };
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx tabs = egui_add_node(&ctx, root, TAG_TABS, 0);
+    GuiIdx p0 = egui_add_node(&ctx, root, TAG_BOX, CLS_CARD);
+    GuiIdx p1 = egui_add_node(&ctx, root, TAG_BOX, CLS_CARD);
+    GuiIdx panels[2] = { p0, p1 };
+    CHECK(egui_tabs_set_items(&ctx, tabs, labels, 2, 0));
+    egui_tabs_set_panels(&ctx, tabs, panels, 2);
+    egui_tabs_set_on_change(&ctx, tabs, on_desk_tab);
+
+    GuiIdx spin = egui_add_node(&ctx, root, TAG_SPINBOX, 0);
+    CHECK(egui_set_range(&ctx, spin, -10, 50, 15, 5));
+    egui_set_text(&ctx, spin, "%");
+    egui_set_on_value_change(&ctx, spin, on_desk_spin);
+
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[tabs].w > 200 && ctx.nodes[tabs].h >= 34);
+    CHECK(ctx.nodes[spin].w == 124 && ctx.nodes[spin].h == 32);
+
+    /* hover second tab and click */
+    int16_t t2_x = (int16_t)(ctx.nodes[tabs].x + ctx.nodes[tabs].w * 3 / 4);
+    int16_t t2_y = (int16_t)(ctx.nodes[tabs].y + ctx.nodes[tabs].h / 2);
+    egui_input_pointer_move(&ctx, t2_x, t2_y);
+    CHECK(ctx.tabs[0].hover_tab == 1);
+    egui_input_touch(&ctx, t2_x, t2_y, true);
+    egui_input_touch(&ctx, t2_x, t2_y, false);
+    CHECK(egui_tabs_get_active(&ctx, tabs) == 1 && g_desk_tab_idx == 1);
+    CHECK(!egui_is_visible(&ctx, p0) && egui_is_visible(&ctx, p1));
+
+    /* spinbox '+' click, wheel up/down, and render pixels */
+    g_desk_spin_val = 0;
+    int16_t sx_plus = (int16_t)(ctx.nodes[spin].x + ctx.nodes[spin].w - 10);
+    int16_t sy_mid = (int16_t)(ctx.nodes[spin].y + ctx.nodes[spin].h / 2);
+    egui_input_pointer_move(&ctx, sx_plus, sy_mid);
+    CHECK(ctx.spin_hover_part == 1);
+    egui_input_touch(&ctx, sx_plus, sy_mid, true);
+    egui_input_touch(&ctx, sx_plus, sy_mid, false);
+    CHECK(egui_get_value(&ctx, spin) == 20 && g_desk_spin_val == 20);
+
+    egui_input_wheel(&ctx, (int16_t)(ctx.nodes[spin].x + 50), sy_mid, 0, -24);
+    CHECK(egui_get_value(&ctx, spin) == 25);
+    egui_input_wheel(&ctx, (int16_t)(ctx.nodes[spin].x + 50), sy_mid, 0, 24);
+    CHECK(egui_get_value(&ctx, spin) == 20);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    /* active tab 1 bottom accent bar is primary blue #2563EB */
+    CHECK(px_at(t2_x, ctx.nodes[tabs].y + ctx.nodes[tabs].h - 5) == 0xFF2563EBu);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -648,6 +721,7 @@ int main(void)
     test_image_widget_desktop();
     test_wrap_utf8_and_visible_desktop();
     test_overlay_modal_tooltip_toast_desktop();
+    test_tabs_and_spinbox_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

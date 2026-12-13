@@ -87,8 +87,20 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->tooltips[i].node = EGUI_NULL_IDX;
         ctx->tooltips[i].text = (const char *)0;
     }
+    for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
+        ctx->tabs[i].node = EGUI_NULL_IDX;
+        ctx->tabs[i].labels = (const char *const *)0;
+        ctx->tabs[i].count = 0;
+        ctx->tabs[i].active = 0;
+        ctx->tabs[i].hover_tab = -1;
+        ctx->tabs[i].panels = (const GuiIdx *)0;
+        ctx->tabs[i].panel_count = 0;
+        ctx->tabs[i].on_change = (void (*)(GuiIdx, uint16_t, void *))0;
+    }
     ctx->open_select = EGUI_NULL_IDX;
     ctx->select_hover_item = -1;
+    ctx->spin_hover_part = 0;
+    ctx->spin_press_part = 0;
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -259,6 +271,17 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
         if (ctx->tooltips[i].node == idx) {
             ctx->tooltips[i].node = EGUI_NULL_IDX;
             ctx->tooltips[i].text = (const char *)0;
+        }
+    }
+    for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
+        if (ctx->tabs[i].node == idx) {
+            ctx->tabs[i].node = EGUI_NULL_IDX;
+            ctx->tabs[i].labels = (const char *const *)0;
+            ctx->tabs[i].count = 0;
+            ctx->tabs[i].hover_tab = -1;
+            ctx->tabs[i].panels = (const GuiIdx *)0;
+            ctx->tabs[i].panel_count = 0;
+            ctx->tabs[i].on_change = (void (*)(GuiIdx, uint16_t, void *))0;
         }
     }
     if (ctx->tooltip_node == idx) {
@@ -536,7 +559,8 @@ GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y)
 static bool is_interactive_tag(uint8_t tag)
 {
     return tag == TAG_BTN || tag == TAG_INPUT || tag == TAG_CHECKBOX ||
-           tag == TAG_SWITCH || tag == TAG_RADIO || tag == TAG_SLIDER || tag == TAG_SELECT;
+           tag == TAG_SWITCH || tag == TAG_RADIO || tag == TAG_SLIDER ||
+           tag == TAG_SELECT || tag == TAG_TABS || tag == TAG_SPINBOX;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -563,11 +587,32 @@ static void hide_active_tooltip(GuiCtx *ctx)
     ctx->tooltip_hover_ms = 0;
 }
 
+static GuiTabsSlot *find_tabs_slot(GuiCtx *ctx, GuiIdx idx)
+{
+    if (!node_alive(ctx, idx)) return (GuiTabsSlot *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
+        if (ctx->tabs[i].node == idx) return &ctx->tabs[i];
+    }
+    return (GuiTabsSlot *)0;
+}
+
+static const GuiTabsSlot *find_tabs_slot_c(const GuiCtx *ctx, GuiIdx idx)
+{
+    if (!node_alive(ctx, idx)) return (const GuiTabsSlot *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
+        if (ctx->tabs[i].node == idx) return &ctx->tabs[i];
+    }
+    return (const GuiTabsSlot *)0;
+}
+
 static void set_hover(GuiCtx *ctx, GuiIdx idx)
 {
     if (ctx->hovered_node == idx) return;
     hide_active_tooltip(ctx);
+    ctx->spin_hover_part = 0;
     if (ctx->hovered_node != EGUI_NULL_IDX && node_alive(ctx, ctx->hovered_node)) {
+        GuiTabsSlot *old_ts = find_tabs_slot(ctx, ctx->hovered_node);
+        if (old_ts) old_ts->hover_tab = -1;
         ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
         egui_invalidate_node(ctx, ctx->hovered_node);
     }
@@ -576,6 +621,67 @@ static void set_hover(GuiCtx *ctx, GuiIdx idx)
         ctx->nodes[idx].state |= ST_HOVERED;
         egui_invalidate_node(ctx, idx);
     }
+}
+
+static int16_t tabs_hit_index(const GuiCtx *ctx, GuiIdx idx, int16_t x)
+{
+    const GuiTabsSlot *ts = find_tabs_slot_c(ctx, idx);
+    if (!ts || ts->count == 0) return -1;
+    const GuiNode *n = &ctx->nodes[idx];
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t x1 = (int16_t)(n->x + inset);
+    int16_t x2 = (int16_t)(n->x + n->w - 1 - inset);
+    int16_t w = (int16_t)(x2 - x1 + 1);
+    if (w <= 0 || x < x1 || x > x2) return -1;
+    int32_t seg = (int32_t)(x - x1) * (int32_t)ts->count / (int32_t)w;
+    if (seg < 0) seg = 0;
+    if (seg >= (int32_t)ts->count) seg = (int32_t)ts->count - 1;
+    return (int16_t)seg;
+}
+
+static void tabs_sync_panels(GuiCtx *ctx, const GuiTabsSlot *ts)
+{
+    if (!ts || !ts->panels || ts->panel_count == 0) return;
+    for (uint16_t i = 0; i < ts->panel_count; i++) {
+        if (ts->panels[i] != EGUI_NULL_IDX) {
+            egui_set_visible(ctx, ts->panels[i], i == ts->active);
+        }
+    }
+}
+
+static void tabs_commit_active(GuiCtx *ctx, GuiIdx idx, uint16_t next)
+{
+    GuiTabsSlot *ts = find_tabs_slot(ctx, idx);
+    if (!ts || ts->count == 0) return;
+    if (next >= ts->count) next = (uint16_t)(ts->count - 1);
+    bool changed = (ts->active != next);
+    ts->active = next;
+    tabs_sync_panels(ctx, ts);
+    egui_invalidate_node(ctx, idx);
+    if (changed && ts->on_change) ts->on_change(idx, next, ctx->user_data);
+}
+
+static int8_t spinbox_hit_part(const GuiCtx *ctx, GuiIdx idx, int16_t x)
+{
+    if (!node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_SPINBOX) return 0;
+    const GuiNode *n = &ctx->nodes[idx];
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    int16_t bw_pad = (int16_t)st.border_w;
+    int16_t x1 = (int16_t)(n->x + bw_pad);
+    int16_t x2 = (int16_t)(n->x + n->w - 1 - bw_pad);
+    int16_t iw = (int16_t)(x2 - x1 + 1);
+    int16_t ih = (int16_t)(n->h - bw_pad * 2);
+    int16_t btn_w = ih;
+    if (btn_w < 20) btn_w = 20;
+    if (btn_w > 32) btn_w = 32;
+    if (btn_w > iw / 3) btn_w = (int16_t)(iw / 3);
+    if (btn_w <= 0) return 0;
+    if (x >= x1 && x < x1 + btn_w) return -1;
+    if (x <= x2 && x > x2 - btn_w) return 1;
+    return 0;
 }
 
 static GuiRangeSlot *find_range_slot(GuiCtx *ctx, GuiIdx idx)
@@ -602,7 +708,7 @@ static GuiRangeSlot *ensure_range_slot(GuiCtx *ctx, GuiIdx idx)
     if (s) return s;
     if (!node_alive(ctx, idx)) return (GuiRangeSlot *)0;
     uint8_t tag = ctx->nodes[idx].tag;
-    if (tag != TAG_PROGRESS && tag != TAG_SLIDER) return (GuiRangeSlot *)0;
+    if (tag != TAG_PROGRESS && tag != TAG_SLIDER && tag != TAG_SPINBOX) return (GuiRangeSlot *)0;
     for (uint16_t i = 0; i < EGUI_MAX_RANGES; i++) {
         if (ctx->ranges[i].node == EGUI_NULL_IDX) {
             ctx->ranges[i].node = idx;
@@ -802,6 +908,20 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
     }
     GuiIdx hit = pressable_from(ctx, egui_hit_test(ctx, x, y));
     set_hover(ctx, hit);
+    if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_TABS) {
+        GuiTabsSlot *ts = find_tabs_slot(ctx, hit);
+        int16_t ti = tabs_hit_index(ctx, hit, x);
+        if (ts && ts->hover_tab != ti) {
+            ts->hover_tab = ti;
+            egui_invalidate_node(ctx, hit);
+        }
+    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_SPINBOX) {
+        int8_t sp = spinbox_hit_part(ctx, hit, x);
+        if (ctx->spin_hover_part != sp) {
+            ctx->spin_hover_part = sp;
+            egui_invalidate_node(ctx, hit);
+        }
+    }
 }
 
 void egui_input_pointer_leave(GuiCtx *ctx)
@@ -1128,6 +1248,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             }
             if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_SLIDER) {
                 slider_update_from_x(ctx, hit, x);
+            } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_SPINBOX) {
+                ctx->spin_press_part = spinbox_hit_part(ctx, hit, x);
+                egui_invalidate_node(ctx, hit);
             }
 #if EGUI_DESKTOP
             if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_INPUT) {
@@ -1177,6 +1300,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
     GuiIdx target = ctx->touch_node;
     ctx->touch_node = EGUI_NULL_IDX;
     ctx->touch_active = false;
+    ctx->spin_press_part = 0;
     if (ctx->pressed_node != EGUI_NULL_IDX) {
         GuiIdx p = ctx->pressed_node;
         ctx->pressed_node = EGUI_NULL_IDX;
@@ -1189,6 +1313,20 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         !(ctx->nodes[target].state & ST_DISABLED) && hit == target) {
         if (ctx->nodes[target].tag == TAG_SELECT) {
             open_select_popup(ctx, target);
+        } else if (ctx->nodes[target].tag == TAG_TABS) {
+            int16_t ti = tabs_hit_index(ctx, target, x);
+            if (ti >= 0) tabs_commit_active(ctx, target, (uint16_t)ti);
+            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        } else if (ctx->nodes[target].tag == TAG_SPINBOX) {
+            int8_t sp = spinbox_hit_part(ctx, target, x);
+            if (sp != 0) {
+                GuiRangeSlot *rs = ensure_range_slot(ctx, target);
+                if (rs) {
+                    slider_apply_value(ctx, target, rs,
+                                       (int32_t)rs->value + (int32_t)sp * rs->step);
+                }
+            }
+            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
         } else {
             activate_toggle_or_radio(ctx, target);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
@@ -1293,7 +1431,8 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
         return;
     }
     GuiIdx f = ctx->focused_node;
-    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_SLIDER) {
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) &&
+        (ctx->nodes[f].tag == TAG_SLIDER || ctx->nodes[f].tag == TAG_SPINBOX)) {
         if (!pressed) return;
         GuiRangeSlot *rs = ensure_range_slot(ctx, f);
         if (!rs) return;
@@ -1310,6 +1449,24 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
             return;
         }
         if (d != 0) slider_apply_value(ctx, f, rs, (int32_t)rs->value + d);
+        return;
+    }
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_TABS) {
+        if (!pressed) return;
+        GuiTabsSlot *ts = find_tabs_slot(ctx, f);
+        if (!ts || ts->count == 0) return;
+        if (key == EGUI_KEY_LEFT || key == EGUI_KEY_UP) {
+            uint16_t prev = (ts->active > 0) ? (uint16_t)(ts->active - 1) : 0;
+            tabs_commit_active(ctx, f, prev);
+        } else if (key == EGUI_KEY_RIGHT || key == EGUI_KEY_DOWN) {
+            uint16_t next = (uint16_t)(ts->active + 1);
+            if (next >= ts->count) next = (uint16_t)(ts->count - 1);
+            tabs_commit_active(ctx, f, next);
+        } else if (key == EGUI_KEY_HOME) {
+            tabs_commit_active(ctx, f, 0);
+        } else if (key == EGUI_KEY_END) {
+            tabs_commit_active(ctx, f, (uint16_t)(ts->count - 1));
+        }
         return;
     }
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_SELECT) {
@@ -1468,7 +1625,9 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
     if (ctx->root == EGUI_NULL_IDX || (dx == 0 && dy == 0)) return;
     GuiIdx cur = egui_hit_test(ctx, x, y);
     GuiIdx act = pressable_from(ctx, cur);
-    if (act != EGUI_NULL_IDX && ctx->nodes[act].tag == TAG_SLIDER && dy != 0) {
+    if (act != EGUI_NULL_IDX &&
+        (ctx->nodes[act].tag == TAG_SLIDER || ctx->nodes[act].tag == TAG_SPINBOX) &&
+        dy != 0) {
         GuiRangeSlot *rs = ensure_range_slot(ctx, act);
         if (rs) {
             int32_t d = (dy < 0) ? (int32_t)rs->step : -(int32_t)rs->step;
@@ -1947,4 +2106,82 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
         }
     }
     return (ctx->toast.visible && ctx->toast.remaining_ms > 0u) || pending_tip;
+}
+
+bool egui_tabs_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *labels,
+                         uint16_t count, uint16_t active)
+{
+    if (!ctx || !node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TABS) return false;
+    GuiTabsSlot *ts = find_tabs_slot(ctx, idx);
+    if (!ts) {
+        for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
+            if (ctx->tabs[i].node == EGUI_NULL_IDX) {
+                ts = &ctx->tabs[i];
+                ts->node = idx;
+                ts->hover_tab = -1;
+                ts->panels = (const GuiIdx *)0;
+                ts->panel_count = 0;
+                ts->on_change = (void (*)(GuiIdx, uint16_t, void *))0;
+                break;
+            }
+        }
+    }
+    if (!ts) return false;
+    ts->labels = labels;
+    ts->count = count;
+    ts->active = (count > 0 && active < count) ? active : 0;
+    tabs_sync_panels(ctx, ts);
+    ctx->relayout = true;
+    egui_invalidate_node(ctx, idx);
+    return true;
+}
+
+void egui_tabs_set_panels(GuiCtx *ctx, GuiIdx idx, const GuiIdx *panels, uint16_t count)
+{
+    GuiTabsSlot *ts = find_tabs_slot(ctx, idx);
+    if (!ts) return;
+    ts->panels = panels;
+    ts->panel_count = count;
+    tabs_sync_panels(ctx, ts);
+}
+
+uint16_t egui_tabs_get_active(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiTabsSlot *ts = find_tabs_slot_c(ctx, idx);
+    return ts ? ts->active : 0;
+}
+
+void egui_tabs_set_active(GuiCtx *ctx, GuiIdx idx, uint16_t index)
+{
+    GuiTabsSlot *ts = find_tabs_slot(ctx, idx);
+    if (!ts || ts->count == 0) return;
+    if (index >= ts->count) index = (uint16_t)(ts->count - 1);
+    if (ts->active != index) {
+        ts->active = index;
+        tabs_sync_panels(ctx, ts);
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
+void egui_tabs_set_on_change(GuiCtx *ctx, GuiIdx idx,
+                             void (*on_change)(GuiIdx node, uint16_t index, void *user))
+{
+    if (!ctx || !node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TABS) return;
+    GuiTabsSlot *ts = find_tabs_slot(ctx, idx);
+    if (!ts) {
+        for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
+            if (ctx->tabs[i].node == EGUI_NULL_IDX) {
+                ts = &ctx->tabs[i];
+                ts->node = idx;
+                ts->labels = (const char *const *)0;
+                ts->count = 0;
+                ts->active = 0;
+                ts->hover_tab = -1;
+                ts->panels = (const GuiIdx *)0;
+                ts->panel_count = 0;
+                break;
+            }
+        }
+    }
+    if (ts) ts->on_change = on_change;
 }

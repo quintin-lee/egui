@@ -120,6 +120,36 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
             cw = (int32_t)img->w;
             ch = (int32_t)img->h;
         }
+    } else if (n->tag == TAG_TABS) {
+        int16_t lh = egui_font_line_height(ctx, st.font_size);
+        int16_t pad_tab = EGUI_DESKTOP ? 24 : 14;
+        int32_t sum_w = 0;
+        for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
+            if (ctx->tabs[i].node == idx) {
+                for (uint16_t t = 0; t < ctx->tabs[i].count; t++) {
+                    int16_t tw = 0, th = 0;
+                    if (ctx->tabs[i].labels && ctx->tabs[i].labels[t]) {
+                        egui_measure_text(ctx, ctx->tabs[i].labels[t], st.font_size, &tw, &th);
+                    }
+                    sum_w += (int32_t)tw + pad_tab;
+                    if (th > ch) ch = th;
+                }
+                break;
+            }
+        }
+        int32_t min_w = EGUI_DESKTOP ? 160 : 120;
+        cw = (sum_w > min_w) ? sum_w : min_w;
+        int32_t want_h = (int32_t)lh + (EGUI_DESKTOP ? 14 : 10);
+        int32_t min_h = EGUI_DESKTOP ? 34 : 24;
+        if (want_h < min_h) want_h = min_h;
+        if (ch < want_h) ch = want_h;
+    } else if (n->tag == TAG_SPINBOX) {
+        int16_t lh = egui_font_line_height(ctx, st.font_size);
+        int32_t min_w = EGUI_DESKTOP ? 116 : 96;
+        int32_t min_h = EGUI_DESKTOP ? 30 : 24;
+        if (cw < min_w) cw = min_w;
+        if (ch < (int32_t)lh + 10) ch = (int32_t)lh + 10;
+        if (ch < min_h) ch = min_h;
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages

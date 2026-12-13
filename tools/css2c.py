@@ -36,6 +36,8 @@ TAGS = {
     "divider": 11,
     "image": 12,
     "modal": 13,
+    "tabs": 14,
+    "spinbox": 15,
 }
 TAG_ANY = 0
 STATES = {

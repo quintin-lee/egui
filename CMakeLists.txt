@@ -142,6 +142,7 @@ if(EGUI_BUILD_DESKTOP)
   set(PC_LIGHT_OUT ${GEN_DIR}/pc_style_light.h)
   set(PC_DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/pc_dark.css)
   set(PC_DARK_OUT ${GEN_DIR}/pc_style_dark.h)
+  set(PC_LOGO_OUT ${GEN_DIR}/pc_logo.h)
 
   add_custom_command(
     OUTPUT ${PC_LIGHT_OUT}
@@ -160,7 +161,16 @@ if(EGUI_BUILD_DESKTOP)
     COMMENT "css2c: compiling ${PC_DARK_CSS} (PC dark theme)"
     VERBATIM)
 
-  add_custom_target(egui_pc_gen ALL DEPENDS ${PC_LIGHT_OUT} ${PC_DARK_OUT})
+  add_custom_command(
+    OUTPUT ${PC_LOGO_OUT}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/img2c.py
+            --builtin-icon logo --format argb8888 --size 28x28
+            --name g_pc_logo --out ${PC_LOGO_OUT}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/img2c.py
+    COMMENT "img2c: generating PC workbench logo"
+    VERBATIM)
+
+  add_custom_target(egui_pc_gen ALL DEPENDS ${PC_LIGHT_OUT} ${PC_DARK_OUT} ${PC_LOGO_OUT})
 endif()
 
 if(EGUI_CHECK_MCU_PORTS)
@@ -225,7 +235,7 @@ if(EGUI_BUILD_DESKTOP)
     if(EGUI_BUILD_TESTS)
       add_test(NAME egui_pc_demo_headless
                COMMAND ${Python3_EXECUTABLE} -c
-               "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--size', '960x640', '--focus-search', '--type', 'UTF8', '--slider', '85', '--select', '1', '--wheel', '72', '--theme', 'dark', '--resize', '640x480', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n640 480\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 640 * 480 * 3; p.unlink()"
+               "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--size', '960x640', '--focus-search', '--type', 'UTF8', '--slider', '85', '--spin', '45', '--select', '1', '--tab', '1', '--wheel', '72', '--modal', '--toast', '--theme', 'dark', '--resize', '640x480', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n640 480\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 640 * 480 * 3; p.unlink()"
                $<TARGET_FILE:egui_pc_demo>
                ${CMAKE_CURRENT_BINARY_DIR}/pc_headless_smoke.ppm)
     endif()

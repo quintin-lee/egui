@@ -92,6 +92,14 @@ extern "C" {
 #define EGUI_TOOLTIP_DELAY_MS 400u
 #endif
 
+#ifndef EGUI_MAX_TABS
+#if EGUI_DESKTOP
+#define EGUI_MAX_TABS 32
+#else
+#define EGUI_MAX_TABS 8
+#endif
+#endif
+
 #define EGUI_NULL_IDX 0xFFFFu
 
 typedef uint16_t GuiIdx; /* pool index, never a pointer */
@@ -127,7 +135,9 @@ enum {
     TAG_SELECT = 10,
     TAG_DIVIDER = 11,
     TAG_IMAGE = 12,
-    TAG_MODAL = 13
+    TAG_MODAL = 13,
+    TAG_TABS = 14,
+    TAG_SPINBOX = 15
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -357,6 +367,17 @@ typedef struct {
     bool visible;
 } GuiToastState;
 
+typedef struct {
+    GuiIdx node;
+    const char *const *labels;
+    uint16_t count;
+    uint16_t active;
+    int16_t hover_tab;
+    const GuiIdx *panels;
+    uint16_t panel_count;
+    void (*on_change)(GuiIdx node, uint16_t index, void *user);
+} GuiTabsSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -405,8 +426,11 @@ typedef struct {
     GuiSelectSlot selects[EGUI_MAX_SELECTS];
     GuiImageSlot images[EGUI_MAX_IMAGES];
     GuiTooltipSlot tooltips[EGUI_MAX_TOOLTIPS];
+    GuiTabsSlot tabs[EGUI_MAX_TABS];
     GuiIdx open_select;
     int16_t select_hover_item;
+    int8_t spin_hover_part;
+    int8_t spin_press_part;
     GuiModalState modal;
     GuiIdx tooltip_node;
     uint16_t tooltip_hover_ms;
@@ -517,6 +541,15 @@ bool egui_toast_is_visible(const GuiCtx *ctx);
 bool egui_toast_rect(const GuiCtx *ctx, GuiRect *out_rect);
 
 bool egui_tick(GuiCtx *ctx, uint32_t dt_ms);
+
+/* tabs widget (TAG_TABS) */
+bool egui_tabs_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *labels,
+                         uint16_t count, uint16_t active);
+void egui_tabs_set_panels(GuiCtx *ctx, GuiIdx idx, const GuiIdx *panels, uint16_t count);
+uint16_t egui_tabs_get_active(const GuiCtx *ctx, GuiIdx idx);
+void egui_tabs_set_active(GuiCtx *ctx, GuiIdx idx, uint16_t index);
+void egui_tabs_set_on_change(GuiCtx *ctx, GuiIdx idx,
+                             void (*on_change)(GuiIdx node, uint16_t index, void *user));
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);
