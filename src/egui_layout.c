@@ -40,9 +40,11 @@ void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h)
     egui_resolve_style(ctx, n, &st);
 
     int32_t cw = 0, ch = 0;
-    if (n->text && ctx->font) {
-        cw = egui_text_width(ctx->font, n->text);
-        ch = ctx->font->height;
+    if (n->text) {
+        int16_t tw = 0, th = 0;
+        egui_measure_text(ctx, n->text, st.font_size, &tw, &th);
+        cw = tw;
+        ch = th;
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages

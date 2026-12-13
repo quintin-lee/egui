@@ -412,7 +412,7 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
     if (visible) {
         if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
         if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);
-        if (n->text) egui_paint_text(buf, stride, &tile, &clip, n, &st, ctx->font);
+        if (n->text) egui_paint_text_ex(ctx, buf, stride, &tile, &clip, n, &st);
     }
 
     GuiRect child_clip = clip_bounds;

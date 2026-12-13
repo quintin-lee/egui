@@ -98,14 +98,43 @@ target_link_options(egui_core PUBLIC ${EGUI_SAN_FLAGS})
 add_dependencies(egui_core egui_gen)
 
 if(EGUI_BUILD_DESKTOP)
-  add_library(egui_desktop STATIC
+  set(EGUI_DESKTOP_SRCS
     src/egui_core.c
     src/egui_style.c
     src/egui_layout.c
     src/egui_draw.c
     src/egui_font.c)
-  target_include_directories(egui_desktop PUBLIC include)
-  target_compile_definitions(egui_desktop PUBLIC EGUI_DESKTOP=1)
+  set(EGUI_DESKTOP_LIBS "")
+  set(EGUI_DESKTOP_INCS include)
+  set(EGUI_DESKTOP_DEFS EGUI_DESKTOP=1)
+
+  if(EGUI_USE_FREETYPE)
+    find_package(Freetype QUIET)
+    if(Freetype_FOUND OR FREETYPE_FOUND)
+      list(APPEND EGUI_DESKTOP_SRCS src/egui_font_ft.c)
+      list(APPEND EGUI_DESKTOP_DEFS EGUI_USE_FREETYPE=1)
+      if(TARGET Freetype::Freetype)
+        list(APPEND EGUI_DESKTOP_LIBS Freetype::Freetype)
+      else()
+        list(APPEND EGUI_DESKTOP_INCS ${FREETYPE_INCLUDE_DIRS})
+        list(APPEND EGUI_DESKTOP_LIBS ${FREETYPE_LIBRARIES})
+      endif()
+      find_package(PkgConfig QUIET)
+      if(PkgConfig_FOUND)
+        pkg_check_modules(FONTCONFIG QUIET fontconfig)
+        if(FONTCONFIG_FOUND)
+          list(APPEND EGUI_DESKTOP_DEFS EGUI_HAVE_FONTCONFIG=1)
+          list(APPEND EGUI_DESKTOP_INCS ${FONTCONFIG_INCLUDE_DIRS})
+          list(APPEND EGUI_DESKTOP_LIBS ${FONTCONFIG_LIBRARIES})
+        endif()
+      endif()
+    endif()
+  endif()
+
+  add_library(egui_desktop STATIC ${EGUI_DESKTOP_SRCS})
+  target_include_directories(egui_desktop PUBLIC ${EGUI_DESKTOP_INCS})
+  target_compile_definitions(egui_desktop PUBLIC ${EGUI_DESKTOP_DEFS})
+  target_link_libraries(egui_desktop PUBLIC ${EGUI_DESKTOP_LIBS})
   target_compile_options(egui_desktop PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   target_link_options(egui_desktop PUBLIC ${EGUI_SAN_FLAGS})
 endif()
