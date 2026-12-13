@@ -157,6 +157,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->list_resize_start_w = 0u;
     egui__splitter_init(ctx);
     egui__accordion_init(ctx);
+    egui__tree_init(ctx);
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -413,6 +414,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     }
     egui__splitter_free(ctx, idx);
     egui__accordion_free(ctx, idx);
+    egui__tree_free(ctx, idx);
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
@@ -716,7 +718,8 @@ static bool is_interactive_tag(uint8_t tag)
     return tag == TAG_BTN || tag == TAG_INPUT || tag == TAG_CHECKBOX ||
            tag == TAG_SWITCH || tag == TAG_RADIO || tag == TAG_SLIDER ||
            tag == TAG_SELECT || tag == TAG_TABS || tag == TAG_SPINBOX ||
-           tag == TAG_LIST || tag == TAG_MENUBAR || tag == TAG_ACCORDION;
+           tag == TAG_LIST || tag == TAG_MENUBAR || tag == TAG_ACCORDION ||
+           tag == TAG_TREE;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -981,6 +984,9 @@ static void set_hover(GuiCtx *ctx, GuiIdx idx)
         if (old_mb) old_mb->hover_idx = -1;
         if (ctx->nodes[ctx->hovered_node].tag == TAG_ACCORDION) {
             egui__accordion_clear_hover(ctx, ctx->hovered_node);
+        }
+        if (ctx->nodes[ctx->hovered_node].tag == TAG_TREE) {
+            egui__tree_clear_hover(ctx, ctx->hovered_node);
         }
         ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
         egui_invalidate_node(ctx, ctx->hovered_node);
@@ -1596,6 +1602,10 @@ static void scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, uint8_t axis, int16_t p
         egui_list_set_scroll(ctx, idx, scroll);
         return;
     }
+    if (ctx->nodes[idx].tag == TAG_TREE) {
+        egui_tree_set_scroll(ctx, idx, scroll);
+        return;
+    }
 #if EGUI_DESKTOP
     GuiNode *n = &ctx->nodes[idx];
     if (scroll > 32767) scroll = 32767;
@@ -1765,6 +1775,8 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
         }
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_ACCORDION) {
         egui__accordion_hover(ctx, hit, x, y);
+    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_TREE) {
+        egui__tree_hover(ctx, hit, x, y);
     }
 }
 
@@ -2549,6 +2561,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         } else if (ctx->nodes[target].tag == TAG_ACCORDION) {
             egui__accordion_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        } else if (ctx->nodes[target].tag == TAG_TREE) {
+            egui__tree_click(ctx, target, x, y);
+            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
         } else {
             activate_toggle_or_radio(ctx, target);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
@@ -2757,6 +2772,11 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_ACCORDION) {
         if (!pressed) return;
         egui__accordion_key(ctx, f, key);
+        return;
+    }
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_TREE) {
+        if (!pressed) return;
+        egui__tree_key(ctx, f, key);
         return;
     }
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_LIST) {
@@ -2997,6 +3017,11 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
                 egui_list_set_scroll(ctx, cur, prev + dy);
                 if (ls->scroll_y != prev) return;
             }
+        }
+        if (ctx->nodes[cur].tag == TAG_TREE && dy != 0) {
+            int32_t prev = egui_tree_get_scroll(ctx, cur);
+            egui_tree_set_scroll(ctx, cur, prev + dy);
+            if (egui_tree_get_scroll(ctx, cur) != prev) return;
         }
         if (scroll_node_by(ctx, cur, dx, dy)) return;
         cur = ctx->nodes[cur].parent;
@@ -4588,6 +4613,23 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
         if (thumb_h < 16) thumb_h = 16;
         if (thumb_h > track_h) thumb_h = track_h;
         cur_scroll = ls->scroll_y;
+    } else if (n->tag == TAG_TREE) {
+        GuiRect body;
+        int64_t total_h = 0;
+        if (!egui__tree_scrollbar_info(ctx, idx, &body, &max_s, &total_h, &cur_scroll) ||
+            max_s <= 0) {
+            return false;
+        }
+        tx2 = (int16_t)(body.x2 - 1);
+        tx1 = (int16_t)(tx2 - 4);
+        ty1 = (int16_t)(body.y1 + 2);
+        ty2 = (int16_t)(body.y2 - 2);
+        if (ty2 <= ty1 + 6) return false;
+        int32_t body_h = (int32_t)body.y2 - body.y1 + 1;
+        track_h = (int32_t)ty2 - ty1 + 1;
+        thumb_h = (int32_t)((int64_t)track_h * body_h / (total_h > 0 ? total_h : 1));
+        if (thumb_h < 16) thumb_h = 16;
+        if (thumb_h > track_h) thumb_h = track_h;
     } else {
 #if EGUI_DESKTOP
         CssComputed st;
@@ -4632,7 +4674,10 @@ bool egui_scrollbar_h_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
 #if EGUI_DESKTOP
     if (!ctx || !node_alive(ctx, idx)) return false;
     const GuiNode *n = &ctx->nodes[idx];
-    if (n->w <= 0 || n->h <= 0 || n->tag == TAG_LIST || ancestor_hidden(ctx, idx)) return false;
+    if (n->w <= 0 || n->h <= 0 || n->tag == TAG_LIST || n->tag == TAG_TREE ||
+        ancestor_hidden(ctx, idx)) {
+        return false;
+    }
 
     CssComputed st;
     egui_resolve_style(ctx, n, &st);

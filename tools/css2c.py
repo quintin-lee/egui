@@ -44,6 +44,7 @@ TAGS = {
     "menubar": 19,
     "splitter": 20,
     "accordion": 21,
+    "tree": 22,
 }
 TAG_ANY = 0
 STATES = {

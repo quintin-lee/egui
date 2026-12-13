@@ -2107,6 +2107,124 @@ static void test_accordion_mcu(void)
     CHECK(px(h0.x1 + 4, (int16_t)((h0.y1 + h0.y2) / 2)) == 0xDEFAu);
 }
 
+static int g_mcu_tree_sel_cnt;
+static uint16_t g_mcu_tree_last_sel;
+static int g_mcu_tree_tog_cnt;
+static int g_mcu_tree_act_cnt;
+
+static void on_mcu_tree_sel(GuiIdx node, uint16_t item_index, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_tree_sel_cnt++;
+    g_mcu_tree_last_sel = item_index;
+}
+
+static void on_mcu_tree_tog(GuiIdx node, uint16_t item_index, bool expanded, void *user)
+{
+    (void)node;
+    (void)item_index;
+    (void)expanded;
+    (void)user;
+    g_mcu_tree_tog_cnt++;
+}
+
+static void on_mcu_tree_act(GuiIdx node, uint16_t item_index, void *user)
+{
+    (void)node;
+    (void)item_index;
+    (void)user;
+    g_mcu_tree_act_cnt++;
+}
+
+static void test_tree_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+
+    GuiIdx tr = egui_add_node(&ctx, root, TAG_TREE, 0);
+    egui_set_size(&ctx, tr, 180, 62); /* ~3 rows visible at rh=20 -> scrollbar active */
+
+    GuiTreeItem items[6] = {
+        { "src", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
+        { "core.c", 1u, 0u },
+        { "tree.c", 1u, 0u },
+        { "docs", 0u, EGUI_TREE_HAS_CHILDREN },
+        { "readme.md", 1u, 0u },
+        { "build", 0u, 0u }
+    };
+    CHECK(egui_tree_set_items(&ctx, tr, items, 6u));
+    egui_tree_set_row_height(&ctx, tr, 20);
+    egui_tree_set_callbacks(&ctx, tr, on_mcu_tree_sel, on_mcu_tree_tog, on_mcu_tree_act);
+    egui_layout(&ctx);
+
+    /* "readme.md" is hidden under collapsed "docs", so 5 visible items */
+    CHECK(egui_tree_visible_count(&ctx, tr) == 5u);
+
+    GuiRect r0, c0, r3, c3, r4, c4;
+    CHECK(egui_tree_item_rect(&ctx, tr, 0u, &r0, &c0));
+    CHECK(egui_tree_item_rect(&ctx, tr, 3u, &r3, &c3));
+    CHECK(!egui_tree_item_rect(&ctx, tr, 4u, &r4, &c4));
+
+    /* Click row 1 ("core.c") body (past chevron) -> selects 1 */
+    g_mcu_tree_sel_cnt = 0;
+    GuiRect r1, c1;
+    CHECK(egui_tree_item_rect(&ctx, tr, 1u, &r1, &c1));
+    egui_input_touch(&ctx, (int16_t)(c1.x2 + 12), (int16_t)((r1.y1 + r1.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)(c1.x2 + 12), (int16_t)((r1.y1 + r1.y2) / 2), false);
+    CHECK(egui_tree_get_selected(&ctx, tr) == 1);
+    CHECK(g_mcu_tree_sel_cnt == 1 && g_mcu_tree_last_sel == 1u);
+
+    /* Keyboard DOWN -> selects 2 ("tree.c"); LEFT jumps up to parent 0 ("src"); LEFT collapses 0 */
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    CHECK(egui_tree_get_selected(&ctx, tr) == 2);
+    egui_input_key(&ctx, EGUI_KEY_LEFT, true);
+    CHECK(egui_tree_get_selected(&ctx, tr) == 0);
+    egui_input_key(&ctx, EGUI_KEY_LEFT, true);
+    CHECK(!egui_tree_is_expanded(&ctx, tr, 0u));
+    CHECK(egui_tree_visible_count(&ctx, tr) == 3u);
+
+    /* Re-expand 0 via RIGHT, move to child 2, then collapse 0 programmatically -> pulls sel to 0 */
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(egui_tree_is_expanded(&ctx, tr, 0u));
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    CHECK(egui_tree_get_selected(&ctx, tr) == 2);
+    egui_tree_set_expanded(&ctx, tr, 0u, false);
+    CHECK(egui_tree_get_selected(&ctx, tr) == 0);
+    egui_tree_set_expanded(&ctx, tr, 0u, true);
+
+    /* Click chevron on "docs" (index 3) -> expands "docs", visible count becomes 6 */
+    g_mcu_tree_tog_cnt = 0;
+    CHECK(egui_tree_item_rect(&ctx, tr, 3u, &r3, &c3));
+    if (r3.y1 > ctx.nodes[tr].y + ctx.nodes[tr].h - 10) {
+        egui_tree_scroll_to_item(&ctx, tr, 3u);
+        CHECK(egui_tree_item_rect(&ctx, tr, 3u, &r3, &c3));
+    }
+    egui_input_touch(&ctx, (int16_t)((c3.x1 + c3.x2) / 2), (int16_t)((c3.y1 + c3.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((c3.x1 + c3.x2) / 2), (int16_t)((c3.y1 + c3.y2) / 2), false);
+    CHECK(g_mcu_tree_tog_cnt == 1);
+    CHECK(egui_tree_is_expanded(&ctx, tr, 3u));
+    CHECK(egui_tree_visible_count(&ctx, tr) == 6u);
+
+    /* Scrollbar present when total_h > body_h */
+    GuiRect sb_tr, sb_th;
+    int32_t sb_ms = 0;
+    CHECK(egui_scrollbar_rects(&ctx, tr, &sb_tr, &sb_th, &sb_ms) && sb_ms > 0);
+
+    egui_tree_set_scroll(&ctx, tr, 0);
+    egui_tree_set_selected(&ctx, tr, 0);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(egui_tree_item_rect(&ctx, tr, 0u, &r0, &c0));
+    /* selected row highlight on 16-bit is 0xBDFEu */
+    CHECK(px(r0.x1 + 3, (int16_t)((r0.y1 + r0.y2) / 2)) == 0xBDFEu);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2141,6 +2259,7 @@ int main(void)
     test_menu_and_menubar_mcu();
     test_splitter_mcu();
     test_accordion_mcu();
+    test_tree_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

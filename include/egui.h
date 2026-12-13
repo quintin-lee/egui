@@ -146,6 +146,17 @@ extern "C" {
 #define EGUI_ACCORDION_MAX_SECTIONS 16
 #define EGUI_ACCORDION_MULTI        0x01u
 
+#ifndef EGUI_MAX_TREES
+#if EGUI_DESKTOP
+#define EGUI_MAX_TREES 16
+#else
+#define EGUI_MAX_TREES 4
+#endif
+#endif
+#define EGUI_TREE_HAS_CHILDREN 0x01u
+#define EGUI_TREE_EXPANDED     0x02u
+#define EGUI_TREE_DISABLED     0x04u
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -209,7 +220,8 @@ enum {
     TAG_LIST = 18,
     TAG_MENUBAR = 19,
     TAG_SPLITTER = 20,
-    TAG_ACCORDION = 21
+    TAG_ACCORDION = 21,
+    TAG_TREE = 22
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -623,6 +635,26 @@ typedef struct {
     void (*on_toggle)(GuiIdx node, uint16_t index, bool expanded, void *user);
 } GuiAccordionSlot;
 
+typedef struct {
+    const char *label;
+    uint8_t depth;
+    uint8_t flags;
+} GuiTreeItem;
+
+typedef struct {
+    GuiIdx node;
+    GuiTreeItem *items;
+    uint16_t count;
+    int16_t row_height;
+    int16_t indent_px;
+    int32_t scroll_y;
+    int32_t selected_item;
+    int32_t hover_item;
+    void (*on_select)(GuiIdx node, uint16_t item_index, void *user);
+    void (*on_toggle)(GuiIdx node, uint16_t item_index, bool expanded, void *user);
+    void (*on_activate)(GuiIdx node, uint16_t item_index, void *user);
+} GuiTreeSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -677,6 +709,7 @@ typedef struct GuiCtx {
     GuiMenubarSlot menubars[EGUI_MAX_MENUBARS];
     GuiSplitterSlot splitters[EGUI_MAX_SPLITTERS];
     GuiAccordionSlot accordions[EGUI_MAX_ACCORDIONS];
+    GuiTreeSlot trees[EGUI_MAX_TREES];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -938,6 +971,29 @@ void egui_accordion_set_on_toggle(GuiCtx *ctx, GuiIdx idx,
                                                     bool expanded, void *user));
 bool egui_accordion_header_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t index,
                                 GuiRect *out_rect);
+
+/* virtualized tree view widget (TAG_TREE) */
+bool egui_tree_set_items(GuiCtx *ctx, GuiIdx idx, GuiTreeItem *items, uint16_t count);
+void egui_tree_set_row_height(GuiCtx *ctx, GuiIdx idx, int16_t row_height);
+void egui_tree_set_indent(GuiCtx *ctx, GuiIdx idx, int16_t indent_px);
+void egui_tree_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t item_index);
+int32_t egui_tree_get_selected(const GuiCtx *ctx, GuiIdx idx);
+void egui_tree_set_expanded(GuiCtx *ctx, GuiIdx idx, uint16_t item_index, bool expanded);
+bool egui_tree_is_expanded(const GuiCtx *ctx, GuiIdx idx, uint16_t item_index);
+void egui_tree_toggle(GuiCtx *ctx, GuiIdx idx, uint16_t item_index);
+void egui_tree_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
+int32_t egui_tree_get_scroll(const GuiCtx *ctx, GuiIdx idx);
+void egui_tree_scroll_to_item(GuiCtx *ctx, GuiIdx idx, uint16_t item_index);
+uint16_t egui_tree_visible_count(const GuiCtx *ctx, GuiIdx idx);
+void egui_tree_set_callbacks(GuiCtx *ctx, GuiIdx idx,
+                             void (*on_select)(GuiIdx node, uint16_t item_index, void *user),
+                             void (*on_toggle)(GuiIdx node, uint16_t item_index,
+                                               bool expanded, void *user),
+                             void (*on_activate)(GuiIdx node, uint16_t item_index, void *user));
+bool egui_tree_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
+                        int32_t *out_max_scroll);
+bool egui_tree_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t item_index,
+                         GuiRect *out_row, GuiRect *out_chevron);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

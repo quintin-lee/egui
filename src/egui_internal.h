@@ -68,4 +68,18 @@ void egui__accordion_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t
                            const GuiRect *tile, const GuiRect *clip,
                            const GuiNode *n, const CssComputed *st);
 
+/* T2.3: tree internal hooks */
+void egui__tree_init(GuiCtx *ctx);
+void egui__tree_free(GuiCtx *ctx, GuiIdx idx);
+bool egui__tree_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
+                               int32_t *out_max_scroll, int64_t *out_total_h,
+                               int32_t *out_scroll_y);
+void egui__tree_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__tree_clear_hover(GuiCtx *ctx, GuiIdx idx);
+void egui__tree_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__tree_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                      const GuiRect *tile, const GuiRect *clip,
+                      const GuiNode *n, const CssComputed *st);
+
 #endif /* EGUI_INTERNAL_H */

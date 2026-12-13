@@ -93,7 +93,8 @@ add_library(egui_core STATIC
   src/egui_draw.c
   src/egui_font.c
   src/egui_splitter.c
-  src/egui_accordion.c)
+  src/egui_accordion.c
+  src/egui_tree.c)
 target_include_directories(egui_core PUBLIC include ${GEN_DIR})
 target_compile_options(egui_core PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
 target_link_options(egui_core PUBLIC ${EGUI_SAN_FLAGS})
@@ -107,7 +108,8 @@ if(EGUI_BUILD_DESKTOP)
     src/egui_draw.c
     src/egui_font.c
     src/egui_splitter.c
-    src/egui_accordion.c)
+    src/egui_accordion.c
+    src/egui_tree.c)
   set(EGUI_DESKTOP_LIBS "")
   set(EGUI_DESKTOP_INCS include)
   set(EGUI_DESKTOP_DEFS EGUI_DESKTOP=1)

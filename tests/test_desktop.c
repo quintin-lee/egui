@@ -1503,6 +1503,71 @@ static void test_accordion_desktop(void)
     CHECK(px_at(h0.x1 + 4, h0.y1 + 15) == 0xFFE2E8F0u);
 }
 
+static void test_tree_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+
+    GuiIdx tr = egui_add_node(&ctx, root, TAG_TREE, 0);
+    egui_set_size(&ctx, tr, 240, 110); /* 4 rows * 26 = 104 < body -> 8 items scrolls */
+
+    GuiTreeItem items[8] = {
+        { "Workspace", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
+        { "include", 1u, EGUI_TREE_EXPANDED },
+        { "egui.h", 2u, 0u },
+        { "locked", 2u, EGUI_TREE_DISABLED },
+        { "src", 1u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
+        { "core.c", 2u, 0u },
+        { "tree.c", 2u, 0u },
+        { "README.md", 0u, 0u }
+    };
+    CHECK(egui_tree_set_items(&ctx, tr, items, 8u));
+    egui_tree_set_row_height(&ctx, tr, 26);
+    egui_layout(&ctx);
+
+    /* Disabled item (index 3) cannot be selected by click or keyboard */
+    egui_tree_set_selected(&ctx, tr, 2);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    /* wait: let's focus via touch on row 2 first, then DOWN should skip disabled row 3 -> land on 4 */
+    GuiRect r2, c2, r3, c3;
+    CHECK(egui_tree_item_rect(&ctx, tr, 2u, &r2, &c2));
+    egui_input_touch(&ctx, (int16_t)(c2.x2 + 12), (int16_t)((r2.y1 + r2.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)(c2.x2 + 12), (int16_t)((r2.y1 + r2.y2) / 2), false);
+    CHECK(egui_tree_get_selected(&ctx, tr) == 2);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    CHECK(egui_tree_get_selected(&ctx, tr) == 4);
+
+    /* Touch on disabled row 3 leaves selection unchanged */
+    CHECK(egui_tree_item_rect(&ctx, tr, 3u, &r3, &c3));
+    egui_input_touch(&ctx, (int16_t)(c3.x2 + 12), (int16_t)((r3.y1 + r3.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)(c3.x2 + 12), (int16_t)((r3.y1 + r3.y2) / 2), false);
+    CHECK(egui_tree_get_selected(&ctx, tr) == 4);
+
+    /* Wheel scroll down advances scroll_y by 40 */
+    int32_t s_before = egui_tree_get_scroll(&ctx, tr);
+    egui_input_wheel(&ctx, (int16_t)(ctx.nodes[tr].x + 20), (int16_t)(ctx.nodes[tr].y + 20), 0, 40);
+    CHECK(egui_tree_get_scroll(&ctx, tr) == s_before + 40);
+
+    /* Scrollbar drag sets scroll_y to max */
+    GuiRect sb_tr, sb_th;
+    int32_t sb_ms = 0;
+    CHECK(egui_scrollbar_rects(&ctx, tr, &sb_tr, &sb_th, &sb_ms) && sb_ms > 0);
+    egui_input_touch(&ctx, sb_th.x1, sb_th.y1, true);
+    egui_input_touch(&ctx, sb_th.x1, sb_tr.y2, true);
+    egui_input_touch(&ctx, sb_th.x1, sb_tr.y2, false);
+    CHECK(egui_tree_get_scroll(&ctx, tr) == sb_ms);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiRect r4, c4;
+    CHECK(egui_tree_item_rect(&ctx, tr, 4u, &r4, &c4));
+    CHECK(px_at(r4.x1 + 3, (int16_t)((r4.y1 + r4.y2) / 2)) == 0xFFDBEAFEu);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1532,6 +1597,7 @@ int main(void)
     test_menubar_and_cascading_desktop();
     test_splitter_desktop();
     test_accordion_desktop();
+    test_tree_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);
