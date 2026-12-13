@@ -1,0 +1,445 @@
+/*
+ * port_pc_sdl2.c - native PC desktop SDL2 backend for eGUI (EGUI_DESKTOP=1).
+ */
+#include "egui.h"
+#include "pc_port.h"
+
+#include <SDL.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    SDL_Window *win;
+    SDL_Renderer *ren;
+    SDL_Texture *tex;
+    SDL_Surface *screen;
+    GuiColor *tiles[2];
+    int tile_cap_w;
+    SDL_Cursor *cur_default;
+    SDL_Cursor *cur_pointer;
+    SDL_Cursor *cur_text;
+    GuiCursor active_cursor;
+    bool text_input_active;
+    bool mouse_down;
+    int width;
+    int height;
+    int headless;
+} PcPort;
+
+static PcPort g_pc;
+
+__attribute__((weak)) void egui_pc_toggle_theme(void);
+void egui_pc_toggle_theme(void) { }
+
+static int alloc_tiles(int w)
+{
+    if (w <= g_pc.tile_cap_w && g_pc.tiles[0] && g_pc.tiles[1]) return 0;
+    size_t count = (size_t)w * EGUI_TILE_H;
+    GuiColor *t0 = (GuiColor *)realloc(g_pc.tiles[0], count * sizeof(GuiColor));
+    if (!t0) return -1;
+    g_pc.tiles[0] = t0;
+    GuiColor *t1 = (GuiColor *)realloc(g_pc.tiles[1], count * sizeof(GuiColor));
+    if (!t1) return -1;
+    g_pc.tiles[1] = t1;
+    g_pc.tile_cap_w = w;
+    return 0;
+}
+
+static int create_backing(int w, int h)
+{
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    if (alloc_tiles(w) != 0) return -1;
+
+    SDL_Surface *surf = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!surf) {
+        fprintf(stderr, "pc_sdl2: surface error: %s\n", SDL_GetError());
+        return -1;
+    }
+    if (g_pc.screen) SDL_FreeSurface(g_pc.screen);
+    g_pc.screen = surf;
+
+    if (!g_pc.headless && g_pc.ren) {
+        SDL_Texture *tex = SDL_CreateTexture(g_pc.ren, SDL_PIXELFORMAT_ARGB8888,
+                                             SDL_TEXTUREACCESS_STREAMING, w, h);
+        if (!tex) {
+            fprintf(stderr, "pc_sdl2: texture error: %s\n", SDL_GetError());
+            return -1;
+        }
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
+        if (g_pc.tex) SDL_DestroyTexture(g_pc.tex);
+        g_pc.tex = tex;
+    }
+    g_pc.width = w;
+    g_pc.height = h;
+    return 0;
+}
+
+static void pc_flush(const GuiRect *area, const GuiColor *pixels)
+{
+    if (!g_pc.screen || !pixels || area->x2 < area->x1 || area->y2 < area->y1) return;
+    int w = g_pc.screen->w, h = g_pc.screen->h;
+    int32_t span = (int32_t)(area->x2 - area->x1 + 1);
+    uint8_t *base = (uint8_t *)g_pc.screen->pixels;
+    for (int16_t y = area->y1; y <= area->y2 && y < h; y++) {
+        if (y >= 0 && area->x1 < w) {
+            int16_t x1 = area->x1 < 0 ? 0 : area->x1;
+            int16_t x2 = area->x2 >= w ? (int16_t)(w - 1) : area->x2;
+            if (x1 <= x2) {
+                uint32_t *dst = (uint32_t *)(base + (int32_t)y * g_pc.screen->pitch) + x1;
+                memcpy(dst, pixels + (x1 - area->x1), (size_t)(x2 - x1 + 1) * sizeof(GuiColor));
+            }
+        }
+        pixels += span;
+    }
+}
+
+int pc_init(const PcPortConfig *cfg)
+{
+    memset(&g_pc, 0, sizeof(g_pc));
+    int w = (cfg && cfg->width > 0) ? cfg->width : 960;
+    int h = (cfg && cfg->height > 0) ? cfg->height : 640;
+    int mw = (cfg && cfg->min_width > 0) ? cfg->min_width : 480;
+    int mh = (cfg && cfg->min_height > 0) ? cfg->min_height : 320;
+    const char *title = (cfg && cfg->title) ? cfg->title : "eGUI Desktop";
+    g_pc.headless = (cfg && cfg->headless) ? 1 : 0;
+
+    if (g_pc.headless) {
+        return create_backing(w, h);
+    }
+
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        fprintf(stderr, "pc_sdl2: %s\n", SDL_GetError());
+        return -1;
+    }
+
+    Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+    g_pc.win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                w, h, flags);
+    if (!g_pc.win) {
+        fprintf(stderr, "pc_sdl2: %s\n", SDL_GetError());
+        return -1;
+    }
+    SDL_SetWindowMinimumSize(g_pc.win, mw, mh);
+
+    g_pc.ren = SDL_CreateRenderer(g_pc.win, -1,
+                                  SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!g_pc.ren) {
+        g_pc.ren = SDL_CreateRenderer(g_pc.win, -1, SDL_RENDERER_SOFTWARE);
+    }
+    if (!g_pc.ren) {
+        fprintf(stderr, "pc_sdl2: %s\n", SDL_GetError());
+        return -1;
+    }
+
+    int real_w = w, real_h = h;
+    SDL_GetWindowSize(g_pc.win, &real_w, &real_h);
+    if (create_backing(real_w, real_h) != 0) return -1;
+
+    g_pc.cur_default = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
+    g_pc.cur_pointer = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
+    g_pc.cur_text = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_IBEAM);
+    g_pc.active_cursor = EGUI_CURSOR_DEFAULT;
+    return 0;
+}
+
+GuiHal pc_hal(void)
+{
+    GuiHal hal;
+    hal.screen_w = (int16_t)g_pc.width;
+    hal.screen_h = (int16_t)g_pc.height;
+    hal.flush_cb = pc_flush;
+    hal.fill_rect_cb = NULL;
+    return hal;
+}
+
+GuiColor **pc_tile_bufs(void)
+{
+    return g_pc.tiles;
+}
+
+int pc_resize_surface(GuiCtx *ctx, int w, int h)
+{
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    if (w == g_pc.width && h == g_pc.height) return 0;
+    if (create_backing(w, h) != 0) return -1;
+    if (ctx) egui_resize(ctx, (int16_t)w, (int16_t)h);
+    return 0;
+}
+
+static void sync_cursor(const GuiCtx *ctx)
+{
+    if (g_pc.headless) return;
+    GuiCursor c = egui_get_cursor(ctx);
+    if (c == g_pc.active_cursor) return;
+    g_pc.active_cursor = c;
+    SDL_Cursor *sc = g_pc.cur_default;
+    if (c == EGUI_CURSOR_POINTER && g_pc.cur_pointer) sc = g_pc.cur_pointer;
+    else if (c == EGUI_CURSOR_TEXT && g_pc.cur_text) sc = g_pc.cur_text;
+    if (sc) SDL_SetCursor(sc);
+}
+
+static void sync_ime(const GuiCtx *ctx)
+{
+    if (g_pc.headless) return;
+    bool want_input = (ctx->focused_node != EGUI_NULL_IDX &&
+                       ctx->focused_node < ctx->node_count &&
+                       !(ctx->nodes[ctx->focused_node].reserved & EGUI_NODE_FREE) &&
+                       ctx->nodes[ctx->focused_node].tag == TAG_INPUT);
+    if (want_input) {
+        if (!g_pc.text_input_active) {
+            SDL_StartTextInput();
+            g_pc.text_input_active = true;
+        }
+        GuiRect r;
+        if (egui_input_get_ime_rect(ctx, &r)) {
+            SDL_Rect sr = { r.x1, r.y1, r.x2 - r.x1 + 1, r.y2 - r.y1 + 1 };
+            SDL_SetTextInputRect(&sr);
+        }
+    } else if (g_pc.text_input_active) {
+        SDL_StopTextInput();
+        g_pc.text_input_active = false;
+    }
+}
+
+static bool focused_is_input(const GuiCtx *ctx)
+{
+    return ctx->focused_node != EGUI_NULL_IDX &&
+           ctx->focused_node < ctx->node_count &&
+           !(ctx->nodes[ctx->focused_node].reserved & EGUI_NODE_FREE) &&
+           ctx->nodes[ctx->focused_node].tag == TAG_INPUT;
+}
+
+static void copy_input_selection(const GuiCtx *ctx)
+{
+    if (!focused_is_input(ctx)) return;
+    uint16_t a = 0, b = 0;
+    if (!egui_input_get_selection(ctx, ctx->focused_node, &a, &b) || a >= b) return;
+    GuiIdx slot_idx = ctx->nodes[ctx->focused_node].input_slot;
+    if (slot_idx >= EGUI_MAX_INPUTS || !ctx->inputs[slot_idx].buf) return;
+    size_t len = (size_t)(b - a);
+    char *tmp = (char *)malloc(len + 1);
+    if (!tmp) return;
+    memcpy(tmp, ctx->inputs[slot_idx].buf + a, len);
+    tmp[len] = '\0';
+    SDL_SetClipboardText(tmp);
+    free(tmp);
+}
+
+static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
+{
+    switch (e->type) {
+    case SDL_QUIT:
+        return 0;
+    case SDL_WINDOWEVENT:
+        if (e->window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
+            pc_resize_surface(ctx, e->window.data1, e->window.data2);
+            *redraw = 1;
+        } else if (e->window.event == SDL_WINDOWEVENT_EXPOSED) {
+            *redraw = 1;
+        } else if (e->window.event == SDL_WINDOWEVENT_LEAVE) {
+            egui_input_pointer_leave(ctx);
+            *redraw = 1;
+        }
+        break;
+    case SDL_MOUSEMOTION:
+        egui_input_pointer_move(ctx, (int16_t)e->motion.x, (int16_t)e->motion.y);
+        if (g_pc.mouse_down) {
+            egui_input_touch(ctx, (int16_t)e->motion.x, (int16_t)e->motion.y, true);
+        }
+        *redraw = 1;
+        break;
+    case SDL_MOUSEBUTTONDOWN:
+        if (e->button.button == SDL_BUTTON_LEFT) {
+            g_pc.mouse_down = true;
+            egui_input_pointer_move(ctx, (int16_t)e->button.x, (int16_t)e->button.y);
+            egui_input_touch(ctx, (int16_t)e->button.x, (int16_t)e->button.y, true);
+            *redraw = 1;
+        }
+        break;
+    case SDL_MOUSEBUTTONUP:
+        if (e->button.button == SDL_BUTTON_LEFT) {
+            g_pc.mouse_down = false;
+            egui_input_touch(ctx, (int16_t)e->button.x, (int16_t)e->button.y, false);
+            egui_input_pointer_move(ctx, (int16_t)e->button.x, (int16_t)e->button.y);
+            *redraw = 1;
+        }
+        break;
+    case SDL_MOUSEWHEEL: {
+        int mx = 0, my = 0;
+        SDL_GetMouseState(&mx, &my);
+        int dir = (e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED) ? -1 : 1;
+        int16_t dx = (int16_t)(e->wheel.x * dir * 36);
+        int16_t dy = (int16_t)(-e->wheel.y * dir * 36);
+        egui_input_wheel(ctx, (int16_t)mx, (int16_t)my, dx, dy);
+        *redraw = 1;
+        break;
+    }
+    case SDL_TEXTINPUT:
+        egui_input_text(ctx, e->text.text);
+        *redraw = 1;
+        break;
+    case SDL_TEXTEDITING:
+        egui_input_set_composition(ctx, e->edit.text);
+        *redraw = 1;
+        break;
+    case SDL_KEYDOWN: {
+        SDL_Keycode sym = e->key.keysym.sym;
+        Uint16 mod = e->key.keysym.mod;
+        bool ctrl = (mod & KMOD_CTRL) != 0;
+        if (sym == SDLK_ESCAPE) return 0;
+        if (sym == SDLK_F2 || (ctrl && sym == SDLK_d)) {
+            egui_pc_toggle_theme();
+            *redraw = 1;
+            break;
+        }
+        if (ctrl && sym == SDLK_a) {
+            egui_input_key(ctx, EGUI_KEY_SELECT_ALL, true);
+            *redraw = 1;
+            break;
+        }
+        if (ctrl && sym == SDLK_c) {
+            copy_input_selection(ctx);
+            break;
+        }
+        if (ctrl && sym == SDLK_x) {
+            copy_input_selection(ctx);
+            egui_input_key(ctx, EGUI_KEY_BACKSPACE, true);
+            *redraw = 1;
+            break;
+        }
+        if (ctrl && sym == SDLK_v) {
+            if (focused_is_input(ctx)) {
+                char *clip = SDL_GetClipboardText();
+                if (clip) {
+                    egui_input_text(ctx, clip);
+                    SDL_free(clip);
+                    *redraw = 1;
+                }
+            }
+            break;
+        }
+        if (sym == SDLK_TAB) {
+            egui_input_key(ctx, (mod & KMOD_SHIFT) ? EGUI_KEY_SHIFT_TAB : EGUI_KEY_TAB, true);
+            *redraw = 1;
+        } else if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) {
+            if (!e->key.repeat) {
+                egui_input_key(ctx, EGUI_KEY_ENTER, true);
+                *redraw = 1;
+            }
+        } else if (sym == SDLK_SPACE && !focused_is_input(ctx)) {
+            if (!e->key.repeat) {
+                egui_input_key(ctx, EGUI_KEY_SPACE, true);
+                *redraw = 1;
+            }
+        } else if (sym == SDLK_BACKSPACE) {
+            egui_input_key(ctx, EGUI_KEY_BACKSPACE, true);
+            *redraw = 1;
+        } else if (sym == SDLK_DELETE) {
+            egui_input_key(ctx, EGUI_KEY_DELETE, true);
+            *redraw = 1;
+        } else if (sym == SDLK_LEFT) {
+            egui_input_key(ctx, EGUI_KEY_LEFT, true);
+            *redraw = 1;
+        } else if (sym == SDLK_RIGHT) {
+            egui_input_key(ctx, EGUI_KEY_RIGHT, true);
+            *redraw = 1;
+        } else if (sym == SDLK_HOME) {
+            egui_input_key(ctx, EGUI_KEY_HOME, true);
+            *redraw = 1;
+        } else if (sym == SDLK_END) {
+            egui_input_key(ctx, EGUI_KEY_END, true);
+            *redraw = 1;
+        } else if (sym == SDLK_PAGEUP) {
+            egui_input_key(ctx, EGUI_KEY_PAGE_UP, true);
+            *redraw = 1;
+        } else if (sym == SDLK_PAGEDOWN) {
+            egui_input_key(ctx, EGUI_KEY_PAGE_DOWN, true);
+            *redraw = 1;
+        }
+        break;
+    }
+    case SDL_KEYUP: {
+        SDL_Keycode sym = e->key.keysym.sym;
+        if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) {
+            egui_input_key(ctx, EGUI_KEY_ENTER, false);
+            *redraw = 1;
+        } else if (sym == SDLK_SPACE && !focused_is_input(ctx)) {
+            egui_input_key(ctx, EGUI_KEY_SPACE, false);
+            *redraw = 1;
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    return 1;
+}
+
+int pc_poll(GuiCtx *ctx, int *redraw, int wait_ms)
+{
+    if (ctx->has_dirty) *redraw = 1;
+    if (g_pc.headless) return 1;
+
+    SDL_Event e;
+    int have = 0;
+    if (*redraw || wait_ms <= 0) {
+        have = SDL_PollEvent(&e);
+    } else {
+        have = SDL_WaitEventTimeout(&e, wait_ms);
+    }
+    while (have) {
+        if (!handle_event(ctx, &e, redraw)) return 0;
+        have = SDL_PollEvent(&e);
+    }
+    if (ctx->has_dirty) *redraw = 1;
+    sync_cursor(ctx);
+    sync_ime(ctx);
+    return 1;
+}
+
+void pc_present(void)
+{
+    if (g_pc.headless || !g_pc.ren || !g_pc.tex || !g_pc.screen) return;
+    SDL_UpdateTexture(g_pc.tex, NULL, g_pc.screen->pixels, g_pc.screen->pitch);
+    SDL_RenderClear(g_pc.ren);
+    SDL_RenderCopy(g_pc.ren, g_pc.tex, NULL, NULL);
+    SDL_RenderPresent(g_pc.ren);
+}
+
+void pc_dump_ppm(const char *path)
+{
+    if (!g_pc.screen || !path) return;
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n%d %d\n255\n", g_pc.screen->w, g_pc.screen->h);
+    const uint8_t *base = (const uint8_t *)g_pc.screen->pixels;
+    for (int y = 0; y < g_pc.screen->h; y++) {
+        const uint32_t *row = (const uint32_t *)(base + (size_t)y * (size_t)g_pc.screen->pitch);
+        for (int x = 0; x < g_pc.screen->w; x++) {
+            uint32_t px = row[x];
+            fputc((int)((px >> 16) & 0xFFu), f);
+            fputc((int)((px >> 8) & 0xFFu), f);
+            fputc((int)(px & 0xFFu), f);
+        }
+    }
+    fclose(f);
+}
+
+void pc_shutdown(void)
+{
+    if (g_pc.cur_default) SDL_FreeCursor(g_pc.cur_default);
+    if (g_pc.cur_pointer) SDL_FreeCursor(g_pc.cur_pointer);
+    if (g_pc.cur_text) SDL_FreeCursor(g_pc.cur_text);
+    if (g_pc.screen) SDL_FreeSurface(g_pc.screen);
+    if (g_pc.tex) SDL_DestroyTexture(g_pc.tex);
+    if (g_pc.ren) SDL_DestroyRenderer(g_pc.ren);
+    if (g_pc.win) SDL_DestroyWindow(g_pc.win);
+    free(g_pc.tiles[0]);
+    free(g_pc.tiles[1]);
+    if (!g_pc.headless) SDL_Quit();
+    memset(&g_pc, 0, sizeof(g_pc));
+}

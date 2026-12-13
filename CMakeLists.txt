@@ -137,6 +137,30 @@ if(EGUI_BUILD_DESKTOP)
   target_link_libraries(egui_desktop PUBLIC ${EGUI_DESKTOP_LIBS})
   target_compile_options(egui_desktop PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   target_link_options(egui_desktop PUBLIC ${EGUI_SAN_FLAGS})
+
+  set(PC_LIGHT_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/pc_light.css)
+  set(PC_LIGHT_OUT ${GEN_DIR}/pc_style_light.h)
+  set(PC_DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/pc_dark.css)
+  set(PC_DARK_OUT ${GEN_DIR}/pc_style_dark.h)
+
+  add_custom_command(
+    OUTPUT ${PC_LIGHT_OUT}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
+            ${PC_LIGHT_CSS} --color-format argb8888 --class-bits 32 --prefix g_pc_light > ${PC_LIGHT_OUT}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${PC_LIGHT_CSS}
+    COMMENT "css2c: compiling ${PC_LIGHT_CSS} (PC light theme)"
+    VERBATIM)
+
+  add_custom_command(
+    OUTPUT ${PC_DARK_OUT}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
+            ${PC_DARK_CSS} --classes-from ${PC_LIGHT_CSS} --no-class-macros
+            --color-format argb8888 --class-bits 32 --prefix g_pc_dark > ${PC_DARK_OUT}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${PC_DARK_CSS} ${PC_LIGHT_CSS}
+    COMMENT "css2c: compiling ${PC_DARK_CSS} (PC dark theme)"
+    VERBATIM)
+
+  add_custom_target(egui_pc_gen ALL DEPENDS ${PC_LIGHT_OUT} ${PC_DARK_OUT})
 endif()
 
 if(EGUI_CHECK_MCU_PORTS)
@@ -176,5 +200,34 @@ if(EGUI_BUILD_SIM)
              "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--key', 'tab', '--key', 'enter', '--key', 'd', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n320 240\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 320 * 240 * 3; p.unlink()"
              $<TARGET_FILE:egui_sim>
              ${CMAKE_CURRENT_BINARY_DIR}/headless_smoke.ppm)
+  endif()
+endif()
+
+# ---- PC desktop tests & native demo ---------------------------------------
+if(EGUI_BUILD_DESKTOP)
+  if(EGUI_BUILD_TESTS)
+    add_executable(egui_desktop_tests tests/test_desktop.c)
+    target_include_directories(egui_desktop_tests PRIVATE ${GEN_DIR})
+    target_link_libraries(egui_desktop_tests PRIVATE egui_desktop)
+    target_compile_options(egui_desktop_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+    add_dependencies(egui_desktop_tests egui_pc_gen egui_gen)
+    add_test(NAME egui_desktop_tests COMMAND egui_desktop_tests)
+  endif()
+
+  find_package(SDL2 QUIET CONFIG)
+  if(SDL2_FOUND)
+    add_executable(egui_pc_demo port/port_pc_sdl2.c examples/pc_main.c)
+    target_include_directories(egui_pc_demo PRIVATE ${SDL2_INCLUDE_DIRS} ${GEN_DIR} port)
+    target_link_libraries(egui_pc_demo PRIVATE egui_desktop ${SDL2_LIBRARIES})
+    target_compile_options(egui_pc_demo PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+    add_dependencies(egui_pc_demo egui_pc_gen egui_gen)
+
+    if(EGUI_BUILD_TESTS)
+      add_test(NAME egui_pc_demo_headless
+               COMMAND ${Python3_EXECUTABLE} -c
+               "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--size', '960x640', '--focus-search', '--type', 'UTF8', '--wheel', '72', '--theme', 'dark', '--resize', '640x480', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n640 480\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 640 * 480 * 3; p.unlink()"
+               $<TARGET_FILE:egui_pc_demo>
+               ${CMAKE_CURRENT_BINARY_DIR}/pc_headless_smoke.ppm)
+    endif()
   endif()
 endif()

@@ -1,0 +1,381 @@
+/* tests/test_desktop.c - unit & pixel tests for PC desktop mode (EGUI_DESKTOP=1). */
+#include "egui.h"
+#include "egui_ft.h"
+#include "font_ui.h"
+#include "pc_style_light.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int g_fail;
+static int g_checks;
+
+#define CHECK(cond) do { \
+    g_checks++; \
+    if (!(cond)) { g_fail++; printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); } \
+} while (0)
+
+#define MAX_CAP_W 1024
+#define MAX_CAP_H 768
+static GuiColor g_cap[MAX_CAP_W * MAX_CAP_H];
+static GuiColor g_tiles[2][MAX_CAP_W * EGUI_TILE_H];
+static GuiColor *g_tile_ptrs[2];
+static int16_t g_cap_w = 640;
+static int16_t g_cap_h = 480;
+
+static void cap_flush(const GuiRect *area, const GuiColor *px)
+{
+    int16_t stride = (int16_t)(area->x2 - area->x1 + 1);
+    for (int16_t y = area->y1; y <= area->y2; y++) {
+        for (int16_t x = area->x1; x <= area->x2; x++) {
+            if (x < 0 || x >= g_cap_w || y < 0 || y >= g_cap_h) continue;
+            g_cap[(int32_t)y * g_cap_w + x] =
+                px[(int32_t)(y - area->y1) * stride + (x - area->x1)];
+        }
+    }
+}
+
+static void cap_clear(GuiColor c)
+{
+    for (int32_t i = 0; i < (int32_t)g_cap_w * g_cap_h; i++) g_cap[i] = c;
+}
+
+static GuiColor px_at(int x, int y)
+{
+    return g_cap[(int32_t)y * g_cap_w + x];
+}
+
+static GuiHal make_hal(int16_t w, int16_t h)
+{
+    g_cap_w = w;
+    g_cap_h = h;
+    GuiHal hal;
+    hal.screen_w = w;
+    hal.screen_h = h;
+    hal.flush_cb = cap_flush;
+    hal.fill_rect_cb = NULL;
+    return hal;
+}
+
+static void test_desktop_types_and_32_classes(void)
+{
+    CHECK(sizeof(GuiColor) == 4);
+    CHECK(sizeof(GuiClassMask) == 4);
+    CHECK(EGUI_MAX_NODES == 1024);
+    CHECK(EGUI_TILE_H == 64);
+
+    /* CLS_HIDDEN / CLS_OVERLAY come from pc_light.css with > 16 total classes */
+    CHECK(CLS_HIDDEN > 0xFFFFu);
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(960, 640), &g_pc_light_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx ov = egui_add_node(&ctx, root, TAG_BOX, CLS_OVERLAY);
+    CssComputed st;
+    egui_resolve_style(&ctx, &ctx.nodes[ov], &st);
+    CHECK(st.display == 1);
+    egui_add_class(&ctx, ov, CLS_SHOWN);
+    egui_resolve_style(&ctx, &ctx.nodes[ov], &st);
+    CHECK(st.display == 0);
+    CHECK(st.bg_color == 0x7A0F172Au); /* rgba(15, 23, 42, 0.48) */
+}
+
+static void test_alpha_blend_and_aa_rounded(void)
+{
+    static const CssProp props[] = {
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFFFFFFFu} },
+        { PROP_WIDTH, UNIT_PX, {.i16 = 200} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 200} },
+
+        { PROP_POSITION, UNIT_RAW, {.u16 = POS_ABSOLUTE} },
+        { PROP_LEFT, UNIT_PX, {.i16 = 20} },
+        { PROP_TOP, UNIT_PX, {.i16 = 20} },
+        { PROP_WIDTH, UNIT_PX, {.i16 = 80} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 80} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0x80000000u} }, /* 50% black */
+
+        { PROP_POSITION, UNIT_RAW, {.u16 = POS_ABSOLUTE} },
+        { PROP_LEFT, UNIT_PX, {.i16 = 110} },
+        { PROP_TOP, UNIT_PX, {.i16 = 20} },
+        { PROP_WIDTH, UNIT_PX, {.i16 = 60} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 60} },
+        { PROP_RADIUS, UNIT_PX, {.i16 = 12} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFF0000FFu} }, /* solid blue */
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x00000001u, 0, 3 },
+        { 0x0101u, TAG_BOX, 0u, 0x00000002u, 3, 6 },
+        { 0x0102u, TAG_BOX, 0u, 0x00000004u, 9, 7 },
+    };
+    static const GuiStylesheet sheet = { rules, 3, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(200, 200), &sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x1u);
+    (void)egui_add_node(&ctx, root, TAG_BOX, 0x2u);
+    (void)egui_add_node(&ctx, root, TAG_BOX, 0x4u);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    GuiColor bg = px_at(5, 5);
+    CHECK(bg == 0xFFFFFFFFu);
+
+    /* 0x80 (~50.2%) black over 0xFF white blends into ~0x7F mid-gray */
+    GuiColor ov = px_at(50, 50);
+    uint8_t r = (uint8_t)((ov >> 16) & 0xFFu);
+    uint8_t g = (uint8_t)((ov >> 8) & 0xFFu);
+    uint8_t b = (uint8_t)(ov & 0xFFu);
+    CHECK(r >= 125 && r <= 129 && r == g && g == b);
+
+    /* interior of rounded box is solid blue */
+    CHECK(px_at(140, 50) == 0xFF0000FFu);
+    /* top-left corner at (110,20) is outside circle -> white */
+    CHECK(px_at(110, 20) == 0xFFFFFFFFu);
+    /* pixel along AA corner arc has intermediate anti-aliased red/green coverage */
+    bool found_aa = false;
+    for (int dy = 0; dy < 12; dy++) {
+        for (int dx = 0; dx < 12; dx++) {
+            GuiColor p = px_at(110 + dx, 20 + dy);
+            uint8_t pr = (uint8_t)((p >> 16) & 0xFFu);
+            if (pr > 0 && pr < 255) found_aa = true;
+        }
+    }
+    CHECK(found_aa);
+}
+
+static void test_resize_hover_and_cursor(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(960, 640), &g_pc_light_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx top = egui_add_node(&ctx, root, TAG_BOX, CLS_TOPBAR);
+    GuiIdx inp = egui_add_node(&ctx, top, TAG_INPUT, CLS_SEARCH);
+    GuiIdx btn = egui_add_node(&ctx, top, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, btn, "OK");
+    egui_layout(&ctx);
+
+    CHECK(ctx.nodes[root].w == 960 && ctx.nodes[root].h == 640);
+    int16_t inp_w_960 = ctx.nodes[inp].w;
+    int16_t btn_x_960 = ctx.nodes[btn].x;
+
+    /* hover updates state, style & native cursor */
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[btn].x + 5), (int16_t)(ctx.nodes[btn].y + 5));
+    CHECK(ctx.hovered_node == btn && (ctx.nodes[btn].state & ST_HOVERED));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[inp].x + 5), (int16_t)(ctx.nodes[inp].y + 5));
+    CHECK(ctx.hovered_node == inp && (ctx.nodes[inp].state & ST_HOVERED));
+    CHECK((ctx.nodes[btn].state & ST_HOVERED) == 0);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_TEXT);
+
+    egui_input_pointer_leave(&ctx);
+    CHECK(ctx.hovered_node == EGUI_NULL_IDX);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_DEFAULT);
+
+    /* dynamic resize triggers relayout and shrinks responsive nodes */
+    egui_resize(&ctx, 640, 480);
+    CHECK(ctx.relayout);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(ctx.nodes[root].w == 640 && ctx.nodes[root].h == 480);
+    CHECK(ctx.nodes[inp].w < inp_w_960);
+    CHECK(ctx.nodes[btn].x < btn_x_960);
+}
+
+static void test_scroll_container_and_wheel(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFFFFFFFu} },
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 200} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 120} },
+        { PROP_PAD, UNIT_PX, {.i16 = 4} },
+        { PROP_GAP, UNIT_PX, {.i16 = 4} },
+        { PROP_OVERFLOW, UNIT_RAW, {.u16 = OVERFLOW_AUTO} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFE2E8F0u} },
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 160} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 40} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFF2563EBu} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x00000001u, 0, 3 },
+        { 0x0101u, TAG_BOX, 0u, 0x00000002u, 3, 6 },
+        { 0x0102u, TAG_BTN, 0u, 0x00000004u, 9, 3 },
+    };
+    static const GuiStylesheet sheet = { rules, 3, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(300, 300), &sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x1u);
+    GuiIdx sc = egui_add_node(&ctx, root, TAG_BOX, 0x2u);
+    GuiIdx items[6];
+    for (int i = 0; i < 6; i++) {
+        items[i] = egui_add_node(&ctx, sc, TAG_BTN, 0x4u);
+    }
+    egui_layout(&ctx);
+
+    /* 6 items * 40 + 5 * 4 gap = 260 > inner_h (112) */
+    CHECK(ctx.nodes[sc].content_h == 260);
+    CHECK(ctx.nodes[sc].scroll_y == 0);
+    CHECK(egui_hit_test(&ctx, 20, 20) == items[0]);
+    /* item[4] starts at y = 4 + 4*(40+4) = 180, outside sc [0..119] */
+    CHECK(egui_hit_test(&ctx, 20, 190) == root);
+
+    /* paint and ensure item[4] does not leak below scroll container */
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(20, 190) == 0xFFFFFFFFu);
+
+    /* wheel scroll down past max clamps cleanly at 260 - 112 = 148 */
+    egui_input_wheel(&ctx, 20, 20, 0, 500);
+    CHECK(ctx.nodes[sc].scroll_y == 148);
+    /* now item[5] (y_orig = 224 -> y_scrolled = 76) is inside viewport */
+    CHECK(egui_hit_test(&ctx, 20, 85) == items[5]);
+
+    /* wheel up returns toward 0 */
+    egui_input_wheel(&ctx, 20, 20, 0, -500);
+    CHECK(ctx.nodes[sc].scroll_y == 0);
+}
+
+static int g_input_changes;
+static int g_input_submits;
+static char g_last_submit[64];
+
+static void on_inp_change(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)text;
+    (void)user;
+    g_input_changes++;
+}
+
+static void on_inp_submit(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)user;
+    g_input_submits++;
+    snprintf(g_last_submit, sizeof(g_last_submit), "%s", text);
+}
+
+static void test_utf8_text_input_and_ime(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 200), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx inp = egui_add_node(&ctx, root, TAG_INPUT, CLS_SEARCH);
+    char buf[64] = { 0 };
+    CHECK(egui_input_bind(&ctx, inp, buf, sizeof(buf), "Search..."));
+    egui_input_set_callbacks(&ctx, inp, on_inp_change, on_inp_submit);
+    egui_layout(&ctx);
+
+    g_input_changes = 0;
+    g_input_submits = 0;
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == inp);
+
+    /* insert ASCII + two 3-byte UTF-8 CJK runes ("你好") + 'c' */
+    egui_input_text(&ctx, "ab\xE4\xBD\xA0\xE5\xA5\xBD" "c");
+    CHECK(strcmp(buf, "ab\xE4\xBD\xA0\xE5\xA5\xBD" "c") == 0);
+    CHECK(g_input_changes == 1);
+
+    /* left moves before 'c' (byte 8), then before '好' (byte 5) */
+    egui_input_key(&ctx, EGUI_KEY_LEFT, true);
+    egui_input_key(&ctx, EGUI_KEY_LEFT, true);
+    /* backspace deletes entire 3-byte '你', never corrupting UTF-8 */
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    CHECK(strcmp(buf, "ab\xE5\xA5\xBD" "c") == 0);
+
+    /* home + delete drops 'a' */
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    egui_input_key(&ctx, EGUI_KEY_DELETE, true);
+    CHECK(strcmp(buf, "b\xE5\xA5\xBD" "c") == 0);
+
+    /* select all, check selection range, replace with "世界" */
+    egui_input_key(&ctx, EGUI_KEY_SELECT_ALL, true);
+    uint16_t s = 0, e = 0;
+    CHECK(egui_input_get_selection(&ctx, inp, &s, &e));
+    CHECK(s == 0 && e == (uint16_t)strlen("b\xE5\xA5\xBD" "c"));
+    egui_input_text(&ctx, "\xE4\xB8\x96\xE7\x95\x8C");
+    CHECK(strcmp(buf, "\xE4\xB8\x96\xE7\x95\x8C") == 0);
+    CHECK(!egui_input_get_selection(&ctx, inp, &s, &e));
+
+    /* IME composition + rect + submit */
+    egui_input_set_composition(&ctx, "shijie");
+    GuiRect ime_r;
+    CHECK(egui_input_get_ime_rect(&ctx, &ime_r));
+    CHECK(ime_r.x1 >= ctx.nodes[inp].x && ime_r.y1 >= ctx.nodes[inp].y);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(g_input_submits == 1);
+    CHECK(strcmp(g_last_submit, "\xE4\xB8\x96\xE7\x95\x8C") == 0);
+}
+
+#ifdef EGUI_USE_FREETYPE
+static void test_freetype_utf8_and_multisize(void)
+{
+    EguiFtEngine *ft = egui_ft_create(NULL, NULL);
+    CHECK(ft != NULL);
+    const GuiFontBackend *fb = egui_ft_backend(ft);
+    CHECK(fb != NULL);
+
+    int16_t w14 = 0, h14 = 0, w24 = 0, h24 = 0;
+    const char *sample = "Hello \xE4\xB8\xAD\xE6\x96\x87";
+    fb->measure(fb->user, sample, 14, &w14, &h14);
+    fb->measure(fb->user, sample, 24, &w24, &h24);
+    CHECK(w14 > 20 && h14 >= 14);
+    CHECK(w24 > w14 && h24 > h14);
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 240), &g_pc_light_sheet);
+    egui_set_font_backend(&ctx, fb);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx lbl = egui_add_node(&ctx, root, TAG_LABEL, CLS_BRAND);
+    egui_set_text(&ctx, lbl, sample);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[lbl].w > 0 && ctx.nodes[lbl].h >= 18);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    /* verify text painted non-background pixels inside label box */
+    GuiColor bg = px_at(ctx.nodes[lbl].x, ctx.nodes[lbl].y);
+    bool painted = false;
+    for (int y = ctx.nodes[lbl].y; y < ctx.nodes[lbl].y + ctx.nodes[lbl].h && !painted; y++) {
+        for (int x = ctx.nodes[lbl].x; x < ctx.nodes[lbl].x + ctx.nodes[lbl].w; x++) {
+            if (px_at(x, y) != bg) {
+                painted = true;
+                break;
+            }
+        }
+    }
+    CHECK(painted);
+
+    egui_ft_destroy(ft);
+}
+#endif
+
+int main(void)
+{
+    g_tile_ptrs[0] = g_tiles[0];
+    g_tile_ptrs[1] = g_tiles[1];
+
+    test_desktop_types_and_32_classes();
+    test_alpha_blend_and_aa_rounded();
+    test_resize_hover_and_cursor();
+    test_scroll_container_and_wheel();
+    test_utf8_text_input_and_ime();
+#ifdef EGUI_USE_FREETYPE
+    test_freetype_utf8_and_multisize();
+#endif
+
+    if (g_fail == 0) {
+        printf("PASSED: %d desktop checks, 0 failures\n", g_checks);
+        return 0;
+    }
+    printf("FAILED: %d of %d desktop checks\n", g_fail, g_checks);
+    return 1;
+}

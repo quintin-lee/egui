@@ -226,7 +226,8 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t p
                 uint8_t *dst_row = alpha + (size_t)y * bw;
                 if (gs->bitmap.pixel_mode == FT_PIXEL_MODE_MONO) {
                     for (unsigned int x = 0; x < bw; x++) {
-                        uint8_t bit = (uint8_t)((src_row[x >> 3] >> (7u - (x & 7u))) & 1u);
+                        uint8_t bit =
+                            (uint8_t)(((unsigned int)src_row[x >> 3] >> (7u - (x & 7u))) & 1u);
                         dst_row[x] = bit ? 255u : 0u;
                     }
                 } else {

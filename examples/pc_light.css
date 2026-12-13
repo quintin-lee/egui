@@ -1,0 +1,354 @@
+:root {
+    --bg:          #eef2f6;
+    --surface:     #ffffff;
+    --surface-alt: #f8fafc;
+    --input-bg:    #f1f5f9;
+    --edge:        #cbd5e1;
+    --edge-soft:   #e2e8f0;
+    --hover:       #e0f2fe;
+    --pressed:     #bae6fd;
+    --nav-active:  #dbeafe;
+    --badge-bg:    #eff6ff;
+    --primary:     #2563eb;
+    --primary-h:   #1d4ed8;
+    --primary-p:   #1e40af;
+    --focus:       #0284c7;
+    --accent:      #38bdf8;
+    --text:        #0f172a;
+    --muted:       #64748b;
+    --ok:          #16a34a;
+    --danger:      #dc2626;
+}
+
+box.screen {
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg);
+    flex-direction: column;
+    padding: 14px;
+    gap: 12px;
+}
+
+box.topbar {
+    width: 100%;
+    height: 54px;
+    background-color: var(--surface);
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: var(--edge);
+    flex-direction: row;
+    align-items: center;
+    padding: 8px;
+    gap: 10px;
+}
+
+label.brand {
+    color: var(--text);
+    font-size: 18px;
+    padding: 4px;
+}
+
+input.search {
+    flex-grow: 1;
+    height: 36px;
+    background-color: var(--input-bg);
+    color: var(--text);
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: var(--edge);
+    padding: 8px;
+    font-size: 14px;
+    cursor: text;
+}
+
+input.search:hover {
+    border-color: var(--accent);
+}
+
+input.search:focused {
+    border-color: var(--focus);
+    border-width: 2px;
+    background-color: var(--surface);
+}
+
+btn.action {
+    height: 36px;
+    padding: 10px;
+    background-color: var(--surface-alt);
+    color: var(--text);
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: var(--edge);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+btn.action:hover {
+    background-color: var(--hover);
+    border-color: var(--accent);
+}
+
+btn.action:pressed {
+    background-color: var(--pressed);
+}
+
+btn.action:focused {
+    border-color: var(--focus);
+    border-width: 2px;
+}
+
+btn.primary {
+    height: 36px;
+    padding: 12px;
+    background-color: var(--primary);
+    color: #ffffff;
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+btn.primary:hover {
+    background-color: var(--primary-h);
+}
+
+btn.primary:pressed {
+    background-color: var(--primary-p);
+}
+
+btn.primary:focused {
+    border-color: var(--focus);
+    border-width: 2px;
+}
+
+box.workspace {
+    width: 100%;
+    flex-grow: 1;
+    flex-direction: row;
+    gap: 12px;
+}
+
+box.sidebar {
+    width: 196px;
+    height: 100%;
+    background-color: var(--surface);
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: var(--edge);
+    padding: 10px;
+    gap: 6px;
+}
+
+label.section {
+    color: var(--muted);
+    font-size: 12px;
+    padding: 4px;
+}
+
+btn.nav {
+    width: 100%;
+    height: 36px;
+    padding: 8px;
+    background-color: transparent;
+    color: var(--text);
+    border-radius: 8px;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+}
+
+btn.nav:hover {
+    background-color: var(--hover);
+}
+
+btn.nav:checked {
+    background-color: var(--nav-active);
+    color: var(--primary);
+}
+
+btn.nav:focused {
+    border-color: var(--focus);
+    border-width: 2px;
+}
+
+box.main_pane {
+    flex-grow: 1;
+    height: 100%;
+    flex-direction: column;
+    gap: 12px;
+}
+
+box.card {
+    width: 100%;
+    background-color: var(--surface);
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: var(--edge);
+    padding: 12px;
+    gap: 8px;
+}
+
+box.row {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+}
+
+box.grow {
+    flex-grow: 1;
+}
+
+box.dot_ok {
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    background-color: var(--ok);
+}
+
+box.dot_off {
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    background-color: var(--danger);
+}
+
+label.heading {
+    color: var(--text);
+    font-size: 16px;
+}
+
+label.body {
+    color: var(--text);
+    font-size: 14px;
+}
+
+label.muted {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+btn.chip {
+    height: 28px;
+    padding: 8px;
+    background-color: var(--surface-alt);
+    color: var(--text);
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: var(--edge);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+btn.chip:hover {
+    background-color: var(--hover);
+    border-color: var(--accent);
+}
+
+btn.chip:checked {
+    background-color: var(--ok);
+    border-color: var(--ok);
+    color: #ffffff;
+}
+
+btn.chip:pressed {
+    background-color: var(--primary);
+    color: #ffffff;
+}
+
+btn.chip:focused {
+    border-color: var(--focus);
+    border-width: 2px;
+}
+
+label.track {
+    width: 100%;
+    height: 10px;
+    background-color: var(--input-bg);
+    border-radius: 5px;
+    border-width: 1px;
+    border-color: var(--edge);
+}
+
+box.fill {
+    position: absolute;
+    left: 0px;
+    top: 0px;
+    height: 10px;
+    background-color: var(--primary);
+    border-radius: 5px;
+}
+
+box.list_card {
+    width: 100%;
+    flex-grow: 1;
+    background-color: var(--surface);
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: var(--edge);
+    padding: 10px;
+    gap: 6px;
+    overflow: auto;
+}
+
+box.list_item {
+    width: 100%;
+    height: 42px;
+    flex-direction: row;
+    align-items: center;
+    padding: 8px;
+    gap: 10px;
+    background-color: var(--surface-alt);
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: var(--edge-soft);
+}
+
+btn.badge {
+    height: 24px;
+    padding: 6px;
+    border-radius: 12px;
+    background-color: var(--badge-bg);
+    color: var(--primary);
+    font-size: 12px;
+    cursor: pointer;
+}
+
+btn.badge:hover {
+    background-color: var(--primary);
+    color: #ffffff;
+}
+
+btn.badge:checked {
+    background-color: var(--ok);
+    color: #ffffff;
+}
+
+box.overlay {
+    width: 100%;
+    height: 100%;
+    position: absolute;
+    left: 0px;
+    top: 0px;
+    justify-content: center;
+    align-items: center;
+    background-color: rgba(15, 23, 42, 0.48);
+    display: none;
+}
+
+box.overlay.shown {
+    display: flex;
+}
+
+box.modal_card {
+    width: 340px;
+    padding: 18px;
+    gap: 12px;
+    background-color: var(--surface);
+    border-radius: 14px;
+    border-width: 2px;
+    border-color: var(--focus);
+}
+
+box.hidden {
+    display: none;
+}
