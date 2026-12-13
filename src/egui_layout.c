@@ -279,6 +279,26 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         int32_t min_h = EGUI_DESKTOP ? 190 : 146;
         if (cw < min_w) cw = min_w;
         if (ch < min_h) ch = min_h;
+    } else if (n->tag == TAG_SEGMENTED) {
+        int32_t sw = 0, sh = 0;
+        egui__segmented_measure(ctx, idx, &st, &sw, &sh);
+        if (cw < sw) cw = sw;
+        if (ch < sh) ch = sh;
+    } else if (n->tag == TAG_CHIP) {
+        int32_t sw = 0, sh = 0;
+        egui__chip_measure(ctx, idx, &st, &sw, &sh);
+        if (cw < sw) cw = sw;
+        if (ch < sh) ch = sh;
+    } else if (n->tag == TAG_BREADCRUMB) {
+        int32_t sw = 0, sh = 0;
+        egui__breadcrumb_measure(ctx, idx, &st, &sw, &sh);
+        if (cw < sw) cw = sw;
+        if (ch < sh) ch = sh;
+    } else if (n->tag == TAG_PAGINATION) {
+        int32_t sw = 0, sh = 0;
+        egui__pagination_measure(ctx, idx, &st, &sw, &sh);
+        if (cw < sw) cw = sw;
+        if (ch < sh) ch = sh;
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages

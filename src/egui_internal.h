@@ -239,4 +239,44 @@ void egui__overlays_layout(GuiCtx *ctx);
 void egui__popover_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 void egui__drawer_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 
+/* T5.2: segmented, chip, breadcrumb & pagination internal hooks */
+void egui__nav_init(GuiCtx *ctx);
+void egui__nav_free(GuiCtx *ctx, GuiIdx idx);
+void egui__segmented_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                             int32_t *out_w, int32_t *out_h);
+void egui__segmented_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__segmented_clear_hover(GuiCtx *ctx, GuiIdx idx);
+void egui__segmented_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__segmented_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__segmented_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                           const GuiRect *tile, const GuiRect *clip,
+                           const GuiNode *n, const CssComputed *st);
+void egui__chip_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                        int32_t *out_w, int32_t *out_h);
+void egui__chip_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__chip_clear_hover(GuiCtx *ctx, GuiIdx idx);
+bool egui__chip_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__chip_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__chip_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                      const GuiRect *tile, const GuiRect *clip,
+                      const GuiNode *n, const CssComputed *st);
+void egui__breadcrumb_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                              int32_t *out_w, int32_t *out_h);
+void egui__breadcrumb_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__breadcrumb_clear_hover(GuiCtx *ctx, GuiIdx idx);
+void egui__breadcrumb_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__breadcrumb_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__breadcrumb_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                            const GuiRect *tile, const GuiRect *clip,
+                            const GuiNode *n, const CssComputed *st);
+void egui__pagination_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                              int32_t *out_w, int32_t *out_h);
+void egui__pagination_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__pagination_clear_hover(GuiCtx *ctx, GuiIdx idx);
+void egui__pagination_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__pagination_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__pagination_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                            const GuiRect *tile, const GuiRect *clip,
+                            const GuiNode *n, const CssComputed *st);
+
 #endif /* EGUI_INTERNAL_H */

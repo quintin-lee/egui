@@ -1911,6 +1911,14 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             egui__datepicker_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else if (n->tag == TAG_COLORPICKER) {
             egui__colorpicker_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_SEGMENTED) {
+            egui__segmented_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_CHIP) {
+            egui__chip_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_BREADCRUMB) {
+            egui__breadcrumb_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_PAGINATION) {
+            egui__pagination_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else {
             if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
             if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);

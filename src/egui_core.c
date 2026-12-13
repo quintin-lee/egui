@@ -172,6 +172,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     egui__combobox_init(ctx);
     egui__pickers_init(ctx);
     egui__overlays_init(ctx);
+    egui__nav_init(ctx);
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -443,6 +444,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     egui__combobox_free(ctx, idx);
     egui__pickers_free(ctx, idx);
     egui__overlays_free(ctx, idx);
+    egui__nav_free(ctx, idx);
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
@@ -767,7 +769,9 @@ static bool is_interactive_tag(uint8_t tag)
            tag == TAG_TREE || tag == TAG_TEXTAREA || tag == TAG_KEYBOARD ||
            tag == TAG_ROLLER || tag == TAG_PAGEVIEW || tag == TAG_ARC ||
            tag == TAG_CHART || tag == TAG_COMBOBOX ||
-           tag == TAG_DATEPICKER || tag == TAG_COLORPICKER;
+           tag == TAG_DATEPICKER || tag == TAG_COLORPICKER ||
+           tag == TAG_SEGMENTED || tag == TAG_CHIP ||
+           tag == TAG_BREADCRUMB || tag == TAG_PAGINATION;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -1044,6 +1048,18 @@ static void set_hover(GuiCtx *ctx, GuiIdx idx)
         }
         if (ctx->nodes[ctx->hovered_node].tag == TAG_DATEPICKER) {
             egui__datepicker_clear_hover(ctx, ctx->hovered_node);
+        }
+        if (ctx->nodes[ctx->hovered_node].tag == TAG_SEGMENTED) {
+            egui__segmented_clear_hover(ctx, ctx->hovered_node);
+        }
+        if (ctx->nodes[ctx->hovered_node].tag == TAG_CHIP) {
+            egui__chip_clear_hover(ctx, ctx->hovered_node);
+        }
+        if (ctx->nodes[ctx->hovered_node].tag == TAG_BREADCRUMB) {
+            egui__breadcrumb_clear_hover(ctx, ctx->hovered_node);
+        }
+        if (ctx->nodes[ctx->hovered_node].tag == TAG_PAGINATION) {
+            egui__pagination_clear_hover(ctx, ctx->hovered_node);
         }
         ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
         egui_invalidate_node(ctx, ctx->hovered_node);
@@ -1901,6 +1917,14 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
         egui__chart_hover(ctx, hit, x, y);
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_DATEPICKER) {
         egui__datepicker_hover(ctx, hit, x, y);
+    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_SEGMENTED) {
+        egui__segmented_hover(ctx, hit, x, y);
+    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_CHIP) {
+        egui__chip_hover(ctx, hit, x, y);
+    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_BREADCRUMB) {
+        egui__breadcrumb_hover(ctx, hit, x, y);
+    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_PAGINATION) {
+        egui__pagination_hover(ctx, hit, x, y);
     }
 }
 
@@ -2863,6 +2887,19 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         } else if (ctx->nodes[target].tag == TAG_DATEPICKER) {
             egui__datepicker_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        } else if (ctx->nodes[target].tag == TAG_SEGMENTED) {
+            egui__segmented_click(ctx, target, x, y);
+            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        } else if (ctx->nodes[target].tag == TAG_CHIP) {
+            if (egui__chip_click(ctx, target, x, y) && ctx->nodes[target].on_click) {
+                ctx->nodes[target].on_click(target, ctx->user_data);
+            }
+        } else if (ctx->nodes[target].tag == TAG_BREADCRUMB) {
+            egui__breadcrumb_click(ctx, target, x, y);
+            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        } else if (ctx->nodes[target].tag == TAG_PAGINATION) {
+            egui__pagination_click(ctx, target, x, y);
+            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
         } else {
             activate_toggle_or_radio(ctx, target);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
@@ -3132,6 +3169,26 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_COLORPICKER) {
         if (!pressed) return;
         egui__colorpicker_key(ctx, f, key);
+        return;
+    }
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_SEGMENTED) {
+        if (!pressed) return;
+        egui__segmented_key(ctx, f, key);
+        return;
+    }
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_CHIP) {
+        if (!pressed) return;
+        egui__chip_key(ctx, f, key);
+        return;
+    }
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_BREADCRUMB) {
+        if (!pressed) return;
+        egui__breadcrumb_key(ctx, f, key);
+        return;
+    }
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_PAGINATION) {
+        if (!pressed) return;
+        egui__pagination_key(ctx, f, key);
         return;
     }
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_LIST) {

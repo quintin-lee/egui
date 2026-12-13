@@ -274,6 +274,40 @@ extern "C" {
 #define EGUI_COLORPICKER_SHOW_SWATCHES 0x01u
 #define EGUI_COLORPICKER_SHOW_PREVIEW  0x02u
 
+#ifndef EGUI_MAX_SEGMENTEDS
+#if EGUI_DESKTOP
+#define EGUI_MAX_SEGMENTEDS 16
+#else
+#define EGUI_MAX_SEGMENTEDS 6
+#endif
+#endif
+
+#ifndef EGUI_MAX_CHIPS
+#if EGUI_DESKTOP
+#define EGUI_MAX_CHIPS 32
+#else
+#define EGUI_MAX_CHIPS 12
+#endif
+#endif
+#define EGUI_CHIP_CHECKABLE 0x01u
+#define EGUI_CHIP_CLOSABLE  0x02u
+
+#ifndef EGUI_MAX_BREADCRUMBS
+#if EGUI_DESKTOP
+#define EGUI_MAX_BREADCRUMBS 8
+#else
+#define EGUI_MAX_BREADCRUMBS 4
+#endif
+#endif
+
+#ifndef EGUI_MAX_PAGINATIONS
+#if EGUI_DESKTOP
+#define EGUI_MAX_PAGINATIONS 8
+#else
+#define EGUI_MAX_PAGINATIONS 4
+#endif
+#endif
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -351,7 +385,11 @@ enum {
     TAG_DATEPICKER = 32,
     TAG_COLORPICKER = 33,
     TAG_POPOVER = 34,
-    TAG_DRAWER = 35
+    TAG_DRAWER = 35,
+    TAG_SEGMENTED = 36,
+    TAG_CHIP = 37,
+    TAG_BREADCRUMB = 38,
+    TAG_PAGINATION = 39
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -1006,6 +1044,39 @@ typedef struct {
     void (*on_change)(GuiIdx node, GuiColor color, void *user);
 } GuiColorPickerSlot;
 
+typedef struct {
+    GuiIdx node;
+    const char *const *options;
+    uint16_t count;
+    uint16_t selected;
+    int16_t hover_idx;
+    void (*on_change)(GuiIdx node, uint16_t index, void *user);
+} GuiSegmentedSlot;
+
+typedef struct {
+    GuiIdx node;
+    uint8_t flags;
+    uint8_t hover_close;
+    void (*on_close)(GuiIdx node, void *user);
+} GuiChipSlot;
+
+typedef struct {
+    GuiIdx node;
+    const char *const *items;
+    uint16_t count;
+    int16_t hover_idx;
+    const char *separator;
+    void (*on_select)(GuiIdx node, uint16_t index, void *user);
+} GuiBreadcrumbSlot;
+
+typedef struct {
+    GuiIdx node;
+    uint16_t total_pages;
+    uint16_t current_page;
+    int8_t hover_slot;
+    void (*on_change)(GuiIdx node, uint16_t page, void *user);
+} GuiPaginationSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -1072,6 +1143,10 @@ typedef struct GuiCtx {
     GuiComboboxSlot comboboxes[EGUI_MAX_COMBOBOXES];
     GuiDatePickerSlot datepickers[EGUI_MAX_DATEPICKERS];
     GuiColorPickerSlot colorpickers[EGUI_MAX_COLORPICKERS];
+    GuiSegmentedSlot segmenteds[EGUI_MAX_SEGMENTEDS];
+    GuiChipSlot chips[EGUI_MAX_CHIPS];
+    GuiBreadcrumbSlot breadcrumbs[EGUI_MAX_BREADCRUMBS];
+    GuiPaginationSlot paginations[EGUI_MAX_PAGINATIONS];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -1567,6 +1642,34 @@ bool egui_colorpicker_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_sv,
                             GuiRect *out_hue, GuiRect *out_preview);
 bool egui_colorpicker_swatch_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t swatch_idx,
                                   GuiRect *out_rect);
+
+/* segmented control (TAG_SEGMENTED), chip (TAG_CHIP), breadcrumb (TAG_BREADCRUMB), pagination (TAG_PAGINATION) */
+bool egui_segmented_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options,
+                                uint16_t count, uint16_t selected);
+void egui_segmented_set_selected(GuiCtx *ctx, GuiIdx idx, uint16_t index);
+uint16_t egui_segmented_get_selected(const GuiCtx *ctx, GuiIdx idx);
+void egui_segmented_set_on_change(GuiCtx *ctx, GuiIdx idx,
+                                  void (*on_change)(GuiIdx node, uint16_t index, void *user));
+bool egui_segmented_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t item_idx, GuiRect *out_rect);
+
+void egui_chip_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+void egui_chip_set_checked(GuiCtx *ctx, GuiIdx idx, bool checked);
+bool egui_chip_is_checked(const GuiCtx *ctx, GuiIdx idx);
+void egui_chip_set_on_close(GuiCtx *ctx, GuiIdx idx, void (*on_close)(GuiIdx node, void *user));
+bool egui_chip_close_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect);
+
+bool egui_breadcrumb_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *items, uint16_t count);
+void egui_breadcrumb_set_separator(GuiCtx *ctx, GuiIdx idx, const char *separator);
+void egui_breadcrumb_set_on_select(GuiCtx *ctx, GuiIdx idx,
+                                   void (*on_select)(GuiIdx node, uint16_t index, void *user));
+bool egui_breadcrumb_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t item_idx, GuiRect *out_rect);
+
+bool egui_pagination_set_total(GuiCtx *ctx, GuiIdx idx, uint16_t total_pages, uint16_t current_page);
+void egui_pagination_set_page(GuiCtx *ctx, GuiIdx idx, uint16_t page);
+uint16_t egui_pagination_get_page(const GuiCtx *ctx, GuiIdx idx);
+void egui_pagination_set_on_change(GuiCtx *ctx, GuiIdx idx,
+                                   void (*on_change)(GuiIdx node, uint16_t page, void *user));
+bool egui_pagination_btn_rect(const GuiCtx *ctx, GuiIdx idx, int32_t btn_id, GuiRect *out_rect);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

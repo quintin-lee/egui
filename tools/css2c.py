@@ -58,6 +58,10 @@ TAGS = {
     "colorpicker": 33,
     "popover": 34,
     "drawer": 35,
+    "segmented": 36,
+    "chip": 37,
+    "breadcrumb": 38,
+    "pagination": 39,
 }
 TAG_ANY = 0
 STATES = {

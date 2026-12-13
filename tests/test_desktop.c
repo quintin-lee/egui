@@ -2152,6 +2152,85 @@ static void test_popover_drawer_desktop(void)
     CHECK(g_desk_drw_closes == 1);
 }
 
+static int g_desk_seg_cnt;
+static uint16_t g_desk_seg_val;
+static int g_desk_pg_cnt;
+static uint16_t g_desk_pg_val;
+
+static void on_desk_seg(GuiIdx node, uint16_t idx, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_seg_cnt++;
+    g_desk_seg_val = idx;
+}
+
+static void on_desk_pg(GuiIdx node, uint16_t page, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_pg_cnt++;
+    g_desk_pg_val = page;
+}
+
+static void test_nav_widgets_desktop(void)
+{
+    static const char *const opts[3] = { "List", "Grid", "Kanban" };
+    static const char *const crumbs[4] = { "Root", "Projects", "egui", "Widgets" };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+
+    GuiIdx seg = egui_add_node(&ctx, root, TAG_SEGMENTED, 0);
+    egui_set_size(&ctx, seg, 280, 34);
+    CHECK(egui_segmented_set_options(&ctx, seg, opts, 3u, 1u));
+    g_desk_seg_cnt = 0;
+    egui_segmented_set_on_change(&ctx, seg, on_desk_seg);
+
+    GuiIdx chip = egui_add_node(&ctx, root, TAG_CHIP, 0);
+    egui_set_text(&ctx, chip, "C11");
+    egui_set_size(&ctx, chip, 110, 30);
+    egui_chip_set_flags(&ctx, chip, EGUI_CHIP_CHECKABLE | EGUI_CHIP_CLOSABLE);
+    egui_chip_set_checked(&ctx, chip, true);
+
+    GuiIdx bc = egui_add_node(&ctx, root, TAG_BREADCRUMB, 0);
+    egui_set_size(&ctx, bc, 320, 28);
+    CHECK(egui_breadcrumb_set_items(&ctx, bc, crumbs, 4u));
+
+    GuiIdx pg = egui_add_node(&ctx, root, TAG_PAGINATION, 0);
+    egui_set_size(&ctx, pg, 340, 34);
+    CHECK(egui_pagination_set_total(&ctx, pg, 20u, 10u));
+    g_desk_pg_cnt = 0;
+    egui_pagination_set_on_change(&ctx, pg, on_desk_pg);
+
+    egui_layout(&ctx);
+
+    GuiRect sr0, pg_n;
+    CHECK(egui_segmented_item_rect(&ctx, seg, 0u, &sr0));
+    egui_input_pointer_move(&ctx, (int16_t)((sr0.x1 + sr0.x2) / 2),
+                            (int16_t)((sr0.y1 + sr0.y2) / 2));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    CHECK(egui_pagination_btn_rect(&ctx, pg, 10, &pg_n));
+    CHECK(egui_pagination_btn_rect(&ctx, pg, 11, &pg_n));
+    CHECK(!egui_pagination_btn_rect(&ctx, pg, 6, &pg_n));
+
+    CHECK(egui_pagination_btn_rect(&ctx, pg, -2, &pg_n));
+    egui_input_touch(&ctx, (int16_t)((pg_n.x1 + pg_n.x2) / 2), (int16_t)((pg_n.y1 + pg_n.y2) / 2),
+                     true);
+    egui_input_touch(&ctx, (int16_t)((pg_n.x1 + pg_n.x2) / 2), (int16_t)((pg_n.y1 + pg_n.y2) / 2),
+                     false);
+    CHECK(egui_pagination_get_page(&ctx, pg) == 11u && g_desk_pg_cnt == 1 && g_desk_pg_val == 11u);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiRect sr1;
+    CHECK(egui_segmented_item_rect(&ctx, seg, 1u, &sr1));
+    CHECK(px_at(sr1.x1 + 4, sr1.y1 + 4) == 0xFF2563EBu);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2192,6 +2271,7 @@ int main(void)
     test_combobox_desktop();
     test_pickers_desktop();
     test_popover_drawer_desktop();
+    test_nav_widgets_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

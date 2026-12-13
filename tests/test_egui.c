@@ -3273,6 +3273,148 @@ static void test_popover_drawer_mcu(void)
     CHECK(!egui_drawer_is_open(&ctx));
 }
 
+static int g_mcu_seg_cnt;
+static uint16_t g_mcu_seg_idx;
+static int g_mcu_chip_closes;
+static int g_mcu_chip_clicks;
+static int g_mcu_bc_cnt;
+static uint16_t g_mcu_bc_idx;
+static int g_mcu_pg_cnt;
+static uint16_t g_mcu_pg_page;
+
+static void on_mcu_seg_chg(GuiIdx node, uint16_t idx, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_seg_cnt++;
+    g_mcu_seg_idx = idx;
+}
+
+static void on_mcu_chip_close(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_chip_closes++;
+}
+
+static void on_mcu_chip_click(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_chip_clicks++;
+}
+
+static void on_mcu_bc_sel(GuiIdx node, uint16_t idx, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_bc_cnt++;
+    g_mcu_bc_idx = idx;
+}
+
+static void on_mcu_pg_chg(GuiIdx node, uint16_t page, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_pg_cnt++;
+    g_mcu_pg_page = page;
+}
+
+static void test_nav_widgets_mcu(void)
+{
+    static const char *const seg_opts[3] = { "Day", "Week", "Month" };
+    static const char *const bc_items[3] = { "Home", "Sys", "Logs" };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+
+    GuiIdx seg = egui_add_node(&ctx, root, TAG_SEGMENTED, 0);
+    egui_set_size(&ctx, seg, 210, 26);
+    CHECK(egui_segmented_set_options(&ctx, seg, seg_opts, 3u, 0u));
+    g_mcu_seg_cnt = 0;
+    egui_segmented_set_on_change(&ctx, seg, on_mcu_seg_chg);
+
+    GuiIdx chip = egui_add_node(&ctx, root, TAG_CHIP, 0);
+    egui_set_text(&ctx, chip, "WiFi");
+    egui_set_size(&ctx, chip, 96, 24);
+    egui_chip_set_flags(&ctx, chip, EGUI_CHIP_CHECKABLE | EGUI_CHIP_CLOSABLE);
+    g_mcu_chip_closes = 0;
+    g_mcu_chip_clicks = 0;
+    egui_chip_set_on_close(&ctx, chip, on_mcu_chip_close);
+    egui_set_on_click(&ctx, chip, on_mcu_chip_click);
+
+    GuiIdx bc = egui_add_node(&ctx, root, TAG_BREADCRUMB, 0);
+    egui_set_size(&ctx, bc, 240, 24);
+    CHECK(egui_breadcrumb_set_items(&ctx, bc, bc_items, 3u));
+    egui_breadcrumb_set_separator(&ctx, bc, ">");
+    g_mcu_bc_cnt = 0;
+    egui_breadcrumb_set_on_select(&ctx, bc, on_mcu_bc_sel);
+
+    GuiIdx pg = egui_add_node(&ctx, root, TAG_PAGINATION, 0);
+    egui_set_size(&ctx, pg, 260, 26);
+    CHECK(egui_pagination_set_total(&ctx, pg, 12u, 1u));
+    g_mcu_pg_cnt = 0;
+    egui_pagination_set_on_change(&ctx, pg, on_mcu_pg_chg);
+
+    egui_layout(&ctx);
+
+    /* Segmented: touch item 2 + key LEFT -> item 1 */
+    GuiRect sr2;
+    CHECK(egui_segmented_item_rect(&ctx, seg, 2u, &sr2));
+    egui_input_touch(&ctx, (int16_t)((sr2.x1 + sr2.x2) / 2), (int16_t)((sr2.y1 + sr2.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((sr2.x1 + sr2.x2) / 2), (int16_t)((sr2.y1 + sr2.y2) / 2), false);
+    CHECK(egui_segmented_get_selected(&ctx, seg) == 2u && g_mcu_seg_cnt == 1 && g_mcu_seg_idx == 2u);
+    egui_input_key(&ctx, EGUI_KEY_LEFT, true);
+    CHECK(egui_segmented_get_selected(&ctx, seg) == 1u && g_mcu_seg_cnt == 2 && g_mcu_seg_idx == 1u);
+
+    /* Chip: body toggle checks chip, close x fires on_close only */
+    GuiRect ccr;
+    CHECK(egui_chip_close_rect(&ctx, chip, &ccr));
+    int16_t cbx = (int16_t)(ctx.nodes[chip].x + 16);
+    int16_t cby = (int16_t)(ctx.nodes[chip].y + ctx.nodes[chip].h / 2);
+    egui_input_touch(&ctx, cbx, cby, true);
+    egui_input_touch(&ctx, cbx, cby, false);
+    CHECK(egui_chip_is_checked(&ctx, chip) && g_mcu_chip_clicks == 1 && g_mcu_chip_closes == 0);
+    egui_input_touch(&ctx, (int16_t)((ccr.x1 + ccr.x2) / 2), (int16_t)((ccr.y1 + ccr.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((ccr.x1 + ccr.x2) / 2), (int16_t)((ccr.y1 + ccr.y2) / 2), false);
+    CHECK(g_mcu_chip_closes == 1 && g_mcu_chip_clicks == 1 && egui_chip_is_checked(&ctx, chip));
+
+    /* Breadcrumb: click ancestor item 1 fires callback; clicking last item does not */
+    GuiRect b1, b2;
+    CHECK(egui_breadcrumb_item_rect(&ctx, bc, 1u, &b1));
+    CHECK(egui_breadcrumb_item_rect(&ctx, bc, 2u, &b2));
+    egui_input_touch(&ctx, (int16_t)((b1.x1 + b1.x2) / 2), (int16_t)((b1.y1 + b1.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((b1.x1 + b1.x2) / 2), (int16_t)((b1.y1 + b1.y2) / 2), false);
+    CHECK(g_mcu_bc_cnt == 1 && g_mcu_bc_idx == 1u);
+    egui_input_touch(&ctx, (int16_t)((b2.x1 + b2.x2) / 2), (int16_t)((b2.y1 + b2.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((b2.x1 + b2.x2) / 2), (int16_t)((b2.y1 + b2.y2) / 2), false);
+    CHECK(g_mcu_bc_cnt == 1);
+
+    /* Pagination: click next -> page 2, click page 5, click prev at 1 ignored, End -> 12 */
+    GuiRect pg_next, pg_p5;
+    CHECK(egui_pagination_btn_rect(&ctx, pg, -2, &pg_next));
+    egui_input_touch(&ctx, (int16_t)((pg_next.x1 + pg_next.x2) / 2),
+                     (int16_t)((pg_next.y1 + pg_next.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((pg_next.x1 + pg_next.x2) / 2),
+                     (int16_t)((pg_next.y1 + pg_next.y2) / 2), false);
+    CHECK(egui_pagination_get_page(&ctx, pg) == 2u && g_mcu_pg_cnt == 1 && g_mcu_pg_page == 2u);
+    CHECK(egui_pagination_btn_rect(&ctx, pg, 5, &pg_p5));
+    egui_input_touch(&ctx, (int16_t)((pg_p5.x1 + pg_p5.x2) / 2),
+                     (int16_t)((pg_p5.y1 + pg_p5.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((pg_p5.x1 + pg_p5.x2) / 2),
+                     (int16_t)((pg_p5.y1 + pg_p5.y2) / 2), false);
+    CHECK(egui_pagination_get_page(&ctx, pg) == 5u && g_mcu_pg_cnt == 2);
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+    CHECK(egui_pagination_get_page(&ctx, pg) == 12u);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px((sr2.x1 + sr2.x2) / 2, (sr2.y1 + sr2.y2) / 2) != 0u);
+    egui_remove_node(&ctx, root);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -3318,6 +3460,7 @@ int main(void)
     test_combobox_mcu();
     test_pickers_mcu();
     test_popover_drawer_mcu();
+    test_nav_widgets_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

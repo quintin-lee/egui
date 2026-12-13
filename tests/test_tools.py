@@ -242,6 +242,19 @@ class Css2cTests(unittest.TestCase):
         self.assertRegex(out, r"\{\s*\d+u,\s*34u,\s*0u,")
         self.assertRegex(out, r"\{\s*\d+u,\s*35u,\s*0u,")
 
+    def test_nav_widget_tags(self) -> None:
+        out = css2c.compile_css(
+            "segmented { padding: 2px; }\n"
+            "chip { padding: 4px; }\n"
+            "breadcrumb { padding: 4px; }\n"
+            "pagination { padding: 4px; }",
+            prefix="g_nv",
+        )
+        self.assertRegex(out, r"\{\s*\d+u,\s*36u,\s*0u,")
+        self.assertRegex(out, r"\{\s*\d+u,\s*37u,\s*0u,")
+        self.assertRegex(out, r"\{\s*\d+u,\s*38u,\s*0u,")
+        self.assertRegex(out, r"\{\s*\d+u,\s*39u,\s*0u,")
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:
