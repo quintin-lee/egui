@@ -2496,6 +2496,132 @@ static void test_roller_mcu(void)
     CHECK(px((int16_t)(r_center.x1 + 4), (int16_t)(r_center.y1 + 2)) == 0xE71Fu);
 }
 
+static int g_mcu_pv_changes;
+static uint16_t g_mcu_pv_last;
+static int g_mcu_pv_btn_clicks;
+
+static void on_mcu_pv_change(GuiIdx node, uint16_t page, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_pv_changes++;
+    g_mcu_pv_last = page;
+}
+
+static void on_mcu_pv_btn(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_pv_btn_clicks++;
+}
+
+static void test_pageview_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+
+    GuiIdx pv = egui_add_node(&ctx, root, TAG_PAGEVIEW, 0);
+    egui_set_size(&ctx, pv, 200, 120);
+    CHECK(egui_pageview_configure(&ctx, pv, EGUI_PAGEVIEW_INDICATORS));
+    g_mcu_pv_changes = 0;
+    g_mcu_pv_last = 0u;
+    g_mcu_pv_btn_clicks = 0;
+    egui_pageview_set_on_change(&ctx, pv, on_mcu_pv_change);
+
+    GuiIdx p0 = egui_add_node(&ctx, pv, TAG_BOX, CLS_CARD);
+    GuiIdx btn = egui_add_node(&ctx, p0, TAG_BTN, CLS_PRIMARY);
+    egui_set_size(&ctx, btn, 100, 28);
+    egui_set_text(&ctx, btn, "Tap");
+    egui_set_on_click(&ctx, btn, on_mcu_pv_btn);
+
+    GuiIdx p1 = egui_add_node(&ctx, pv, TAG_BOX, CLS_CARD);
+    GuiIdx l1 = egui_add_node(&ctx, p1, TAG_LABEL, 0);
+    egui_set_text(&ctx, l1, "Page2");
+
+    GuiIdx p2 = egui_add_node(&ctx, pv, TAG_BOX, CLS_CARD);
+    GuiIdx b2 = egui_add_node(&ctx, p2, TAG_BOX, CLS_PRIMARY);
+    egui_set_size(&ctx, b2, 160, 60);
+    egui_set_text(&ctx, b2, "Page3");
+
+    egui_layout(&ctx);
+    CHECK(egui_pageview_get_count(&ctx, pv) == 3u);
+    CHECK(egui_pageview_get_page(&ctx, pv) == 0u);
+
+    /* Tap button inside page 0 without swiping triggers button click */
+    int16_t bx = (int16_t)(ctx.nodes[btn].x + 20);
+    int16_t by = (int16_t)(ctx.nodes[btn].y + 10);
+    egui_input_touch(&ctx, bx, by, true);
+    egui_input_touch(&ctx, bx, by, false);
+    CHECK(g_mcu_pv_btn_clicks == 1);
+    CHECK(egui_pageview_get_page(&ctx, pv) == 0u);
+
+    /* Swipe left starting directly on button cancels button click & advances to page 1 */
+    egui_input_touch(&ctx, bx, by, true);
+    egui_input_touch(&ctx, (int16_t)(bx - 70), by, true);
+    egui_input_touch(&ctx, (int16_t)(bx - 70), by, false);
+    CHECK(g_mcu_pv_btn_clicks == 1);
+    CHECK(egui_pageview_get_page(&ctx, pv) == 1u);
+    CHECK(g_mcu_pv_changes == 1 && g_mcu_pv_last == 1u);
+    CHECK(egui_tick(&ctx, 70u));
+    CHECK(!egui_tick(&ctx, 100u));
+    CHECK(ctx.nodes[p1].x == ctx.nodes[pv].x);
+
+    /* Short swipe below threshold snaps back to page 1 */
+    int16_t mx = (int16_t)(ctx.nodes[pv].x + 100);
+    int16_t my = (int16_t)(ctx.nodes[pv].y + 50);
+    egui_input_touch(&ctx, mx, my, true);
+    egui_input_touch(&ctx, (int16_t)(mx - 16), my, true);
+    egui_input_touch(&ctx, (int16_t)(mx - 16), my, false);
+    CHECK(egui_pageview_get_page(&ctx, pv) == 1u);
+    (void)egui_tick(&ctx, 200u);
+
+    /* Indicator dot tap jumps to page 2 */
+    GuiRect d2;
+    CHECK(egui_pageview_dot_rect(&ctx, pv, 2u, &d2));
+    egui_input_touch(&ctx, (int16_t)((d2.x1 + d2.x2) / 2),
+                     (int16_t)((d2.y1 + d2.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((d2.x1 + d2.x2) / 2),
+                     (int16_t)((d2.y1 + d2.y2) / 2), false);
+    CHECK(egui_pageview_get_page(&ctx, pv) == 2u);
+    (void)egui_tick(&ctx, 200u);
+
+    /* Loop + keyboard wrap-around */
+    egui_pageview_set_flags(&ctx, pv, EGUI_PAGEVIEW_INDICATORS | EGUI_PAGEVIEW_LOOP);
+    egui_input_touch(&ctx, mx, my, true);
+    egui_input_touch(&ctx, mx, my, false);
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(egui_pageview_get_page(&ctx, pv) == 0u);
+    egui_input_key(&ctx, EGUI_KEY_LEFT, true);
+    CHECK(egui_pageview_get_page(&ctx, pv) == 2u);
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    CHECK(egui_pageview_get_page(&ctx, pv) == 0u);
+
+    /* Programmatic scroll_to & clipped render */
+    egui_pageview_scroll_to(&ctx, pv, 1u, 100u);
+    (void)egui_tick(&ctx, 120u);
+    CHECK(egui_pageview_get_page(&ctx, pv) == 1u);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiRect d1;
+    CHECK(egui_pageview_dot_rect(&ctx, pv, 1u, &d1));
+    CHECK(px((int16_t)((d1.x1 + d1.x2) / 2), (int16_t)((d1.y1 + d1.y2) / 2)) == 0x231Fu);
+    /* Off-screen pages clipped at pageview right edge (matches CLS_SCREEN background) */
+    GuiColor scr_bg = px(300, 20);
+    CHECK(px((int16_t)(ctx.nodes[pv].x + ctx.nodes[pv].w + 8),
+             (int16_t)(ctx.nodes[pv].y + 20)) == scr_bg);
+
+    /* Switching to page 2 reveals b2 inside pageview with distinct primary color */
+    egui_pageview_set_page(&ctx, pv, 2u);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px((int16_t)(ctx.nodes[b2].x + 12), (int16_t)(ctx.nodes[b2].y + 6)) != scr_bg);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2534,6 +2660,7 @@ int main(void)
     test_textarea_mcu();
     test_keyboard_mcu();
     test_roller_mcu();
+    test_pageview_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

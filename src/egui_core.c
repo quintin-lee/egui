@@ -161,6 +161,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     egui__textarea_init(ctx);
     egui__keyboard_init(ctx);
     egui__roller_init(ctx);
+    egui__pageview_init(ctx);
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -421,6 +422,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     egui__textarea_free(ctx, idx);
     egui__keyboard_free(ctx, idx);
     egui__roller_free(ctx, idx);
+    egui__pageview_free(ctx, idx);
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
@@ -685,7 +687,18 @@ static GuiIdx hit_test_node(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y,
 
     GuiRect child_clip = clip;
     bool children_ok = true;
-    if (st.overflow != OVERFLOW_VISIBLE) {
+    if (n->tag == TAG_PAGEVIEW) {
+        GuiRect pv_rect;
+        if (!egui__pageview_content_rect(ctx, idx, &pv_rect)) {
+            children_ok = false;
+        } else {
+            if (pv_rect.x1 > child_clip.x1) child_clip.x1 = pv_rect.x1;
+            if (pv_rect.y1 > child_clip.y1) child_clip.y1 = pv_rect.y1;
+            if (pv_rect.x2 < child_clip.x2) child_clip.x2 = pv_rect.x2;
+            if (pv_rect.y2 < child_clip.y2) child_clip.y2 = pv_rect.y2;
+            children_ok = (child_clip.x1 <= child_clip.x2 && child_clip.y1 <= child_clip.y2);
+        }
+    } else if (st.overflow != OVERFLOW_VISIBLE) {
         int16_t inset = (int16_t)(st.pad + st.border_w);
         int16_t ix1 = (int16_t)(n->x + inset);
         int16_t iy1 = (int16_t)(n->y + inset);
@@ -726,7 +739,7 @@ static bool is_interactive_tag(uint8_t tag)
            tag == TAG_SELECT || tag == TAG_TABS || tag == TAG_SPINBOX ||
            tag == TAG_LIST || tag == TAG_MENUBAR || tag == TAG_ACCORDION ||
            tag == TAG_TREE || tag == TAG_TEXTAREA || tag == TAG_KEYBOARD ||
-           tag == TAG_ROLLER;
+           tag == TAG_ROLLER || tag == TAG_PAGEVIEW;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -2329,7 +2342,8 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         close_select_popup(ctx);
     }
 
-    GuiIdx hit = pressable_from(ctx, egui_hit_test(ctx, x, y));
+    GuiIdx leaf = egui_hit_test(ctx, x, y);
+    GuiIdx hit = pressable_from(ctx, leaf);
 
     if (pressed) {
         hide_active_tooltip(ctx);
@@ -2406,6 +2420,13 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                     return;
                 }
             }
+            {
+                GuiIdx pv = egui__pageview_find_ancestor(ctx, leaf);
+                if (pv != EGUI_NULL_IDX) {
+                    egui__pageview_drag_begin(ctx, pv, x, y);
+                    ctx->pv_drag_node = pv;
+                }
+            }
             ctx->touch_active = true;
             ctx->touch_node = hit;
             if (ctx->pressed_node != hit) {
@@ -2467,6 +2488,17 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 scrollbar_apply_pos(ctx, ctx->sb_drag_node, ctx->sb_drag_axis,
                                     ctx->sb_drag_axis ? x : y, ctx->sb_drag_offset);
                 return;
+            }
+            if (ctx->pv_drag_node != EGUI_NULL_IDX && node_alive(ctx, ctx->pv_drag_node)) {
+                if (egui__pageview_drag_move(ctx, ctx->pv_drag_node, x, y)) {
+                    ctx->touch_node = EGUI_NULL_IDX;
+                    if (ctx->pressed_node != EGUI_NULL_IDX && node_alive(ctx, ctx->pressed_node)) {
+                        ctx->nodes[ctx->pressed_node].state &= (uint8_t)~ST_PRESSED;
+                        egui_invalidate_node(ctx, ctx->pressed_node);
+                    }
+                    ctx->pressed_node = EGUI_NULL_IDX;
+                    return;
+                }
             }
             if (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
@@ -2560,6 +2592,20 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         ctx->touch_active = false;
         if (node_alive(ctx, old_sb)) egui_invalidate_node(ctx, old_sb);
         return;
+    }
+    if (ctx->pv_drag_node != EGUI_NULL_IDX) {
+        GuiIdx pv = ctx->pv_drag_node;
+        ctx->pv_drag_node = EGUI_NULL_IDX;
+        if (node_alive(ctx, pv) && egui__pageview_drag_end(ctx, pv)) {
+            ctx->touch_node = EGUI_NULL_IDX;
+            ctx->touch_active = false;
+            if (ctx->pressed_node != EGUI_NULL_IDX && node_alive(ctx, ctx->pressed_node)) {
+                ctx->nodes[ctx->pressed_node].state &= (uint8_t)~ST_PRESSED;
+                egui_invalidate_node(ctx, ctx->pressed_node);
+            }
+            ctx->pressed_node = EGUI_NULL_IDX;
+            return;
+        }
     }
     GuiIdx target = ctx->touch_node;
     ctx->touch_node = EGUI_NULL_IDX;
@@ -2663,6 +2709,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
         } else if (ctx->nodes[target].tag == TAG_TREE) {
             egui__tree_click(ctx, target, x, y);
+            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        } else if (ctx->nodes[target].tag == TAG_PAGEVIEW) {
+            egui__pageview_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
         } else {
             activate_toggle_or_radio(ctx, target);
@@ -2883,6 +2932,11 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_ROLLER) {
         if (!pressed) return;
         egui__roller_key(ctx, f, key);
+        return;
+    }
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_PAGEVIEW) {
+        if (!pressed) return;
+        egui__pageview_key(ctx, f, key);
         return;
     }
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_LIST) {

@@ -136,4 +136,22 @@ void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
                         const GuiRect *tile, const GuiRect *clip,
                         const GuiNode *n, const CssComputed *st);
 
+/* T3.3: pageview internal hooks */
+void egui__pageview_init(GuiCtx *ctx);
+void egui__pageview_free(GuiCtx *ctx, GuiIdx idx);
+void egui__pageview_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                           int16_t avail_w, int32_t *out_w, int32_t *out_h);
+void egui__pageview_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                          int16_t inset, int16_t inner_w, int16_t inner_h);
+bool egui__pageview_content_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out);
+GuiIdx egui__pageview_find_ancestor(const GuiCtx *ctx, GuiIdx raw_hit);
+void egui__pageview_drag_begin(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+bool egui__pageview_drag_move(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+bool egui__pageview_drag_end(GuiCtx *ctx, GuiIdx idx);
+void egui__pageview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__pageview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__pageview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                          const GuiRect *tile, const GuiRect *clip,
+                          const GuiNode *n, const CssComputed *st);
+
 #endif /* EGUI_INTERNAL_H */

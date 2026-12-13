@@ -1751,6 +1751,86 @@ static void test_roller_desktop(void)
     CHECK(px_at(rc.x1 + 6, rc.y1 + 4) == 0xFFEFF6FFu);
 }
 
+static int g_dt_pv_btn;
+
+static void on_dt_pv_btn(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_dt_pv_btn++;
+}
+
+static void test_pageview_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+
+    GuiIdx pv = egui_add_node(&ctx, root, TAG_PAGEVIEW, 0);
+    egui_set_size(&ctx, pv, 300, 180);
+    CHECK(egui_pageview_configure(&ctx, pv, EGUI_PAGEVIEW_INDICATORS));
+
+    GuiIdx p0 = egui_add_node(&ctx, pv, TAG_BOX, CLS_CARD);
+    GuiIdx b0 = egui_add_node(&ctx, p0, TAG_BTN, CLS_PRIMARY);
+    egui_set_size(&ctx, b0, 120, 32);
+    egui_set_text(&ctx, b0, "Next");
+    g_dt_pv_btn = 0;
+    egui_set_on_click(&ctx, b0, on_dt_pv_btn);
+
+    GuiIdx p1 = egui_add_node(&ctx, pv, TAG_BOX, CLS_CARD);
+    GuiIdx l1 = egui_add_node(&ctx, p1, TAG_LABEL, 0);
+    egui_set_text(&ctx, l1, "Slide B");
+
+    GuiIdx p2 = egui_add_node(&ctx, pv, TAG_BOX, CLS_CARD);
+    GuiIdx l2 = egui_add_node(&ctx, p2, TAG_LABEL, 0);
+    egui_set_text(&ctx, l2, "Slide C");
+
+    egui_layout(&ctx);
+    CHECK(egui_pageview_get_count(&ctx, pv) == 3u);
+
+    /* Hovering indicator area yields pointer cursor */
+    GuiRect d2;
+    CHECK(egui_pageview_dot_rect(&ctx, pv, 2u, &d2));
+    egui_input_pointer_move(&ctx, (int16_t)((d2.x1 + d2.x2) / 2),
+                            (int16_t)((d2.y1 + d2.y2) / 2));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    /* Tap button then swipe to page 1 */
+    int16_t bx = (int16_t)(ctx.nodes[b0].x + 24);
+    int16_t by = (int16_t)(ctx.nodes[b0].y + 12);
+    egui_input_touch(&ctx, bx, by, true);
+    egui_input_touch(&ctx, bx, by, false);
+    CHECK(g_dt_pv_btn == 1);
+
+    egui_input_touch(&ctx, bx, by, true);
+    egui_input_touch(&ctx, (int16_t)(bx - 100), by, true);
+    egui_input_touch(&ctx, (int16_t)(bx - 100), by, false);
+    CHECK(g_dt_pv_btn == 1);
+    CHECK(egui_pageview_get_page(&ctx, pv) == 1u);
+    (void)egui_tick(&ctx, 200u);
+
+    /* NO_SWIPE prevents swipe drag while dot click & keys still work */
+    egui_pageview_set_flags(&ctx, pv, EGUI_PAGEVIEW_INDICATORS | EGUI_PAGEVIEW_NO_SWIPE);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[pv].x + 150), (int16_t)(ctx.nodes[pv].y + 60), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[pv].x + 20), (int16_t)(ctx.nodes[pv].y + 60), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[pv].x + 20), (int16_t)(ctx.nodes[pv].y + 60), false);
+    CHECK(egui_pageview_get_page(&ctx, pv) == 1u);
+
+    egui_input_touch(&ctx, (int16_t)((d2.x1 + d2.x2) / 2),
+                     (int16_t)((d2.y1 + d2.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((d2.x1 + d2.x2) / 2),
+                     (int16_t)((d2.y1 + d2.y2) / 2), false);
+    CHECK(egui_pageview_get_page(&ctx, pv) == 2u);
+    (void)egui_tick(&ctx, 200u);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at((int16_t)((d2.x1 + d2.x2) / 2), (int16_t)((d2.y1 + d2.y2) / 2)) == 0xFF2563EBu);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1784,6 +1864,7 @@ int main(void)
     test_textarea_desktop();
     test_keyboard_desktop();
     test_roller_desktop();
+    test_pageview_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

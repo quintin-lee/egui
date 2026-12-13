@@ -1850,6 +1850,8 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             egui__keyboard_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else if (n->tag == TAG_ROLLER) {
             egui__roller_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_PAGEVIEW) {
+            egui__pageview_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else {
             if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
             if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);
@@ -1863,7 +1865,14 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
 
     GuiRect child_clip = clip_bounds;
     bool children_clipped = false;
-    if (st.overflow != OVERFLOW_VISIBLE) {
+    if (n->tag == TAG_PAGEVIEW) {
+        GuiRect pv_rect;
+        if (!egui__pageview_content_rect(ctx, idx, &pv_rect)) {
+            children_clipped = true;
+        } else {
+            children_clipped = !rect_intersect(clip_bounds, pv_rect, &child_clip);
+        }
+    } else if (st.overflow != OVERFLOW_VISIBLE) {
         int16_t inset = (int16_t)(st.pad + st.border_w);
         GuiRect inner = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
                           (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };

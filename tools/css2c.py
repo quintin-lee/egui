@@ -48,6 +48,7 @@ TAGS = {
     "textarea": 23,
     "keyboard": 24,
     "roller": 25,
+    "pageview": 26,
 }
 TAG_ANY = 0
 STATES = {

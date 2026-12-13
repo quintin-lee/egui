@@ -230,6 +230,11 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         egui__roller_measure(ctx, idx, &st, &rw, &rh);
         if (cw < rw) cw = rw;
         if (ch < rh) ch = rh;
+    } else if (n->tag == TAG_PAGEVIEW) {
+        egui__pageview_measure(ctx, idx, &st, avail_w, &cw, &ch);
+        *w = clamp16(cw + frame);
+        *h = clamp16(ch + frame);
+        return;
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages
@@ -586,6 +591,8 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
 #endif
     } else if (n->tag == TAG_ACCORDION) {
         egui__accordion_layout(ctx, idx, &st, inset, inner_w, inner_h);
+    } else if (n->tag == TAG_PAGEVIEW) {
+        egui__pageview_layout(ctx, idx, &st, inset, inner_w, inner_h);
     } else if (st.flex_wrap == FLEX_WRAP) {
         layout_wrapped_children(ctx, idx, &st, inset, inner_w, inner_h);
     } else {

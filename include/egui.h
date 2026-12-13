@@ -185,6 +185,17 @@ extern "C" {
 #endif
 #define EGUI_ROLLER_INFINITE 0x01u
 
+#ifndef EGUI_MAX_PAGEVIEWS
+#if EGUI_DESKTOP
+#define EGUI_MAX_PAGEVIEWS 8
+#else
+#define EGUI_MAX_PAGEVIEWS 4
+#endif
+#endif
+#define EGUI_PAGEVIEW_INDICATORS 0x01u
+#define EGUI_PAGEVIEW_LOOP       0x02u
+#define EGUI_PAGEVIEW_NO_SWIPE   0x04u
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -252,7 +263,8 @@ enum {
     TAG_TREE = 22,
     TAG_TEXTAREA = 23,
     TAG_KEYBOARD = 24,
-    TAG_ROLLER = 25
+    TAG_ROLLER = 25,
+    TAG_PAGEVIEW = 26
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -735,6 +747,18 @@ typedef struct {
     void (*on_change)(GuiIdx node, uint16_t index, void *user);
 } GuiRollerSlot;
 
+typedef struct {
+    GuiIdx node;
+    uint16_t page;
+    uint8_t flags;
+    int16_t drag_offset;
+    int16_t drag_start_x;
+    int16_t drag_start_y;
+    bool dragging;
+    bool swipe_locked;
+    void (*on_change)(GuiIdx node, uint16_t page, void *user);
+} GuiPageViewSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -793,6 +817,7 @@ typedef struct GuiCtx {
     GuiTextAreaSlot textareas[EGUI_MAX_TEXTAREAS];
     GuiKeyboardSlot keyboards[EGUI_MAX_KEYBOARDS];
     GuiRollerSlot rollers[EGUI_MAX_ROLLERS];
+    GuiPageViewSlot pageviews[EGUI_MAX_PAGEVIEWS];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -811,6 +836,7 @@ typedef struct GuiCtx {
     GuiIdx split_drag_node;
     GuiIdx split_hover_node;
     int16_t split_drag_offset;
+    GuiIdx pv_drag_node;
     GuiModalState modal;
     GuiMenuState menu;
     void (*on_context_menu)(GuiIdx hit_node, int16_t x, int16_t y, void *user);
@@ -1123,6 +1149,18 @@ uint8_t egui_roller_get_flags(const GuiCtx *ctx, GuiIdx idx);
 void egui_roller_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                void (*on_change)(GuiIdx node, uint16_t index, void *user));
 bool egui_roller_row_rect(const GuiCtx *ctx, GuiIdx idx, int8_t rel_row, GuiRect *out_rect);
+
+/* swipeable multi-page carousel container (TAG_PAGEVIEW) */
+bool egui_pageview_configure(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+void egui_pageview_set_page(GuiCtx *ctx, GuiIdx idx, uint16_t page);
+void egui_pageview_scroll_to(GuiCtx *ctx, GuiIdx idx, uint16_t page, uint32_t duration_ms);
+uint16_t egui_pageview_get_page(const GuiCtx *ctx, GuiIdx idx);
+uint16_t egui_pageview_get_count(const GuiCtx *ctx, GuiIdx idx);
+void egui_pageview_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+uint8_t egui_pageview_get_flags(const GuiCtx *ctx, GuiIdx idx);
+void egui_pageview_set_on_change(GuiCtx *ctx, GuiIdx idx,
+                                 void (*on_change)(GuiIdx node, uint16_t page, void *user));
+bool egui_pageview_dot_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t page, GuiRect *out_rect);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);
