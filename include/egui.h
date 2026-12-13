@@ -176,6 +176,15 @@ extern "C" {
 #endif
 #define EGUI_KB_AUTO_LOWER 0x01u
 
+#ifndef EGUI_MAX_ROLLERS
+#if EGUI_DESKTOP
+#define EGUI_MAX_ROLLERS 16
+#else
+#define EGUI_MAX_ROLLERS 4
+#endif
+#endif
+#define EGUI_ROLLER_INFINITE 0x01u
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -242,7 +251,8 @@ enum {
     TAG_ACCORDION = 21,
     TAG_TREE = 22,
     TAG_TEXTAREA = 23,
-    TAG_KEYBOARD = 24
+    TAG_KEYBOARD = 24,
+    TAG_ROLLER = 25
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -710,6 +720,21 @@ typedef struct {
     void (*on_submit)(GuiIdx node, GuiIdx target, void *user);
 } GuiKeyboardSlot;
 
+typedef struct {
+    GuiIdx node;
+    const char *const *options;
+    uint16_t count;
+    uint16_t selected;
+    uint8_t visible_rows;
+    uint8_t flags;
+    int32_t drag_offset;
+    int16_t drag_start_y;
+    int32_t drag_start_off;
+    bool dragging;
+    bool drag_moved;
+    void (*on_change)(GuiIdx node, uint16_t index, void *user);
+} GuiRollerSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -767,6 +792,7 @@ typedef struct GuiCtx {
     GuiTreeSlot trees[EGUI_MAX_TREES];
     GuiTextAreaSlot textareas[EGUI_MAX_TEXTAREAS];
     GuiKeyboardSlot keyboards[EGUI_MAX_KEYBOARDS];
+    GuiRollerSlot rollers[EGUI_MAX_ROLLERS];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -1085,6 +1111,18 @@ uint8_t egui_keyboard_col_count(GuiKeyboardMode mode, uint8_t row);
 const char *egui_keyboard_key_label(GuiKeyboardMode mode, uint8_t row, uint8_t col);
 bool egui_keyboard_key_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t row, uint8_t col,
                             GuiRect *out_rect);
+
+/* touch-friendly roller picker wheel widget (TAG_ROLLER) */
+bool egui_roller_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options,
+                             uint16_t count, uint16_t selected);
+void egui_roller_set_selected(GuiCtx *ctx, GuiIdx idx, uint16_t index);
+uint16_t egui_roller_get_selected(const GuiCtx *ctx, GuiIdx idx);
+void egui_roller_set_visible_rows(GuiCtx *ctx, GuiIdx idx, uint8_t rows);
+void egui_roller_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+uint8_t egui_roller_get_flags(const GuiCtx *ctx, GuiIdx idx);
+void egui_roller_set_on_change(GuiCtx *ctx, GuiIdx idx,
+                               void (*on_change)(GuiIdx node, uint16_t index, void *user));
+bool egui_roller_row_rect(const GuiCtx *ctx, GuiIdx idx, int8_t rel_row, GuiRect *out_rect);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

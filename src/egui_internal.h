@@ -122,4 +122,18 @@ void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st);
 
+/* T3.2: roller internal hooks */
+void egui__roller_init(GuiCtx *ctx);
+void egui__roller_free(GuiCtx *ctx, GuiIdx idx);
+void egui__roller_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                         int32_t *out_w, int32_t *out_h);
+void egui__roller_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__roller_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__roller_touch_up(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, bool inside);
+bool egui__roller_wheel(GuiCtx *ctx, GuiIdx idx, int16_t dy);
+void egui__roller_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                        const GuiRect *tile, const GuiRect *clip,
+                        const GuiNode *n, const CssComputed *st);
+
 #endif /* EGUI_INTERNAL_H */

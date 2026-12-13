@@ -2419,6 +2419,83 @@ static void test_keyboard_mcu(void)
              (int16_t)((ok_rect.y1 + ok_rect.y2) / 2)) != 0u);
 }
 
+static int g_mcu_rl_changes;
+static uint16_t g_mcu_rl_last;
+
+static void on_mcu_rl_change(GuiIdx node, uint16_t index, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_rl_changes++;
+    g_mcu_rl_last = index;
+}
+
+static void test_roller_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+
+    static const char *const k_months[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun" };
+    GuiIdx rl = egui_add_node(&ctx, root, TAG_ROLLER, 0);
+    egui_set_size(&ctx, rl, 120, 96);
+    CHECK(egui_roller_set_options(&ctx, rl, k_months, 6u, 1u));
+    egui_roller_set_visible_rows(&ctx, rl, 4u); /* even clamps to odd 5 */
+    g_mcu_rl_changes = 0;
+    g_mcu_rl_last = 0u;
+    egui_roller_set_on_change(&ctx, rl, on_mcu_rl_change);
+    egui_layout(&ctx);
+
+    GuiRect r_below, r_above;
+    CHECK(egui_roller_row_rect(&ctx, rl, 1, &r_below));
+    CHECK(egui_roller_row_rect(&ctx, rl, -1, &r_above));
+
+    /* Tap row below center -> advances selection to index 2 */
+    egui_input_touch(&ctx, (int16_t)((r_below.x1 + r_below.x2) / 2),
+                     (int16_t)((r_below.y1 + r_below.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((r_below.x1 + r_below.x2) / 2),
+                     (int16_t)((r_below.y1 + r_below.y2) / 2), false);
+    CHECK(egui_roller_get_selected(&ctx, rl) == 2u);
+    CHECK(g_mcu_rl_changes == 1 && g_mcu_rl_last == 2u);
+
+    /* Tap row above center -> steps back to index 1 */
+    egui_input_touch(&ctx, (int16_t)((r_above.x1 + r_above.x2) / 2),
+                     (int16_t)((r_above.y1 + r_above.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((r_above.x1 + r_above.x2) / 2),
+                     (int16_t)((r_above.y1 + r_above.y2) / 2), false);
+    CHECK(egui_roller_get_selected(&ctx, rl) == 1u);
+
+    /* Vertical drag upward (~2 rows) + snap animation settle via egui_tick */
+    int16_t rh = (int16_t)(r_below.y2 - r_below.y1 + 1);
+    int16_t sx = (int16_t)((r_below.x1 + r_below.x2) / 2);
+    int16_t sy = (int16_t)((r_below.y1 + r_below.y2) / 2);
+    egui_input_touch(&ctx, sx, sy, true);
+    egui_input_touch(&ctx, sx, (int16_t)(sy - rh * 2 - 3), true);
+    egui_input_touch(&ctx, sx, (int16_t)(sy - rh * 2 - 3), false);
+    CHECK(egui_roller_get_selected(&ctx, rl) == 3u);
+    CHECK(egui_tick(&ctx, 60u));
+    CHECK(!egui_tick(&ctx, 80u));
+
+    /* Finite bounds clamp at 0 and 5; infinite mode wraps around */
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    egui_input_key(&ctx, EGUI_KEY_UP, true);
+    CHECK(egui_roller_get_selected(&ctx, rl) == 0u);
+    egui_roller_set_flags(&ctx, rl, EGUI_ROLLER_INFINITE);
+    egui_input_key(&ctx, EGUI_KEY_UP, true);
+    CHECK(egui_roller_get_selected(&ctx, rl) == 5u);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    CHECK(egui_roller_get_selected(&ctx, rl) == 0u);
+
+    GuiRect r_center;
+    CHECK(egui_roller_row_rect(&ctx, rl, 0, &r_center));
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px((int16_t)(r_center.x1 + 4), (int16_t)(r_center.y1 + 2)) == 0xE71Fu);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2456,6 +2533,7 @@ int main(void)
     test_tree_mcu();
     test_textarea_mcu();
     test_keyboard_mcu();
+    test_roller_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

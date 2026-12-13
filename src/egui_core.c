@@ -160,6 +160,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     egui__tree_init(ctx);
     egui__textarea_init(ctx);
     egui__keyboard_init(ctx);
+    egui__roller_init(ctx);
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -419,6 +420,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     egui__tree_free(ctx, idx);
     egui__textarea_free(ctx, idx);
     egui__keyboard_free(ctx, idx);
+    egui__roller_free(ctx, idx);
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
@@ -723,7 +725,8 @@ static bool is_interactive_tag(uint8_t tag)
            tag == TAG_SWITCH || tag == TAG_RADIO || tag == TAG_SLIDER ||
            tag == TAG_SELECT || tag == TAG_TABS || tag == TAG_SPINBOX ||
            tag == TAG_LIST || tag == TAG_MENUBAR || tag == TAG_ACCORDION ||
-           tag == TAG_TREE || tag == TAG_TEXTAREA || tag == TAG_KEYBOARD;
+           tag == TAG_TREE || tag == TAG_TEXTAREA || tag == TAG_KEYBOARD ||
+           tag == TAG_ROLLER;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -2448,6 +2451,8 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 egui__textarea_touch_down(ctx, hit, x, y);
             } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_KEYBOARD) {
                 egui__keyboard_touch_down(ctx, hit, x, y);
+            } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_ROLLER) {
+                egui__roller_touch_down(ctx, hit, x, y);
             }
         } else {
             if (ctx->list_resize_node != EGUI_NULL_IDX && node_alive(ctx, ctx->list_resize_node)) {
@@ -2501,6 +2506,12 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_KEYBOARD) {
                 egui__keyboard_touch_drag(ctx, ctx->touch_node, x, y);
+                return;
+            }
+            if (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
+                !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
+                ctx->nodes[ctx->touch_node].tag == TAG_ROLLER) {
+                egui__roller_touch_drag(ctx, ctx->touch_node, x, y);
                 return;
             }
             GuiIdx want = (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
@@ -2566,6 +2577,13 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         !(ctx->nodes[target].state & ST_DISABLED) &&
         ctx->nodes[target].tag == TAG_KEYBOARD) {
         egui__keyboard_touch_up(ctx, target, x, y, hit == target);
+        if (hit == target && ctx->nodes[target].on_click) {
+            ctx->nodes[target].on_click(target, ctx->user_data);
+        }
+    } else if (target != EGUI_NULL_IDX && node_alive(ctx, target) &&
+        !(ctx->nodes[target].state & ST_DISABLED) &&
+        ctx->nodes[target].tag == TAG_ROLLER) {
+        egui__roller_touch_up(ctx, target, x, y, hit == target);
         if (hit == target && ctx->nodes[target].on_click) {
             ctx->nodes[target].on_click(target, ctx->user_data);
         }
@@ -2862,6 +2880,11 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
         egui__tree_key(ctx, f, key);
         return;
     }
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_ROLLER) {
+        if (!pressed) return;
+        egui__roller_key(ctx, f, key);
+        return;
+    }
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_LIST) {
         if (!pressed) return;
         GuiListSlot *ls = find_list_slot(ctx, f);
@@ -3115,6 +3138,9 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
             int32_t prev = egui_textarea_get_scroll(ctx, cur);
             egui_textarea_set_scroll(ctx, cur, prev + dy);
             if (egui_textarea_get_scroll(ctx, cur) != prev) return;
+        }
+        if (ctx->nodes[cur].tag == TAG_ROLLER && dy != 0) {
+            if (egui__roller_wheel(ctx, cur, dy)) return;
         }
         if (scroll_node_by(ctx, cur, dx, dy)) return;
         cur = ctx->nodes[cur].parent;

@@ -1705,6 +1705,52 @@ static void test_keyboard_desktop(void)
     CHECK(px_at(k0.x1 + 3, k0.y1 + 3) != 0u);
 }
 
+static void test_roller_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+
+    static const char *const k_hours[] = { "00", "01", "02", "03", "04", "05" };
+    GuiIdx rl = egui_add_node(&ctx, root, TAG_ROLLER, 0);
+    CHECK(egui_roller_set_options(&ctx, rl, k_hours, 6u, 2u));
+    egui_layout(&ctx);
+
+    GuiRect rc;
+    CHECK(egui_roller_row_rect(&ctx, rl, 0, &rc));
+    int16_t mx = (int16_t)((rc.x1 + rc.x2) / 2);
+    int16_t my = (int16_t)((rc.y1 + rc.y2) / 2);
+    egui_input_pointer_move(&ctx, mx, my);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    /* Mouse wheel forward & backward */
+    egui_input_wheel(&ctx, mx, my, 0, 12);
+    CHECK(egui_roller_get_selected(&ctx, rl) == 3u);
+    egui_input_wheel(&ctx, mx, my, 0, -12);
+    egui_input_wheel(&ctx, mx, my, 0, -12);
+    CHECK(egui_roller_get_selected(&ctx, rl) == 1u);
+
+    /* Infinite wrap + drag outside release finishes cleanly */
+    egui_roller_set_flags(&ctx, rl, EGUI_ROLLER_INFINITE);
+    egui_input_wheel(&ctx, mx, my, 0, -12);
+    egui_input_wheel(&ctx, mx, my, 0, -12);
+    CHECK(egui_roller_get_selected(&ctx, rl) == 5u);
+
+    int16_t rh = (int16_t)(rc.y2 - rc.y1 + 1);
+    egui_input_touch(&ctx, mx, my, true);
+    egui_input_touch(&ctx, mx, (int16_t)(my - rh - 2), true);
+    egui_input_touch(&ctx, 1, 1, false);
+    CHECK(egui_roller_get_selected(&ctx, rl) == 0u);
+    (void)egui_tick(&ctx, 200u);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(rc.x1 + 6, rc.y1 + 4) == 0xFFEFF6FFu);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1737,6 +1783,7 @@ int main(void)
     test_tree_desktop();
     test_textarea_desktop();
     test_keyboard_desktop();
+    test_roller_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);
