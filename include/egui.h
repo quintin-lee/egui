@@ -128,6 +128,14 @@ extern "C" {
 #endif
 #endif
 
+#ifndef EGUI_LIST_MAX_MULTI
+#if EGUI_DESKTOP
+#define EGUI_LIST_MAX_MULTI 64
+#else
+#define EGUI_LIST_MAX_MULTI 16
+#endif
+#endif
+
 #define EGUI_LIST_MAX_COLS 8
 
 #define EGUI_NULL_IDX 0xFFFFu
@@ -475,13 +483,30 @@ typedef struct {
     GuiCanvasDrawFn on_draw;
 } GuiCanvasSlot;
 
+typedef enum {
+    EGUI_SORT_NONE = 0,
+    EGUI_SORT_ASC = 1,
+    EGUI_SORT_DESC = 2
+} GuiSortDir;
+
 typedef void (*GuiListCellFn)(GuiIdx node, uint32_t row, uint8_t col,
                               char *buf, uint16_t cap, void *user);
+
+typedef bool (*GuiListDrawCellFn)(const struct GuiCtx *ctx, GuiIdx node, uint32_t row,
+                                  uint8_t col, GuiColor *buf, int16_t stride,
+                                  const GuiRect *tile, const GuiRect *clip, GuiRect cell_rect,
+                                  bool selected, void *user);
 
 typedef struct {
     GuiIdx node;
     uint32_t row_count;
     uint8_t col_count;
+    int8_t sort_col;
+    uint8_t sort_dir;
+    bool resizable;
+    bool multi_select;
+    uint16_t multi_count;
+    uint32_t multi_rows[EGUI_LIST_MAX_MULTI];
     int16_t row_height;
     int16_t header_height;
     const char *const *headers;
@@ -490,8 +515,10 @@ typedef struct {
     int32_t selected_row;
     int32_t hover_row;
     GuiListCellFn get_cell;
+    GuiListDrawCellFn draw_cell;
     void (*on_select)(GuiIdx node, uint32_t row, void *user);
     void (*on_activate)(GuiIdx node, uint32_t row, void *user);
+    void (*on_header_click)(GuiIdx node, uint8_t col, void *user);
 } GuiListSlot;
 
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
@@ -555,6 +582,11 @@ typedef struct GuiCtx {
     int16_t sb_drag_offset;
     uint8_t sb_drag_axis;  /* 0 = vertical, 1 = horizontal */
     uint8_t sb_hover_axis; /* 0 = vertical, 1 = horizontal */
+    GuiIdx list_resize_node;
+    int8_t list_resize_col;
+    int8_t list_hover_div;
+    int16_t list_resize_start_x;
+    uint16_t list_resize_start_w;
     GuiModalState modal;
     GuiMenuState menu;
     void (*on_context_menu)(GuiIdx hit_node, int16_t x, int16_t y, void *user);
@@ -733,6 +765,21 @@ int32_t egui_list_get_scroll(const GuiCtx *ctx, GuiIdx idx);
 void egui_list_set_callbacks(GuiCtx *ctx, GuiIdx idx,
                              void (*on_select)(GuiIdx node, uint32_t row, void *user),
                              void (*on_activate)(GuiIdx node, uint32_t row, void *user));
+void egui_list_set_sort(GuiCtx *ctx, GuiIdx idx, int8_t col, GuiSortDir dir);
+int8_t egui_list_get_sort_col(const GuiCtx *ctx, GuiIdx idx);
+GuiSortDir egui_list_get_sort_dir(const GuiCtx *ctx, GuiIdx idx);
+void egui_list_set_on_header_click(GuiCtx *ctx, GuiIdx idx,
+                                   void (*on_header_click)(GuiIdx node, uint8_t col, void *user));
+void egui_list_set_resizable(GuiCtx *ctx, GuiIdx idx, bool resizable);
+void egui_list_set_draw_cell(GuiCtx *ctx, GuiIdx idx, GuiListDrawCellFn draw_cell);
+void egui_list_set_multi_select(GuiCtx *ctx, GuiIdx idx, bool enabled);
+bool egui_list_is_row_selected(const GuiCtx *ctx, GuiIdx idx, uint32_t row);
+void egui_list_toggle_row_selected(GuiCtx *ctx, GuiIdx idx, uint32_t row);
+void egui_list_clear_selection(GuiCtx *ctx, GuiIdx idx);
+uint16_t egui_list_get_selected_count(const GuiCtx *ctx, GuiIdx idx);
+uint8_t egui_list_col_rects(const GuiCtx *ctx, GuiIdx idx,
+                            int16_t out_x[EGUI_LIST_MAX_COLS],
+                            int16_t out_w[EGUI_LIST_MAX_COLS]);
 bool egui_list_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                         int32_t *out_max_scroll);
 bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,

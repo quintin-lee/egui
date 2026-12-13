@@ -1483,36 +1483,10 @@ static void paint_list(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
     int16_t avail_w = (int16_t)((body.x2 - body.x1 + 1) - sb_w);
     if (avail_w <= 4) return;
 
-    uint8_t cols = (ls->col_count > 0u && ls->col_count <= EGUI_LIST_MAX_COLS) ? ls->col_count : 1u;
     int16_t col_x[EGUI_LIST_MAX_COLS];
     int16_t col_w[EGUI_LIST_MAX_COLS];
-    int32_t fixed_w = 0;
-    uint8_t flex_cnt = 0u;
-    uint8_t last_flex = 0u;
-    for (uint8_t c = 0u; c < cols; c++) {
-        if (ls->col_widths[c] > 0u) {
-            fixed_w += (int32_t)ls->col_widths[c];
-        } else {
-            flex_cnt++;
-            last_flex = c;
-        }
-    }
-    int32_t rem_w = (int32_t)avail_w - fixed_w;
-    if (rem_w < 0) rem_w = 0;
-    int32_t flex_each = (flex_cnt > 0u) ? (rem_w / (int32_t)flex_cnt) : 0;
-    int32_t flex_rem = (flex_cnt > 0u) ? (rem_w - flex_each * (int32_t)flex_cnt) : 0;
-    int16_t cx_cur = body.x1;
-    for (uint8_t c = 0u; c < cols; c++) {
-        int32_t w = (ls->col_widths[c] > 0u) ? (int32_t)ls->col_widths[c]
-                                             : (flex_each + (c == last_flex ? flex_rem : 0));
-        if (cx_cur + w - 1 > body.x1 + avail_w - 1) {
-            w = (int32_t)(body.x1 + avail_w) - cx_cur;
-        }
-        if (w < 0) w = 0;
-        col_x[c] = cx_cur;
-        col_w[c] = (int16_t)w;
-        cx_cur = (int16_t)(cx_cur + w);
-    }
+    uint8_t cols = egui_list_col_rects(ctx, idx, col_x, col_w);
+    if (cols == 0u) return;
 
     int16_t inset = (int16_t)(st->pad + st->border_w);
     if (ls->headers && ls->header_height > 0) {
@@ -1523,17 +1497,44 @@ static void paint_list(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
             GuiColor hbg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFF1F5F9u : 0xEF7Du);
             GuiColor hline = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFE2E8F0u : 0xDEFBu);
             GuiColor hfg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF475569u : 0x5AEBu);
+            GuiColor accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF2563EBu : 0x1A7Bu);
             egui_draw_rect(buf, stride, tile, &hclip, hbox, hbg);
             GuiRect div_r = { hbox.x1, hbox.y2, hbox.x2, hbox.y2 };
             egui_draw_rect(buf, stride, tile, &hclip, div_r, hline);
             for (uint8_t c = 0u; c < cols; c++) {
-                if (!ls->headers[c] || col_w[c] <= 8) continue;
-                GuiRect tr = { (int16_t)(col_x[c] + 6), hbox.y1,
-                               (int16_t)(col_x[c] + col_w[c] - 7), (int16_t)(hbox.y2 - 1) };
-                GuiRect tclip;
-                if (rect_intersect(tr, hclip, &tclip)) {
-                    egui_paint_str_in_rect(ctx, buf, stride, tile, &tclip, tr, ls->headers[c],
-                                           st->font_size, hfg, TEXT_ALIGN_LEFT);
+                bool sorted = (ls->sort_col == (int8_t)c && ls->sort_dir != (uint8_t)EGUI_SORT_NONE);
+                int16_t right_pad = (sorted && col_w[c] >= 22) ? 18 : 7;
+                if (ls->headers[c] && col_w[c] > (int16_t)(right_pad + 6)) {
+                    GuiRect tr = { (int16_t)(col_x[c] + 6), hbox.y1,
+                                   (int16_t)(col_x[c] + col_w[c] - right_pad),
+                                   (int16_t)(hbox.y2 - 1) };
+                    GuiRect tclip;
+                    if (rect_intersect(tr, hclip, &tclip)) {
+                        egui_paint_str_in_rect(ctx, buf, stride, tile, &tclip, tr, ls->headers[c],
+                                               st->font_size, hfg, TEXT_ALIGN_LEFT);
+                    }
+                }
+                if (sorted && col_w[c] >= 22) {
+                    int16_t ix = (int16_t)(col_x[c] + col_w[c] - 10);
+                    int16_t iy = (int16_t)((hbox.y1 + hbox.y2) / 2);
+                    for (int16_t row = 0; row < 4; row++) {
+                        int16_t hw = (ls->sort_dir == (uint8_t)EGUI_SORT_ASC)
+                                         ? row
+                                         : (int16_t)(3 - row);
+                        GuiRect sr = { (int16_t)(ix - hw), (int16_t)(iy - 1 + row),
+                                       (int16_t)(ix + hw), (int16_t)(iy - 1 + row) };
+                        egui_draw_rect(buf, stride, tile, &hclip, sr, accent);
+                    }
+                }
+                if (c + 1u < cols && col_w[c] > 0) {
+                    bool hot_div = ((ctx->hovered_node == idx && ctx->list_hover_div == (int8_t)c) ||
+                                    (ctx->list_resize_node == idx &&
+                                     ctx->list_resize_col == (int8_t)c));
+                    int16_t dx = (int16_t)(col_x[c] + col_w[c] - 1);
+                    if (dx >= hbox.x1 && dx <= hbox.x2 && hbox.y2 - hbox.y1 >= 8) {
+                        GuiRect cdiv = { dx, (int16_t)(hbox.y1 + 4), dx, (int16_t)(hbox.y2 - 4) };
+                        egui_draw_rect(buf, stride, tile, &hclip, cdiv, hot_div ? accent : hline);
+                    }
                 }
             }
         }
@@ -1567,7 +1568,7 @@ static void paint_list(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
             GuiRect rclip;
             if (!rect_intersect(rbox, bclip, &rclip)) continue;
 
-            bool is_sel = ((int32_t)row == ls->selected_row);
+            bool is_sel = egui_list_is_row_selected(ctx, idx, row);
             bool is_hov = (!is_sel && (int32_t)row == ls->hover_row);
             if (is_sel) {
                 egui_draw_rect(buf, stride, tile, &rclip, rbox, sel_bg);
@@ -1586,6 +1587,17 @@ static void paint_list(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
 
             GuiColor row_fg = is_sel ? sel_fg : def_fg;
             for (uint8_t c = 0u; c < cols; c++) {
+                if (col_w[c] <= 2) continue;
+                GuiRect cell_full = { col_x[c], rbox.y1,
+                                      (int16_t)(col_x[c] + col_w[c] - 1),
+                                      (int16_t)(rbox.y2 - 1) };
+                GuiRect fclip;
+                if (cell_full.x1 <= cell_full.x2 && cell_full.y1 <= cell_full.y2 &&
+                    rect_intersect(cell_full, rclip, &fclip) && ls->draw_cell &&
+                    ls->draw_cell(ctx, idx, row, c, buf, stride, tile, &fclip, cell_full, is_sel,
+                                  ctx->user_data)) {
+                    continue;
+                }
                 if (col_w[c] <= 8 || !ls->get_cell) continue;
                 cell_buf[0] = '\0';
                 ls->get_cell(idx, row, c, cell_buf, (uint16_t)sizeof(cell_buf), ctx->user_data);

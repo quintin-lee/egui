@@ -1643,6 +1643,115 @@ static void test_input_mcu(void)
     CHECK(!still_bound);
 }
 
+static int g_mcu_hdr_clicks;
+static uint8_t g_mcu_last_hdr_col;
+static int g_mcu_custom_cells;
+
+static void on_mcu_hdr_click(GuiIdx node, uint8_t col, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_hdr_clicks++;
+    g_mcu_last_hdr_col = col;
+}
+
+static void mcu_table_cell(GuiIdx node, uint32_t row, uint8_t col,
+                           char *buf, uint16_t cap, void *user)
+{
+    (void)node;
+    (void)row;
+    (void)user;
+    if (cap == 0u) return;
+    buf[0] = (col == 0u) ? 'A' : 'B';
+    buf[1] = '\0';
+}
+
+static bool mcu_draw_custom_cell(const GuiCtx *ctx, GuiIdx node, uint32_t row,
+                                 uint8_t col, GuiColor *buf, int16_t stride,
+                                 const GuiRect *tile, const GuiRect *clip, GuiRect cell_rect,
+                                 bool selected, void *user)
+{
+    (void)ctx;
+    (void)node;
+    (void)selected;
+    (void)user;
+    if (col != 1u || row != 0u) return false;
+    g_mcu_custom_cells++;
+    egui_draw_rect(buf, stride, tile, clip, cell_rect, 0xF800u);
+    return true;
+}
+
+static void test_list_enhancements_mcu(void)
+{
+    static const char *const hdrs[2] = { "Name", "Val" };
+    static const uint16_t widths[2] = { 80u, 80u };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx list = egui_add_node(&ctx, root, TAG_LIST, 0);
+    egui_set_size(&ctx, list, 180, 100);
+    CHECK(egui_list_configure(&ctx, list, 5u, 20, mcu_table_cell));
+    CHECK(egui_list_set_columns(&ctx, list, 2u, hdrs, widths, 20));
+    egui_list_set_on_header_click(&ctx, list, on_mcu_hdr_click);
+    egui_list_set_draw_cell(&ctx, list, mcu_draw_custom_cell);
+    egui_layout(&ctx);
+
+    /* click header column 1 -> header callback + sort indicator */
+    g_mcu_hdr_clicks = 0;
+    int16_t cx[EGUI_LIST_MAX_COLS];
+    int16_t cw[EGUI_LIST_MAX_COLS];
+    CHECK(egui_list_col_rects(&ctx, list, cx, cw) == 2u);
+    int16_t hy = (int16_t)(ctx.nodes[list].y + 8);
+    int16_t hx = (int16_t)(cx[1] + 20);
+    egui_input_touch(&ctx, hx, hy, true);
+    egui_input_touch(&ctx, hx, hy, false);
+    CHECK(g_mcu_hdr_clicks == 1 && g_mcu_last_hdr_col == 1u);
+
+    egui_list_set_sort(&ctx, list, 1, EGUI_SORT_ASC);
+    CHECK(egui_list_get_sort_col(&ctx, list) == 1);
+    CHECK(egui_list_get_sort_dir(&ctx, list) == EGUI_SORT_ASC);
+
+    /* custom cell draw & sort triangle pixel check */
+    g_mcu_custom_cells = 0;
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(g_mcu_custom_cells > 0);
+    GuiRect body;
+    CHECK(egui_list_viewport(&ctx, list, &body, NULL));
+    CHECK(px((int)(cx[1] + 10), (int)(body.y1 + 5)) == 0xF800u);
+    /* sort triangle on col 1 center ix = cx[1] + cw[1] - 10 */
+    int16_t tri_x = (int16_t)(cx[1] + cw[1] - 10);
+    int16_t tri_y = (int16_t)((ctx.nodes[list].y + body.y1) / 2);
+    CHECK(px(tri_x, tri_y) == 0x1A7Bu);
+
+    /* multi-select click toggle, Space toggle, shrink prune, clear */
+    egui_list_set_multi_select(&ctx, list, true);
+    int16_t rx = (int16_t)(cx[0] + 10);
+    egui_input_touch(&ctx, rx, (int16_t)(body.y1 + 5), true);
+    egui_input_touch(&ctx, rx, (int16_t)(body.y1 + 5), false);
+    egui_input_touch(&ctx, rx, (int16_t)(body.y1 + 45), true);
+    egui_input_touch(&ctx, rx, (int16_t)(body.y1 + 45), false);
+    CHECK(egui_list_get_selected_count(&ctx, list) == 2u);
+    CHECK(egui_list_is_row_selected(&ctx, list, 0u));
+    CHECK(egui_list_is_row_selected(&ctx, list, 2u));
+
+    /* focused Space toggles row 2 off */
+    egui_input_key(&ctx, EGUI_KEY_SPACE, true);
+    CHECK(!egui_list_is_row_selected(&ctx, list, 2u));
+    CHECK(egui_list_get_selected_count(&ctx, list) == 1u);
+
+    egui_list_toggle_row_selected(&ctx, list, 4u);
+    CHECK(egui_list_get_selected_count(&ctx, list) == 2u);
+    egui_list_set_row_count(&ctx, list, 2u);
+    CHECK(egui_list_get_selected_count(&ctx, list) == 1u);
+    CHECK(egui_list_is_row_selected(&ctx, list, 0u));
+
+    egui_list_clear_selection(&ctx, list);
+    CHECK(egui_list_get_selected_count(&ctx, list) == 0u);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1672,6 +1781,7 @@ int main(void)
     test_anim_engine();
     test_flex_wrap_mcu();
     test_input_mcu();
+    test_list_enhancements_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }
