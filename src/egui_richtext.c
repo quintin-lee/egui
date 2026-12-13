@@ -274,6 +274,7 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
 
     for (uint16_t si = 0u; si < s->count; si++) {
         const GuiRichSpan *sp = &s->spans[si];
+        uint8_t sp_fs = (sp->flags & EGUI_RICH_MONO) ? (uint8_t)(font_size | EGUI_FONT_MONO) : font_size;
         if ((sp->flags & EGUI_RICH_NEWLINE) != 0u && (cur_x > 0 || si > 0u)) {
             if (cur_x > max_line_w) max_line_w = cur_x;
             cur_x = 0;
@@ -292,7 +293,7 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
             }
             if (*p == ' ') {
                 uint16_t clen = 0u;
-                int16_t sw = egui__cp_width(ctx, p, &clen, font_size);
+                int16_t sw = egui__cp_width(ctx, p, &clen, sp_fs);
                 if (clen == 0u) clen = 1u;
                 if (max_w > 0 && cur_x > 0 && cur_x + sw > max_w) {
                     if (cur_x > max_line_w) max_line_w = cur_x;
@@ -311,7 +312,7 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
                 } else if (mode == RT_WALK_PAINT) {
                     rt_paint_chunk_direct(ctx, buf, stride, tile, clip, sp, sx, sy,
                                           (int16_t)cur_x, (int16_t)cur_y, p, clen, sw, lh,
-                                          font_size, base_fg, s->hover_link_id);
+                                          sp_fs, base_fg, s->hover_link_id);
                 }
                 cur_x += sw;
                 p += clen;
@@ -324,7 +325,7 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
             uint16_t w_bytes = 0u;
             while (w_start[w_bytes] && w_start[w_bytes] != ' ' && w_start[w_bytes] != '\n') {
                 uint16_t clen = 0u;
-                int16_t cw = egui__cp_width(ctx, w_start + w_bytes, &clen, font_size);
+                int16_t cw = egui__cp_width(ctx, w_start + w_bytes, &clen, sp_fs);
                 if (clen == 0u) clen = 1u;
                 ww += cw;
                 w_bytes = (uint16_t)(w_bytes + clen);
@@ -350,7 +351,7 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
                     int16_t text_w = (sp->flags & EGUI_RICH_BOLD) ? (int16_t)(draw_w - 1) : draw_w;
                     rt_paint_chunk_direct(ctx, buf, stride, tile, clip, sp, sx, sy,
                                           (int16_t)cur_x, (int16_t)cur_y, w_start, w_bytes, text_w,
-                                          lh, font_size, base_fg, s->hover_link_id);
+                                          lh, sp_fs, base_fg, s->hover_link_id);
                 }
                 cur_x += ww;
                 p += w_bytes;
@@ -359,7 +360,7 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
                 uint16_t pos = 0u;
                 while (pos < w_bytes) {
                     uint16_t clen = 0u;
-                    int16_t cw = egui__cp_width(ctx, w_start + pos, &clen, font_size);
+                    int16_t cw = egui__cp_width(ctx, w_start + pos, &clen, sp_fs);
                     if (clen == 0u) clen = 1u;
                     if (max_w > 0 && cur_x > 0 && cur_x + cw > max_w) {
                         if (cur_x > max_line_w) max_line_w = cur_x;
@@ -376,7 +377,7 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
                     } else if (mode == RT_WALK_PAINT) {
                         rt_paint_chunk_direct(ctx, buf, stride, tile, clip, sp, sx, sy,
                                               (int16_t)cur_x, (int16_t)cur_y, w_start + pos, clen,
-                                              cw, lh, font_size, base_fg, s->hover_link_id);
+                                              cw, lh, sp_fs, base_fg, s->hover_link_id);
                     }
                     cur_x += cw;
                     pos = (uint16_t)(pos + clen);

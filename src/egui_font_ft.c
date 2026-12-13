@@ -111,10 +111,13 @@ struct EguiFtEngine {
     FT_Library ft;
     FT_Face primary;
     FT_Face cjk;
+    FT_Face mono;
     uint8_t primary_px;
     uint8_t cjk_px;
+    uint8_t mono_px;
     char *primary_path;
     char *cjk_path;
+    char *mono_path;
     FtGlyphEntry cache[FT_CACHE_BUCKETS * FT_CACHE_WAYS];
     GuiFontBackend backend;
 };
@@ -212,12 +215,18 @@ static char *discover_font(const char *fc_query, const char *const *fallbacks, s
  * glyphs).  Every entry point in this file normalizes before touching a
  * face so the cache key is always a clamped value.
  */
+static bool is_mono_size(uint8_t font_size)
+{
+    return (font_size & EGUI_FONT_MONO) != 0u;
+}
+
 static uint8_t norm_px(uint8_t font_size)
 {
-    if (font_size == 0) return 14;
-    if (font_size < 8) return 8;
-    if (font_size > 96) return 96;
-    return font_size;
+    uint8_t px = (uint8_t)(font_size & EGUI_FONT_SIZE_MASK);
+    if (px == 0) return 14;
+    if (px < 8) return 8;
+    if (px > 96) return 96;
+    return px;
 }
 
 /*
@@ -321,23 +330,24 @@ static void ensure_face_px(FT_Face face, uint8_t *cur_px, uint8_t px)
  * bottom-up so the copy flips them); w/h/advance are recorded and the
  * entry is returned.
  */
-static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t px)
+static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t px, bool mono)
 {
-    uint32_t b = ((cp * 2654435761u) ^ (uint32_t)px) & (FT_CACHE_BUCKETS - 1u);
+    uint8_t key_size = (uint8_t)(px | (mono ? EGUI_FONT_MONO : 0u));
+    uint32_t b = ((cp * 2654435761u) ^ (uint32_t)key_size) & (FT_CACHE_BUCKETS - 1u);
     FtGlyphEntry *slot0 = &eng->cache[b * FT_CACHE_WAYS];
     FtGlyphEntry *slot1 = slot0 + 1;
 
-    // Hit path: a fully-matching (cp, px) entry in either way of this
+    // Hit path: a fully-matching (cp, px, mono) entry in either way of this
     // bucket is returned immediately; its way is marked MRU (lru=1) and
     // the other way is demoted (lru=0) so a subsequent miss knows which
     // way to evict.  The opposite-lru invariant is restored on every
     // access, keeping eviction O(1).
-    if (slot0->valid && slot0->cp == cp && slot0->size == px) {
+    if (slot0->valid && slot0->cp == cp && slot0->size == key_size) {
         slot0->lru = 1;
         slot1->lru = 0;
         return slot0;
     }
-    if (slot1->valid && slot1->cp == cp && slot1->size == px) {
+    if (slot1->valid && slot1->cp == cp && slot1->size == key_size) {
         slot1->lru = 1;
         slot0->lru = 0;
         return slot1;
@@ -351,28 +361,47 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t p
     free(dst->alpha);
     memset(dst, 0, sizeof(*dst));
     dst->cp = cp;
-    dst->size = px;
+    dst->size = key_size;
     dst->valid = true;
     dst->lru = 1;
     other->lru = 0;
 
-    // Resolve the face + glyph index with CJK fallback: primary first,
-    // then the CJK face for any missing CJK codepoint, then '?' in
-    // whichever face is alive as the last resort (so a stray byte
-    // renders a visible question mark instead of nothing).  When no
-    // face can produce the glyph, leave advance = px/2 so the pen
-    // still moves forward.
-    FT_Face face = eng->primary;
-    FT_UInt gi = face ? FT_Get_Char_Index(face, cp) : 0;
-    if (gi == 0 && eng->cjk) {
-        FT_UInt cgi = FT_Get_Char_Index(eng->cjk, cp);
-        if (cgi != 0) {
-            face = eng->cjk;
-            gi = cgi;
+    // Resolve the face + glyph index with CJK/mono fallback.
+    FT_Face face = NULL;
+    FT_UInt gi = 0;
+    if (mono && eng->mono) {
+        face = eng->mono;
+        gi = FT_Get_Char_Index(face, cp);
+        if (gi == 0 && eng->cjk) {
+            FT_UInt cgi = FT_Get_Char_Index(eng->cjk, cp);
+            if (cgi != 0) {
+                face = eng->cjk;
+                gi = cgi;
+            }
+        }
+        if (gi == 0 && eng->primary) {
+            FT_UInt pgi = FT_Get_Char_Index(eng->primary, cp);
+            if (pgi != 0) {
+                face = eng->primary;
+                gi = pgi;
+            }
+        }
+    } else {
+        face = eng->primary;
+        gi = face ? FT_Get_Char_Index(face, cp) : 0;
+        if (gi == 0 && eng->cjk) {
+            FT_UInt cgi = FT_Get_Char_Index(eng->cjk, cp);
+            if (cgi != 0) {
+                face = eng->cjk;
+                gi = cgi;
+            }
         }
     }
     if (gi == 0 && cp != '?') {
-        if (eng->primary) {
+        if (mono && eng->mono) {
+            face = eng->mono;
+            gi = FT_Get_Char_Index(face, '?');
+        } else if (eng->primary) {
             face = eng->primary;
             gi = FT_Get_Char_Index(face, '?');
         } else if (eng->cjk) {
@@ -388,6 +417,7 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t p
     // Resize the owning face to px only when the cached size differs —
     // re-hinting the whole face on every glyph would be too slow.
     if (face == eng->primary) ensure_face_px(face, &eng->primary_px, px);
+    else if (face == eng->mono) ensure_face_px(face, &eng->mono_px, px);
     else ensure_face_px(face, &eng->cjk_px, px);
 
     // Load the glyph (hinted) and rasterize to 8-bit grayscale.  Some
@@ -464,15 +494,17 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t p
  * height >= px + 4) so a face with degenerate metrics does not
  * produce zero-height lines.
  */
-static void face_metrics(EguiFtEngine *eng, uint8_t px, int16_t *ascender, int16_t *line_h)
+static void face_metrics(EguiFtEngine *eng, uint8_t px, bool mono, int16_t *ascender,
+                         int16_t *line_h)
 {
-    FT_Face ref = eng->primary ? eng->primary : eng->cjk;
+    FT_Face ref = (mono && eng->mono) ? eng->mono : (eng->primary ? eng->primary : eng->cjk);
     if (!ref) {
         *ascender = (int16_t)px;
         *line_h = (int16_t)(px + 4);
         return;
     }
     if (ref == eng->primary) ensure_face_px(ref, &eng->primary_px, px);
+    else if (ref == eng->mono) ensure_face_px(ref, &eng->mono_px, px);
     else ensure_face_px(ref, &eng->cjk_px, px);
     int16_t asc = (int16_t)((ref->size->metrics.ascender + 32) >> 6);
     int16_t lh = (int16_t)((ref->size->metrics.height + 32) >> 6);
@@ -482,48 +514,26 @@ static void face_metrics(EguiFtEngine *eng, uint8_t px, int16_t *ascender, int16
     *line_h = lh;
 }
 
-/*
- * ft_line_height_cb - GuiFontBackend.line_height: line height at a font
- * size.
- *
- * user: the engine; font_size: requested size in px (clamped).
- *
- * Returns face_metrics' line height, i.e. the vertical space one text
- * line occupies (ascender + descender).  Used by egui_font.c for
- * layout and caret/line-height math.
- */
 static int16_t ft_line_height_cb(void *user, uint8_t font_size)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
     int16_t asc = 0, lh = 0;
-    face_metrics(eng, norm_px(font_size), &asc, &lh);
+    face_metrics(eng, norm_px(font_size), is_mono_size(font_size), &asc, &lh);
     return lh;
 }
 
-/*
- * ft_measure_cb - GuiFontBackend.measure: pixel size of a UTF-8 string
- * at a font size.
- *
- * user: the engine; utf8: NUL-terminated UTF-8 (or ASCII) string;
- * font_size: requested size in px; w, h: OUT width/height in pixels
- * (either may be NULL).
- *
- * Walks the string codepoint by codepoint (utf8_next) summing each
- * glyph's advance from the cache; the height is the face's line height
- * at the clamped size.  Saturates at 32767 px wide so an absurdly long
- * string cannot overflow int16.
- */
 static void ft_measure_cb(void *user, const char *utf8, uint8_t font_size, int16_t *w, int16_t *h)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
+    bool mono = is_mono_size(font_size);
     uint8_t px = norm_px(font_size);
     int16_t asc = 0, lh = 0;
-    face_metrics(eng, px, &asc, &lh);
+    face_metrics(eng, px, mono, &asc, &lh);
     int32_t total = 0;
     const char *p = utf8;
     while (p && *p) {
         uint32_t cp = utf8_next(&p);
-        const FtGlyphEntry *g = fetch_glyph(eng, cp, px);
+        const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono);
         total += g->advance;
     }
     if (total > 32767) total = 32767;
@@ -531,21 +541,11 @@ static void ft_measure_cb(void *user, const char *utf8, uint8_t font_size, int16
     if (h) *h = lh;
 }
 
-/*
- * ft_caret_x_cb - GuiFontBackend.caret_x: x offset of the caret at a
- * byte position.
- *
- * user: the engine; utf8: the string; byte_pos: caret position in bytes
- * (0..strlen(utf8)); font_size: requested size in px.
- *
- * Walks codepoints until the cumulative byte count reaches byte_pos,
- * summing advances along the way; a truncated tail sequence at
- * byte_pos is ignored.  Saturates at 32767.
- */
 static int16_t ft_caret_x_cb(void *user, const char *utf8, uint16_t byte_pos, uint8_t font_size)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
     if (!utf8 || byte_pos == 0) return 0;
+    bool mono = is_mono_size(font_size);
     uint8_t px = norm_px(font_size);
     int32_t total = 0;
     const char *p = utf8;
@@ -557,38 +557,25 @@ static int16_t ft_caret_x_cb(void *user, const char *utf8, uint16_t byte_pos, ui
             (void)prev;
             break;
         }
-        const FtGlyphEntry *g = fetch_glyph(eng, cp, px);
+        const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono);
         total += g->advance;
     }
     if (total > 32767) total = 32767;
     return (int16_t)total;
 }
 
-/*
- * ft_hit_byte_cb - GuiFontBackend.hit_byte: byte index of the codepoint
- * whose x range contains `target_x` (hit-testing for click / caret
- * placement).
- *
- * user: the engine; utf8: the string; target_x: screen x to hit-test
- *      (a value <= 0 yields byte 0, i.e. the start); font_size:
- *      requested size in px.
- *
- * Walks codepoints accumulating advances; the first codepoint whose
- * center (start + advance/2) is at or past target_x wins, and its
- * start byte is returned.  A target_x past the end of the string
- * returns the string's total byte length.
- */
 static uint16_t ft_hit_byte_cb(void *user, const char *utf8, int16_t target_x, uint8_t font_size)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
     if (!utf8 || target_x <= 0) return 0;
+    bool mono = is_mono_size(font_size);
     uint8_t px = norm_px(font_size);
     int32_t cur_x = 0;
     const char *p = utf8;
     while (*p) {
         const char *char_start = p;
         uint32_t cp = utf8_next(&p);
-        const FtGlyphEntry *g = fetch_glyph(eng, cp, px);
+        const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono);
         if (target_x < cur_x + g->advance / 2) return (uint16_t)(char_start - utf8);
         cur_x += g->advance;
     }
@@ -651,16 +638,17 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
     if (!buf || !tile || !clip || !utf8 || !utf8[0]) return;
     if (((color >> 24) & 0xFFu) == 0u) return;
 
+    bool mono = is_mono_size(font_size);
     uint8_t px = norm_px(font_size);
     int16_t asc = 0, lh = 0;
-    face_metrics(eng, px, &asc, &lh);
+    face_metrics(eng, px, mono, &asc, &lh);
     int16_t base_y = (int16_t)(pen_y + asc);
     int32_t cur_x = pen_x;
 
     const char *p = utf8;
     while (*p) {
         uint32_t cp = utf8_next(&p);
-        const FtGlyphEntry *g = fetch_glyph(eng, cp, px);
+        const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono);
         if (cur_x > clip->x2 + px) break;
         if (g->alpha && g->w > 0 && g->h > 0) {
             int16_t gx1 = (int16_t)(cur_x + g->left);
@@ -703,7 +691,8 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
  * primary.  NULL when allocation fails, FreeType cannot be
  * initialized, or no face could be opened at all.
  */
-EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_ttf)
+EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cjk_ttf,
+                                const char *mono_ttf)
 {
     static const char *const prim_fallbacks[] = {
         "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
@@ -714,6 +703,13 @@ EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_t
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc",
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/wenquanyi/wqy-zenhei/wqy-zenhei.ttc",
+    };
+    static const char *const mono_fallbacks[] = {
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        "/usr/share/fonts/liberation/LiberationMono-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
+        "/usr/share/fonts/gnu-free/FreeMono.ttf",
+        "/usr/share/fonts/gsfonts/NimbusMonoPS-Regular.otf",
     };
 
     EguiFtEngine *eng = (EguiFtEngine *)calloc(1, sizeof(*eng));
@@ -730,6 +726,10 @@ EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_t
                         ? dup_str(fallback_cjk_ttf)
                         : discover_font(":lang=zh:family=sans-serif", cjk_fallbacks,
                                         sizeof(cjk_fallbacks) / sizeof(cjk_fallbacks[0]));
+    eng->mono_path = mono_ttf
+                         ? dup_str(mono_ttf)
+                         : discover_font(":lang=en:family=monospace", mono_fallbacks,
+                                         sizeof(mono_fallbacks) / sizeof(mono_fallbacks[0]));
 
     if (eng->primary_path && FT_New_Face(eng->ft, eng->primary_path, 0, &eng->primary) != 0) {
         eng->primary = NULL;
@@ -739,9 +739,18 @@ EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_t
         FT_New_Face(eng->ft, eng->cjk_path, 0, &eng->cjk) != 0) {
         eng->cjk = NULL;
     }
+    if (eng->mono_path &&
+        (mono_ttf || !eng->primary_path || strcmp(eng->mono_path, eng->primary_path) != 0) &&
+        FT_New_Face(eng->ft, eng->mono_path, 0, &eng->mono) != 0) {
+        eng->mono = NULL;
+    }
     if (!eng->primary && eng->cjk) {
         eng->primary = eng->cjk;
         eng->cjk = NULL;
+    }
+    if (!eng->primary && eng->mono) {
+        eng->primary = eng->mono;
+        eng->mono = NULL;
     }
     if (!eng->primary) {
         egui_ft_destroy(eng);
@@ -757,12 +766,22 @@ EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_t
     return eng;
 }
 
+EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_ttf)
+{
+    return egui_ft_create_ex(primary_ttf, fallback_cjk_ttf, NULL);
+}
+
+bool egui_ft_has_mono(const EguiFtEngine *eng)
+{
+    return eng != NULL && eng->mono != NULL;
+}
+
 /*
  * egui_ft_destroy - free a desktop FreeType engine (public API).
  *
  * eng: engine to free (NULL-safe).
  *
- * Releases every cached glyph bitmap, both faces, the FreeType library
+ * Releases every cached glyph bitmap, all faces, the FreeType library
  * handle, the owned font paths, and the engine struct itself.  Safe to
  * call with the pointer returned by a failed egui_ft_create (NULL).
  */
@@ -772,9 +791,11 @@ void egui_ft_destroy(EguiFtEngine *eng)
     for (size_t i = 0; i < sizeof(eng->cache) / sizeof(eng->cache[0]); i++) {
         free(eng->cache[i].alpha);
     }
+    if (eng->mono) FT_Done_Face(eng->mono);
     if (eng->cjk) FT_Done_Face(eng->cjk);
     if (eng->primary) FT_Done_Face(eng->primary);
     if (eng->ft) FT_Done_FreeType(eng->ft);
+    free(eng->mono_path);
     free(eng->primary_path);
     free(eng->cjk_path);
     free(eng);
@@ -807,11 +828,26 @@ const GuiFontBackend *egui_ft_backend(EguiFtEngine *eng)
  */
 #else
 
+EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cjk_ttf,
+                                const char *mono_ttf)
+{
+    (void)primary_ttf;
+    (void)fallback_cjk_ttf;
+    (void)mono_ttf;
+    return NULL;
+}
+
 EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_ttf)
 {
     (void)primary_ttf;
     (void)fallback_cjk_ttf;
     return NULL;
+}
+
+bool egui_ft_has_mono(const EguiFtEngine *eng)
+{
+    (void)eng;
+    return false;
 }
 
 void egui_ft_destroy(EguiFtEngine *eng)

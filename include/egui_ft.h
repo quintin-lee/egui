@@ -44,6 +44,17 @@ typedef struct EguiFtEngine EguiFtEngine;
  * Returns NULL on failure (out of memory or no usable font found). */
 EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_ttf);
 
+/* Create a FreeType2 font engine with an explicit optional monospace font path.
+ *
+ * Pass NULL for any parameter to auto-discover a suitable face via Fontconfig
+ * and common system directories. `mono_ttf` backs spans and widgets rendered
+ * with EGUI_FONT_MONO. */
+EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cjk_ttf,
+                                const char *mono_ttf);
+
+/* Return true when a dedicated monospace face is loaded in the engine. */
+bool egui_ft_has_mono(const EguiFtEngine *eng);
+
 /* Destroy the engine and free all associated FreeType resources.
  * Safe to call on NULL. The engine must not be in use by any running
  * GuiCtx when this is called. */

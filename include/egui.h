@@ -195,6 +195,23 @@ extern "C" {
 #define EGUI_TEXTAREA_READONLY     0x01u /* flags: buffer must not be edited */
 #define EGUI_TEXTAREA_NOWRAP       0x02u /* flags: single-line, no wrap (horizontal scroll) */
 #define EGUI_TEXTAREA_ENTER_SUBMIT 0x04u /* flags: Enter fires on_submit; Shift+Enter inserts '\n' */
+#define EGUI_TEXTAREA_MONO         0x08u /* flags: render text using monospace face */
+
+#ifndef EGUI_TEXTAREA_UNDO_MAX
+#if EGUI_DESKTOP
+#define EGUI_TEXTAREA_UNDO_MAX 64
+#else
+#define EGUI_TEXTAREA_UNDO_MAX 8
+#endif
+#endif
+
+#ifndef EGUI_TEXTAREA_UNDO_BYTES
+#if EGUI_DESKTOP
+#define EGUI_TEXTAREA_UNDO_BYTES 2048
+#else
+#define EGUI_TEXTAREA_UNDO_BYTES 256
+#endif
+#endif
 
 #ifndef EGUI_MAX_KEYBOARDS
 #if EGUI_DESKTOP
@@ -357,6 +374,7 @@ extern "C" {
 #define EGUI_RICH_LINK      0x04u /* GuiRichSpan.flags: span is a link (link_id valid) */
 #define EGUI_RICH_HAS_COLOR 0x08u /* GuiRichSpan.flags: span.color overrides text color */
 #define EGUI_RICH_NEWLINE   0x10u /* GuiRichSpan.flags: span starts on a new line */
+#define EGUI_RICH_MONO      0x20u /* GuiRichSpan.flags: render this span in monospace */
 
 #define EGUI_MSGBOX_OK     0x01u /* button mask: OK button */
 #define EGUI_MSGBOX_CANCEL 0x02u /* button mask: Cancel button */
@@ -632,6 +650,11 @@ typedef struct {
     const uint8_t height, max_width;
 } GuiFont;
 
+
+/* High bit of font_size selects the monospace face (desktop vector backends).
+ * Pixel sizes occupy bits 0..6 (0..127; FreeType clamps to 8..96). */
+#define EGUI_FONT_MONO      0x80u
+#define EGUI_FONT_SIZE_MASK 0x7Fu
 
 /* Desktop font backend vtable (e.g. the FreeType implementation in egui_ft.h):
  * replaces the static GuiFont atlas with dynamic multi-size text shaping.
@@ -1036,6 +1059,17 @@ typedef struct {
     void (*on_activate)(GuiIdx node, uint16_t item_index, void *user);
 } GuiTreeSlot;
 
+/* Single edit record stored in a textarea's fixed-capacity undo ring. */
+typedef struct {
+    uint16_t pos;
+    uint16_t old_len;
+    uint16_t new_len;
+    uint16_t data_off;
+    uint16_t caret_before;
+    uint16_t anchor_before;
+    uint16_t caret_after;
+} GuiTextAreaUndoOp;
+
 /* Multi-line textarea state (TAG_TEXTAREA). Bound with egui_textarea_bind;
  * byte offsets, like GuiInputSlot. `flags` is EGUI_TEXTAREA_*. */
 typedef struct {
@@ -1051,6 +1085,11 @@ typedef struct {
     const char *placeholder;
     void (*on_change)(GuiIdx node, const char *text, void *user);
     void (*on_submit)(GuiIdx node, const char *text, void *user);
+    GuiTextAreaUndoOp undo_ops[EGUI_TEXTAREA_UNDO_MAX];
+    char undo_buf[EGUI_TEXTAREA_UNDO_BYTES];
+    uint16_t undo_count;
+    uint16_t undo_cursor;
+    uint16_t undo_bytes_used;
 } GuiTextAreaSlot;
 
 /* On-screen keyboard layouts (GuiKeyboardSlot.mode). */
@@ -2090,6 +2129,11 @@ bool egui_textarea_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
 bool egui_textarea_is_at_bottom(const GuiCtx *ctx, GuiIdx idx);
 void egui_textarea_scroll_to_bottom(GuiCtx *ctx, GuiIdx idx);
 bool egui_textarea_append(GuiCtx *ctx, GuiIdx idx, const char *utf8, bool follow_bottom);
+bool egui_textarea_undo(GuiCtx *ctx, GuiIdx idx);
+bool egui_textarea_redo(GuiCtx *ctx, GuiIdx idx);
+bool egui_textarea_can_undo(const GuiCtx *ctx, GuiIdx idx);
+bool egui_textarea_can_redo(const GuiCtx *ctx, GuiIdx idx);
+void egui_textarea_clear_history(GuiCtx *ctx, GuiIdx idx);
 
 /* On-screen virtual keyboard widget (TAG_KEYBOARD).
  *

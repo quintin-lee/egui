@@ -452,7 +452,8 @@ int16_t egui_font_line_height(const GuiCtx *ctx, uint8_t font_size)
     }
 #endif
     if (ctx && ctx->font) return (int16_t)ctx->font->height;
-    return font_size ? (int16_t)font_size : 14;
+    uint8_t px = (uint8_t)(font_size & EGUI_FONT_SIZE_MASK);
+    return px ? (int16_t)px : 14;
 }
 
 /*

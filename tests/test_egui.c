@@ -3721,6 +3721,143 @@ static void test_key_mods_and_textarea_prompt(void)
     CHECK(!egui_textarea_append(&ctx, ta, "\xE4\xB8\xAD", false));
 }
 
+static int g_ta_undo_changes;
+
+static void on_ta_undo_change(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)text;
+    (void)user;
+    g_ta_undo_changes++;
+}
+
+static void test_textarea_undo_redo(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, 0);
+    egui_set_size(&ctx, ta, 200, 60);
+
+    char buf[512] = "init";
+    CHECK(egui_textarea_bind(&ctx, ta, buf, (uint16_t)sizeof(buf), NULL));
+    CHECK(!egui_textarea_can_undo(&ctx, ta) && !egui_textarea_can_redo(&ctx, ta));
+    g_ta_undo_changes = 0;
+    egui_textarea_set_on_change(&ctx, ta, on_ta_undo_change);
+    egui_layout(&ctx);
+
+    /* Focus and place caret at end */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 6), (int16_t)(ctx.nodes[ta].y + 6), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 6), (int16_t)(ctx.nodes[ta].y + 6), false);
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+
+    /* Multi-step edits: text, Enter, Backspace, Delete */
+    egui_input_text(&ctx, "a");
+    egui_input_text(&ctx, "b");
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    egui_input_text(&ctx, "c");
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    egui_textarea_set_caret(&ctx, ta, 0u);
+    egui_input_key(&ctx, EGUI_KEY_DELETE, true);
+    CHECK(strcmp(egui_textarea_get_text(&ctx, ta), "nitab\n") == 0);
+    CHECK(egui_textarea_can_undo(&ctx, ta) && !egui_textarea_can_redo(&ctx, ta));
+
+    int chg_before = g_ta_undo_changes;
+    CHECK(egui_textarea_undo(&ctx, ta));
+    CHECK(g_ta_undo_changes == chg_before + 1);
+    CHECK(strcmp(egui_textarea_get_text(&ctx, ta), "initab\n") == 0);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 0u);
+    CHECK(egui_textarea_can_redo(&ctx, ta));
+
+    CHECK(egui_textarea_undo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "initab\nc") == 0);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 8u);
+    CHECK(egui_textarea_undo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "initab\n") == 0);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 7u);
+    CHECK(egui_textarea_undo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "initab") == 0);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 6u);
+    CHECK(egui_textarea_undo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "inita") == 0);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 5u);
+    CHECK(egui_textarea_undo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "init") == 0);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 4u);
+    CHECK(!egui_textarea_can_undo(&ctx, ta) && !egui_textarea_undo(&ctx, ta));
+
+    /* Redo three steps then branch with a new edit */
+    CHECK(egui_textarea_redo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "inita") == 0);
+    CHECK(egui_textarea_redo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "initab") == 0);
+    CHECK(egui_textarea_redo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "initab\n") == 0);
+    CHECK(egui_textarea_can_redo(&ctx, ta));
+    egui_input_text(&ctx, "X");
+    CHECK(!egui_textarea_can_redo(&ctx, ta));
+    CHECK(strcmp(egui_textarea_get_text(&ctx, ta), "initab\nX") == 0);
+
+    /* Selection replacement as single atomic op restoring selection on undo */
+    egui_textarea_set_text(&ctx, ta, "hello world");
+    CHECK(!egui_textarea_can_undo(&ctx, ta));
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    for (int i = 0; i < 5; i++) egui_input_key_mod(&ctx, EGUI_KEY_RIGHT, EGUI_MOD_SHIFT, true);
+    egui_input_text(&ctx, "HI");
+    CHECK(strcmp(egui_textarea_get_text(&ctx, ta), "HI world") == 0);
+    CHECK(egui_textarea_undo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "hello world") == 0);
+    uint16_t s0 = 0u, s1 = 0u;
+    CHECK(egui_textarea_get_selection(&ctx, ta, &s0, &s1) && s0 == 0u && s1 == 5u);
+    CHECK(egui_textarea_redo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "HI world") == 0);
+    CHECK(!egui_textarea_get_selection(&ctx, ta, &s0, &s1) && egui_textarea_get_caret(&ctx, ta) == 2u);
+
+    /* Multi-byte UTF-8 undo / redo */
+    egui_textarea_set_text(&ctx, ta, "");
+    egui_input_text(&ctx, "\xE4\xB8\xAD\xE6\x96\x87");
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    CHECK(strcmp(egui_textarea_get_text(&ctx, ta), "\xE4\xB8\xAD") == 0);
+    CHECK(egui_textarea_undo(&ctx, ta) &&
+          strcmp(egui_textarea_get_text(&ctx, ta), "\xE4\xB8\xAD\xE6\x96\x87") == 0);
+    CHECK(egui_textarea_redo(&ctx, ta) &&
+          strcmp(egui_textarea_get_text(&ctx, ta), "\xE4\xB8\xAD") == 0);
+
+    /* Readonly blocks undo/redo and append resets history */
+    egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_READONLY);
+    CHECK(!egui_textarea_can_undo(&ctx, ta) && !egui_textarea_undo(&ctx, ta));
+    CHECK(egui_textarea_append(&ctx, ta, "!", false));
+    egui_textarea_set_flags(&ctx, ta, 0u);
+    CHECK(!egui_textarea_can_undo(&ctx, ta) && !egui_textarea_can_redo(&ctx, ta));
+
+    /* Ring eviction keeps newest EGUI_TEXTAREA_UNDO_MAX entries */
+    egui_textarea_set_text(&ctx, ta, "");
+    for (int i = 0; i < EGUI_TEXTAREA_UNDO_MAX + 4; i++) {
+        char ch[2];
+        ch[0] = (char)('a' + (i % 26));
+        ch[1] = '\0';
+        egui_input_text(&ctx, ch);
+    }
+    int undone = 0;
+    while (egui_textarea_undo(&ctx, ta)) undone++;
+    CHECK(undone == EGUI_TEXTAREA_UNDO_MAX);
+    CHECK(strcmp(egui_textarea_get_text(&ctx, ta), "abcd") == 0);
+
+    /* Oversized edit > EGUI_TEXTAREA_UNDO_BYTES clears history without corrupting later edits */
+    char big[300];
+    for (int i = 0; i < 280; i++) big[i] = 'x';
+    big[280] = '\0';
+    egui_textarea_set_text(&ctx, ta, "");
+    egui_input_text(&ctx, "ok");
+    egui_input_text(&ctx, big);
+    CHECK(strlen(egui_textarea_get_text(&ctx, ta)) == 282u);
+    CHECK(!egui_textarea_can_undo(&ctx, ta));
+    egui_input_text(&ctx, "!");
+    CHECK(egui_textarea_can_undo(&ctx, ta));
+    CHECK(egui_textarea_undo(&ctx, ta) && strlen(egui_textarea_get_text(&ctx, ta)) == 282u);
+
+    /* Monospace flag + line-height bitmask safety + clear_history */
+    egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_MONO);
+    CHECK((egui_textarea_get_flags(&ctx, ta) & EGUI_TEXTAREA_MONO) != 0u);
+    CHECK(egui_font_line_height(&ctx, (uint8_t)(14u | EGUI_FONT_MONO)) ==
+          egui_font_line_height(&ctx, 14u));
+    egui_textarea_clear_history(&ctx, ta);
+    CHECK(!egui_textarea_can_undo(&ctx, ta) && !egui_textarea_can_redo(&ctx, ta));
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -3770,6 +3907,7 @@ int main(void)
     test_gridview_mcu();
     test_richtext_dialogs_mcu();
     test_key_mods_and_textarea_prompt();
+    test_textarea_undo_redo();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

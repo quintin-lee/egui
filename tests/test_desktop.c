@@ -1690,6 +1690,93 @@ static void test_key_mods_and_prompt_desktop(void)
     CHECK(egui_textarea_is_at_bottom(&ctx, ta));
 }
 
+static void test_textarea_undo_redo_and_mono_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, 0);
+    egui_set_size(&ctx, ta, 260, 80);
+    char buf[256] = "";
+    CHECK(egui_textarea_bind(&ctx, ta, buf, (uint16_t)sizeof(buf), NULL));
+    egui_layout(&ctx);
+
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 8), (int16_t)(ctx.nodes[ta].y + 8), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 8), (int16_t)(ctx.nodes[ta].y + 8), false);
+    egui_input_text(&ctx, "abc");
+    egui_input_key_mod(&ctx, EGUI_KEY_UNDO, EGUI_MOD_CTRL, true);
+    CHECK(strcmp(egui_textarea_get_text(&ctx, ta), "") == 0);
+    egui_input_key_mod(&ctx, EGUI_KEY_REDO, EGUI_MOD_CTRL, true);
+    CHECK(strcmp(egui_textarea_get_text(&ctx, ta), "abc") == 0);
+
+#ifdef EGUI_USE_FREETYPE
+    EguiFtEngine *ft = egui_ft_create_ex(NULL, NULL, NULL);
+    CHECK(ft != NULL);
+    const GuiFontBackend *fb = egui_ft_backend(ft);
+    CHECK(fb != NULL);
+    if (egui_ft_has_mono(ft)) {
+        int16_t mw_i = 0, mh_i = 0, mw_w = 0, mh_w = 0;
+        fb->measure(fb->user, "iii", (uint8_t)(14u | EGUI_FONT_MONO), &mw_i, &mh_i);
+        fb->measure(fb->user, "WWW", (uint8_t)(14u | EGUI_FONT_MONO), &mw_w, &mh_w);
+        CHECK(mw_i > 0 && mw_i == mw_w && mh_i >= 14);
+    }
+
+    GuiCtx fctx;
+    egui_init(&fctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font_backend(&fctx, fb);
+    GuiIdx froot = egui_add_node(&fctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&fctx, froot, 640, 480);
+
+    GuiIdx fta = egui_add_node(&fctx, froot, TAG_TEXTAREA, 0);
+    egui_set_size(&fctx, fta, 240, 60);
+    char fbuf[128] = "const int x = 42;";
+    CHECK(egui_textarea_bind(&fctx, fta, fbuf, (uint16_t)sizeof(fbuf), NULL));
+    egui_textarea_set_flags(&fctx, fta, EGUI_TEXTAREA_MONO);
+
+    static const GuiRichSpan mono_spans[] = {
+        { "Run ", 0u, 0u, 0u },
+        { "cmake --build", EGUI_RICH_MONO, 0u, 0u },
+    };
+    GuiIdx frt = egui_add_node(&fctx, froot, TAG_RICHTEXT, CLS_CARD);
+    egui_set_size(&fctx, frt, 240, 48);
+    CHECK(egui_richtext_set_spans(&fctx, frt, mono_spans, 2u));
+
+    egui_layout(&fctx);
+    cap_clear(0u);
+    egui_render_frame(&fctx, g_tile_ptrs);
+
+    GuiColor ta_bg = px_at(fctx.nodes[fta].x + 2, fctx.nodes[fta].y + 2);
+    bool ta_painted = false;
+    for (int y = fctx.nodes[fta].y + 4; y < fctx.nodes[fta].y + fctx.nodes[fta].h - 4 && !ta_painted; y++) {
+        for (int x = fctx.nodes[fta].x + 4; x < fctx.nodes[fta].x + fctx.nodes[fta].w - 4; x++) {
+            if (px_at(x, y) != ta_bg) {
+                ta_painted = true;
+                break;
+            }
+        }
+    }
+    CHECK(ta_painted);
+
+    GuiColor rt_bg = px_at(fctx.nodes[frt].x + 2, fctx.nodes[frt].y + 2);
+    bool rt_painted = false;
+    for (int y = fctx.nodes[frt].y + 4; y < fctx.nodes[frt].y + fctx.nodes[frt].h - 4 && !rt_painted; y++) {
+        for (int x = fctx.nodes[frt].x + 4; x < fctx.nodes[frt].x + fctx.nodes[frt].w - 4; x++) {
+            if (px_at(x, y) != rt_bg) {
+                rt_painted = true;
+                break;
+            }
+        }
+    }
+    CHECK(rt_painted);
+
+    egui_ft_destroy(ft);
+#endif
+}
+
 static void dt_kb_tap(GuiCtx *ctx, GuiIdx kb, uint8_t row, uint8_t col)
 {
     GuiRect kr;
@@ -2505,6 +2592,7 @@ int main(void)
     test_gridview_desktop();
     test_richtext_dialogs_desktop();
     test_key_mods_and_prompt_desktop();
+    test_textarea_undo_redo_and_mono_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

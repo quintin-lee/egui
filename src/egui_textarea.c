@@ -123,6 +123,17 @@ static int16_t ta_eff_lh(const GuiCtx *ctx, uint8_t font_size)
 }
 
 /*
+ * Combine the resolved CSS font size with EGUI_FONT_MONO when the slot has
+ * EGUI_TEXTAREA_MONO set.
+ */
+static uint8_t ta_eff_font(const GuiTextAreaSlot *ta, uint8_t font_size)
+{
+    return (ta && (ta->flags & EGUI_TEXTAREA_MONO) != 0u)
+               ? (uint8_t)(font_size | EGUI_FONT_MONO)
+               : font_size;
+}
+
+/*
  * Compute the wrap width in pixels for the current body rect.
  *
  * @param ta    slot; when NOWRAP is set, or body is degenerate, returns -1.
@@ -375,17 +386,18 @@ static uint16_t ta_hit_2d(const GuiCtx *ctx, GuiIdx idx, const GuiTextAreaSlot *
     }
     CssComputed st;
     egui_resolve_style(ctx, &ctx->nodes[idx], &st);
-    int16_t lh = ta_eff_lh(ctx, st.font_size);
+    uint8_t fs = ta_eff_font(ta, st.font_size);
+    int16_t lh = ta_eff_lh(ctx, fs);
     int16_t step = (int16_t)(lh + 2);
 
     int32_t total_lines = 0;
-    ta_measure_lines(ctx, ta, body, st.font_size, &total_lines, (int32_t *)0, (TaLine *)0);
+    ta_measure_lines(ctx, ta, body, fs, &total_lines, (int32_t *)0, (TaLine *)0);
     int32_t rel_y = ((int32_t)y - body.y1) + ta->scroll_y;
     int32_t line_idx = (rel_y < 0) ? 0 : (rel_y / step);
     if (line_idx >= total_lines) line_idx = total_lines - 1;
 
     TaLine ln;
-    if (!ta_get_line_at(ctx, ta, body, st.font_size, line_idx, &ln)) return 0u;
+    if (!ta_get_line_at(ctx, ta, body, fs, line_idx, &ln)) return 0u;
 
     int16_t local_x = (int16_t)(x - body.x1);
     uint16_t ln_len = (uint16_t)(ln.end - ln.start);
@@ -397,7 +409,7 @@ static uint16_t ta_hit_2d(const GuiCtx *ctx, GuiIdx idx, const GuiTextAreaSlot *
         uint16_t prev_abs = egui__utf8_prev(ta->buf, ln.end);
         if (prev_abs >= ln.start) max_off = (uint16_t)(prev_abs - ln.start);
     }
-    uint16_t off = egui__hit_byte(ctx, ta->buf + ln.start, ln_len, local_x, st.font_size);
+    uint16_t off = egui__hit_byte(ctx, ta->buf + ln.start, ln_len, local_x, fs);
     if (off > max_off) off = max_off;
     return (uint16_t)(ln.start + off);
 }
@@ -416,12 +428,13 @@ static void ta_sync_scroll(const GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta)
     if (!ta || !ta->buf || !egui_textarea_viewport(ctx, idx, &body, &max_s)) return;
     CssComputed st;
     egui_resolve_style(ctx, &ctx->nodes[idx], &st);
-    int16_t lh = ta_eff_lh(ctx, st.font_size);
+    uint8_t fs = ta_eff_font(ta, st.font_size);
+    int16_t lh = ta_eff_lh(ctx, fs);
     int16_t step = (int16_t)(lh + 2);
     int32_t body_h = (int32_t)body.y2 - body.y1 + 1;
 
     int32_t total_lines = 0, caret_line = 0;
-    ta_measure_lines(ctx, ta, body, st.font_size, &total_lines, &caret_line, (TaLine *)0);
+    ta_measure_lines(ctx, ta, body, fs, &total_lines, &caret_line, (TaLine *)0);
     (void)total_lines;
 
     int32_t top = caret_line * step;
@@ -476,14 +489,15 @@ static void ta_move_vert(GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta, int32_t d
     if (!egui_textarea_viewport(ctx, idx, &body, &max_s)) return;
     CssComputed st;
     egui_resolve_style(ctx, &ctx->nodes[idx], &st);
+    uint8_t fs = ta_eff_font(ta, st.font_size);
 
     int32_t total_lines = 0, caret_line = 0;
     TaLine cur_ln = { 0u, 0u, 0u, false };
-    ta_measure_lines(ctx, ta, body, st.font_size, &total_lines, &caret_line, &cur_ln);
+    ta_measure_lines(ctx, ta, body, fs, &total_lines, &caret_line, &cur_ln);
 
     if (ta->preferred_x < 0) {
         uint16_t rel = (ta->caret >= cur_ln.start) ? (uint16_t)(ta->caret - cur_ln.start) : 0u;
-        ta->preferred_x = egui__caret_x(ctx, ta->buf + cur_ln.start, rel, st.font_size);
+        ta->preferred_x = egui__caret_x(ctx, ta->buf + cur_ln.start, rel, fs);
     }
 
     int32_t target_line = caret_line + delta_lines;
@@ -491,17 +505,173 @@ static void ta_move_vert(GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta, int32_t d
     if (target_line >= total_lines) target_line = total_lines - 1;
 
     TaLine dst_ln;
-    if (!ta_get_line_at(ctx, ta, body, st.font_size, target_line, &dst_ln)) return;
+    if (!ta_get_line_at(ctx, ta, body, fs, target_line, &dst_ln)) return;
     uint16_t ln_len = (uint16_t)(dst_ln.end - dst_ln.start);
     uint16_t max_off = ln_len;
     if (!dst_ln.hard_break && dst_ln.end < ta->len && ln_len > 0u) {
         uint16_t prev_abs = egui__utf8_prev(ta->buf, dst_ln.end);
         if (prev_abs >= dst_ln.start) max_off = (uint16_t)(prev_abs - dst_ln.start);
     }
-    uint16_t off = egui__hit_byte(ctx, ta->buf + dst_ln.start, ln_len, ta->preferred_x, st.font_size);
+    uint16_t off = egui__hit_byte(ctx, ta->buf + dst_ln.start, ln_len, ta->preferred_x, fs);
     if (off > max_off) off = max_off;
     ta->caret = (uint16_t)(dst_ln.start + off);
     if (!keep_sel) ta->sel_anchor = ta->caret;
+}
+
+/* ----- Undo / Redo ring history (zero-malloc) ----- */
+
+/*
+ * Reset the slot's undo/redo history to empty.
+ */
+static void ta_history_clear(GuiTextAreaSlot *ta)
+{
+    if (!ta) return;
+    ta->undo_count = 0u;
+    ta->undo_cursor = 0u;
+    ta->undo_bytes_used = 0u;
+}
+
+/*
+ * Evict the oldest undo record (index 0) and compact undo_buf and undo_ops.
+ */
+static void ta_history_drop_oldest(GuiTextAreaSlot *ta)
+{
+    if (!ta || ta->undo_count == 0u) return;
+    uint16_t drop_bytes = (uint16_t)(ta->undo_ops[0].old_len + ta->undo_ops[0].new_len);
+    if (drop_bytes > ta->undo_bytes_used) drop_bytes = ta->undo_bytes_used;
+    uint16_t remain = (uint16_t)(ta->undo_bytes_used - drop_bytes);
+    ta_bytes_move(ta->undo_buf, ta->undo_buf + drop_bytes, remain);
+    ta->undo_bytes_used = remain;
+    for (uint16_t i = 1u; i < ta->undo_count; i++) {
+        GuiTextAreaUndoOp op = ta->undo_ops[i];
+        op.data_off = (op.data_off >= drop_bytes) ? (uint16_t)(op.data_off - drop_bytes) : 0u;
+        ta->undo_ops[i - 1u] = op;
+    }
+    ta->undo_count = (uint16_t)(ta->undo_count - 1u);
+    if (ta->undo_cursor > 0u) ta->undo_cursor = (uint16_t)(ta->undo_cursor - 1u);
+}
+
+/*
+ * Begin recording an edit that replaces buf[pos .. pos + old_len) with new_len
+ * bytes. Truncates any pending redo branch, evicts old records as needed to fit
+ * the fixed pools, snapshots the old bytes before mutation, and returns the slot
+ * record (or NULL when the edit exceeds EGUI_TEXTAREA_UNDO_BYTES).
+ */
+static GuiTextAreaUndoOp *ta_history_begin(GuiTextAreaSlot *ta, uint16_t pos,
+                                           uint16_t old_len, uint16_t new_len,
+                                           uint16_t caret_before, uint16_t anchor_before,
+                                           uint16_t caret_after)
+{
+    if (!ta || !ta->buf) return (GuiTextAreaUndoOp *)0;
+    uint32_t need = (uint32_t)old_len + (uint32_t)new_len;
+    if (need > (uint32_t)EGUI_TEXTAREA_UNDO_BYTES || EGUI_TEXTAREA_UNDO_MAX == 0) {
+        ta_history_clear(ta);
+        return (GuiTextAreaUndoOp *)0;
+    }
+    if (ta->undo_cursor < ta->undo_count) {
+        if (ta->undo_cursor == 0u) {
+            ta->undo_bytes_used = 0u;
+        } else {
+            const GuiTextAreaUndoOp *last = &ta->undo_ops[ta->undo_cursor - 1u];
+            ta->undo_bytes_used = (uint16_t)(last->data_off + last->old_len + last->new_len);
+        }
+        ta->undo_count = ta->undo_cursor;
+    }
+    while (ta->undo_count >= (uint16_t)EGUI_TEXTAREA_UNDO_MAX ||
+           (uint32_t)ta->undo_bytes_used + need > (uint32_t)EGUI_TEXTAREA_UNDO_BYTES) {
+        if (ta->undo_count == 0u) break;
+        ta_history_drop_oldest(ta);
+    }
+    if (ta->undo_count >= (uint16_t)EGUI_TEXTAREA_UNDO_MAX ||
+        (uint32_t)ta->undo_bytes_used + need > (uint32_t)EGUI_TEXTAREA_UNDO_BYTES) {
+        return (GuiTextAreaUndoOp *)0;
+    }
+    GuiTextAreaUndoOp *op = &ta->undo_ops[ta->undo_count];
+    op->pos = pos;
+    op->old_len = old_len;
+    op->new_len = new_len;
+    op->data_off = ta->undo_bytes_used;
+    op->caret_before = caret_before;
+    op->anchor_before = anchor_before;
+    op->caret_after = caret_after;
+    if (old_len > 0u) {
+        ta_bytes_copy(ta->undo_buf + op->data_off, ta->buf + pos, old_len);
+    }
+    ta->undo_bytes_used = (uint16_t)(ta->undo_bytes_used + (uint16_t)need);
+    ta->undo_count = (uint16_t)(ta->undo_count + 1u);
+    ta->undo_cursor = ta->undo_count;
+    return op;
+}
+
+/*
+ * Snapshot the inserted bytes (after mutation) into an undo record started by
+ * ta_history_begin().
+ */
+static void ta_history_store_new(GuiTextAreaSlot *ta, const GuiTextAreaUndoOp *op)
+{
+    if (!ta || !ta->buf || !op || op->new_len == 0u) return;
+    ta_bytes_copy(ta->undo_buf + op->data_off + op->old_len, ta->buf + op->pos, op->new_len);
+}
+
+/*
+ * Apply one undo or redo step to ta->buf and notify listeners.
+ */
+static bool ta_apply_history(GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta, bool is_redo)
+{
+    if (!ta || !ta->buf || ta->cap == 0u || (ta->flags & EGUI_TEXTAREA_READONLY) != 0u) {
+        return false;
+    }
+    const GuiTextAreaUndoOp *op;
+    uint16_t from_len, to_len, src_off, next_caret, next_anchor, next_cursor;
+    if (is_redo) {
+        if (ta->undo_cursor >= ta->undo_count) return false;
+        op = &ta->undo_ops[ta->undo_cursor];
+        from_len = op->old_len;
+        to_len = op->new_len;
+        src_off = (uint16_t)(op->data_off + op->old_len);
+        next_caret = op->caret_after;
+        next_anchor = op->caret_after;
+        next_cursor = (uint16_t)(ta->undo_cursor + 1u);
+    } else {
+        if (ta->undo_cursor == 0u) return false;
+        op = &ta->undo_ops[ta->undo_cursor - 1u];
+        from_len = op->new_len;
+        to_len = op->old_len;
+        src_off = op->data_off;
+        next_caret = op->caret_before;
+        next_anchor = op->anchor_before;
+        next_cursor = (uint16_t)(ta->undo_cursor - 1u);
+    }
+
+    if (op->pos > ta->len || (uint32_t)op->pos + from_len > ta->len ||
+        (uint32_t)op->data_off + op->old_len + op->new_len > ta->undo_bytes_used) {
+        ta_history_clear(ta);
+        return false;
+    }
+    uint32_t result_len = (uint32_t)ta->len - from_len + to_len;
+    if (result_len >= ta->cap) {
+        ta_history_clear(ta);
+        return false;
+    }
+
+    uint16_t tail = (uint16_t)(ta->len - (op->pos + from_len));
+    ta_bytes_move(ta->buf + op->pos + to_len, ta->buf + op->pos + from_len, (uint16_t)(tail + 1u));
+    if (to_len > 0u) {
+        ta_bytes_copy(ta->buf + op->pos, ta->undo_buf + src_off, to_len);
+    }
+    ta->len = (uint16_t)result_len;
+    ta->buf[ta->len] = '\0';
+    ta->caret = (next_caret <= ta->len) ? next_caret : (uint16_t)(op->pos + to_len);
+    ta->sel_anchor = (next_anchor <= ta->len) ? next_anchor : ta->caret;
+    ta->undo_cursor = next_cursor;
+#if EGUI_DESKTOP
+    ctx->ime_comp[0] = '\0';
+#endif
+    ta->preferred_x = -1;
+    ta_sync_scroll(ctx, idx, ta);
+    egui_invalidate_node(ctx, idx);
+    if (ta->on_change) ta->on_change(idx, ta->buf, ctx->user_data);
+    return true;
 }
 
 /* ----- Slot lifecycle ----- */
@@ -526,6 +696,7 @@ void egui__textarea_init(GuiCtx *ctx)
         ctx->textareas[i].placeholder = (const char *)0;
         ctx->textareas[i].on_change = (void (*)(GuiIdx, const char *, void *))0;
         ctx->textareas[i].on_submit = (void (*)(GuiIdx, const char *, void *))0;
+        ta_history_clear(&ctx->textareas[i]);
     }
 }
 
@@ -550,6 +721,7 @@ void egui__textarea_free(GuiCtx *ctx, GuiIdx idx)
             ctx->textareas[i].placeholder = (const char *)0;
             ctx->textareas[i].on_change = (void (*)(GuiIdx, const char *, void *))0;
             ctx->textareas[i].on_submit = (void (*)(GuiIdx, const char *, void *))0;
+            ta_history_clear(&ctx->textareas[i]);
         }
     }
 }
@@ -572,9 +744,10 @@ bool egui__textarea_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_b
     if (!egui_textarea_viewport(ctx, idx, &body, &max_s) || max_s <= 0) return false;
     CssComputed st;
     egui_resolve_style(ctx, &ctx->nodes[idx], &st);
-    int16_t step = (int16_t)(ta_eff_lh(ctx, st.font_size) + 2);
+    uint8_t fs = ta_eff_font(ta, st.font_size);
+    int16_t step = (int16_t)(ta_eff_lh(ctx, fs) + 2);
     int32_t total_lines = 0;
-    ta_measure_lines(ctx, ta, body, st.font_size, &total_lines, (int32_t *)0, (TaLine *)0);
+    ta_measure_lines(ctx, ta, body, fs, &total_lines, (int32_t *)0, (TaLine *)0);
     if (out_body) *out_body = body;
     if (out_max_scroll) *out_max_scroll = max_s;
     if (out_total_h) *out_total_h = (int64_t)total_lines * (int64_t)step;
@@ -662,7 +835,8 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
             int32_t ms = 0;
             CssComputed st;
             egui_resolve_style(ctx, &ctx->nodes[idx], &st);
-            int16_t step = (int16_t)(ta_eff_lh(ctx, st.font_size) + 2);
+            uint8_t fs = ta_eff_font(ta, st.font_size);
+            int16_t step = (int16_t)(ta_eff_lh(ctx, fs) + 2);
             int32_t page = 4;
             if (egui_textarea_viewport(ctx, idx, &body, &ms)) {
                 page = ((int32_t)body.y2 - body.y1 + 1) / step;
@@ -683,9 +857,10 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
         if (egui_textarea_viewport(ctx, idx, &body, &ms)) {
             CssComputed st;
             egui_resolve_style(ctx, &ctx->nodes[idx], &st);
+            uint8_t fs = ta_eff_font(ta, st.font_size);
             int32_t total = 0, cl = 0;
             TaLine ln = { 0u, 0u, 0u, false };
-            ta_measure_lines(ctx, ta, body, st.font_size, &total, &cl, &ln);
+            ta_measure_lines(ctx, ta, body, fs, &total, &cl, &ln);
             (void)total;
             (void)cl;
             if (key == EGUI_KEY_HOME) {
@@ -753,52 +928,85 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
             return;
         }
         if (ro) return;
-        if (ta->caret != ta->sel_anchor) {
-            ta_delete_range(ta, ta->caret, ta->sel_anchor);
-            changed = true;
-        }
-        if ((uint32_t)ta->len + 1u < ta->cap) {
-            uint16_t tail = (uint16_t)(ta->len - ta->caret);
-            ta_bytes_move(ta->buf + ta->caret + 1u, ta->buf + ta->caret, (uint16_t)(tail + 1u));
-            ta->buf[ta->caret] = '\n';
-            ta->len = (uint16_t)(ta->len + 1u);
-            ta->caret = (uint16_t)(ta->caret + 1u);
-            ta->sel_anchor = ta->caret;
+        uint16_t orig_caret = ta->caret;
+        uint16_t orig_anchor = ta->sel_anchor;
+        uint16_t del_a = (orig_caret < orig_anchor) ? orig_caret : orig_anchor;
+        uint16_t del_b = (orig_caret > orig_anchor) ? orig_caret : orig_anchor;
+        uint16_t old_len = (uint16_t)(del_b - del_a);
+        uint16_t ins_len = ((uint32_t)(ta->len - old_len) + 1u < ta->cap) ? 1u : 0u;
+        if (old_len > 0u || ins_len > 0u) {
+            GuiTextAreaUndoOp *op = ta_history_begin(ta, del_a, old_len, ins_len, orig_caret,
+                                                     orig_anchor, (uint16_t)(del_a + ins_len));
+            if (old_len > 0u) ta_delete_range(ta, del_a, del_b);
+            if (ins_len > 0u) {
+                uint16_t tail = (uint16_t)(ta->len - ta->caret);
+                ta_bytes_move(ta->buf + ta->caret + 1u, ta->buf + ta->caret,
+                              (uint16_t)(tail + 1u));
+                ta->buf[ta->caret] = '\n';
+                ta->len = (uint16_t)(ta->len + 1u);
+                ta->caret = (uint16_t)(ta->caret + 1u);
+                ta->sel_anchor = ta->caret;
+            }
+            ta_history_store_new(ta, op);
             changed = true;
         }
         ta->preferred_x = -1;
         break;
     }
-    case EGUI_KEY_BACKSPACE:
+    case EGUI_KEY_BACKSPACE: {
 #if EGUI_DESKTOP
         ctx->ime_comp[0] = '\0';
 #endif
         if (ro) return;
-        if (ta->caret != ta->sel_anchor) {
-            ta_delete_range(ta, ta->caret, ta->sel_anchor);
-            changed = true;
-        } else if (ta->caret > 0u) {
-            uint16_t prev = egui__utf8_prev(ta->buf, ta->caret);
-            ta_delete_range(ta, prev, ta->caret);
+        uint16_t orig_caret = ta->caret;
+        uint16_t orig_anchor = ta->sel_anchor;
+        uint16_t del_a = 0u, del_b = 0u;
+        if (orig_caret != orig_anchor) {
+            del_a = (orig_caret < orig_anchor) ? orig_caret : orig_anchor;
+            del_b = (orig_caret > orig_anchor) ? orig_caret : orig_anchor;
+        } else if (orig_caret > 0u) {
+            del_a = egui__utf8_prev(ta->buf, orig_caret);
+            del_b = orig_caret;
+        }
+        if (del_a < del_b) {
+            ta_history_begin(ta, del_a, (uint16_t)(del_b - del_a), 0u, orig_caret, orig_anchor,
+                             del_a);
+            ta_delete_range(ta, del_a, del_b);
             changed = true;
         }
         ta->preferred_x = -1;
         break;
-    case EGUI_KEY_DELETE:
+    }
+    case EGUI_KEY_DELETE: {
 #if EGUI_DESKTOP
         ctx->ime_comp[0] = '\0';
 #endif
         if (ro) return;
-        if (ta->caret != ta->sel_anchor) {
-            ta_delete_range(ta, ta->caret, ta->sel_anchor);
-            changed = true;
-        } else if (ta->caret < ta->len) {
-            uint16_t nxt = egui__utf8_next(ta->buf, ta->len, ta->caret);
-            ta_delete_range(ta, ta->caret, nxt);
+        uint16_t orig_caret = ta->caret;
+        uint16_t orig_anchor = ta->sel_anchor;
+        uint16_t del_a = 0u, del_b = 0u;
+        if (orig_caret != orig_anchor) {
+            del_a = (orig_caret < orig_anchor) ? orig_caret : orig_anchor;
+            del_b = (orig_caret > orig_anchor) ? orig_caret : orig_anchor;
+        } else if (orig_caret < ta->len) {
+            del_a = orig_caret;
+            del_b = egui__utf8_next(ta->buf, ta->len, orig_caret);
+        }
+        if (del_a < del_b) {
+            ta_history_begin(ta, del_a, (uint16_t)(del_b - del_a), 0u, orig_caret, orig_anchor,
+                             del_a);
+            ta_delete_range(ta, del_a, del_b);
             changed = true;
         }
         ta->preferred_x = -1;
         break;
+    }
+    case EGUI_KEY_UNDO:
+        (void)egui_textarea_undo(ctx, idx);
+        return;
+    case EGUI_KEY_REDO:
+        (void)egui_textarea_redo(ctx, idx);
+        return;
     default:
         return;
     }
@@ -827,12 +1035,16 @@ void egui__textarea_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
 #if EGUI_DESKTOP
     ctx->ime_comp[0] = '\0';
 #endif
-    bool sel_deleted = (ta->caret != ta->sel_anchor);
-    if (sel_deleted) ta_delete_range(ta, ta->caret, ta->sel_anchor);
+    uint16_t orig_caret = ta->caret;
+    uint16_t orig_anchor = ta->sel_anchor;
+    uint16_t del_a = (orig_caret < orig_anchor) ? orig_caret : orig_anchor;
+    uint16_t del_b = (orig_caret > orig_anchor) ? orig_caret : orig_anchor;
+    uint16_t old_len = (uint16_t)(del_b - del_a);
+    uint16_t post_del_len = (uint16_t)(ta->len - old_len);
 
     // Capacity check: keep at least one byte for the NUL terminator.
-    uint16_t avail = (ta->cap > 1u && ta->len < (uint16_t)(ta->cap - 1u))
-                         ? (uint16_t)(ta->cap - 1u - ta->len)
+    uint16_t avail = (ta->cap > 1u && post_del_len < (uint16_t)(ta->cap - 1u))
+                         ? (uint16_t)(ta->cap - 1u - post_del_len)
                          : 0u;
     uint16_t raw_len = ta_cstr_len_cap(utf8, 0xFFFEu);
 
@@ -852,6 +1064,12 @@ void egui__textarea_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
         ins_len = (uint16_t)(ins_len + clen);
         p = nxt;
     }
+
+    if (ins_len == 0u && old_len == 0u) return;
+
+    GuiTextAreaUndoOp *op = ta_history_begin(ta, del_a, old_len, ins_len, orig_caret, orig_anchor,
+                                             (uint16_t)(del_a + ins_len));
+    if (old_len > 0u) ta_delete_range(ta, del_a, del_b);
 
     // Second pass: shift the tail right by ins_len bytes, then copy the
     // filtered text into the gap. The NUL terminator is preserved by
@@ -880,7 +1098,7 @@ void egui__textarea_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
         ta->sel_anchor = ta->caret;
     }
 
-    if (ins_len == 0u && !sel_deleted) return;
+    ta_history_store_new(ta, op);
     ta->preferred_x = -1;
     ta_sync_scroll(ctx, idx, ta);
     egui_invalidate_node(ctx, idx);
@@ -907,14 +1125,15 @@ bool egui__textarea_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
     if (!ta || !ta->buf || !egui_textarea_viewport(ctx, idx, &body, &ms)) return false;
     CssComputed st;
     egui_resolve_style(ctx, &ctx->nodes[idx], &st);
-    int16_t lh = ta_eff_lh(ctx, st.font_size);
+    uint8_t fs = ta_eff_font(ta, st.font_size);
+    int16_t lh = ta_eff_lh(ctx, fs);
     int16_t step = (int16_t)(lh + 2);
     int32_t total = 0, caret_line = 0;
     TaLine cln = { 0u, 0u, 0u, false };
-    ta_measure_lines(ctx, ta, body, st.font_size, &total, &caret_line, &cln);
+    ta_measure_lines(ctx, ta, body, fs, &total, &caret_line, &cln);
     (void)total;
     uint16_t rel = (ta->caret >= cln.start) ? (uint16_t)(ta->caret - cln.start) : 0u;
-    int16_t cx = egui__caret_x(ctx, ta->buf + cln.start, rel, st.font_size);
+    int16_t cx = egui__caret_x(ctx, ta->buf + cln.start, rel, fs);
     int32_t y1 = (int32_t)body.y1 + caret_line * step - ta->scroll_y;
     if (y1 < body.y1) y1 = body.y1;
     if (y1 > body.y2) y1 = body.y2;
@@ -1003,13 +1222,14 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     GuiColor fg = (st->text_color != EGUI_COLOR_WHITE)
                       ? st->text_color
                       : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF0F172Au : 0x0841u);
-    int16_t lh = ta_eff_lh(ctx, st->font_size);
+    uint8_t fs = ta_eff_font(ta, st->font_size);
+    int16_t lh = ta_eff_lh(ctx, fs);
     int16_t step = (int16_t)(lh + 2);
 
     if (ta->len == 0u && ta->placeholder && ta->placeholder[0]) {
         GuiColor ph_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF94A3B8u : 0x8410u);
         egui__paint_str_at(ctx, buf, stride, tile, &bclip, body.x1, body.y1,
-                           ta->placeholder, st->font_size, ph_c);
+                           ta->placeholder, fs, ph_c);
     }
 
     uint16_t sel_a = ta->sel_anchor < ta->caret ? ta->sel_anchor : ta->caret;
@@ -1025,7 +1245,7 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
 
     while (more) {
         TaLine ln;
-        if (!ta_next_line(ctx, ta, wrap_w, st->font_size, pos, &ln, &more)) break;
+        if (!ta_next_line(ctx, ta, wrap_w, fs, pos, &ln, &more)) break;
         int32_t ly1 = (int32_t)body.y1 + line_idx * step - ta->scroll_y;
         int32_t ly2 = ly1 + lh - 1;
         line_idx++;
@@ -1042,8 +1262,8 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
             if (oa < ob) {
                 uint16_t rel_a = (uint16_t)(oa - ln.start);
                 uint16_t rel_b = (ob <= ln.end) ? (uint16_t)(ob - ln.start) : ln_len;
-                int16_t sx1 = (int16_t)(body.x1 + egui__caret_x(ctx, ta->buf + ln.start, rel_a, st->font_size));
-                int16_t sx2 = (int16_t)(body.x1 + egui__caret_x(ctx, ta->buf + ln.start, rel_b, st->font_size) - 1);
+                int16_t sx1 = (int16_t)(body.x1 + egui__caret_x(ctx, ta->buf + ln.start, rel_a, fs));
+                int16_t sx2 = (int16_t)(body.x1 + egui__caret_x(ctx, ta->buf + ln.start, rel_b, fs) - 1);
                 if (ob > ln.end) sx2 = (int16_t)(sx2 + 6);
                 if (sx1 <= sx2) {
                     GuiRect sr = { sx1, (int16_t)ly1, sx2, (int16_t)ly2 };
@@ -1054,12 +1274,12 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
 
         if (ln_len > 0u) {
             ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start,
-                                 ln_len, body.x1, (int16_t)ly1, st->font_size, fg);
+                                 ln_len, body.x1, (int16_t)ly1, fs, fg);
         }
 
         if (focused && !caret_drawn && ta_caret_belongs_to_line(&ln, ta->len, ta->caret)) {
             uint16_t rel = (uint16_t)(ta->caret - ln.start);
-            int16_t cx = (int16_t)(body.x1 + egui__caret_x(ctx, ta->buf + ln.start, rel, st->font_size));
+            int16_t cx = (int16_t)(body.x1 + egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
             GuiRect cr = { cx, (int16_t)(ly1 + 1), (int16_t)(cx + 1), (int16_t)(ly2 - 1) };
             if (cr.y1 <= cr.y2) egui_draw_rect(buf, stride, tile, &bclip, cr, fg);
             caret_drawn = true;
@@ -1140,6 +1360,7 @@ bool egui_textarea_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
     ta->scroll_y = 0;
     ta->preferred_x = -1;
     ta->placeholder = placeholder;
+    ta_history_clear(ta);
     ta_sync_scroll(ctx, idx, ta);
     egui_invalidate_node(ctx, idx);
     return true;
@@ -1179,6 +1400,7 @@ void egui_textarea_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
     ta->sel_anchor = wp;
     ta->scroll_y = 0;
     ta->preferred_x = -1;
+    ta_history_clear(ta);
     ta_sync_scroll(ctx, idx, ta);
     egui_invalidate_node(ctx, idx);
 }
@@ -1343,10 +1565,11 @@ bool egui_textarea_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
     if (x1 > x2 || y1 > y2) return false;
 
     GuiRect body = { x1, y1, x2, y2 };
-    int16_t lh = ta_eff_lh(ctx, st.font_size);
+    uint8_t fs = ta_eff_font(ta, st.font_size);
+    int16_t lh = ta_eff_lh(ctx, fs);
     int16_t step = (int16_t)(lh + 2);
     int32_t total_lines = 0;
-    ta_measure_lines(ctx, ta, body, st.font_size, &total_lines, (int32_t *)0, (TaLine *)0);
+    ta_measure_lines(ctx, ta, body, fs, &total_lines, (int32_t *)0, (TaLine *)0);
     int64_t total_h = (int64_t)total_lines * (int64_t)step;
     int32_t body_h = (int32_t)y2 - y1 + 1;
     int64_t max_s = (total_h > body_h) ? (total_h - body_h) : 0;
@@ -1422,6 +1645,7 @@ bool egui_textarea_append(GuiCtx *ctx, GuiIdx idx, const char *utf8, bool follow
 
     ta->buf[wp] = '\0';
     ta->len = wp;
+    ta_history_clear(ta);
 
     GuiRect body;
     int32_t max_s = 0;
@@ -1435,4 +1659,55 @@ bool egui_textarea_append(GuiCtx *ctx, GuiIdx idx, const char *utf8, bool follow
     }
     egui_invalidate_node(ctx, idx);
     return true;
+}
+
+/*
+ * Undo the most recent recorded edit in the textarea.
+ * Returns false when unbound, read-only, or at the start of history.
+ */
+bool egui_textarea_undo(GuiCtx *ctx, GuiIdx idx)
+{
+    GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
+    return ta_apply_history(ctx, idx, ta, false);
+}
+
+/*
+ * Redo the next recorded edit in the textarea.
+ * Returns false when unbound, read-only, or at the end of history.
+ */
+bool egui_textarea_redo(GuiCtx *ctx, GuiIdx idx)
+{
+    GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
+    return ta_apply_history(ctx, idx, ta, true);
+}
+
+/*
+ * Return true when an undo step is currently available and the textarea is editable.
+ */
+bool egui_textarea_can_undo(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
+    return ta != (const GuiTextAreaSlot *)0 &&
+           (ta->flags & EGUI_TEXTAREA_READONLY) == 0u &&
+           ta->undo_cursor > 0u;
+}
+
+/*
+ * Return true when a redo step is currently available and the textarea is editable.
+ */
+bool egui_textarea_can_redo(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
+    return ta != (const GuiTextAreaSlot *)0 &&
+           (ta->flags & EGUI_TEXTAREA_READONLY) == 0u &&
+           ta->undo_cursor < ta->undo_count;
+}
+
+/*
+ * Clear the textarea's undo/redo history buffer.
+ */
+void egui_textarea_clear_history(GuiCtx *ctx, GuiIdx idx)
+{
+    GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
+    ta_history_clear(ta);
 }
