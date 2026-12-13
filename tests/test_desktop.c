@@ -3098,6 +3098,245 @@ static void test_docview_diff_and_table_desktop(void)
 #endif
 }
 
+typedef struct {
+    GuiCtx *ctx;
+    GuiIdx ta;
+    uint16_t tok_start;
+    uint16_t tok_end;
+    int cmd_count;
+    uint32_t cmd_id;
+    int ta_submit_count;
+    bool ac_suppress;
+} DeskPalState;
+
+static const GuiCmdItem g_desk_cmds[10] = {
+    { "Toggle Theme",       "Appearance", "Ctrl+D", 1u },
+    { "Switch to AI Tab",   "Navigation", "Tab 8",  2u },
+    { "Run Demo Prompt",    "AI Worker",  NULL,     3u },
+    { "Clear Session",      "AI Worker",  "/clear", 4u },
+    { "Open Modal Dialog",  "Overlays",   NULL,     5u },
+    { "Open Drawer Panel",  "Overlays",   NULL,     6u },
+    { "Inspect DocView",    "Workspace",  NULL,     7u },
+    { "Verify Build",       "Build",      NULL,     8u },
+    { "Format Codebase",    "Tools",      NULL,     9u },
+    { "Export Logs",        "Tools",      NULL,     10u }
+};
+
+static const GuiAutoItem g_desk_slash[4] = {
+    { "/help",  "Show commands",     "/help ",  1u },
+    { "/diff",  "Preview diff card", "/diff ",  2u },
+    { "/table", "Render table",      "/table ", 3u },
+    { "/clear", "Reset chat",        "/clear",  4u }
+};
+
+static const GuiAutoItem g_desk_mentions[3] = {
+    { "@src/egui_docview.c", "Streaming DocView", "@src/egui_docview.c ", 10u },
+    { "@src/egui_palette.c", "Command Palette",   "@src/egui_palette.c ", 11u },
+    { "@include/egui.h",     "Public API",        "@include/egui.h ",     12u }
+};
+
+static void on_desk_cmd_select(uint16_t idx, uint32_t id, void *user)
+{
+    (void)idx;
+    DeskPalState *st = (DeskPalState *)user;
+    if (!st) return;
+    st->cmd_count++;
+    st->cmd_id = id;
+}
+
+static bool on_desk_shortcut(GuiKey key, uint8_t mods, void *user)
+{
+    (void)mods;
+    DeskPalState *st = (DeskPalState *)user;
+    if (key == EGUI_KEY_CMD_PALETTE && st && st->ctx) {
+        egui_cmdpalette_open(st->ctx, g_desk_cmds, 10u, "Type command...",
+                             on_desk_cmd_select, NULL);
+        return true;
+    }
+    return false;
+}
+
+static void on_desk_ac_pick(uint16_t idx, const GuiAutoItem *item, void *user)
+{
+    (void)idx;
+    DeskPalState *st = (DeskPalState *)user;
+    if (!st || !st->ctx || !item) return;
+    const char *ins = item->insert ? item->insert : item->label;
+    st->ac_suppress = true;
+    (void)egui_textarea_replace_range(st->ctx, st->ta, st->tok_start, st->tok_end, ins);
+    st->ac_suppress = false;
+}
+
+static void on_desk_ta_change(GuiIdx node, const char *text, void *user)
+{
+    DeskPalState *st = (DeskPalState *)user;
+    if (!st || !st->ctx || st->ac_suppress || !text || node != st->ta) return;
+    uint16_t caret = egui_textarea_get_caret(st->ctx, node);
+    uint16_t ts = caret;
+    while (ts > 0u && text[ts - 1u] != ' ' && text[ts - 1u] != '\n') ts--;
+    if (ts < caret && (text[ts] == '/' || text[ts] == '@')) {
+        GuiRect anchor;
+        if (!egui_textarea_caret_rect(st->ctx, node, &anchor)) return;
+        st->tok_start = ts;
+        st->tok_end = caret;
+        const char *flt = text + ts + 1u;
+        if (text[ts] == '/') {
+            egui_autocomplete_open(st->ctx, node, anchor, "Slash Commands", g_desk_slash, 4u,
+                                   flt, on_desk_ac_pick, NULL);
+        } else {
+            egui_autocomplete_open(st->ctx, node, anchor, "Context Files", g_desk_mentions, 3u,
+                                   flt, on_desk_ac_pick, NULL);
+        }
+    } else {
+        egui_autocomplete_close(st->ctx);
+    }
+}
+
+static void on_desk_ta_submit(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)text;
+    DeskPalState *st = (DeskPalState *)user;
+    if (st) st->ta_submit_count++;
+}
+
+static void test_palette_and_autocomplete_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+    (void)egui_add_node(&ctx, root, TAG_BOX, CLS_GROW);
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, CLS_GROW);
+    egui_set_size(&ctx, ta, 600, 72);
+
+    static char prompt_buf[256];
+    prompt_buf[0] = '\0';
+    CHECK(egui_textarea_bind(&ctx, ta, prompt_buf, (uint16_t)sizeof(prompt_buf), "Prompt"));
+    egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_ENTER_SUBMIT);
+
+    DeskPalState ds;
+    memset(&ds, 0, sizeof(ds));
+    ds.ctx = &ctx;
+    ds.ta = ta;
+    egui_set_user_data(&ctx, &ds);
+    egui_set_on_shortcut(&ctx, on_desk_shortcut);
+    egui_textarea_set_on_change(&ctx, ta, on_desk_ta_change);
+    egui_textarea_set_on_submit(&ctx, ta, on_desk_ta_submit);
+    egui_layout(&ctx);
+
+    /* Open Command Palette in Light theme: cursor, IME rect, wheel scroll, light vs dark pixel */
+    egui_input_key_mod(&ctx, EGUI_KEY_CMD_PALETTE, EGUI_MOD_CTRL, true);
+    CHECK(egui_cmdpalette_is_open(&ctx));
+    GuiRect cp_r = { 0, 0, 0, 0 }, cp_ir = { 0, 0, 0, 0 }, ime_r = { 0, 0, 0, 0 };
+    CHECK(egui_cmdpalette_rect(&ctx, &cp_r));
+    CHECK(egui_cmdpalette_item_rect(&ctx, 1u, &cp_ir));
+    CHECK(egui_input_get_ime_rect(&ctx, &ime_r));
+    CHECK(ime_r.x1 > cp_r.x1 && ime_r.y1 >= cp_r.y1 && ime_r.y2 < cp_ir.y1);
+
+    egui_input_pointer_move(&ctx, (int16_t)(cp_r.x1 + 30), (int16_t)(cp_r.y1 + 16));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_TEXT);
+    egui_input_pointer_move(&ctx, (int16_t)(cp_ir.x1 + 20), (int16_t)(cp_ir.y1 + 10));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiColor light_hdr = px_at(cp_r.x1 + 14, cp_r.y1 + 14);
+
+    /* Wheel scroll advances visible rows on 10-item list */
+    egui_input_wheel(&ctx, (int16_t)(cp_ir.x1 + 10), (int16_t)(cp_ir.y1 + 10), 0, 36);
+    CHECK(ctx.cmdpalette.scroll_row > 0u);
+
+    /* Switch to Dark theme and verify palette pixels change */
+    egui_set_theme(&ctx, &g_pc_dark_sheet);
+    egui_layout(&ctx);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiColor dark_hdr = px_at(cp_r.x1 + 14, cp_r.y1 + 14);
+    CHECK(dark_hdr != light_hdr);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(!egui_cmdpalette_is_open(&ctx));
+    CHECK(ds.cmd_count == 1);
+
+    /* Bottom-positioned textarea prompt '/' & '@' autocomplete -> ABOVE-caret placement */
+    egui_set_theme(&ctx, &g_pc_light_sheet);
+    egui_layout(&ctx);
+    const GuiNode *tan = &ctx.nodes[ta];
+    egui_input_touch(&ctx, (int16_t)(tan->x + 10), (int16_t)(tan->y + 10), true);
+    egui_input_touch(&ctx, (int16_t)(tan->x + 10), (int16_t)(tan->y + 10), false);
+    CHECK(ctx.focused_node == ta);
+
+    egui_input_text(&ctx, "/di");
+    CHECK(egui_autocomplete_is_open(&ctx));
+    GuiRect caret_r = { 0, 0, 0, 0 }, ac_r = { 0, 0, 0, 0 }, ac_ir = { 0, 0, 0, 0 };
+    CHECK(egui_textarea_caret_rect(&ctx, ta, &caret_r));
+    CHECK(egui_autocomplete_rect(&ctx, &ac_r));
+    CHECK(egui_autocomplete_item_rect(&ctx, 0u, &ac_ir));
+    CHECK(ac_r.y2 < caret_r.y1);
+
+    egui_input_pointer_move(&ctx, (int16_t)(ac_ir.x1 + 10), (int16_t)(ac_ir.y1 + 8));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(!egui_autocomplete_is_open(&ctx));
+    CHECK(strcmp(prompt_buf, "/diff ") == 0);
+    CHECK(ds.ta_submit_count == 0);
+
+    /* Ctrl+Z undoes autocomplete replacement */
+    egui_input_key_mod(&ctx, EGUI_KEY_UNDO, EGUI_MOD_CTRL, true);
+    CHECK(strcmp(prompt_buf, "/di") == 0);
+
+    /* Trigger @ mention completion and render in dark theme */
+    egui_input_text(&ctx, " @doc");
+    CHECK(egui_autocomplete_is_open(&ctx));
+    CHECK(egui_autocomplete_match_count(&ctx) >= 1u);
+    egui_set_theme(&ctx, &g_pc_dark_sheet);
+    egui_layout(&ctx);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(!egui_autocomplete_is_open(&ctx));
+    CHECK(strcmp(prompt_buf, "/di @src/egui_docview.c ") == 0);
+
+#ifdef EGUI_USE_FREETYPE
+    static const GuiCmdItem k_ft_cmds[2] = {
+        { "\xE5\x88\x87\xE6\x8D\xA2\xE4\xB8\xBB\xE9\xA2\x98", "\xE5\xA4\x96\xE8\xA7\x82", "Ctrl+D", 1u },
+        { "\xE6\xB8\x85\xE7\xA9\xBA\xE5\xAF\xB9\xE8\xAF\x9D", "AI", "/clear", 2u }
+    };
+    EguiFtEngine *ft = egui_ft_create_ex(NULL, NULL, NULL);
+    CHECK(ft != NULL);
+    GuiCtx fctx;
+    egui_init(&fctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font_backend(&fctx, egui_ft_backend(ft));
+    GuiIdx froot = egui_add_node(&fctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&fctx, froot, 640, 480);
+    egui_layout(&fctx);
+    egui_cmdpalette_open(&fctx, k_ft_cmds, 2u, "\xE8\xBE\x93\xE5\x85\xA5\xE5\x91\xBD\xE4\xBB\xA4...",
+                         NULL, NULL);
+    CHECK(egui_cmdpalette_match_count(&fctx) == 2u);
+    egui_input_text(&fctx, "\xE6\xB8\x85\xE7\xA9\xBA");
+    CHECK(egui_cmdpalette_match_count(&fctx) == 1u);
+    GuiRect fr = { 0, 0, 0, 0 };
+    CHECK(egui_cmdpalette_rect(&fctx, &fr));
+    cap_clear(0u);
+    egui_render_frame(&fctx, g_tile_ptrs);
+    GuiColor fbg = px_at(fr.x1 + 12, fr.y1 + 12);
+    bool ft_cp_drawn = false;
+    for (int y = fr.y1 + 6; y < fr.y2 - 6 && !ft_cp_drawn; y += 2) {
+        for (int x = fr.x1 + 6; x < fr.x2 - 6; x += 4) {
+            if (px_at(x, y) != fbg) {
+                ft_cp_drawn = true;
+                break;
+            }
+        }
+    }
+    CHECK(ft_cp_drawn);
+    egui_ft_destroy(ft);
+#endif
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -3147,6 +3386,7 @@ int main(void)
     test_docview_desktop();
     test_docview_inline_md_desktop();
     test_docview_diff_and_table_desktop();
+    test_palette_and_autocomplete_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

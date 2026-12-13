@@ -219,7 +219,7 @@ static bool focused_is_text_entry(const GuiCtx *ctx)
 static void sync_ime(const GuiCtx *ctx)
 {
     if (g_pc.headless) return;
-    bool want_input = focused_is_text_entry(ctx);
+    bool want_input = focused_is_text_entry(ctx) || egui_cmdpalette_is_open(ctx);
     if (want_input) {
         if (!g_pc.text_input_active) {
             SDL_StartTextInput();
@@ -401,7 +401,8 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
         uint8_t emods = sdl_to_egui_mods(mod);
         bool ctrl = (emods & EGUI_MOD_CTRL) != 0u;
         if (sym == SDLK_ESCAPE) {
-            if (egui_msgbox_is_open(ctx) || egui_menu_is_open(ctx) ||
+            if (egui_msgbox_is_open(ctx) || egui_cmdpalette_is_open(ctx) ||
+                egui_autocomplete_is_open(ctx) || egui_menu_is_open(ctx) ||
                 egui_has_open_popup(ctx) || egui_popover_is_open(ctx) ||
                 egui_modal_is_open(ctx) || egui_drawer_is_open(ctx)) {
                 egui_input_key_mod(ctx, EGUI_KEY_ESCAPE, emods, true);
@@ -409,6 +410,13 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
                 break;
             }
             return 0;
+        }
+        if (ctrl && sym == SDLK_k) {
+            if (!e->key.repeat) {
+                egui_input_key_mod(ctx, EGUI_KEY_CMD_PALETTE, emods, true);
+                *redraw = 1;
+            }
+            break;
         }
         if (sym == SDLK_F2 || (ctrl && sym == SDLK_d)) {
             egui_pc_toggle_theme();
@@ -461,7 +469,8 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
                 egui_input_key_mod(ctx, EGUI_KEY_ENTER, emods, true);
                 *redraw = 1;
             }
-        } else if (sym == SDLK_SPACE && !focused_is_text_entry(ctx)) {
+        } else if (sym == SDLK_SPACE && !focused_is_text_entry(ctx) &&
+                   !egui_cmdpalette_is_open(ctx)) {
             if (!e->key.repeat) {
                 egui_input_key_mod(ctx, EGUI_KEY_SPACE, emods, true);
                 *redraw = 1;
@@ -505,7 +514,8 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
         if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) {
             egui_input_key_mod(ctx, EGUI_KEY_ENTER, emods, false);
             *redraw = 1;
-        } else if (sym == SDLK_SPACE && !focused_is_text_entry(ctx)) {
+        } else if (sym == SDLK_SPACE && !focused_is_text_entry(ctx) &&
+                   !egui_cmdpalette_is_open(ctx)) {
             egui_input_key_mod(ctx, EGUI_KEY_SPACE, emods, false);
             *redraw = 1;
         }

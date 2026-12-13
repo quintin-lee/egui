@@ -568,7 +568,8 @@ typedef enum {
     EGUI_KEY_DOWN = 14,
     EGUI_KEY_ESCAPE = 15,
     EGUI_KEY_UNDO = 16,
-    EGUI_KEY_REDO = 17
+    EGUI_KEY_REDO = 17,
+    EGUI_KEY_CMD_PALETTE = 18
 } GuiKey;
 
 /* Computed style property ids. They index the flattened AOT property table
@@ -717,6 +718,10 @@ typedef struct {
 
 /* Codepoint filter for single-line inputs: return false to reject the key. */
 typedef bool (*GuiInputFilterFn)(uint32_t codepoint, void *user);
+
+/* Global keyboard shortcut callback (registered via egui_set_on_shortcut).
+ * Return true if the shortcut was consumed and should not reach widgets. */
+typedef bool (*GuiShortcutFn)(GuiKey key, uint8_t mods, void *user);
 
 /* Single-line text input state (TAG_INPUT). Bound with egui_input_bind;
  * caret / sel_anchor / len are byte offsets into buf (not codepoints). */
@@ -1486,6 +1491,73 @@ typedef struct {
     void (*on_result)(uint8_t button, void *user);
 } GuiMsgBoxState;
 
+/* Command Palette & Prompt Autocomplete capacity limits. */
+#ifndef EGUI_CMDPALETTE_QUERY_CAP
+#define EGUI_CMDPALETTE_QUERY_CAP 64u
+#endif
+#ifndef EGUI_CMDPALETTE_MAX_MATCHES
+#define EGUI_CMDPALETTE_MAX_MATCHES 64u
+#endif
+#ifndef EGUI_AUTOCOMPLETE_MAX_ITEMS
+#define EGUI_AUTOCOMPLETE_MAX_ITEMS 32u
+#endif
+
+/* Command Palette entry (caller-owned const/static array). */
+typedef struct {
+    const char *label;     /* primary command title (required) */
+    const char *category;  /* optional category tag (may be NULL) */
+    const char *shortcut;  /* optional right-aligned shortcut badge (may be NULL) */
+    uint32_t id;           /* caller-defined command id */
+} GuiCmdItem;
+
+typedef void (*GuiCmdSelectFn)(uint16_t item_idx, uint32_t id, void *user);
+
+/* Modal Command Palette overlay state (stored in GuiCtx.cmdpalette). */
+typedef struct {
+    bool open;
+    const GuiCmdItem *items;
+    uint16_t count;
+    const char *placeholder;
+    char query[EGUI_CMDPALETTE_QUERY_CAP];
+    uint16_t query_len;
+    uint16_t matches[EGUI_CMDPALETTE_MAX_MATCHES];
+    uint16_t match_count;
+    int16_t selected;     /* index into matches[], -1 if match_count == 0 */
+    int16_t hover_row;    /* index into matches[], -1 if none */
+    int16_t press_row;    /* index into matches[], -1 if none */
+    uint16_t scroll_row;  /* first visible row in matches[] */
+    GuiCmdSelectFn on_select;
+    void (*on_close)(void *user);
+} GuiCmdPaletteState;
+
+/* Prompt / input autocomplete suggestion entry. */
+typedef struct {
+    const char *label;   /* display text (e.g. "/diff", "@src/egui_docview.c") */
+    const char *detail;  /* optional muted description (may be NULL) */
+    const char *insert;  /* optional replacement text (NULL -> uses label) */
+    uint32_t id;         /* caller-defined id */
+} GuiAutoItem;
+
+typedef void (*GuiAutoSelectFn)(uint16_t item_idx, const GuiAutoItem *item, void *user);
+
+/* Anchored autocomplete popup state (stored in GuiCtx.autocomplete). */
+typedef struct {
+    bool open;
+    GuiIdx owner_node;
+    GuiRect anchor;
+    const GuiAutoItem *items;
+    uint16_t count;
+    uint16_t matches[EGUI_AUTOCOMPLETE_MAX_ITEMS];
+    uint16_t match_count;
+    int16_t selected;
+    int16_t hover_row;
+    int16_t press_row;
+    uint16_t scroll_row;
+    char header[32];
+    GuiAutoSelectFn on_select;
+    void (*on_close)(void *user);
+} GuiAutoCompleteState;
+
 /* Platform file-dialog modes requested via egui_open_file_dialog. */
 typedef enum {
     EGUI_FILE_OPEN = 0,
@@ -1590,6 +1662,9 @@ typedef struct GuiCtx {
     GuiRichTextSlot richtexts[EGUI_MAX_RICHTEXTS];
     GuiDocViewSlot docviews[EGUI_MAX_DOCVIEWS];
     GuiMsgBoxState msgbox;            /* message-box overlay state */
+    GuiCmdPaletteState cmdpalette;    /* modal command palette overlay state */
+    GuiAutoCompleteState autocomplete;/* anchored prompt autocomplete popup */
+    GuiShortcutFn on_shortcut;        /* optional global key shortcut hook */
     GuiFileDialogFn file_dialog_fn;  /* platform file-dialog handler */
     void *file_dialog_user;          /* its user pointer */
     GuiAnimSlot anims[EGUI_MAX_ANIMS]; /* running animations */
@@ -1736,6 +1811,7 @@ void egui_input_focus_prev(GuiCtx *ctx);
 void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed);
 void egui_input_key_mod(GuiCtx *ctx, GuiKey key, uint8_t mods, bool pressed);
 uint8_t egui_input_get_mods(const GuiCtx *ctx);
+void egui_set_on_shortcut(GuiCtx *ctx, GuiShortcutFn cb);
 GuiIdx egui_focus_next_from(const GuiCtx *ctx, GuiIdx from);
 GuiIdx egui_focus_prev_from(const GuiCtx *ctx, GuiIdx from);
 GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y);
@@ -2236,6 +2312,9 @@ bool egui_textarea_redo(GuiCtx *ctx, GuiIdx idx);
 bool egui_textarea_can_undo(const GuiCtx *ctx, GuiIdx idx);
 bool egui_textarea_can_redo(const GuiCtx *ctx, GuiIdx idx);
 void egui_textarea_clear_history(GuiCtx *ctx, GuiIdx idx);
+bool egui_textarea_caret_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect);
+bool egui_textarea_replace_range(GuiCtx *ctx, GuiIdx idx, uint16_t start, uint16_t end,
+                                 const char *utf8);
 
 /* On-screen virtual keyboard widget (TAG_KEYBOARD).
  *
@@ -2755,6 +2834,31 @@ void egui_msgbox_close(GuiCtx *ctx);
 bool egui_msgbox_is_open(const GuiCtx *ctx);
 bool egui_msgbox_rect(const GuiCtx *ctx, GuiRect *out_rect);
 bool egui_msgbox_button_rect(const GuiCtx *ctx, uint8_t button, GuiRect *out_rect);
+
+/* Stage 8: Command Palette (Ctrl+K) & Prompt Autocomplete Popup overlays. */
+void egui_cmdpalette_open(GuiCtx *ctx, const GuiCmdItem *items, uint16_t count,
+                          const char *placeholder, GuiCmdSelectFn on_select,
+                          void (*on_close)(void *user));
+void egui_cmdpalette_close(GuiCtx *ctx);
+bool egui_cmdpalette_is_open(const GuiCtx *ctx);
+void egui_cmdpalette_set_query(GuiCtx *ctx, const char *query);
+const char *egui_cmdpalette_get_query(const GuiCtx *ctx);
+uint16_t egui_cmdpalette_match_count(const GuiCtx *ctx);
+int16_t egui_cmdpalette_selected_item(const GuiCtx *ctx);
+bool egui_cmdpalette_rect(const GuiCtx *ctx, GuiRect *out_rect);
+bool egui_cmdpalette_item_rect(const GuiCtx *ctx, uint16_t visible_row, GuiRect *out_rect);
+
+void egui_autocomplete_open(GuiCtx *ctx, GuiIdx owner_node, GuiRect anchor,
+                            const char *header, const GuiAutoItem *items, uint16_t count,
+                            const char *filter, GuiAutoSelectFn on_select,
+                            void (*on_close)(void *user));
+void egui_autocomplete_update(GuiCtx *ctx, GuiRect anchor, const char *filter);
+void egui_autocomplete_close(GuiCtx *ctx);
+bool egui_autocomplete_is_open(const GuiCtx *ctx);
+uint16_t egui_autocomplete_match_count(const GuiCtx *ctx);
+int16_t egui_autocomplete_selected_item(const GuiCtx *ctx);
+bool egui_autocomplete_rect(const GuiCtx *ctx, GuiRect *out_rect);
+bool egui_autocomplete_item_rect(const GuiCtx *ctx, uint16_t visible_row, GuiRect *out_rect);
 
 void egui_set_file_dialog_handler(GuiCtx *ctx, GuiFileDialogFn handler, void *user);
 bool egui_open_file_dialog(GuiCtx *ctx, const GuiFileDialogOpts *opts,

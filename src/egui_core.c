@@ -234,6 +234,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     egui__combobox_init(ctx);
     egui__pickers_init(ctx);
     egui__overlays_init(ctx);
+    egui__palette_init(ctx);
     egui__nav_init(ctx);
     egui__gridview_init(ctx);
     egui__richtext_init(ctx);
@@ -270,6 +271,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->menu.owner_bar_idx = -1;
     ctx->menu.on_select_path = (void (*)(const uint16_t *, uint8_t, void *))0;
     ctx->on_context_menu = (void (*)(GuiIdx, int16_t, int16_t, void *))0;
+    ctx->on_shortcut = (GuiShortcutFn)0;
     ctx->tooltip_node = EGUI_NULL_IDX;
     ctx->tooltip_hover_ms = 0;
     ctx->pointer_x = 0;
@@ -597,6 +599,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     egui__combobox_free(ctx, idx);
     egui__pickers_free(ctx, idx);
     egui__overlays_free(ctx, idx);
+    egui__palette_free_node(ctx, idx);
     egui__nav_free(ctx, idx);
     egui__gridview_free(ctx, idx);
     egui__richtext_free(ctx, idx);
@@ -2603,6 +2606,7 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
     ctx->pointer_x = x;
     ctx->pointer_y = y;
     if (egui__msgbox_move(ctx, x, y)) return;
+    if (egui__cmdpalette_move(ctx, x, y)) return;
     if (egui_menu_is_open(ctx)) {
         uint8_t depth = egui_menu_depth(ctx);
         bool in_any = false;
@@ -2646,6 +2650,12 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
                 }
             }
         }
+        set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
+        set_split_hover(ctx, EGUI_NULL_IDX);
+        set_hover(ctx, EGUI_NULL_IDX);
+        return;
+    }
+    if (egui__autocomplete_move(ctx, x, y)) {
         set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
         set_split_hover(ctx, EGUI_NULL_IDX);
         set_hover(ctx, EGUI_NULL_IDX);
@@ -2795,6 +2805,11 @@ void egui_input_pointer_leave(GuiCtx *ctx)
  */
 GuiCursor egui_get_cursor(const GuiCtx *ctx)
 {
+    if (egui_cmdpalette_is_open(ctx)) return egui__cmdpalette_cursor(ctx);
+    if (egui_autocomplete_is_open(ctx)) {
+        GuiCursor ac_cur = egui__autocomplete_cursor(ctx);
+        if (ac_cur != EGUI_CURSOR_DEFAULT) return ac_cur;
+    }
     if (ctx->list_resize_node != EGUI_NULL_IDX && node_alive(ctx, ctx->list_resize_node)) {
         return EGUI_CURSOR_RESIZE_H;
     }
@@ -2867,6 +2882,10 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
 static void set_focus(GuiCtx *ctx, GuiIdx idx)
 {
     if (ctx->focused_node == idx) return;
+    if (ctx->autocomplete.open && ctx->autocomplete.owner_node != EGUI_NULL_IDX &&
+        idx != ctx->autocomplete.owner_node) {
+        egui_autocomplete_close(ctx);
+    }
 #if EGUI_DESKTOP
     ctx->ime_comp[0] = '\0';
 #endif
@@ -3428,6 +3447,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
     if (egui__msgbox_touch(ctx, x, y, pressed)) return;
+    if (egui__cmdpalette_touch(ctx, x, y, pressed)) return;
     if (egui_menu_is_open(ctx)) {
         uint8_t depth = egui_menu_depth(ctx);
         int16_t hit_lv = -1;
@@ -3495,6 +3515,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         egui_menu_close(ctx);
         return;
     }
+    if (egui__autocomplete_touch(ctx, x, y, pressed)) return;
     if (egui__combobox_popup_touch(ctx, x, y, pressed)) return;
     if (ctx->open_select != EGUI_NULL_IDX && node_alive(ctx, ctx->open_select)) {
         GuiRect pr;
@@ -4183,6 +4204,11 @@ static void dispatch_key_event(GuiCtx *ctx, GuiKey key, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
     if (egui__msgbox_key(ctx, key, pressed)) return;
+    if (egui__cmdpalette_key(ctx, key, pressed)) return;
+    if (pressed && ctx->on_shortcut && ctx->on_shortcut(key, ctx->key_mods, ctx->user_data)) {
+        return;
+    }
+    if (egui__autocomplete_key(ctx, key, pressed)) return;
     if (key == EGUI_KEY_ESCAPE) {
         if (pressed) {
             if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
@@ -4632,6 +4658,11 @@ uint8_t egui_input_get_mods(const GuiCtx *ctx)
     return ctx ? ctx->key_mods : EGUI_MOD_NONE;
 }
 
+void egui_set_on_shortcut(GuiCtx *ctx, GuiShortcutFn cb)
+{
+    if (ctx) ctx->on_shortcut = cb;
+}
+
 #if EGUI_DESKTOP
 
 /* ------------------------- wheel input ------------------------- */
@@ -4651,6 +4682,8 @@ uint8_t egui_input_get_mods(const GuiCtx *ctx)
 void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
 {
     if (ctx->root == EGUI_NULL_IDX || (dx == 0 && dy == 0)) return;
+    if (egui__cmdpalette_wheel(ctx, x, y, dy)) return;
+    if (egui__autocomplete_wheel(ctx, x, y, dy)) return;
     if (egui__combobox_popup_wheel(ctx, x, y, dy)) return;
     GuiIdx cur = egui_hit_test(ctx, x, y);
     GuiIdx act = pressable_from(ctx, cur);
@@ -4859,6 +4892,7 @@ void egui_input_set_filter(GuiCtx *ctx, GuiIdx idx, GuiInputFilterFn filter)
 void egui_input_text(GuiCtx *ctx, const char *utf8)
 {
     if (!ctx || !utf8 || !utf8[0]) return;
+    if (egui__cmdpalette_text(ctx, utf8)) return;
     GuiIdx f = ctx->focused_node;
     if (f == EGUI_NULL_IDX || !is_focusable(ctx, f)) return;
     if (ctx->nodes[f].tag == TAG_TEXTAREA) {
@@ -5006,6 +5040,7 @@ void egui_input_set_composition(GuiCtx *ctx, const char *utf8)
 bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out)
 {
     if (!out) return false;
+    if (egui_cmdpalette_is_open(ctx)) return egui__cmdpalette_ime_rect(ctx, out);
     GuiIdx f = ctx->focused_node;
     if (f == EGUI_NULL_IDX || !node_alive(ctx, f)) return false;
     if (ctx->nodes[f].tag == TAG_TEXTAREA) return egui__textarea_ime_rect(ctx, f, out);

@@ -2829,8 +2829,14 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
         if (egui__combobox_has_popup(ctx)) {
             egui__combobox_paint_popup(ctx, tile, tile_bufs[buf_idx], stride);
         }
+        if (egui_autocomplete_is_open(ctx)) {
+            egui__autocomplete_paint(ctx, tile, tile_bufs[buf_idx], stride);
+        }
         if (egui_menu_is_open(ctx)) {
             paint_menu(ctx, tile, tile_bufs[buf_idx], stride);
+        }
+        if (egui_cmdpalette_is_open(ctx)) {
+            egui__cmdpalette_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
         if (ctx->tooltip_node != EGUI_NULL_IDX) {
             paint_tooltip(ctx, tile, tile_bufs[buf_idx], stride);

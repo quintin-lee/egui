@@ -4452,6 +4452,288 @@ static void test_docview_diff_and_table_mcu(void)
     CHECK(egui_docview_copy_selection(&ctx, dv, cell_out, (uint32_t)sizeof(cell_out)) > 0u);
 }
 
+static int g_mcu_cp_sel_cnt;
+static uint16_t g_mcu_cp_last_idx;
+static uint32_t g_mcu_cp_last_id;
+static int g_mcu_cp_close_cnt;
+
+static void on_mcu_cp_select(uint16_t item_idx, uint32_t id, void *user)
+{
+    (void)user;
+    g_mcu_cp_sel_cnt++;
+    g_mcu_cp_last_idx = item_idx;
+    g_mcu_cp_last_id = id;
+}
+
+static void on_mcu_cp_close(void *user)
+{
+    (void)user;
+    g_mcu_cp_close_cnt++;
+}
+
+static const GuiCmdItem g_mcu_cp_items[4] = {
+    { "Toggle Theme",      "Appearance", "Ctrl+D", 101u },
+    { "Switch AI Worker",  "Navigation", "Tab 8",  102u },
+    { "Run Demo Prompt",   "AI Worker",  NULL,     103u },
+    { "Clear Session",     "AI Worker",  "/clear", 104u }
+};
+
+static bool on_mcu_shortcut(GuiKey key, uint8_t mods, void *user)
+{
+    GuiCtx *ctx = (GuiCtx *)user;
+    (void)mods;
+    if (key == EGUI_KEY_CMD_PALETTE && ctx) {
+        egui_cmdpalette_open(ctx, g_mcu_cp_items, 4u, "Search commands...",
+                             on_mcu_cp_select, on_mcu_cp_close);
+        return true;
+    }
+    return false;
+}
+
+static int g_mcu_pal_ta_chg;
+static int g_mcu_pal_ta_sub;
+
+static void on_mcu_pal_ta_change(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)text;
+    (void)user;
+    g_mcu_pal_ta_chg++;
+}
+
+static void on_mcu_pal_ta_submit(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)text;
+    (void)user;
+    g_mcu_pal_ta_sub++;
+}
+
+static int g_mcu_ac_sel_cnt;
+static uint32_t g_mcu_ac_last_id;
+static char g_mcu_ac_last_ins[32];
+static int g_mcu_ac_close_cnt;
+static bool g_mcu_outside_clicked;
+
+static void on_mcu_ac_select(uint16_t item_idx, const GuiAutoItem *item, void *user)
+{
+    (void)item_idx;
+    (void)user;
+    g_mcu_ac_sel_cnt++;
+    if (item) {
+        g_mcu_ac_last_id = item->id;
+        const char *s = item->insert ? item->insert : item->label;
+        snprintf(g_mcu_ac_last_ins, sizeof(g_mcu_ac_last_ins), "%s", s ? s : "");
+    }
+}
+
+static void on_mcu_ac_close(void *user)
+{
+    (void)user;
+    g_mcu_ac_close_cnt++;
+}
+
+static void on_mcu_outside_click(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_outside_clicked = true;
+}
+
+static const GuiAutoItem g_mcu_ac_items[4] = {
+    { "/help",  "Show commands", "/help ",  1u },
+    { "/diff",  "Diff preview",  "/diff ",  2u },
+    { "/table", "Table block",   "/table ", 3u },
+    { "/clear", "Reset chat",    "/clear",  4u }
+};
+
+static void test_palette_and_autocomplete_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    egui_set_user_data(&ctx, &ctx);
+    egui_set_on_shortcut(&ctx, on_mcu_shortcut);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 320, 240);
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, 0);
+    egui_set_size(&ctx, ta, 280, 60);
+    GuiIdx btn = egui_add_node(&ctx, root, TAG_BTN, 0);
+    egui_set_text(&ctx, btn, "Out");
+    egui_set_size(&ctx, btn, 60, 24);
+    egui_set_on_click(&ctx, btn, on_mcu_outside_click);
+
+    static char ta_buf[128];
+    ta_buf[0] = '\0';
+    CHECK(egui_textarea_bind(&ctx, ta, ta_buf, (uint16_t)sizeof(ta_buf), "Prompt"));
+    egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_ENTER_SUBMIT);
+    g_mcu_pal_ta_chg = 0;
+    g_mcu_pal_ta_sub = 0;
+    egui_textarea_set_on_change(&ctx, ta, on_mcu_pal_ta_change);
+    egui_textarea_set_on_submit(&ctx, ta, on_mcu_pal_ta_submit);
+    egui_layout(&ctx);
+
+    /* Focus textarea and type, verify caret_rect + replace_range + undo/redo */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 6), (int16_t)(ctx.nodes[ta].y + 6), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 6), (int16_t)(ctx.nodes[ta].y + 6), false);
+    CHECK(ctx.focused_node == ta);
+
+    GuiRect cr0 = { 0, 0, 0, 0 }, cr1 = { 0, 0, 0, 0 };
+    CHECK(egui_textarea_caret_rect(&ctx, ta, &cr0));
+    egui_input_text(&ctx, "hi /di");
+    CHECK(egui_textarea_caret_rect(&ctx, ta, &cr1));
+    CHECK(cr1.x1 > cr0.x1);
+    int chg_before = g_mcu_pal_ta_chg;
+    CHECK(egui_textarea_replace_range(&ctx, ta, 3u, 6u, "/diff "));
+    CHECK(strcmp(ta_buf, "hi /diff ") == 0);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 9u);
+    CHECK(g_mcu_pal_ta_chg == chg_before + 1);
+    CHECK(egui_textarea_undo(&ctx, ta));
+    CHECK(strcmp(ta_buf, "hi /di") == 0);
+    CHECK(egui_textarea_redo(&ctx, ta));
+    CHECK(strcmp(ta_buf, "hi /diff ") == 0);
+
+    /* Command Palette via Ctrl+K shortcut hook */
+    g_mcu_cp_sel_cnt = 0;
+    g_mcu_cp_close_cnt = 0;
+    egui_input_key_mod(&ctx, EGUI_KEY_CMD_PALETTE, EGUI_MOD_CTRL, true);
+    CHECK(egui_cmdpalette_is_open(&ctx));
+    CHECK(egui_cmdpalette_match_count(&ctx) == 4u);
+    CHECK(egui_cmdpalette_selected_item(&ctx) == 0);
+
+    /* Filter, backspace, Up/Down, Enter commit */
+    egui_input_text(&ctx, "thm");
+    CHECK(strcmp(egui_cmdpalette_get_query(&ctx), "thm") == 0);
+    CHECK(egui_cmdpalette_match_count(&ctx) == 1u);
+    CHECK(egui_cmdpalette_selected_item(&ctx) == 0);
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    CHECK(egui_cmdpalette_match_count(&ctx) == 4u);
+    egui_input_text(&ctx, "ai");
+    CHECK(egui_cmdpalette_match_count(&ctx) >= 2u);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    int16_t picked_orig = egui_cmdpalette_selected_item(&ctx);
+    CHECK(picked_orig >= 0);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(!egui_cmdpalette_is_open(&ctx));
+    CHECK(g_mcu_cp_sel_cnt == 1);
+    CHECK(g_mcu_cp_last_idx == (uint16_t)picked_orig);
+    CHECK(g_mcu_cp_last_id == g_mcu_cp_items[picked_orig].id);
+
+    /* Render RGB565 with palette open + item click + backdrop dismiss + Esc/Ctrl+K toggle */
+    egui_input_key_mod(&ctx, EGUI_KEY_CMD_PALETTE, EGUI_MOD_CTRL, true);
+    CHECK(egui_cmdpalette_is_open(&ctx));
+    GuiRect cp_r = { 0, 0, 0, 0 }, cp_ir = { 0, 0, 0, 0 };
+    CHECK(egui_cmdpalette_rect(&ctx, &cp_r));
+    CHECK(egui_cmdpalette_item_rect(&ctx, 1u, &cp_ir));
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiColor c_in = px(cp_r.x1 + 12, cp_r.y1 + 8);
+    bool diff_px = false;
+    for (int y = cp_r.y1 + 4; y < cp_r.y2 - 4 && !diff_px; y += 3) {
+        for (int x = cp_r.x1 + 6; x < cp_r.x2 - 6; x += 4) {
+            if (px(x, y) != c_in) {
+                diff_px = true;
+                break;
+            }
+        }
+    }
+    CHECK(diff_px);
+
+    /* Click second visible row */
+    egui_input_touch(&ctx, (int16_t)(cp_ir.x1 + 10), (int16_t)(cp_ir.y1 + 6), true);
+    egui_input_touch(&ctx, (int16_t)(cp_ir.x1 + 10), (int16_t)(cp_ir.y1 + 6), false);
+    CHECK(!egui_cmdpalette_is_open(&ctx));
+    CHECK(g_mcu_cp_sel_cnt == 2 && g_mcu_cp_last_id == 102u);
+
+    /* Reopen -> click backdrop outside box -> closes with on_close */
+    egui_input_key_mod(&ctx, EGUI_KEY_CMD_PALETTE, EGUI_MOD_CTRL, true);
+    CHECK(egui_cmdpalette_is_open(&ctx));
+    egui_input_touch(&ctx, 2, 2, true);
+    egui_input_touch(&ctx, 2, 2, false);
+    CHECK(!egui_cmdpalette_is_open(&ctx));
+    CHECK(g_mcu_cp_close_cnt == 1);
+
+    /* Reopen -> Escape closes; Reopen -> Ctrl+K toggles closed */
+    egui_input_key_mod(&ctx, EGUI_KEY_CMD_PALETTE, EGUI_MOD_CTRL, true);
+    CHECK(egui_cmdpalette_is_open(&ctx));
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_cmdpalette_is_open(&ctx));
+    CHECK(g_mcu_cp_close_cnt == 2);
+
+    egui_input_key_mod(&ctx, EGUI_KEY_CMD_PALETTE, EGUI_MOD_CTRL, true);
+    CHECK(egui_cmdpalette_is_open(&ctx));
+    egui_input_key_mod(&ctx, EGUI_KEY_CMD_PALETTE, EGUI_MOD_CTRL, true);
+    CHECK(!egui_cmdpalette_is_open(&ctx));
+    CHECK(g_mcu_cp_close_cnt == 3);
+
+    /* Autocomplete Popup tests */
+    egui_textarea_set_text(&ctx, ta, "/d");
+    egui_layout(&ctx);
+    CHECK(egui_textarea_caret_rect(&ctx, ta, &cr1));
+    g_mcu_ac_sel_cnt = 0;
+    g_mcu_ac_close_cnt = 0;
+    g_mcu_pal_ta_sub = 0;
+    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "di",
+                           on_mcu_ac_select, on_mcu_ac_close);
+    CHECK(egui_autocomplete_is_open(&ctx));
+    CHECK(egui_autocomplete_match_count(&ctx) == 1u);
+    CHECK(egui_autocomplete_selected_item(&ctx) == 1);
+    egui_autocomplete_update(&ctx, cr1, "");
+    CHECK(egui_autocomplete_match_count(&ctx) == 4u);
+    CHECK(egui_autocomplete_selected_item(&ctx) == 1);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    CHECK(egui_autocomplete_selected_item(&ctx) == 2);
+    egui_input_key(&ctx, EGUI_KEY_UP, true);
+    CHECK(egui_autocomplete_selected_item(&ctx) == 1);
+    egui_input_key(&ctx, EGUI_KEY_TAB, true);
+    CHECK(!egui_autocomplete_is_open(&ctx));
+    CHECK(ctx.focused_node == ta);
+    CHECK(g_mcu_ac_sel_cnt == 1 && g_mcu_ac_last_id == 2u);
+    CHECK(strcmp(g_mcu_ac_last_ins, "/diff ") == 0);
+    CHECK(g_mcu_pal_ta_sub == 0);
+
+    /* Typing passes through to textarea while open; Enter commits without on_submit */
+    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "",
+                           on_mcu_ac_select, on_mcu_ac_close);
+    CHECK(egui_autocomplete_is_open(&ctx));
+    egui_input_text(&ctx, "x");
+    CHECK(strcmp(ta_buf, "/dx") == 0);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(!egui_autocomplete_is_open(&ctx));
+    CHECK(g_mcu_ac_sel_cnt == 2 && g_mcu_pal_ta_sub == 0);
+
+    /* Escape closes autocomplete */
+    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "",
+                           on_mcu_ac_select, on_mcu_ac_close);
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_autocomplete_is_open(&ctx));
+    CHECK(g_mcu_ac_close_cnt == 1);
+
+    /* Click item row inside autocomplete commits */
+    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "",
+                           on_mcu_ac_select, on_mcu_ac_close);
+    GuiRect ac_ir = { 0, 0, 0, 0 };
+    CHECK(egui_autocomplete_item_rect(&ctx, 2u, &ac_ir));
+    egui_input_touch(&ctx, (int16_t)(ac_ir.x1 + 8), (int16_t)(ac_ir.y1 + 6), true);
+    egui_input_touch(&ctx, (int16_t)(ac_ir.x1 + 8), (int16_t)(ac_ir.y1 + 6), false);
+    CHECK(!egui_autocomplete_is_open(&ctx));
+    CHECK(g_mcu_ac_sel_cnt == 3 && g_mcu_ac_last_id == 3u);
+
+    /* Click outside autocomplete closes popup AND clicks underlying button */
+    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "",
+                           on_mcu_ac_select, on_mcu_ac_close);
+    g_mcu_outside_clicked = false;
+    const GuiNode *bn = &ctx.nodes[btn];
+    egui_input_touch(&ctx, (int16_t)(bn->x + 10), (int16_t)(bn->y + 10), true);
+    egui_input_touch(&ctx, (int16_t)(bn->x + 10), (int16_t)(bn->y + 10), false);
+    CHECK(!egui_autocomplete_is_open(&ctx));
+    CHECK(g_mcu_outside_clicked);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -4506,6 +4788,7 @@ int main(void)
     test_docview_and_markdown_mcu();
     test_docview_inline_markdown_mcu();
     test_docview_diff_and_table_mcu();
+    test_palette_and_autocomplete_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

@@ -189,8 +189,16 @@ static uint32_t g_ai_demo_seq;
 static char g_ai_prompt_buf[1024];
 static char g_ai_attach_path[256];
 static char g_ai_attach_label[64];
-static char g_ai_status_buf[128] = "Ready · Enter 发送 · Shift+Enter 换行 · 拖拽文件可直接附加";
+static char g_ai_status_buf[128] =
+    "Ready · Ctrl+K 命令面板 · / 指令 & @ 文件补全 · Enter 发送 · Shift+Enter 换行";
 static char g_ai_copy_buf[2048];
+static char g_ai_att_mention[72];
+static char g_ai_att_insert[76];
+enum { AI_AC_NONE = 0, AI_AC_SLASH = 1, AI_AC_MENTION = 2 };
+static uint8_t g_ai_ac_mode;
+static uint16_t g_ai_ac_start;
+static uint16_t g_ai_ac_end;
+static bool g_ai_ac_suppress;
 
 /* Widget node handles */
 static GuiIdx g_menubar;
@@ -220,6 +228,10 @@ static void open_demo_msgbox(void);
 static void open_demo_popover(void);
 static void open_demo_drawer(void);
 static void trigger_file_dialog(void);
+static void open_command_palette(void);
+static void on_ai_demo_prompt_click(GuiIdx node, void *user);
+static void on_ai_clear_click(GuiIdx node, void *user);
+static void on_ai_mono_toggle(GuiIdx node, void *user);
 
 static bool contains_ci(const char *hay, const char *needle)
 {
@@ -1228,6 +1240,24 @@ static void ai_submit_prompt(const char *raw_prompt)
     if (tlen > 0u) memcpy(trimmed, raw_prompt + start, tlen);
     trimmed[tlen] = '\0';
 
+    if (strcmp(trimmed, "/clear") == 0) {
+        egui_autocomplete_close(&g_ctx);
+        g_ai_ac_mode = AI_AC_NONE;
+        on_ai_clear_click(EGUI_NULL_IDX, NULL);
+        return;
+    }
+    if (strcmp(trimmed, "/theme") == 0) {
+        egui_autocomplete_close(&g_ctx);
+        g_ai_ac_mode = AI_AC_NONE;
+        if (g_ai_prompt != EGUI_NULL_IDX) {
+            egui_textarea_set_text(&g_ctx, g_ai_prompt, "");
+            egui_textarea_clear_history(&g_ctx, g_ai_prompt);
+        }
+        egui_pc_toggle_theme();
+        ai_set_status("Theme toggled via /theme · 已切换主题");
+        return;
+    }
+
     if (trimmed[0] == '\0' && g_ai_attach_path[0] == '\0') {
         ai_set_status("Enter a prompt or drop a file first · 请先输入指令或拖入文件");
         return;
@@ -1259,9 +1289,25 @@ static void ai_submit_prompt(const char *raw_prompt)
         snprintf(nt->user_prompt, sizeof(nt->user_prompt), "%s", trimmed);
     }
 
-    uint32_t variant = g_ai_demo_seq % 3u;
+    bool is_help = (strncmp(trimmed, "/help", 5) == 0);
+    bool is_diff = (strncmp(trimmed, "/diff", 5) == 0);
+    bool is_table = (strncmp(trimmed, "/table", 6) == 0 || strncmp(trimmed, "/verify", 7) == 0);
+    uint32_t variant = is_diff ? 0u : (is_table ? 1u : (g_ai_demo_seq % 3u));
     g_ai_demo_seq++;
-    if (att_base) {
+    if (is_help && !att_base) {
+        snprintf(nt->tool_title, sizeof(nt->tool_title), "list_commands(\"/\")");
+        snprintf(nt->tool_output, sizeof(nt->tool_output),
+                 "Command Palette: Ctrl+K | Slash commands: /help /diff /table /verify /theme /clear\n"
+                 "File mentions: @src/egui_docview.c @src/egui_palette.c @include/egui.h");
+        snprintf(nt->reply_md, sizeof(nt->reply_md),
+                 "## AI Worker Shortcuts & Commands\n"
+                 "Press **`Ctrl+K`** anywhere to launch the Command Palette.\n\n"
+                 "| Trigger | Behavior | Example |\n"
+                 "| :--- | :--- | :--- |\n"
+                 "| `Ctrl+K` | Global Command Palette | Toggle Theme / Switch Tab |\n"
+                 "| `/` | Slash Command Autocomplete | `/diff`, `/table`, `/clear` |\n"
+                 "| `@` | File Context Mentions | `@src/egui_palette.c` |\n");
+    } else if (att_base) {
         snprintf(nt->tool_title, sizeof(nt->tool_title), "read_file(\"%.72s\")", att_base);
         snprintf(nt->tool_output, sizeof(nt->tool_output),
                  "Attached path: %.256s\nValidated UTF-8 stream context; zero dynamic allocations.",
@@ -1430,6 +1476,212 @@ static void on_ai_mono_toggle(GuiIdx node, void *user)
     egui_textarea_set_flags(&g_ctx, g_ai_prompt, flags);
 }
 
+/* Command Palette (Ctrl+K) + Prompt '/' & '@' Autocomplete integration */
+
+enum {
+    CMD_THEME_TOGGLE = 1u,
+    CMD_TAB_OVERVIEW = 2u,
+    CMD_TAB_CHARTS = 3u,
+    CMD_TAB_IDE = 4u,
+    CMD_TAB_AI = 5u,
+    CMD_AI_DEMO = 6u,
+    CMD_AI_CLEAR = 7u,
+    CMD_AI_MONO = 8u,
+    CMD_OPEN_MODAL = 9u,
+    CMD_OPEN_POPOVER = 10u,
+    CMD_OPEN_DRAWER = 11u,
+    CMD_OPEN_FILE = 12u
+};
+
+static const GuiCmdItem g_cmd_items[] = {
+    { "Toggle Light / Dark Theme",   "Appearance", "Ctrl+D", CMD_THEME_TOGGLE },
+    { "Switch to AI Worker Tab",     "Navigation", "Tab 8",  CMD_TAB_AI },
+    { "Run AI Demo Prompt",          "AI Worker",  NULL,     CMD_AI_DEMO },
+    { "Clear AI Worker Session",     "AI Worker",  "/clear", CMD_AI_CLEAR },
+    { "Toggle Monospace Composer",   "AI Worker",  NULL,     CMD_AI_MONO },
+    { "Switch to Overview List",     "Navigation", "Tab 1",  CMD_TAB_OVERVIEW },
+    { "Switch to Charts & Gauges",   "Navigation", "Tab 2",  CMD_TAB_CHARTS },
+    { "Switch to IDE & Layout",      "Navigation", "Tab 3",  CMD_TAB_IDE },
+    { "Open Native Modal Dialog",    "Overlays",   NULL,     CMD_OPEN_MODAL },
+    { "Open Anchored Popover",       "Overlays",   NULL,     CMD_OPEN_POPOVER },
+    { "Open Inspector Drawer",       "Overlays",   NULL,     CMD_OPEN_DRAWER },
+    { "Open Platform File Dialog",   "File",       NULL,     CMD_OPEN_FILE }
+};
+
+static void on_cmd_palette_select(uint16_t item_idx, uint32_t id, void *user)
+{
+    (void)item_idx;
+    (void)user;
+    switch (id) {
+    case CMD_THEME_TOGGLE:
+        egui_pc_toggle_theme();
+        break;
+    case CMD_TAB_OVERVIEW:
+        switch_tab(0u);
+        break;
+    case CMD_TAB_CHARTS:
+        switch_tab(1u);
+        break;
+    case CMD_TAB_IDE:
+        switch_tab(2u);
+        break;
+    case CMD_TAB_AI:
+        switch_tab(7u);
+        break;
+    case CMD_AI_DEMO:
+        switch_tab(7u);
+        on_ai_demo_prompt_click(EGUI_NULL_IDX, NULL);
+        break;
+    case CMD_AI_CLEAR:
+        switch_tab(7u);
+        on_ai_clear_click(EGUI_NULL_IDX, NULL);
+        break;
+    case CMD_AI_MONO:
+        switch_tab(7u);
+        if (g_ai_mono_chip != EGUI_NULL_IDX) {
+            egui_toggle_state(&g_ctx, g_ai_mono_chip, ST_CHECKED);
+            on_ai_mono_toggle(g_ai_mono_chip, NULL);
+        }
+        break;
+    case CMD_OPEN_MODAL:
+        on_open_modal(EGUI_NULL_IDX, NULL);
+        break;
+    case CMD_OPEN_POPOVER:
+        open_demo_popover();
+        break;
+    case CMD_OPEN_DRAWER:
+        open_demo_drawer();
+        break;
+    case CMD_OPEN_FILE:
+        trigger_file_dialog();
+        break;
+    default:
+        break;
+    }
+}
+
+static void open_command_palette(void)
+{
+    egui_cmdpalette_open(&g_ctx, g_cmd_items,
+                         (uint16_t)(sizeof(g_cmd_items) / sizeof(g_cmd_items[0])),
+                         "Type a command or search... (Ctrl+K)",
+                         on_cmd_palette_select, NULL);
+}
+
+static void on_open_cmd_palette_btn(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    open_command_palette();
+}
+
+static bool on_pc_shortcut(GuiKey key, uint8_t mods, void *user)
+{
+    (void)mods;
+    (void)user;
+    if (key == EGUI_KEY_CMD_PALETTE) {
+        open_command_palette();
+        return true;
+    }
+    return false;
+}
+
+static const GuiAutoItem g_ai_slash_items[] = {
+    { "/help",   "Show shortcuts & slash commands", "/help ",  1u },
+    { "/diff",   "Preview unified diff card",       "/diff ",  2u },
+    { "/table",  "Render aligned Markdown table",   "/table ", 3u },
+    { "/verify", "Show ASan/UBSan test plan",       "/verify ",4u },
+    { "/theme",  "Toggle Light / Dark theme",       "/theme",  5u },
+    { "/clear",  "Reset AI Worker session",         "/clear",  6u }
+};
+
+static GuiAutoItem g_ai_mention_items[6] = {
+    { "@src/egui_docview.c",  "Virtualized DocView",    "@src/egui_docview.c ",  10u },
+    { "@src/egui_palette.c",  "Command Palette",        "@src/egui_palette.c ",  11u },
+    { "@src/egui_textarea.c", "Composer & Undo/Redo",   "@src/egui_textarea.c ", 12u },
+    { "@include/egui.h",      "Public API & types",     "@include/egui.h ",      13u },
+    { "@examples/pc_main.c",  "PC Desktop workbench",   "@examples/pc_main.c ",  14u },
+    { NULL, NULL, NULL, 0u }
+};
+
+static void on_ai_ac_close(void *user)
+{
+    (void)user;
+    g_ai_ac_mode = AI_AC_NONE;
+}
+
+static void on_ai_ac_select(uint16_t item_idx, const GuiAutoItem *item, void *user)
+{
+    (void)item_idx;
+    (void)user;
+    g_ai_ac_mode = AI_AC_NONE;
+    if (!item || g_ai_prompt == EGUI_NULL_IDX) return;
+    const char *ins = (item->insert && item->insert[0]) ? item->insert : item->label;
+    if (!ins) return;
+    g_ai_ac_suppress = true;
+    (void)egui_textarea_replace_range(&g_ctx, g_ai_prompt, g_ai_ac_start, g_ai_ac_end, ins);
+    g_ai_ac_suppress = false;
+}
+
+static void on_ai_prompt_change(GuiIdx node, const char *text, void *user)
+{
+    (void)user;
+    if (g_ai_ac_suppress || !text || node != g_ai_prompt) return;
+    uint16_t caret = egui_textarea_get_caret(&g_ctx, node);
+    uint16_t tok_start = caret;
+    while (tok_start > 0u) {
+        char c = text[tok_start - 1u];
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') break;
+        tok_start--;
+    }
+    if (tok_start < caret && (text[tok_start] == '/' || text[tok_start] == '@')) {
+        uint8_t mode = (text[tok_start] == '/') ? AI_AC_SLASH : AI_AC_MENTION;
+        char filter[48];
+        uint16_t flen = (uint16_t)(caret - tok_start - 1u);
+        if (flen >= sizeof(filter)) flen = (uint16_t)(sizeof(filter) - 1u);
+        if (flen > 0u) memcpy(filter, text + tok_start + 1u, flen);
+        filter[flen] = '\0';
+
+        GuiRect anchor;
+        if (!egui_textarea_caret_rect(&g_ctx, node, &anchor)) {
+            g_ai_ac_mode = AI_AC_NONE;
+            egui_autocomplete_close(&g_ctx);
+            return;
+        }
+        g_ai_ac_start = tok_start;
+        g_ai_ac_end = caret;
+        if (egui_autocomplete_is_open(&g_ctx) && g_ai_ac_mode == mode) {
+            egui_autocomplete_update(&g_ctx, anchor, filter);
+            if (!egui_autocomplete_is_open(&g_ctx)) g_ai_ac_mode = AI_AC_NONE;
+            return;
+        }
+        g_ai_ac_mode = mode;
+        if (mode == AI_AC_SLASH) {
+            egui_autocomplete_open(&g_ctx, node, anchor, "Slash Commands (/)", g_ai_slash_items,
+                                   (uint16_t)(sizeof(g_ai_slash_items) / sizeof(g_ai_slash_items[0])),
+                                   filter, on_ai_ac_select, on_ai_ac_close);
+        } else {
+            uint16_t mcnt = 5u;
+            if (g_ai_attach_path[0] != '\0') {
+                const char *base = ai_basename(g_ai_attach_path);
+                snprintf(g_ai_att_mention, sizeof(g_ai_att_mention), "@%.60s", base);
+                snprintf(g_ai_att_insert, sizeof(g_ai_att_insert), "@%.60s ", base);
+                g_ai_mention_items[5].label = g_ai_att_mention;
+                g_ai_mention_items[5].detail = "Attached file";
+                g_ai_mention_items[5].insert = g_ai_att_insert;
+                g_ai_mention_items[5].id = 15u;
+                mcnt = 6u;
+            }
+            egui_autocomplete_open(&g_ctx, node, anchor, "Context Files (@)", g_ai_mention_items,
+                                   mcnt, filter, on_ai_ac_select, on_ai_ac_close);
+        }
+        if (!egui_autocomplete_is_open(&g_ctx)) g_ai_ac_mode = AI_AC_NONE;
+    } else {
+        g_ai_ac_mode = AI_AC_NONE;
+        egui_autocomplete_close(&g_ctx);
+    }
+}
+
 static void on_ai_copy_code(GuiIdx node, uint32_t block_idx, const char *code,
                             uint32_t len, void *user)
 {
@@ -1524,6 +1776,7 @@ static void build_desktop_ui(void)
 #endif
     egui_set_user_data(&g_ctx, &g_level);
     egui_set_on_context_menu(&g_ctx, on_context_menu);
+    egui_set_on_shortcut(&g_ctx, on_pc_shortcut);
     egui_set_file_dialog_handler(&g_ctx, demo_file_dialog_handler, NULL);
     pc_set_drop_file_cb(on_pc_drop_file, NULL);
 
@@ -1535,7 +1788,7 @@ static void build_desktop_ui(void)
     egui_menubar_set_menus(&g_ctx, g_menubar, g_mb_menus, 3u, on_menubar_select);
     (void)egui_add_node(&g_ctx, mb_row, TAG_BOX, CLS_GROW);
     GuiIdx ver_top = egui_add_node(&g_ctx, mb_row, TAG_LABEL, CLS_MUTED);
-    egui_set_text(&g_ctx, ver_top, "F2 切换主题 · 右键菜单 · 42 Widgets");
+    egui_set_text(&g_ctx, ver_top, "Ctrl+K 命令面板 · F2 切换主题 · 右键菜单 · 42 Widgets");
 
     /* Topbar */
     GuiIdx topbar = egui_add_node(&g_ctx, root, TAG_BOX, CLS_TOPBAR);
@@ -1986,6 +2239,11 @@ static void build_desktop_ui(void)
     egui_set_on_click(&g_ctx, g_ai_mono_chip, on_ai_mono_toggle);
 
     (void)egui_add_node(&g_ctx, ai_bar, TAG_BOX, CLS_GROW);
+    GuiIdx ai_cmd_btn = egui_add_node(&g_ctx, ai_bar, TAG_BTN, CLS_ACTION);
+    egui_set_text(&g_ctx, ai_cmd_btn, "Ctrl+K");
+    egui_set_on_click(&g_ctx, ai_cmd_btn, on_open_cmd_palette_btn);
+    egui_set_tooltip(&g_ctx, ai_cmd_btn, "打开全局 Command Palette (Ctrl+K)");
+
     GuiIdx ai_demo_btn = egui_add_node(&g_ctx, ai_bar, TAG_BTN, CLS_ACTION);
     egui_set_text(&g_ctx, ai_demo_btn, "Demo Prompt");
     egui_set_on_click(&g_ctx, ai_demo_btn, on_ai_demo_prompt_click);
@@ -2011,8 +2269,9 @@ static void build_desktop_ui(void)
     GuiIdx ai_comp = egui_add_node(&g_ctx, g_panel_ai, TAG_BOX, CLS_ROW);
     g_ai_prompt = egui_add_node(&g_ctx, ai_comp, TAG_TEXTAREA, CLS_GROW);
     egui_textarea_bind(&g_ctx, g_ai_prompt, g_ai_prompt_buf, (uint16_t)sizeof(g_ai_prompt_buf),
-                       "Ask AI Worker... (Enter=Send, Shift+Enter=Newline, Ctrl+Z=Undo)");
+                       "Ask AI Worker... (/ commands, @ files, Ctrl+K Palette, Enter=Send)");
     egui_textarea_set_flags(&g_ctx, g_ai_prompt, EGUI_TEXTAREA_ENTER_SUBMIT);
+    egui_textarea_set_on_change(&g_ctx, g_ai_prompt, on_ai_prompt_change);
     egui_textarea_set_on_submit(&g_ctx, g_ai_prompt, on_ai_prompt_submit);
 
     GuiIdx ai_btn_col = egui_add_node(&g_ctx, ai_comp, TAG_BOX, CLS_COL);
@@ -2132,6 +2391,15 @@ static void run_headless_script(int argc, char **argv, const char *dump)
             egui_drawer_open(&g_ctx, g_drawer, EGUI_DRAWER_RIGHT, 260, true, NULL);
         } else if (!strcmp(argv[i], "--msgbox")) {
             open_demo_msgbox();
+        } else if (!strcmp(argv[i], "--cmd-palette")) {
+            open_command_palette();
+        } else if (!strcmp(argv[i], "--focus-ai-prompt")) {
+            switch_tab(7u);
+            egui_render_frame(&g_ctx, pc_tile_bufs());
+            const GuiNode *pn = &g_ctx.nodes[g_ai_prompt];
+            egui_input_touch(&g_ctx, (int16_t)(pn->x + 8), (int16_t)(pn->y + 8), true);
+            egui_render_frame(&g_ctx, pc_tile_bufs());
+            egui_input_touch(&g_ctx, (int16_t)(pn->x + 8), (int16_t)(pn->y + 8), false);
         } else if (!strcmp(argv[i], "--toast")) {
             egui_toast_show(&g_ctx, "Headless Toast · 通知展示", EGUI_TOAST_SUCCESS, 2000u);
         } else if (!strcmp(argv[i], "--select") && i + 1 < argc) {
@@ -2173,6 +2441,7 @@ static void run_headless_script(int argc, char **argv, const char *dump)
             else if (!strcmp(k, "select-all")) egui_input_key(&g_ctx, EGUI_KEY_SELECT_ALL, true);
             else if (!strcmp(k, "page-down")) egui_input_key(&g_ctx, EGUI_KEY_PAGE_DOWN, true);
             else if (!strcmp(k, "page-up")) egui_input_key(&g_ctx, EGUI_KEY_PAGE_UP, true);
+            else if (!strcmp(k, "cmd-palette")) egui_input_key_mod(&g_ctx, EGUI_KEY_CMD_PALETTE, EGUI_MOD_CTRL, true);
         }
         egui_render_frame(&g_ctx, pc_tile_bufs());
     }

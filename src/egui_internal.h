@@ -465,4 +465,23 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                          const GuiRect *tile, const GuiRect *clip,
                          const GuiNode *n, const CssComputed *st);
 
+/* Stage 8: Command Palette (Ctrl+K) & Prompt Autocomplete internal hooks. */
+void egui__palette_init(GuiCtx *ctx);
+void egui__palette_free_node(GuiCtx *ctx, GuiIdx idx);
+bool egui__cmdpalette_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed);
+bool egui__cmdpalette_move(GuiCtx *ctx, int16_t x, int16_t y);
+bool egui__cmdpalette_key(GuiCtx *ctx, GuiKey key, bool pressed);
+bool egui__cmdpalette_text(GuiCtx *ctx, const char *utf8);
+bool egui__cmdpalette_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy);
+GuiCursor egui__cmdpalette_cursor(const GuiCtx *ctx);
+bool egui__cmdpalette_ime_rect(const GuiCtx *ctx, GuiRect *out);
+void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
+
+bool egui__autocomplete_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed);
+bool egui__autocomplete_move(GuiCtx *ctx, int16_t x, int16_t y);
+bool egui__autocomplete_key(GuiCtx *ctx, GuiKey key, bool pressed);
+bool egui__autocomplete_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy);
+GuiCursor egui__autocomplete_cursor(const GuiCtx *ctx);
+void egui__autocomplete_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
+
 #endif /* EGUI_INTERNAL_H */

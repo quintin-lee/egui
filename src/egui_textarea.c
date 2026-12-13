@@ -1105,20 +1105,19 @@ void egui__textarea_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
     if (ta->on_change) ta->on_change(idx, ta->buf, ctx->user_data);
 }
 
-#if EGUI_DESKTOP
 /*
- * Compute the screen rect of the current caret position, for the desktop
- * IME (input method editor) to position the candidate window.
+ * Compute the screen rect of the current caret position (available on both MCU
+ * and desktop for prompt autocomplete anchoring and IME candidate positioning).
  *
  * The rect is 2 px wide, one line height tall, anchored at the caret's
- * x coordinate on its line. The y coordinate is clamped to the body.
+ * x coordinate on its line. Coordinates are clamped to the body viewport.
  *
  * @return true when the viewport and caret are available; false when
- *         out is 0, the slot is unbound, or the viewport cannot be computed.
+ *         out_rect is NULL, the slot is unbound, or the viewport cannot be computed.
  */
-bool egui__textarea_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
+bool egui_textarea_caret_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect)
 {
-    if (!out) return false;
+    if (!out_rect) return false;
     const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
     GuiRect body;
     int32_t ms = 0;
@@ -1134,14 +1133,23 @@ bool egui__textarea_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
     (void)total;
     uint16_t rel = (ta->caret >= cln.start) ? (uint16_t)(ta->caret - cln.start) : 0u;
     int16_t cx = egui__caret_x(ctx, ta->buf + cln.start, rel, fs);
+    int16_t x1 = (int16_t)(body.x1 + cx);
+    if (x1 < body.x1) x1 = body.x1;
+    if (x1 > body.x2) x1 = body.x2;
     int32_t y1 = (int32_t)body.y1 + caret_line * step - ta->scroll_y;
     if (y1 < body.y1) y1 = body.y1;
     if (y1 > body.y2) y1 = body.y2;
-    out->x1 = (int16_t)(body.x1 + cx);
-    out->y1 = (int16_t)y1;
-    out->x2 = (int16_t)(out->x1 + 2);
-    out->y2 = (int16_t)(out->y1 + lh);
+    out_rect->x1 = x1;
+    out_rect->y1 = (int16_t)y1;
+    out_rect->x2 = (int16_t)(x1 + 2);
+    out_rect->y2 = (int16_t)(out_rect->y1 + lh);
     return true;
+}
+
+#if EGUI_DESKTOP
+bool egui__textarea_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
+{
+    return egui_textarea_caret_rect(ctx, idx, out);
 }
 #endif
 
@@ -1710,4 +1718,71 @@ void egui_textarea_clear_history(GuiCtx *ctx, GuiIdx idx)
 {
     GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
     ta_history_clear(ta);
+}
+
+/*
+ * Replace byte range [start, end) in a textarea buffer with sanitized UTF-8
+ * text as a single undoable edit step. Moves the caret to the end of the
+ * inserted text, clears any selection, syncs scroll, invalidates, and fires
+ * on_change.
+ */
+bool egui_textarea_replace_range(GuiCtx *ctx, GuiIdx idx, uint16_t start, uint16_t end,
+                                 const char *utf8)
+{
+    GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
+    if (!ta || !ta->buf || ta->cap == 0u || (ta->flags & EGUI_TEXTAREA_READONLY) != 0u) {
+        return false;
+    }
+    if (start > end || end > ta->len) return false;
+    const char *src = utf8 ? utf8 : "";
+    uint16_t old_len = (uint16_t)(end - start);
+    uint16_t base_len = (uint16_t)(ta->len - old_len);
+    uint16_t avail = (uint16_t)((ta->cap - 1u > base_len) ? (ta->cap - 1u - base_len) : 0u);
+    uint16_t raw_len = ta_cstr_len_cap(src, 0xFFFEu);
+    uint16_t ins_len = 0u;
+    uint16_t p = 0u;
+    while (p < raw_len) {
+        if (src[p] == '\r') {
+            p++;
+            continue;
+        }
+        uint16_t nxt = egui__utf8_next(src, raw_len, p);
+        uint16_t clen = (uint16_t)(nxt - p);
+        if ((uint32_t)ins_len + clen > avail) break;
+        ins_len = (uint16_t)(ins_len + clen);
+        p = nxt;
+    }
+    if (old_len == 0u && ins_len == 0u) return false;
+
+#if EGUI_DESKTOP
+    if (ctx && ctx->focused_node == idx) ctx->ime_comp[0] = '\0';
+#endif
+    GuiTextAreaUndoOp *op = ta_history_begin(ta, start, old_len, ins_len, ta->caret,
+                                             ta->sel_anchor, (uint16_t)(start + ins_len));
+    uint16_t tail = (uint16_t)(ta->len - end);
+    ta_bytes_move(ta->buf + start + ins_len, ta->buf + end, (uint16_t)(tail + 1u));
+    uint16_t wp = 0u;
+    p = 0u;
+    while (p < raw_len && wp < ins_len) {
+        if (src[p] == '\r') {
+            p++;
+            continue;
+        }
+        uint16_t nxt = egui__utf8_next(src, raw_len, p);
+        uint16_t clen = (uint16_t)(nxt - p);
+        if (wp + clen > ins_len) break;
+        ta_bytes_copy(ta->buf + start + wp, src + p, clen);
+        wp = (uint16_t)(wp + clen);
+        p = nxt;
+    }
+    ta->len = (uint16_t)(base_len + wp);
+    ta->buf[ta->len] = '\0';
+    ta->caret = (uint16_t)(start + wp);
+    ta->sel_anchor = ta->caret;
+    ta->preferred_x = -1;
+    ta_history_store_new(ta, op);
+    ta_sync_scroll(ctx, idx, ta);
+    egui_invalidate_node(ctx, idx);
+    if (ta->on_change) ta->on_change(idx, ta->buf, ctx->user_data);
+    return true;
 }
