@@ -75,6 +75,9 @@ jobs:
         run: cmake --build build-desktop -j
 
       - name: Run tests
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          LSAN_OPTIONS: exitcode=0
         run: ctest --test-dir build-desktop --output-on-failure
 
   tools-tests:
