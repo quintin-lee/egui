@@ -255,6 +255,18 @@ static void copy_input_selection(const GuiCtx *ctx)
         if (!egui_textarea_get_selection(ctx, ctx->focused_node, &a, &b) || a >= b) return;
         src = egui_textarea_get_text(ctx, ctx->focused_node);
         if (!src) return;
+    } else if (tag == TAG_RICHTEXT) {
+        uint32_t ra = 0u, rb = 0u;
+        if (!egui_richtext_get_selection(ctx, ctx->focused_node, &ra, &rb) || ra >= rb) return;
+        uint32_t span_len = rb - ra;
+        uint16_t cap = (span_len >= 65534u) ? 65535u : (uint16_t)(span_len + 1u);
+        char *rt_tmp = (char *)malloc((size_t)cap);
+        if (!rt_tmp) return;
+        if (egui_richtext_copy_selection(ctx, ctx->focused_node, rt_tmp, cap) > 0u) {
+            SDL_SetClipboardText(rt_tmp);
+        }
+        free(rt_tmp);
+        return;
     } else {
         return;
     }

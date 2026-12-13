@@ -2548,6 +2548,132 @@ static void test_richtext_dialogs_desktop(void)
     CHECK(strcmp(fbuf, "/tmp/out.txt") == 0);
 }
 
+static void test_richtext_code_selection_desktop(void)
+{
+    static const GuiRichSpan k_spans[4] = {
+        { "Run ", 0u, 0u, 0u },
+        { "echo ok", 0u, EGUI_RICH_CODE, 0u },
+        { " now", 0u, EGUI_RICH_STRIKE, 0u },
+        { "Docs", 0u, EGUI_RICH_LINK | EGUI_RICH_NEWLINE, 33u }
+    };
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+    GuiIdx rt = egui_add_node(&ctx, root, TAG_RICHTEXT, CLS_CARD);
+    egui_set_size(&ctx, rt, 280, 96);
+    CHECK(egui_richtext_set_spans(&ctx, rt, k_spans, 4u));
+    egui_richtext_set_flags(&ctx, rt, EGUI_RICHTEXT_SELECTABLE);
+    g_desk_rt_links = 0;
+    egui_richtext_set_on_link(&ctx, rt, on_desk_rt_link);
+    egui_layout(&ctx);
+
+    CssComputed st;
+    egui_resolve_style(&ctx, &ctx.nodes[rt], &st);
+    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t sx = (int16_t)(ctx.nodes[rt].x + inset);
+    int16_t sy = (int16_t)(ctx.nodes[rt].y + inset);
+
+    int16_t lx = -1, ly = -1;
+    for (int16_t y = ctx.nodes[rt].y; y < ctx.nodes[rt].y + ctx.nodes[rt].h && lx < 0; y += 2) {
+        for (int16_t x = ctx.nodes[rt].x; x < ctx.nodes[rt].x + ctx.nodes[rt].w; x += 2) {
+            if (egui_richtext_hit_link(&ctx, rt, x, y) == 33) {
+                lx = x;
+                ly = y;
+                break;
+            }
+        }
+    }
+    CHECK(lx >= 0);
+
+    /* Cursor transitions: EGUI_CURSOR_TEXT on plain/code, EGUI_CURSOR_POINTER on link */
+    egui_input_pointer_move(&ctx, (int16_t)(sx + 4), (int16_t)(sy + 4));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_TEXT);
+    egui_input_pointer_move(&ctx, lx, ly);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    /* Render unselected code pill and capture card bg vs pill area */
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiColor card_bg = px_at(ctx.nodes[rt].x + 2, ctx.nodes[rt].y + 2);
+    GuiIdx tmp_run = egui_add_node(&ctx, root, TAG_RICHTEXT, 0);
+    static const GuiRichSpan run_sp[1] = { { "Run ", 0u, 0u, 0u } };
+    CHECK(egui_richtext_set_spans(&ctx, tmp_run, run_sp, 1u));
+    int16_t run_w = 0, run_h = 0;
+    egui_measure(&ctx, tmp_run, &run_w, &run_h);
+    egui_remove_node(&ctx, tmp_run);
+    /* Left pill cap at sx + run_w + 1 must have code pill tint */
+    CHECK(px_at(sx + run_w + 1, sy + 2) != card_bg);
+
+    /* Mouse drag selects first line, Ctrl+A selects all, Escape clears */
+    egui_input_touch(&ctx, sx, (int16_t)(sy + 4), true);
+    egui_input_touch(&ctx, (int16_t)(sx + 200), (int16_t)(sy + 4), true);
+    egui_input_touch(&ctx, (int16_t)(sx + 200), (int16_t)(sy + 4), false);
+    uint32_t sa = 0u, sb = 0u;
+    CHECK(egui_richtext_get_selection(&ctx, rt, &sa, &sb));
+    CHECK(sa == 0u && sb == 15u);
+    char out[64];
+    CHECK(egui_richtext_copy_selection(&ctx, rt, out, (uint16_t)sizeof(out)) == 15u);
+    CHECK(strcmp(out, "Run echo ok now") == 0);
+
+    egui_input_key_mod(&ctx, EGUI_KEY_SELECT_ALL, EGUI_MOD_CTRL, true);
+    CHECK(egui_richtext_get_selection(&ctx, rt, &sa, &sb));
+    CHECK(egui_richtext_copy_selection(&ctx, rt, out, (uint16_t)sizeof(out)) == 20u);
+    CHECK(strcmp(out, "Run echo ok now\nDocs") == 0);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(sx + 2, sy + 2) != card_bg);
+
+    egui_input_key_mod(&ctx, EGUI_KEY_ESCAPE, EGUI_MOD_NONE, true);
+    CHECK(!egui_richtext_get_selection(&ctx, rt, &sa, &sb));
+
+#ifdef EGUI_USE_FREETYPE
+    EguiFtEngine *ft = egui_ft_create_ex(NULL, NULL, NULL);
+    CHECK(ft != NULL);
+    const GuiFontBackend *fb = egui_ft_backend(ft);
+    CHECK(fb != NULL);
+    GuiCtx fctx;
+    egui_init(&fctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font_backend(&fctx, fb);
+    GuiIdx froot = egui_add_node(&fctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&fctx, froot, 640, 480);
+    GuiIdx frt_i = egui_add_node(&fctx, froot, TAG_RICHTEXT, 0);
+    GuiIdx frt_w = egui_add_node(&fctx, froot, TAG_RICHTEXT, 0);
+    static const GuiRichSpan code_i[1] = { { "iii", 0u, EGUI_RICH_CODE, 0u } };
+    static const GuiRichSpan code_w[1] = { { "WWW", 0u, EGUI_RICH_CODE, 0u } };
+    CHECK(egui_richtext_set_spans(&fctx, frt_i, code_i, 1u));
+    CHECK(egui_richtext_set_spans(&fctx, frt_w, code_w, 1u));
+    if (egui_ft_has_mono(ft)) {
+        int16_t w1 = 0, h1 = 0, w2 = 0, h2 = 0;
+        egui_measure(&fctx, frt_i, &w1, &h1);
+        egui_measure(&fctx, frt_w, &w2, &h2);
+        CHECK(w1 > 6 && w1 == w2);
+    }
+    GuiIdx frt = egui_add_node(&fctx, froot, TAG_RICHTEXT, CLS_CARD);
+    egui_set_size(&fctx, frt, 280, 72);
+    CHECK(egui_richtext_set_spans(&fctx, frt, k_spans, 4u));
+    egui_richtext_set_flags(&fctx, frt, EGUI_RICHTEXT_SELECTABLE);
+    egui_richtext_set_selection(&fctx, frt, 4u, 11u);
+    egui_layout(&fctx);
+    cap_clear(0u);
+    egui_render_frame(&fctx, g_tile_ptrs);
+    GuiColor fbg = px_at(fctx.nodes[frt].x + 2, fctx.nodes[frt].y + 2);
+    bool f_painted = false;
+    for (int y = fctx.nodes[frt].y + 4; y < fctx.nodes[frt].y + 24 && !f_painted; y++) {
+        for (int x = fctx.nodes[frt].x + 4; x < fctx.nodes[frt].x + 180; x++) {
+            if (px_at(x, y) != fbg) {
+                f_painted = true;
+                break;
+            }
+        }
+    }
+    CHECK(f_painted);
+    egui_ft_destroy(ft);
+#endif
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2593,6 +2719,7 @@ int main(void)
     test_richtext_dialogs_desktop();
     test_key_mods_and_prompt_desktop();
     test_textarea_undo_redo_and_mono_desktop();
+    test_richtext_code_selection_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

@@ -58,8 +58,64 @@ static void rt_reset(GuiRichTextSlot *s)
     s->node = EGUI_NULL_IDX;
     s->spans = (const GuiRichSpan *)0;
     s->count = 0u;
+    s->flags = 0u;
     s->hover_link_id = -1;
+    s->sel_anchor = 0u;
+    s->sel_caret = 0u;
     s->on_link = (void (*)(GuiIdx, uint16_t, void *))0;
+}
+
+/* Compute the flattened byte length of all spans, counting EGUI_RICH_NEWLINE
+ * boundaries (after span 0) as 1 byte ('\n') each. */
+static uint32_t rt_total_len(const GuiRichTextSlot *s)
+{
+    if (!s || !s->spans || s->count == 0u) return 0u;
+    uint32_t total = 0u;
+    for (uint16_t si = 0u; si < s->count; si++) {
+        const GuiRichSpan *sp = &s->spans[si];
+        if ((sp->flags & EGUI_RICH_NEWLINE) != 0u && si > 0u) total++;
+        const char *p = sp->text;
+        if (!p) continue;
+        while (*p) {
+            total++;
+            p++;
+        }
+    }
+    return total;
+}
+
+/* Return ordered, clamped selection bounds [out_a, out_b]. */
+static void rt_sel_bounds(const GuiRichTextSlot *s, uint32_t *out_a, uint32_t *out_b)
+{
+    uint32_t total = rt_total_len(s);
+    uint32_t a = s ? s->sel_anchor : 0u;
+    uint32_t b = s ? s->sel_caret : 0u;
+    if (a > total) a = total;
+    if (b > total) b = total;
+    if (a > b) {
+        uint32_t t = a;
+        a = b;
+        b = t;
+    }
+    *out_a = a;
+    *out_b = b;
+}
+
+/* Measure pixel width of the first `rel` bytes within `str`. */
+static int16_t rt_prefix_w(const GuiCtx *ctx, const char *str, uint16_t rel, uint8_t font_size)
+{
+    int32_t w = 0;
+    uint16_t off = 0u;
+    while (off < rel && str[off]) {
+        uint16_t clen = 0u;
+        int16_t cw = egui__cp_width(ctx, str + off, &clen, font_size);
+        if (clen == 0u) clen = 1u;
+        if ((uint32_t)off + clen > rel) break;
+        w += cw;
+        off = (uint16_t)(off + clen);
+    }
+    if (w > 32767) w = 32767;
+    return (int16_t)w;
 }
 
 /*
@@ -129,53 +185,106 @@ static GuiRichTextSlot *ensure_rt(GuiCtx *ctx, GuiIdx idx)
 typedef enum {
     RT_WALK_MEASURE = 0,
     RT_WALK_PAINT = 1,
-    RT_WALK_HIT = 2
+    RT_WALK_HIT = 2,
+    RT_WALK_HIT_OFFSET = 3
 } RtWalkMode;
 
-/*
- * Emit one contiguous text chunk (str[0..byte_len]) that the walker has
- * already positioned at (sx+cur_x, sy+cur_y).
- *
- * Colors:
- *  - EGUI_RICH_HAS_COLOR: use sp->color.
- *  - Links without a color: hover link is highlighted, otherwise blue.
- *  - Everything else: base_fg.
- *
- * Bold is faked by re-painting the chunk one pixel to the right; the extra
- * pixel is folded into chunk_w for the underline rect. Underline is drawn
- * 2 px above the bottom of the line (or on hover for links).
- *
- * No-op when the chunk is empty, zero-width, or fully outside clip.
- *
- * @param ctx  context (font metrics via egui__cp_width / egui__paint_str_at).
- * @param buf  destination framebuffer.
- * @param stride  pixels per row of buf.
- * @param tile  visible region of buf.
- * @param clip  additional clip on top of tile.
- * @param sp    span owning this chunk (color/flags source).
- * @param sx/sy  span block origin; cur_x/cur_y are offsets within it.
- * @param str   UTF-8 text to paint.
- * @param byte_len  length of str in bytes.
- * @param chunk_w  total width the chunk should occupy (includes bold extra).
- * @param lh     line height in px.
- * @param font_size  glyph size in px.
- * @param base_fg  fallback foreground for spans without EGUI_RICH_HAS_COLOR.
- * @param hover_link_id  the span's link_id when it is currently hovered, else -1.
- */
+#define RT_CODE_PAD 3
+
+static GuiColor rt_code_bg(void)
+{
+    return rt_col(0x2264748Bu, 0xE73Cu);
+}
+
+/* Draw the 3px chamfered left cap for an EGUI_RICH_CODE line segment and
+ * advance cur_x by RT_CODE_PAD. No-op draw outside RT_WALK_PAINT. */
+static void rt_code_open_line(RtWalkMode mode, GuiColor *buf, int16_t stride,
+                              const GuiRect *tile, const GuiRect *clip,
+                              int16_t sx, int16_t sy, int32_t *cur_x, int32_t cur_y,
+                              int16_t lh, bool *code_in_line)
+{
+    if (*code_in_line) return;
+    if (mode == RT_WALK_PAINT) {
+        int16_t cx = (int16_t)(sx + *cur_x);
+        int16_t y1 = (int16_t)(sy + cur_y);
+        int16_t y2 = (int16_t)(y1 + lh - 1);
+        GuiColor bg = rt_code_bg();
+        egui_draw_rect(buf, stride, tile, clip, (GuiRect) { cx, y1, cx, y2 }, bg);
+        egui_draw_rect(buf, stride, tile, clip,
+                       (GuiRect) { (int16_t)(cx + 1), (int16_t)(y1 - 1),
+                                   (int16_t)(cx + 2), (int16_t)(y2 + 1) },
+                       bg);
+    }
+    *cur_x += RT_CODE_PAD;
+    *code_in_line = true;
+}
+
+/* Draw the 3px chamfered right cap for an EGUI_RICH_CODE line segment and
+ * advance cur_x by RT_CODE_PAD. No-op draw outside RT_WALK_PAINT. */
+static void rt_code_close_line(RtWalkMode mode, GuiColor *buf, int16_t stride,
+                               const GuiRect *tile, const GuiRect *clip,
+                               int16_t sx, int16_t sy, int32_t *cur_x, int32_t cur_y,
+                               int16_t lh, bool *code_in_line)
+{
+    if (!*code_in_line) return;
+    if (mode == RT_WALK_PAINT) {
+        int16_t cx = (int16_t)(sx + *cur_x);
+        int16_t y1 = (int16_t)(sy + cur_y);
+        int16_t y2 = (int16_t)(y1 + lh - 1);
+        GuiColor bg = rt_code_bg();
+        egui_draw_rect(buf, stride, tile, clip,
+                       (GuiRect) { cx, (int16_t)(y1 - 1),
+                                   (int16_t)(cx + 1), (int16_t)(y2 + 1) },
+                       bg);
+        egui_draw_rect(buf, stride, tile, clip,
+                       (GuiRect) { (int16_t)(cx + 2), y1, (int16_t)(cx + 2), y2 }, bg);
+    }
+    *cur_x += RT_CODE_PAD;
+    *code_in_line = false;
+}
+
 static void rt_paint_chunk_direct(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
                                   const GuiRect *tile, const GuiRect *clip,
                                   const GuiRichSpan *sp, int16_t sx, int16_t sy,
                                   int16_t cur_x, int16_t cur_y, const char *str,
-                                  uint16_t byte_len, int16_t chunk_w, int16_t lh,
-                                  uint8_t font_size, GuiColor base_fg, int32_t hover_link_id)
+                                  uint16_t byte_len, int16_t chunk_w, int16_t adv_w,
+                                  int16_t lh, uint8_t font_size, GuiColor base_fg,
+                                  int32_t hover_link_id, uint32_t chunk_off,
+                                  uint32_t sel_a, uint32_t sel_b, GuiColor sel_col)
 {
-    if (byte_len == 0u || chunk_w <= 0) return;
+    if (byte_len == 0u || adv_w <= 0) return;
     int16_t x1 = (int16_t)(sx + cur_x);
     int16_t y1 = (int16_t)(sy + cur_y);
-    int16_t bold_extra = (sp->flags & EGUI_RICH_BOLD) ? 1 : 0;
-    int16_t x2 = (int16_t)(x1 + chunk_w + bold_extra - 1);
+    int16_t bold_extra = (adv_w > chunk_w) ? (int16_t)(adv_w - chunk_w) : 0;
+    int16_t x2 = (int16_t)(x1 + adv_w - 1);
     int16_t y2 = (int16_t)(y1 + lh - 1);
-    if (y2 < clip->y1 || y1 > clip->y2 || x2 < clip->x1 || x1 > clip->x2) return;
+    int16_t clip_y1 = (sp->flags & EGUI_RICH_CODE) ? (int16_t)(y1 - 1) : y1;
+    int16_t clip_y2 = (sp->flags & EGUI_RICH_CODE) ? (int16_t)(y2 + 1) : y2;
+    if (clip_y2 < clip->y1 || clip_y1 > clip->y2 || x2 < clip->x1 || x1 > clip->x2) return;
+
+    if (sp->flags & EGUI_RICH_CODE) {
+        egui_draw_rect(buf, stride, tile, clip,
+                       (GuiRect) { x1, (int16_t)(y1 - 1), x2, (int16_t)(y2 + 1) },
+                       rt_code_bg());
+    }
+
+    if (sel_a < sel_b && (uint32_t)chunk_off + byte_len > sel_a && chunk_off < sel_b) {
+        uint32_t oa = (sel_a > chunk_off) ? sel_a : chunk_off;
+        uint32_t ob = (sel_b < chunk_off + byte_len) ? sel_b : (chunk_off + byte_len);
+        if (oa < ob) {
+            uint16_t rel_a = (uint16_t)(oa - chunk_off);
+            uint16_t rel_b = (uint16_t)(ob - chunk_off);
+            int16_t sx1 = (int16_t)(x1 + rt_prefix_w(ctx, str, rel_a, font_size));
+            int16_t sx2 = (int16_t)(x1 + rt_prefix_w(ctx, str, rel_b, font_size) - 1);
+            if (ob == chunk_off + byte_len && bold_extra > 0) {
+                sx2 = (int16_t)(sx2 + bold_extra);
+            }
+            if (sx1 <= sx2) {
+                egui_draw_rect(buf, stride, tile, clip,
+                               (GuiRect) { sx1, y1, sx2, y2 }, sel_col);
+            }
+        }
+    }
 
     // Resolve the foreground color.
     bool is_link = (sp->flags & EGUI_RICH_LINK) != 0u;
@@ -210,7 +319,7 @@ static void rt_paint_chunk_direct(const GuiCtx *ctx, GuiColor *buf, int16_t stri
         tmp[ncopy] = '\0';
         egui__paint_str_at(ctx, buf, stride, tile, clip, pen_x, y1, tmp, font_size, fg);
         // Bold fake: repaint shifted right by 1 px.
-        if (bold_extra) {
+        if (bold_extra > 0) {
             egui__paint_str_at(ctx, buf, stride, tile, clip, (int16_t)(pen_x + 1), y1,
                                tmp, font_size, fg);
         }
@@ -224,47 +333,63 @@ static void rt_paint_chunk_direct(const GuiCtx *ctx, GuiColor *buf, int16_t stri
         if (uy < y1) uy = y1;
         egui_draw_rect(buf, stride, tile, clip, (GuiRect) { x1, uy, x2, uy }, fg);
     }
+
+    // Strikethrough: a 1-px horizontal line through the vertical center.
+    if ((sp->flags & EGUI_RICH_STRIKE) != 0u) {
+        int16_t sy_mid = (int16_t)(y1 + lh / 2);
+        egui_draw_rect(buf, stride, tile, clip, (GuiRect) { x1, sy_mid, x2, sy_mid }, fg);
+    }
+}
+
+/* Update hit-offset state for one emitted text chunk on RT_WALK_HIT_OFFSET. */
+static void rt_hit_chunk_offset(const GuiCtx *ctx, int16_t sx, int16_t sy,
+                                int32_t cur_x, int32_t cur_y, int16_t line_step,
+                                const char *str, uint16_t byte_len, uint8_t font_size,
+                                uint32_t chunk_off, int16_t hx, int16_t hy,
+                                bool *hit_found, uint32_t *best_off)
+{
+    int32_t y1 = (int32_t)sy + cur_y;
+    if (hy < y1 || hy >= y1 + (int32_t)line_step) return;
+    if (!*hit_found) {
+        *hit_found = true;
+        *best_off = chunk_off;
+    }
+    int32_t px_x = (int32_t)sx + cur_x;
+    uint16_t off = 0u;
+    while (off < byte_len) {
+        uint16_t clen = 0u;
+        int16_t cw = egui__cp_width(ctx, str + off, &clen, font_size);
+        if (clen == 0u) clen = 1u;
+        if ((uint32_t)off + clen > byte_len) break;
+        if ((int32_t)hx >= px_x + (int32_t)(cw / 2)) {
+            *best_off = chunk_off + off + clen;
+        }
+        px_x += cw;
+        off = (uint16_t)(off + clen);
+    }
 }
 
 /*
  * Single-pass layout / paint / hit-test of a rich-text block.
- *
- * The walk emits every visible chunk in order. In RT_WALK_HIT mode it
- * returns early the moment a link chunk contains the probe point and
- * writes the link id to out_hit_link. In all modes it fills out_w /
- * out_h with the total block size (w = max line width, h = num lines *
- * line height).
- *
- * Line breaking: a soft wrap happens at a space when the next word would
- * overflow max_w; hard newlines (sp->flags & EGUI_RICH_NEWLINE and
- * embedded '\n') always wrap. A word wider than max_w is broken per
- * codepoint instead of being pushed whole onto the next line.
- *
- * @param ctx       context.
- * @param s         slot (may be 0; produces empty output with height lh).
- * @param font_size glyph size in px.
- * @param sx/sy     origin of the first line.
- * @param max_w     wrap width in px; <= 0 disables wrapping.
- * @param mode      RT_WALK_MEASURE / RT_WALK_PAINT / RT_WALK_HIT.
- * @param buf/stride/tile/clip  paint destination (PAINT mode only).
- * @param base_fg   fallback foreground for spans without EGUI_RICH_HAS_COLOR.
- * @param hx/hy     probe point (HIT mode only), relative to the node.
- * @param out_w     total width in px.
- * @param out_h     total height in px.
- * @param out_hit_link  the link id under the probe point, or -1.
  */
 static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_size,
                     int16_t sx, int16_t sy, int16_t max_w, RtWalkMode mode,
                     GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
-                    GuiColor base_fg, int16_t hx, int16_t hy,
-                    int16_t *out_w, int16_t *out_h, int32_t *out_hit_link)
+                    GuiColor base_fg, uint32_t sel_a, uint32_t sel_b, GuiColor sel_col,
+                    int16_t hx, int16_t hy,
+                    int16_t *out_w, int16_t *out_h, int32_t *out_hit_link,
+                    uint32_t *out_hit_off)
 {
     if (out_hit_link) *out_hit_link = -1;
+    if (out_hit_off) *out_hit_off = 0u;
     int16_t lh = egui_font_line_height(ctx, font_size);
     if (lh <= 0) lh = 12;
     int16_t line_step = (int16_t)(lh + 3);
     int32_t cur_x = 0, cur_y = 0, max_line_w = 0;
+    uint32_t cur_off = 0u;
     bool has_content = false;
+    bool hit_found = false;
+    uint32_t best_off = 0u;
 
     if (!s || !s->spans || s->count == 0u) {
         if (out_w) *out_w = 0;
@@ -274,8 +399,25 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
 
     for (uint16_t si = 0u; si < s->count; si++) {
         const GuiRichSpan *sp = &s->spans[si];
-        uint8_t sp_fs = (sp->flags & EGUI_RICH_MONO) ? (uint8_t)(font_size | EGUI_FONT_MONO) : font_size;
+        bool is_code = (sp->flags & EGUI_RICH_CODE) != 0u;
+        bool code_in_line = false;
+        uint8_t sp_fs = ((sp->flags & (EGUI_RICH_MONO | EGUI_RICH_CODE)) != 0u)
+                            ? (uint8_t)(font_size | EGUI_FONT_MONO)
+                            : font_size;
+
         if ((sp->flags & EGUI_RICH_NEWLINE) != 0u && (cur_x > 0 || si > 0u)) {
+            has_content = true;
+            if (mode == RT_WALK_PAINT && sel_a < sel_b && cur_off >= sel_a && cur_off < sel_b) {
+                GuiRect nsr = { (int16_t)(sx + cur_x), (int16_t)(sy + cur_y),
+                                (int16_t)(sx + cur_x + 3), (int16_t)(sy + cur_y + lh - 1) };
+                egui_draw_rect(buf, stride, tile, clip, nsr, sel_col);
+            } else if (mode == RT_WALK_HIT_OFFSET && !hit_found &&
+                       (int32_t)hy >= (int32_t)sy + cur_y &&
+                       (int32_t)hy < (int32_t)sy + cur_y + (int32_t)line_step) {
+                hit_found = true;
+                best_off = cur_off;
+            }
+            if (si > 0u) cur_off++;
             if (cur_x > max_line_w) max_line_w = cur_x;
             cur_x = 0;
             cur_y += line_step;
@@ -285,9 +427,24 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
         while (*p) {
             has_content = true;
             if (*p == '\n') {
+                if (code_in_line) {
+                    rt_code_close_line(mode, buf, stride, tile, clip, sx, sy,
+                                       &cur_x, cur_y, lh, &code_in_line);
+                }
+                if (mode == RT_WALK_PAINT && sel_a < sel_b && cur_off >= sel_a && cur_off < sel_b) {
+                    GuiRect nsr = { (int16_t)(sx + cur_x), (int16_t)(sy + cur_y),
+                                    (int16_t)(sx + cur_x + 3), (int16_t)(sy + cur_y + lh - 1) };
+                    egui_draw_rect(buf, stride, tile, clip, nsr, sel_col);
+                } else if (mode == RT_WALK_HIT_OFFSET && !hit_found &&
+                           (int32_t)hy >= (int32_t)sy + cur_y &&
+                           (int32_t)hy < (int32_t)sy + cur_y + (int32_t)line_step) {
+                    hit_found = true;
+                    best_off = cur_off;
+                }
                 if (cur_x > max_line_w) max_line_w = cur_x;
                 cur_x = 0;
                 cur_y += line_step;
+                cur_off++;
                 p++;
                 continue;
             }
@@ -295,12 +452,22 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
                 uint16_t clen = 0u;
                 int16_t sw = egui__cp_width(ctx, p, &clen, sp_fs);
                 if (clen == 0u) clen = 1u;
-                if (max_w > 0 && cur_x > 0 && cur_x + sw > max_w) {
+                int32_t open_pad = (is_code && !code_in_line) ? RT_CODE_PAD : 0;
+                if (max_w > 0 && cur_x > 0 && cur_x + open_pad + sw > max_w) {
+                    if (code_in_line) {
+                        rt_code_close_line(mode, buf, stride, tile, clip, sx, sy,
+                                           &cur_x, cur_y, lh, &code_in_line);
+                    }
                     if (cur_x > max_line_w) max_line_w = cur_x;
                     cur_x = 0;
                     cur_y += line_step;
+                    cur_off += clen;
                     p += clen;
                     continue;
+                }
+                if (is_code && !code_in_line) {
+                    rt_code_open_line(mode, buf, stride, tile, clip, sx, sy,
+                                      &cur_x, cur_y, lh, &code_in_line);
                 }
                 if (mode == RT_WALK_HIT && (sp->flags & EGUI_RICH_LINK) != 0u) {
                     int16_t x1 = (int16_t)(sx + cur_x);
@@ -309,12 +476,18 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
                         if (out_hit_link) *out_hit_link = (int32_t)sp->link_id;
                         return;
                     }
+                } else if (mode == RT_WALK_HIT_OFFSET) {
+                    rt_hit_chunk_offset(ctx, sx, sy, cur_x, cur_y, line_step,
+                                        p, clen, sp_fs, cur_off, hx, hy,
+                                        &hit_found, &best_off);
                 } else if (mode == RT_WALK_PAINT) {
                     rt_paint_chunk_direct(ctx, buf, stride, tile, clip, sp, sx, sy,
-                                          (int16_t)cur_x, (int16_t)cur_y, p, clen, sw, lh,
-                                          sp_fs, base_fg, s->hover_link_id);
+                                          (int16_t)cur_x, (int16_t)cur_y, p, clen, sw, sw, lh,
+                                          sp_fs, base_fg, s->hover_link_id, cur_off,
+                                          sel_a, sel_b, sel_col);
                 }
                 cur_x += sw;
+                cur_off += clen;
                 p += clen;
                 continue;
             }
@@ -332,14 +505,25 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
             }
             if (sp->flags & EGUI_RICH_BOLD) ww += 1;
 
-            if (max_w > 0 && cur_x > 0 && cur_x + ww > max_w) {
+            int32_t open_pad = (is_code && !code_in_line) ? RT_CODE_PAD : 0;
+            int32_t close_pad = is_code ? RT_CODE_PAD : 0;
+            if (max_w > 0 && cur_x > 0 && cur_x + open_pad + ww + close_pad > max_w) {
+                if (code_in_line) {
+                    rt_code_close_line(mode, buf, stride, tile, clip, sx, sy,
+                                       &cur_x, cur_y, lh, &code_in_line);
+                }
                 if (cur_x > max_line_w) max_line_w = cur_x;
                 cur_x = 0;
                 cur_y += line_step;
+                open_pad = is_code ? RT_CODE_PAD : 0;
             }
 
-            if (max_w <= 0 || cur_x + ww <= max_w) {
+            if (max_w <= 0 || cur_x + open_pad + ww + close_pad <= max_w) {
                 int16_t draw_w = (int16_t)(ww > 32767 ? 32767 : ww);
+                if (is_code && !code_in_line) {
+                    rt_code_open_line(mode, buf, stride, tile, clip, sx, sy,
+                                      &cur_x, cur_y, lh, &code_in_line);
+                }
                 if (mode == RT_WALK_HIT && (sp->flags & EGUI_RICH_LINK) != 0u) {
                     int16_t x1 = (int16_t)(sx + cur_x);
                     int16_t y1 = (int16_t)(sy + cur_y);
@@ -347,13 +531,19 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
                         if (out_hit_link) *out_hit_link = (int32_t)sp->link_id;
                         return;
                     }
+                } else if (mode == RT_WALK_HIT_OFFSET) {
+                    rt_hit_chunk_offset(ctx, sx, sy, cur_x, cur_y, line_step,
+                                        w_start, w_bytes, sp_fs, cur_off, hx, hy,
+                                        &hit_found, &best_off);
                 } else if (mode == RT_WALK_PAINT) {
                     int16_t text_w = (sp->flags & EGUI_RICH_BOLD) ? (int16_t)(draw_w - 1) : draw_w;
                     rt_paint_chunk_direct(ctx, buf, stride, tile, clip, sp, sx, sy,
                                           (int16_t)cur_x, (int16_t)cur_y, w_start, w_bytes, text_w,
-                                          lh, sp_fs, base_fg, s->hover_link_id);
+                                          draw_w, lh, sp_fs, base_fg, s->hover_link_id, cur_off,
+                                          sel_a, sel_b, sel_col);
                 }
                 cur_x += ww;
+                cur_off += w_bytes;
                 p += w_bytes;
             } else {
                 /* word exceeds max_w: break per codepoint */
@@ -362,10 +552,19 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
                     uint16_t clen = 0u;
                     int16_t cw = egui__cp_width(ctx, w_start + pos, &clen, sp_fs);
                     if (clen == 0u) clen = 1u;
-                    if (max_w > 0 && cur_x > 0 && cur_x + cw > max_w) {
+                    int32_t cp_open = (is_code && !code_in_line) ? RT_CODE_PAD : 0;
+                    if (max_w > 0 && cur_x > 0 && cur_x + cp_open + cw > max_w) {
+                        if (code_in_line) {
+                            rt_code_close_line(mode, buf, stride, tile, clip, sx, sy,
+                                               &cur_x, cur_y, lh, &code_in_line);
+                        }
                         if (cur_x > max_line_w) max_line_w = cur_x;
                         cur_x = 0;
                         cur_y += line_step;
+                    }
+                    if (is_code && !code_in_line) {
+                        rt_code_open_line(mode, buf, stride, tile, clip, sx, sy,
+                                          &cur_x, cur_y, lh, &code_in_line);
                     }
                     if (mode == RT_WALK_HIT && (sp->flags & EGUI_RICH_LINK) != 0u) {
                         int16_t x1 = (int16_t)(sx + cur_x);
@@ -374,16 +573,26 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
                             if (out_hit_link) *out_hit_link = (int32_t)sp->link_id;
                             return;
                         }
+                    } else if (mode == RT_WALK_HIT_OFFSET) {
+                        rt_hit_chunk_offset(ctx, sx, sy, cur_x, cur_y, line_step,
+                                            w_start + pos, clen, sp_fs, cur_off + pos, hx, hy,
+                                            &hit_found, &best_off);
                     } else if (mode == RT_WALK_PAINT) {
                         rt_paint_chunk_direct(ctx, buf, stride, tile, clip, sp, sx, sy,
                                               (int16_t)cur_x, (int16_t)cur_y, w_start + pos, clen,
-                                              cw, lh, sp_fs, base_fg, s->hover_link_id);
+                                              cw, cw, lh, sp_fs, base_fg, s->hover_link_id,
+                                              cur_off + pos, sel_a, sel_b, sel_col);
                     }
                     cur_x += cw;
                     pos = (uint16_t)(pos + clen);
                 }
+                cur_off += w_bytes;
                 p += w_bytes;
             }
+        }
+        if (code_in_line) {
+            rt_code_close_line(mode, buf, stride, tile, clip, sx, sy,
+                               &cur_x, cur_y, lh, &code_in_line);
         }
     }
 
@@ -393,6 +602,11 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
     if (total_h > 32767) total_h = 32767;
     if (out_w) *out_w = (int16_t)max_line_w;
     if (out_h) *out_h = (int16_t)total_h;
+    if (out_hit_off) {
+        if (hy < sy) *out_hit_off = 0u;
+        else if (hit_found) *out_hit_off = best_off;
+        else *out_hit_off = cur_off;
+    }
 }
 
 /* ----- Public API ----- */
@@ -414,9 +628,129 @@ bool egui_richtext_set_spans(GuiCtx *ctx, GuiIdx idx, const GuiRichSpan *spans, 
     s->spans = spans;
     s->count = spans ? count : 0u;
     s->hover_link_id = -1;
+    s->sel_anchor = 0u;
+    s->sel_caret = 0u;
     egui_request_relayout(ctx);
     egui_invalidate_node(ctx, idx);
     return true;
+}
+
+void egui_richtext_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
+{
+    GuiRichTextSlot *s = ensure_rt(ctx, idx);
+    if (!s || s->flags == flags) return;
+    s->flags = flags;
+    if (!(flags & EGUI_RICHTEXT_SELECTABLE)) {
+        s->sel_anchor = 0u;
+        s->sel_caret = 0u;
+    }
+    egui_invalidate_node(ctx, idx);
+}
+
+uint8_t egui_richtext_get_flags(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiRichTextSlot *s = find_rt_c(ctx, idx);
+    return s ? s->flags : 0u;
+}
+
+bool egui_richtext_get_selection(const GuiCtx *ctx, GuiIdx idx,
+                                 uint32_t *out_start, uint32_t *out_end)
+{
+    const GuiRichTextSlot *s = find_rt_c(ctx, idx);
+    if (!s) return false;
+    uint32_t a = 0u, b = 0u;
+    rt_sel_bounds(s, &a, &b);
+    if (a >= b) return false;
+    if (out_start) *out_start = a;
+    if (out_end) *out_end = b;
+    return true;
+}
+
+void egui_richtext_set_selection(GuiCtx *ctx, GuiIdx idx, uint32_t start, uint32_t end)
+{
+    GuiRichTextSlot *s = find_rt(ctx, idx);
+    if (!s) return;
+    uint32_t total = rt_total_len(s);
+    if (start > total) start = total;
+    if (end > total) end = total;
+    if (s->sel_anchor != start || s->sel_caret != end) {
+        s->sel_anchor = start;
+        s->sel_caret = end;
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
+void egui_richtext_clear_selection(GuiCtx *ctx, GuiIdx idx)
+{
+    GuiRichTextSlot *s = find_rt(ctx, idx);
+    if (!s) return;
+    if (s->sel_anchor != s->sel_caret || s->sel_anchor != 0u) {
+        s->sel_anchor = 0u;
+        s->sel_caret = 0u;
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
+uint16_t egui_richtext_copy_selection(const GuiCtx *ctx, GuiIdx idx, char *out, uint16_t cap)
+{
+    if (!out || cap == 0u) return 0u;
+    out[0] = '\0';
+    const GuiRichTextSlot *s = find_rt_c(ctx, idx);
+    if (!s || !s->spans || s->count == 0u) return 0u;
+    uint32_t sel_a = 0u, sel_b = 0u;
+    rt_sel_bounds(s, &sel_a, &sel_b);
+    if (sel_a >= sel_b) return 0u;
+
+    uint16_t avail = (uint16_t)(cap - 1u);
+    uint16_t wp = 0u;
+    uint32_t cur_off = 0u;
+    bool truncated = false;
+    uint8_t trunc_byte = 0u;
+
+    for (uint16_t si = 0u; si < s->count && !truncated; si++) {
+        const GuiRichSpan *sp = &s->spans[si];
+        if ((sp->flags & EGUI_RICH_NEWLINE) != 0u && si > 0u) {
+            if (cur_off >= sel_b) break;
+            if (cur_off >= sel_a) {
+                if (wp < avail) {
+                    out[wp++] = '\n';
+                } else {
+                    truncated = true;
+                    trunc_byte = (uint8_t)'\n';
+                    break;
+                }
+            }
+            cur_off++;
+        }
+        const char *p = sp->text;
+        if (!p) continue;
+        while (*p) {
+            if (cur_off >= sel_b) break;
+            if (cur_off >= sel_a) {
+                if (wp < avail) {
+                    out[wp++] = *p;
+                } else {
+                    truncated = true;
+                    trunc_byte = (uint8_t)*p;
+                    break;
+                }
+            }
+            p++;
+            cur_off++;
+        }
+        if (cur_off >= sel_b) break;
+    }
+
+    if (truncated && (trunc_byte & 0xC0u) == 0x80u) {
+        while (wp > 0u && (((uint8_t)out[wp - 1u] & 0xC0u) == 0x80u)) {
+            wp--;
+        }
+        if (wp > 0u && (uint8_t)out[wp - 1u] >= 0xC0u) {
+            wp--;
+        }
+    }
+    out[wp] = '\0';
+    return wp;
 }
 
 /*
@@ -455,8 +789,28 @@ int32_t egui_richtext_hit_link(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t
     int32_t hit_id = -1;
     rt_walk(ctx, s, st.font_size, (int16_t)(n->x + inset), (int16_t)(n->y + inset), max_w,
             RT_WALK_HIT, (GuiColor *)0, 0, (const GuiRect *)0, (const GuiRect *)0,
-            EGUI_COLOR_BLACK, x, y, (int16_t *)0, (int16_t *)0, &hit_id);
+            EGUI_COLOR_BLACK, 0u, 0u, EGUI_COLOR_BLACK,
+            x, y, (int16_t *)0, (int16_t *)0, &hit_id, (uint32_t *)0);
     return hit_id;
+}
+
+static uint32_t rt_hit_offset(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_RICHTEXT) return 0u;
+    const GuiRichTextSlot *s = find_rt_c(ctx, idx);
+    if (!s) return 0u;
+    const GuiNode *n = &ctx->nodes[idx];
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t max_w = (int16_t)(n->w - inset * 2);
+    if (max_w < 0) max_w = 0;
+    uint32_t off = 0u;
+    rt_walk(ctx, s, st.font_size, (int16_t)(n->x + inset), (int16_t)(n->y + inset), max_w,
+            RT_WALK_HIT_OFFSET, (GuiColor *)0, 0, (const GuiRect *)0, (const GuiRect *)0,
+            EGUI_COLOR_BLACK, 0u, 0u, EGUI_COLOR_BLACK,
+            x, y, (int16_t *)0, (int16_t *)0, (int32_t *)0, &off);
+    return off;
 }
 
 /*
@@ -470,7 +824,8 @@ void egui__richtext_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st
     int16_t mw = 0, mh = 0;
     rt_walk(ctx, s, st->font_size, 0, 0, avail_w, RT_WALK_MEASURE,
             (GuiColor *)0, 0, (const GuiRect *)0, (const GuiRect *)0,
-            EGUI_COLOR_BLACK, 0, 0, &mw, &mh, (int32_t *)0);
+            EGUI_COLOR_BLACK, 0u, 0u, EGUI_COLOR_BLACK,
+            0, 0, &mw, &mh, (int32_t *)0, (uint32_t *)0);
     *out_w = mw;
     *out_h = mh;
 }
@@ -512,6 +867,9 @@ void egui__richtext_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiRichTextSlot *s = find_rt(ctx, idx);
     if (!s) return;
+    if ((s->flags & EGUI_RICHTEXT_SELECTABLE) != 0u && s->sel_anchor != s->sel_caret) {
+        return;
+    }
     int32_t hit = egui_richtext_hit_link(ctx, idx, x, y);
     if (hit >= 0 && s->on_link) s->on_link(idx, (uint16_t)hit, ctx->user_data);
 }
@@ -523,6 +881,58 @@ bool egui__richtext_has_hover_link(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiRichTextSlot *s = find_rt_c(ctx, idx);
     return s && s->hover_link_id >= 0;
+}
+
+bool egui__richtext_is_selectable(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiRichTextSlot *s = find_rt_c(ctx, idx);
+    return s && (s->flags & EGUI_RICHTEXT_SELECTABLE) != 0u;
+}
+
+void egui__richtext_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    GuiRichTextSlot *s = find_rt(ctx, idx);
+    if (!s || !(s->flags & EGUI_RICHTEXT_SELECTABLE)) return;
+    uint32_t pos = rt_hit_offset(ctx, idx, x, y);
+    if (s->sel_anchor != pos || s->sel_caret != pos) {
+        s->sel_anchor = pos;
+        s->sel_caret = pos;
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
+bool egui__richtext_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    GuiRichTextSlot *s = find_rt(ctx, idx);
+    if (!s || !(s->flags & EGUI_RICHTEXT_SELECTABLE)) return false;
+    uint32_t pos = rt_hit_offset(ctx, idx, x, y);
+    if (s->sel_caret != pos) {
+        s->sel_caret = pos;
+        egui_invalidate_node(ctx, idx);
+    }
+    return true;
+}
+
+bool egui__richtext_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
+{
+    GuiRichTextSlot *s = find_rt(ctx, idx);
+    if (!s) return false;
+    if (key == EGUI_KEY_SELECT_ALL && (s->flags & EGUI_RICHTEXT_SELECTABLE)) {
+        uint32_t total = rt_total_len(s);
+        if (s->sel_anchor != 0u || s->sel_caret != total) {
+            s->sel_anchor = 0u;
+            s->sel_caret = total;
+            egui_invalidate_node(ctx, idx);
+        }
+        return true;
+    }
+    if (key == EGUI_KEY_ESCAPE && s->sel_anchor != s->sel_caret) {
+        s->sel_anchor = 0u;
+        s->sel_caret = 0u;
+        egui_invalidate_node(ctx, idx);
+        return true;
+    }
+    return false;
 }
 
 /*
@@ -549,14 +959,18 @@ void egui__richtext_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     GuiColor base_fg = (st->text_color != EGUI_COLOR_WHITE)
                            ? st->text_color
                            : rt_col(0xFF0F172Au, 0x0841u);
+    uint32_t sel_a = 0u, sel_b = 0u;
+    rt_sel_bounds(s, &sel_a, &sel_b);
+    bool focused = ((n->state & ST_FOCUSED) != 0u) && (ctx->focused_node == idx);
+    GuiColor sel_col = focused ? rt_col(0x442563EBu, 0xBDFEu) : rt_col(0x2864748Bu, 0xD69Au);
     GuiRect inner = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
                       (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
     GuiRect iclip;
     if (!egui__rect_intersect(inner, *clip, &iclip)) return;
 
     rt_walk(ctx, s, st->font_size, inner.x1, inner.y1, max_w, RT_WALK_PAINT,
-            buf, stride, tile, &iclip, base_fg, 0, 0,
-            (int16_t *)0, (int16_t *)0, (int32_t *)0);
+            buf, stride, tile, &iclip, base_fg, sel_a, sel_b, sel_col, 0, 0,
+            (int16_t *)0, (int16_t *)0, (int32_t *)0, (uint32_t *)0);
 }
 
 /* ================================================================ MessageBox */

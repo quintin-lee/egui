@@ -2818,8 +2818,9 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
         return (ctx->sb_hover_node == ctx->hovered_node) ? EGUI_CURSOR_DEFAULT : EGUI_CURSOR_POINTER;
     }
     if (n->tag == TAG_RICHTEXT) {
-        return egui__richtext_has_hover_link(ctx, ctx->hovered_node) ? EGUI_CURSOR_POINTER
-                                                                     : EGUI_CURSOR_DEFAULT;
+        if (egui__richtext_has_hover_link(ctx, ctx->hovered_node)) return EGUI_CURSOR_POINTER;
+        return egui__richtext_is_selectable(ctx, ctx->hovered_node) ? EGUI_CURSOR_TEXT
+                                                                   : EGUI_CURSOR_DEFAULT;
     }
     if (n->tag == TAG_ACCORDION) {
         return egui__accordion_is_header_hovered(ctx, ctx->hovered_node)
@@ -3677,6 +3678,8 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 egui__combobox_touch_down(ctx, hit, x, y);
             } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_COLORPICKER) {
                 egui__colorpicker_touch_down(ctx, hit, x, y);
+            } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_RICHTEXT) {
+                egui__richtext_touch_down(ctx, hit, x, y);
             }
         } else {
             if (ctx->list_resize_node != EGUI_NULL_IDX && node_alive(ctx, ctx->list_resize_node)) {
@@ -3748,6 +3751,13 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 ctx->nodes[ctx->touch_node].tag == TAG_TEXTAREA) {
                 egui__textarea_touch_drag(ctx, ctx->touch_node, x, y);
                 return;
+            }
+            if (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
+                !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
+                ctx->nodes[ctx->touch_node].tag == TAG_RICHTEXT) {
+                if (egui__richtext_touch_drag(ctx, ctx->touch_node, x, y)) {
+                    return;
+                }
             }
             if (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
@@ -4152,6 +4162,10 @@ static void dispatch_key_event(GuiCtx *ctx, GuiKey key, bool pressed)
             else if (egui_popover_is_open(ctx)) egui_popover_close(ctx);
             else if (egui_modal_is_open(ctx)) egui_modal_close(ctx);
             else if (egui_drawer_is_open(ctx)) egui_drawer_close(ctx);
+            else if (ctx->focused_node != EGUI_NULL_IDX && is_focusable(ctx, ctx->focused_node) &&
+                     ctx->nodes[ctx->focused_node].tag == TAG_RICHTEXT) {
+                egui__richtext_key(ctx, ctx->focused_node, key);
+            }
         }
         return;
     }
@@ -4547,6 +4561,9 @@ static void dispatch_key_event(GuiCtx *ctx, GuiKey key, bool pressed)
         if (!pressed) return;
         egui__textarea_key(ctx, f, key);
         return;
+    }
+    if (ctx->nodes[f].tag == TAG_RICHTEXT) {
+        if (pressed && egui__richtext_key(ctx, f, key)) return;
     }
     if (key != EGUI_KEY_ENTER && key != EGUI_KEY_SPACE) return;
     if (pressed) {

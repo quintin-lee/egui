@@ -3858,6 +3858,144 @@ static void test_textarea_undo_redo(void)
     CHECK(!egui_textarea_can_undo(&ctx, ta) && !egui_textarea_can_redo(&ctx, ta));
 }
 
+static void test_richtext_code_and_selection(void)
+{
+    static const GuiRichSpan plain_sp[1] = { { "foo", 0u, 0u, 0u } };
+    static const GuiRichSpan code_sp[1]  = { { "foo", 0u, EGUI_RICH_CODE, 0u } };
+    static const GuiRichSpan rich_spans[4] = {
+        { "Hi ", 0u, 0u, 0u },
+        { "code", 0u, EGUI_RICH_CODE, 0u },
+        { " 中文 ", 0u, EGUI_RICH_STRIKE, 0u },
+        { "Link", 0u, EGUI_RICH_LINK | EGUI_RICH_NEWLINE, 9u }
+    };
+    static const GuiRichSpan prefix_spans[2] = {
+        { "Hi ", 0u, 0u, 0u },
+        { "code", 0u, EGUI_RICH_CODE, 0u }
+    };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx rt_a = egui_add_node(&ctx, root, TAG_RICHTEXT, 0);
+    GuiIdx rt_b = egui_add_node(&ctx, root, TAG_RICHTEXT, 0);
+    CHECK(egui_richtext_set_spans(&ctx, rt_a, plain_sp, 1u));
+    CHECK(egui_richtext_set_spans(&ctx, rt_b, code_sp, 1u));
+    int16_t pw = 0, ph = 0, cw = 0, ch = 0;
+    egui_measure(&ctx, rt_a, &pw, &ph);
+    egui_measure(&ctx, rt_b, &cw, &ch);
+    CHECK(pw > 0 && cw == pw + 6 && ch == ph);
+
+    /* Measure "Hi code" width to drive exact drag coordinates */
+    CHECK(egui_richtext_set_spans(&ctx, rt_b, prefix_spans, 2u));
+    int16_t pref_w = 0, pref_h = 0;
+    egui_measure(&ctx, rt_b, &pref_w, &pref_h);
+    CHECK(pref_w > 0 && pref_h > 0);
+
+    egui_remove_node(&ctx, rt_a);
+    egui_remove_node(&ctx, rt_b);
+
+    GuiIdx rt = egui_add_node(&ctx, root, TAG_RICHTEXT, CLS_CARD);
+    egui_set_size(&ctx, rt, 220, 72);
+    CHECK(egui_richtext_set_spans(&ctx, rt, rich_spans, 4u));
+    g_mcu_rt_links = 0;
+    egui_richtext_set_on_link(&ctx, rt, on_mcu_rt_link);
+    egui_layout(&ctx);
+
+    CssComputed st;
+    egui_resolve_style(&ctx, &ctx.nodes[rt], &st);
+    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t sx = (int16_t)(ctx.nodes[rt].x + inset);
+    int16_t sy = (int16_t)(ctx.nodes[rt].y + inset);
+
+    /* Render code pill + strikethrough */
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiColor card_bg = px(ctx.nodes[rt].x + 2, ctx.nodes[rt].y + 2);
+    bool painted = false;
+    for (int16_t y = sy; y < sy + 14 && !painted; y++) {
+        for (int16_t x = sx; x < sx + pref_w; x++) {
+            if (px(x, y) != card_bg) {
+                painted = true;
+                break;
+            }
+        }
+    }
+    CHECK(painted);
+
+    /* Default flags==0: drag does not create selection, link click fires normally */
+    CHECK(egui_richtext_get_flags(&ctx, rt) == 0u);
+    int16_t lx = -1, ly = -1;
+    for (int16_t y = ctx.nodes[rt].y; y < ctx.nodes[rt].y + ctx.nodes[rt].h && lx < 0; y += 2) {
+        for (int16_t x = ctx.nodes[rt].x; x < ctx.nodes[rt].x + ctx.nodes[rt].w; x += 2) {
+            if (egui_richtext_hit_link(&ctx, rt, x, y) == 9) {
+                lx = x;
+                ly = y;
+                break;
+            }
+        }
+    }
+    CHECK(lx >= 0);
+    egui_input_touch(&ctx, sx, (int16_t)(sy + 4), true);
+    egui_input_touch(&ctx, (int16_t)(sx + pref_w), (int16_t)(sy + 4), true);
+    egui_input_touch(&ctx, (int16_t)(sx + pref_w), (int16_t)(sy + 4), false);
+    uint32_t sa = 0u, sb = 0u;
+    CHECK(!egui_richtext_get_selection(&ctx, rt, &sa, &sb));
+    egui_input_touch(&ctx, lx, ly, true);
+    egui_input_touch(&ctx, lx, ly, false);
+    CHECK(g_mcu_rt_links == 1 && g_mcu_rt_link_id == 9u);
+
+    /* Selectable: mouse drag across "Hi code", copy selection, suppress link click on drag */
+    egui_richtext_set_flags(&ctx, rt, EGUI_RICHTEXT_SELECTABLE);
+    CHECK(egui_richtext_get_flags(&ctx, rt) == EGUI_RICHTEXT_SELECTABLE);
+    egui_input_touch(&ctx, sx, (int16_t)(sy + 4), true);
+    egui_input_touch(&ctx, (int16_t)(sx + pref_w), (int16_t)(sy + 4), true);
+    egui_input_touch(&ctx, (int16_t)(sx + pref_w), (int16_t)(sy + 4), false);
+    CHECK(egui_richtext_get_selection(&ctx, rt, &sa, &sb));
+    CHECK(sa == 0u && sb == 7u);
+    char copy_buf[64];
+    CHECK(egui_richtext_copy_selection(&ctx, rt, copy_buf, (uint16_t)sizeof(copy_buf)) == 7u);
+    CHECK(strcmp(copy_buf, "Hi code") == 0);
+
+    /* Drag ending on link suppresses on_link; plain tap on link fires on_link */
+    egui_input_touch(&ctx, sx, (int16_t)(sy + 4), true);
+    egui_input_touch(&ctx, lx, ly, true);
+    egui_input_touch(&ctx, lx, ly, false);
+    CHECK(g_mcu_rt_links == 1);
+    egui_input_touch(&ctx, lx, ly, true);
+    egui_input_touch(&ctx, lx, ly, false);
+    CHECK(g_mcu_rt_links == 2 && g_mcu_rt_link_id == 9u);
+
+    /* Ctrl+A selects all including EGUI_RICH_NEWLINE as '\n', Escape clears */
+    egui_input_key(&ctx, EGUI_KEY_SELECT_ALL, true);
+    CHECK(egui_richtext_get_selection(&ctx, rt, &sa, &sb));
+    static const char k_expected[] = "Hi code \xE4\xB8\xAD\xE6\x96\x87 \nLink";
+    CHECK(sa == 0u && sb == (uint32_t)sizeof(k_expected) - 1u);
+    CHECK(egui_richtext_copy_selection(&ctx, rt, copy_buf, (uint16_t)sizeof(copy_buf)) ==
+          (uint16_t)(sizeof(k_expected) - 1u));
+    CHECK(strcmp(copy_buf, k_expected) == 0);
+
+    /* Small buffer UTF-8 safe truncation: cap=11 leaves room for 10 bytes, splitting "中" */
+    char small_buf[11];
+    CHECK(egui_richtext_copy_selection(&ctx, rt, small_buf, (uint16_t)sizeof(small_buf)) == 8u);
+    CHECK(strcmp(small_buf, "Hi code ") == 0);
+
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_richtext_get_selection(&ctx, rt, &sa, &sb));
+
+    /* set_selection clamps to total, clear_selection resets, set_spans clears sel keeping flags */
+    egui_richtext_set_selection(&ctx, rt, 3u, 9999u);
+    CHECK(egui_richtext_get_selection(&ctx, rt, &sa, &sb));
+    CHECK(sa == 3u && sb == (uint32_t)sizeof(k_expected) - 1u);
+    egui_richtext_clear_selection(&ctx, rt);
+    CHECK(!egui_richtext_get_selection(&ctx, rt, &sa, &sb));
+
+    egui_richtext_set_selection(&ctx, rt, 0u, 5u);
+    CHECK(egui_richtext_set_spans(&ctx, rt, rich_spans, 4u));
+    CHECK(!egui_richtext_get_selection(&ctx, rt, &sa, &sb));
+    CHECK(egui_richtext_get_flags(&ctx, rt) == EGUI_RICHTEXT_SELECTABLE);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -3908,6 +4046,7 @@ int main(void)
     test_richtext_dialogs_mcu();
     test_key_mods_and_textarea_prompt();
     test_textarea_undo_redo();
+    test_richtext_code_and_selection();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

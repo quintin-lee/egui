@@ -435,6 +435,10 @@ void egui__richtext_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__richtext_clear_hover(GuiCtx *ctx, GuiIdx idx);
 void egui__richtext_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 bool egui__richtext_has_hover_link(const GuiCtx *ctx, GuiIdx idx);
+bool egui__richtext_is_selectable(const GuiCtx *ctx, GuiIdx idx);
+void egui__richtext_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+bool egui__richtext_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+bool egui__richtext_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__richtext_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st);

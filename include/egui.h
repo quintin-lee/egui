@@ -375,6 +375,9 @@ extern "C" {
 #define EGUI_RICH_HAS_COLOR 0x08u /* GuiRichSpan.flags: span.color overrides text color */
 #define EGUI_RICH_NEWLINE   0x10u /* GuiRichSpan.flags: span starts on a new line */
 #define EGUI_RICH_MONO      0x20u /* GuiRichSpan.flags: render this span in monospace */
+#define EGUI_RICH_CODE      0x40u /* GuiRichSpan.flags: inline code pill (mono + subtle bg) */
+#define EGUI_RICH_STRIKE    0x80u /* GuiRichSpan.flags: strikethrough line */
+#define EGUI_RICHTEXT_SELECTABLE 0x01u /* GuiRichTextSlot.flags: mouse drag selection & Ctrl+A */
 
 #define EGUI_MSGBOX_OK     0x01u /* button mask: OK button */
 #define EGUI_MSGBOX_CANCEL 0x02u /* button mask: Cancel button */
@@ -1365,7 +1368,10 @@ typedef struct {
     GuiIdx node;
     const GuiRichSpan *spans;
     uint16_t count;
+    uint8_t flags;
     int32_t hover_link_id;
+    uint32_t sel_anchor;
+    uint32_t sel_caret;
     void (*on_link)(GuiIdx node, uint16_t link_id, void *user);
 } GuiRichTextSlot;
 
@@ -2600,6 +2606,13 @@ bool egui_richtext_set_spans(GuiCtx *ctx, GuiIdx idx, const GuiRichSpan *spans, 
 void egui_richtext_set_on_link(GuiCtx *ctx, GuiIdx idx,
                                void (*on_link)(GuiIdx node, uint16_t link_id, void *user));
 int32_t egui_richtext_hit_link(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui_richtext_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+uint8_t egui_richtext_get_flags(const GuiCtx *ctx, GuiIdx idx);
+bool egui_richtext_get_selection(const GuiCtx *ctx, GuiIdx idx,
+                                 uint32_t *out_start, uint32_t *out_end);
+void egui_richtext_set_selection(GuiCtx *ctx, GuiIdx idx, uint32_t start, uint32_t end);
+void egui_richtext_clear_selection(GuiCtx *ctx, GuiIdx idx);
+uint16_t egui_richtext_copy_selection(const GuiCtx *ctx, GuiIdx idx, char *out, uint16_t cap);
 
 void egui_msgbox_open(GuiCtx *ctx, const char *title, const char *message,
                       uint8_t buttons_mask, void (*on_result)(uint8_t button, void *user));
