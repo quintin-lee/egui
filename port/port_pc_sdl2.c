@@ -267,6 +267,17 @@ static void copy_input_selection(const GuiCtx *ctx)
         }
         free(rt_tmp);
         return;
+    } else if (tag == TAG_DOCVIEW) {
+        uint32_t sb = 0u, so = 0u, eb = 0u, eo = 0u;
+        if (!egui_docview_get_selection(ctx, ctx->focused_node, &sb, &so, &eb, &eo)) return;
+        uint32_t cap = 65536u;
+        char *dv_tmp = (char *)malloc((size_t)cap);
+        if (!dv_tmp) return;
+        if (egui_docview_copy_selection(ctx, ctx->focused_node, dv_tmp, cap) > 0u) {
+            SDL_SetClipboardText(dv_tmp);
+        }
+        free(dv_tmp);
+        return;
     } else {
         return;
     }

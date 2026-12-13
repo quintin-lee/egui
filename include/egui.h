@@ -379,6 +379,39 @@ extern "C" {
 #define EGUI_RICH_STRIKE    0x80u /* GuiRichSpan.flags: strikethrough line */
 #define EGUI_RICHTEXT_SELECTABLE 0x01u /* GuiRichTextSlot.flags: mouse drag selection & Ctrl+A */
 
+#ifndef EGUI_MAX_DOCVIEWS
+#if EGUI_DESKTOP
+#define EGUI_MAX_DOCVIEWS 8
+#else
+#define EGUI_MAX_DOCVIEWS 2
+#endif
+#endif
+#ifndef EGUI_DOCVIEW_CHECKPOINTS
+#if EGUI_DESKTOP
+#define EGUI_DOCVIEW_CHECKPOINTS 64
+#else
+#define EGUI_DOCVIEW_CHECKPOINTS 16
+#endif
+#endif
+#ifndef EGUI_DOCVIEW_TOGGLE_WORDS
+#if EGUI_DESKTOP
+#define EGUI_DOCVIEW_TOGGLE_WORDS 16
+#else
+#define EGUI_DOCVIEW_TOGGLE_WORDS 4
+#endif
+#endif
+
+#define EGUI_DOC_HEADING_MASK   0x0003u /* heading level 1..3 */
+#define EGUI_DOC_COLLAPSED      0x0004u /* tool-call block starts collapsed */
+#define EGUI_DOC_ROLE_USER      0x0010u /* user prompt bubble tint */
+#define EGUI_DOC_ROLE_ASSISTANT 0x0020u /* assistant role marker */
+#define EGUI_DOC_STATUS_RUNNING 0x0040u /* tool-call status: running */
+#define EGUI_DOC_STATUS_OK      0x0080u /* tool-call status: ok */
+#define EGUI_DOC_STATUS_ERR     0x0100u /* tool-call status: error */
+
+#define EGUI_DOCVIEW_SELECTABLE    0x01u /* GuiDocViewSlot.flags: cross-block selection & Ctrl+A */
+#define EGUI_DOCVIEW_FOLLOW_BOTTOM 0x02u /* GuiDocViewSlot.flags: auto-stick to bottom on stream updates */
+
 #define EGUI_MSGBOX_OK     0x01u /* button mask: OK button */
 #define EGUI_MSGBOX_CANCEL 0x02u /* button mask: Cancel button */
 #define EGUI_MSGBOX_YES    0x04u /* button mask: Yes button */
@@ -469,7 +502,8 @@ enum {
     TAG_BREADCRUMB = 38,
     TAG_PAGINATION = 39,
     TAG_GRIDVIEW = 40,
-    TAG_RICHTEXT = 41
+    TAG_RICHTEXT = 41,
+    TAG_DOCVIEW = 42
 };
 /* Node state bits (GuiNode.state). */
 enum {
@@ -1375,6 +1409,59 @@ typedef struct {
     void (*on_link)(GuiIdx node, uint16_t link_id, void *user);
 } GuiRichTextSlot;
 
+/* Block kind for virtualized streaming documents (TAG_DOCVIEW). */
+typedef enum {
+    EGUI_DOC_PARAGRAPH = 0,
+    EGUI_DOC_HEADING   = 1,
+    EGUI_DOC_CODE      = 2,
+    EGUI_DOC_QUOTE     = 3,
+    EGUI_DOC_LIST_ITEM = 4,
+    EGUI_DOC_TOOL_CALL = 5,
+    EGUI_DOC_DIVIDER   = 6
+} GuiDocBlockKind;
+
+/* Caller-owned block descriptor rendered inside TAG_DOCVIEW (zero-malloc).
+ * If `text_len == 0` and `text != NULL`, text is NUL-terminated. */
+typedef struct {
+    uint8_t kind;
+    uint8_t reserved;
+    uint16_t flags;
+    const char *title;
+    uint16_t title_len;
+    uint16_t _pad;
+    const char *text;
+    uint32_t text_len;
+    uint32_t id;
+} GuiDocBlock;
+
+/* Virtualized streaming AI document state (TAG_DOCVIEW). */
+typedef struct {
+    GuiIdx node;
+    const GuiDocBlock *blocks;
+    uint32_t count;
+    uint8_t flags;
+    bool sticky_bottom;
+    bool layout_dirty;
+    uint8_t cached_font_size;
+    int16_t cached_w;
+    int32_t scroll_y;
+    int32_t total_h_cache;
+    uint32_t cp_stride;
+    uint16_t cp_count;
+    int32_t cp_y[EGUI_DOCVIEW_CHECKPOINTS];
+    uint32_t toggle_xor[EGUI_DOCVIEW_TOGGLE_WORDS];
+    int32_t hover_copy_block;
+    int32_t hover_tool_block;
+    bool dragging_sel;
+    uint32_t sel_anchor_block;
+    uint32_t sel_anchor_off;
+    uint32_t sel_caret_block;
+    uint32_t sel_caret_off;
+    void (*on_copy_code)(GuiIdx node, uint32_t block_idx, const char *code, uint32_t len,
+                         void *user);
+    void (*on_toggle_block)(GuiIdx node, uint32_t block_idx, bool collapsed, void *user);
+} GuiDocViewSlot;
+
 /* MessageBox overlay state (stored in GuiCtx.msgbox). `buttons` is the
  * EGUI_MSGBOX_* button mask; btn_ids[] lists the visible button ids in
  * display order; focus/hover/press track the keyboard and pointer. */
@@ -1493,6 +1580,7 @@ typedef struct GuiCtx {
     GuiPaginationSlot paginations[EGUI_MAX_PAGINATIONS];
     GuiGridViewSlot gridviews[EGUI_MAX_GRIDVIEWS];
     GuiRichTextSlot richtexts[EGUI_MAX_RICHTEXTS];
+    GuiDocViewSlot docviews[EGUI_MAX_DOCVIEWS];
     GuiMsgBoxState msgbox;            /* message-box overlay state */
     GuiFileDialogFn file_dialog_fn;  /* platform file-dialog handler */
     void *file_dialog_user;          /* its user pointer */
@@ -2613,6 +2701,40 @@ bool egui_richtext_get_selection(const GuiCtx *ctx, GuiIdx idx,
 void egui_richtext_set_selection(GuiCtx *ctx, GuiIdx idx, uint32_t start, uint32_t end);
 void egui_richtext_clear_selection(GuiCtx *ctx, GuiIdx idx);
 uint16_t egui_richtext_copy_selection(const GuiCtx *ctx, GuiIdx idx, char *out, uint16_t cap);
+
+/* Virtualized variable-height streaming AI document widget (TAG_DOCVIEW) &
+ * zero-malloc incremental Markdown parser. */
+bool egui_docview_set_blocks(GuiCtx *ctx, GuiIdx idx, const GuiDocBlock *blocks, uint32_t count);
+void egui_docview_notify_changed(GuiCtx *ctx, GuiIdx idx, bool follow_bottom);
+void egui_docview_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+uint8_t egui_docview_get_flags(const GuiCtx *ctx, GuiIdx idx);
+void egui_docview_set_on_copy_code(GuiCtx *ctx, GuiIdx idx,
+                                   void (*on_copy_code)(GuiIdx node, uint32_t block_idx,
+                                                        const char *code, uint32_t len,
+                                                        void *user));
+void egui_docview_set_on_toggle_block(GuiCtx *ctx, GuiIdx idx,
+                                      void (*on_toggle_block)(GuiIdx node, uint32_t block_idx,
+                                                              bool collapsed, void *user));
+void egui_docview_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
+int32_t egui_docview_get_scroll(const GuiCtx *ctx, GuiIdx idx);
+void egui_docview_scroll_to_bottom(GuiCtx *ctx, GuiIdx idx);
+bool egui_docview_is_at_bottom(const GuiCtx *ctx, GuiIdx idx);
+bool egui_docview_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
+                           int32_t *out_max_scroll, int32_t *out_total_h);
+bool egui_docview_block_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t block_idx, GuiRect *out_rect);
+bool egui_docview_copy_btn_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t block_idx,
+                                GuiRect *out_rect);
+bool egui_docview_is_block_collapsed(const GuiCtx *ctx, GuiIdx idx, uint32_t block_idx);
+void egui_docview_set_block_collapsed(GuiCtx *ctx, GuiIdx idx, uint32_t block_idx, bool collapsed);
+bool egui_docview_get_selection(const GuiCtx *ctx, GuiIdx idx, uint32_t *out_start_block,
+                                uint32_t *out_start_off, uint32_t *out_end_block,
+                                uint32_t *out_end_off);
+void egui_docview_set_selection(GuiCtx *ctx, GuiIdx idx, uint32_t start_block, uint32_t start_off,
+                                uint32_t end_block, uint32_t end_off);
+void egui_docview_clear_selection(GuiCtx *ctx, GuiIdx idx);
+uint32_t egui_docview_copy_selection(const GuiCtx *ctx, GuiIdx idx, char *out, uint32_t cap);
+uint32_t egui_md_parse_blocks(const char *src, uint32_t len, GuiDocBlock *out_blocks,
+                              uint32_t max_blocks);
 
 void egui_msgbox_open(GuiCtx *ctx, const char *title, const char *message,
                       uint8_t buttons_mask, void (*on_result)(uint8_t button, void *user));

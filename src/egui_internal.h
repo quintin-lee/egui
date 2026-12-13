@@ -447,4 +447,22 @@ bool egui__msgbox_move(GuiCtx *ctx, int16_t x, int16_t y);
 bool egui__msgbox_key(GuiCtx *ctx, GuiKey key, bool pressed);
 void egui__msgbox_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 
+/* Stage 4: Virtualized streaming document view (TAG_DOCVIEW) internal hooks. */
+void egui__docview_init(GuiCtx *ctx);
+void egui__docview_free(GuiCtx *ctx, GuiIdx idx);
+void egui__docview_on_layout(GuiCtx *ctx, GuiIdx idx);
+bool egui__docview_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
+                                  int32_t *out_max_scroll, int64_t *out_total_h,
+                                  int32_t *out_scroll_y);
+void egui__docview_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__docview_clear_hover(GuiCtx *ctx, GuiIdx idx);
+GuiCursor egui__docview_cursor(const GuiCtx *ctx, GuiIdx idx);
+void egui__docview_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+bool egui__docview_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__docview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+bool egui__docview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                         const GuiRect *tile, const GuiRect *clip,
+                         const GuiNode *n, const CssComputed *st);
+
 #endif /* EGUI_INTERNAL_H */

@@ -2674,6 +2674,140 @@ static void test_richtext_code_selection_desktop(void)
 #endif
 }
 
+static int g_desk_dv_copy_cnt = 0;
+static char g_desk_dv_copy[64];
+
+static void on_desk_dv_copy(GuiIdx node, uint32_t block_idx, const char *code,
+                            uint32_t len, void *user)
+{
+    (void)node;
+    (void)block_idx;
+    (void)user;
+    g_desk_dv_copy_cnt++;
+    uint32_t n = (len < (uint32_t)(sizeof(g_desk_dv_copy) - 1u))
+                     ? len
+                     : (uint32_t)(sizeof(g_desk_dv_copy) - 1u);
+    if (code && n > 0u) memcpy(g_desk_dv_copy, code, n);
+    g_desk_dv_copy[n] = '\0';
+}
+
+static void test_docview_desktop(void)
+{
+    static const GuiDocBlock k_blocks[5] = {
+        { EGUI_DOC_HEADING, 0u, 1u, (const char *)0, 0u, 0u, "AI Worker Stream", 16u, 1u },
+        { EGUI_DOC_PARAGRAPH, 0u, EGUI_DOC_ROLE_USER, "User", 4u, 0u, "Inspect build logs", 18u, 2u },
+        { EGUI_DOC_TOOL_CALL, 0u, EGUI_DOC_COLLAPSED | EGUI_DOC_STATUS_RUNNING, "run_checks", 10u, 0u,
+          "5/5 checks passing", 18u, 3u },
+        { EGUI_DOC_CODE, 0u, 0u, "bash", 4u, 0u, "ctest --test-dir build-sim", 26u, 4u },
+        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
+          "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8\nLine 9\nLine 10\n"
+          "Line 11\nLine 12\nLine 13\nLine 14\nLine 15\nLine 16\nLine 17\nLine 18", 132u, 5u }
+    };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, CLS_CARD);
+    egui_set_size(&ctx, dv, 420, 220);
+
+    CHECK(egui_docview_set_blocks(&ctx, dv, k_blocks, 5u));
+    g_desk_dv_copy_cnt = 0;
+    egui_docview_set_on_copy_code(&ctx, dv, on_desk_dv_copy);
+    egui_layout(&ctx);
+
+    GuiRect body = { 0, 0, 0, 0 };
+    int32_t max_s = 0, total_h = 0;
+    CHECK(egui_docview_viewport(&ctx, dv, &body, &max_s, &total_h));
+    CHECK(max_s > 0 && egui_docview_is_at_bottom(&ctx, dv));
+
+    /* Wheel scroll up pauses auto-follow, wheel down back resumes */
+    egui_input_wheel(&ctx, (int16_t)(body.x1 + 30), (int16_t)(body.y1 + 30), 0, (int16_t)(-max_s));
+    CHECK(egui_docview_get_scroll(&ctx, dv) == 0);
+    CHECK(!egui_docview_is_at_bottom(&ctx, dv));
+
+    /* Scrollbar rects visible & draggable */
+    GuiRect tr = { 0, 0, 0, 0 }, th = { 0, 0, 0, 0 };
+    int32_t sb_ms = 0;
+    CHECK(egui_scrollbar_rects(&ctx, dv, &tr, &th, &sb_ms) && sb_ms == max_s);
+
+    /* Hover cursor: TEXT on heading, POINTER on tool header and copy btn, DEFAULT on scrollbar */
+    GuiRect r0 = { 0, 0, 0, 0 }, r2 = { 0, 0, 0, 0 }, rcopy = { 0, 0, 0, 0 };
+    CHECK(egui_docview_block_rect(&ctx, dv, 0u, &r0));
+    CHECK(egui_docview_block_rect(&ctx, dv, 2u, &r2));
+    CHECK(egui_docview_copy_btn_rect(&ctx, dv, 3u, &rcopy));
+
+    egui_input_pointer_move(&ctx, (int16_t)(r0.x1 + 8), (int16_t)(r0.y1 + 6));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_TEXT);
+    egui_input_pointer_move(&ctx, (int16_t)(r2.x1 + 12), (int16_t)(r2.y1 + 6));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+    egui_input_pointer_move(&ctx, (int16_t)((rcopy.x1 + rcopy.x2) / 2),
+                            (int16_t)((rcopy.y1 + rcopy.y2) / 2));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+    egui_input_pointer_move(&ctx, tr.x1, (int16_t)((tr.y1 + tr.y2) / 2));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_DEFAULT);
+
+    /* Click copy button fires callback */
+    egui_input_touch(&ctx, (int16_t)((rcopy.x1 + rcopy.x2) / 2),
+                     (int16_t)((rcopy.y1 + rcopy.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((rcopy.x1 + rcopy.x2) / 2),
+                     (int16_t)((rcopy.y1 + rcopy.y2) / 2), false);
+    CHECK(g_desk_dv_copy_cnt == 1 && strcmp(g_desk_dv_copy, "ctest --test-dir build-sim") == 0);
+
+    /* Mouse drag selects inside heading + Ctrl+A selects all + Escape clears */
+    egui_input_touch(&ctx, r0.x1, (int16_t)(r0.y1 + 6), true);
+    egui_input_touch(&ctx, (int16_t)(r0.x1 + 200), (int16_t)(r0.y1 + 6), true);
+    egui_input_touch(&ctx, (int16_t)(r0.x1 + 200), (int16_t)(r0.y1 + 6), false);
+    uint32_t sb = 0u, so = 0u, eb = 0u, eo = 0u;
+    CHECK(egui_docview_get_selection(&ctx, dv, &sb, &so, &eb, &eo));
+    char out[256];
+    CHECK(egui_docview_copy_selection(&ctx, dv, out, (uint32_t)sizeof(out)) > 0u);
+
+    egui_input_key_mod(&ctx, EGUI_KEY_SELECT_ALL, EGUI_MOD_CTRL, true);
+    CHECK(egui_docview_copy_selection(&ctx, dv, out, (uint32_t)sizeof(out)) > 30u);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    egui_input_key_mod(&ctx, EGUI_KEY_ESCAPE, EGUI_MOD_NONE, true);
+    CHECK(!egui_docview_get_selection(&ctx, dv, &sb, &so, &eb, &eo));
+
+    /* Scrollbar drag down to bottom */
+    egui_input_touch(&ctx, th.x1, (int16_t)(th.y1 + 2), true);
+    egui_input_touch(&ctx, th.x1, tr.y2, true);
+    egui_input_touch(&ctx, th.x1, tr.y2, false);
+    CHECK(egui_docview_is_at_bottom(&ctx, dv));
+
+#ifdef EGUI_USE_FREETYPE
+    EguiFtEngine *ft = egui_ft_create_ex(NULL, NULL, NULL);
+    CHECK(ft != NULL);
+    const GuiFontBackend *fb = egui_ft_backend(ft);
+    GuiCtx fctx;
+    egui_init(&fctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font_backend(&fctx, fb);
+    GuiIdx froot = egui_add_node(&fctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&fctx, froot, 640, 480);
+    GuiIdx fdv = egui_add_node(&fctx, froot, TAG_DOCVIEW, CLS_CARD);
+    egui_set_size(&fctx, fdv, 400, 200);
+    CHECK(egui_docview_set_blocks(&fctx, fdv, k_blocks, 4u));
+    egui_layout(&fctx);
+    cap_clear(0u);
+    egui_render_frame(&fctx, g_tile_ptrs);
+    GuiColor fbg = px_at(fctx.nodes[fdv].x + 2, fctx.nodes[fdv].y + 2);
+    bool dv_painted = false;
+    for (int y = fctx.nodes[fdv].y + 8; y < fctx.nodes[fdv].y + 180 && !dv_painted; y += 2) {
+        for (int x = fctx.nodes[fdv].x + 12; x < fctx.nodes[fdv].x + 360; x += 4) {
+            if (px_at(x, y) != fbg) {
+                dv_painted = true;
+                break;
+            }
+        }
+    }
+    CHECK(dv_painted);
+    egui_ft_destroy(ft);
+#endif
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2720,6 +2854,7 @@ int main(void)
     test_key_mods_and_prompt_desktop();
     test_textarea_undo_redo_and_mono_desktop();
     test_richtext_code_selection_desktop();
+    test_docview_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

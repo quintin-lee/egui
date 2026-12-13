@@ -263,6 +263,10 @@ class Css2cTests(unittest.TestCase):
         out = css2c.compile_css("richtext { padding: 4px; }", prefix="g_rt")
         self.assertRegex(out, r"\{\s*\d+u,\s*41u,\s*0u,")
 
+    def test_docview_tag(self) -> None:
+        out = css2c.compile_css("docview { padding: 8px; }", prefix="g_dv")
+        self.assertRegex(out, r"\{\s*\d+u,\s*42u,\s*0u,")
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

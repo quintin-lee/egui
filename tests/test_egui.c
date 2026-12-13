@@ -3996,6 +3996,240 @@ static void test_richtext_code_and_selection(void)
     CHECK(egui_richtext_get_flags(&ctx, rt) == EGUI_RICHTEXT_SELECTABLE);
 }
 
+static int g_mcu_dv_copy_cnt = 0;
+static uint32_t g_mcu_dv_copy_idx = 0u;
+static uint32_t g_mcu_dv_copy_len = 0u;
+static char g_mcu_dv_copy_buf[64];
+static int g_mcu_dv_toggle_cnt = 0;
+static uint32_t g_mcu_dv_toggle_idx = 0u;
+static bool g_mcu_dv_toggle_state = false;
+
+static void on_mcu_dv_copy(GuiIdx node, uint32_t block_idx, const char *code,
+                           uint32_t len, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_dv_copy_cnt++;
+    g_mcu_dv_copy_idx = block_idx;
+    g_mcu_dv_copy_len = len;
+    uint32_t n = (len < (uint32_t)(sizeof(g_mcu_dv_copy_buf) - 1u))
+                     ? len
+                     : (uint32_t)(sizeof(g_mcu_dv_copy_buf) - 1u);
+    if (code && n > 0u) memcpy(g_mcu_dv_copy_buf, code, n);
+    g_mcu_dv_copy_buf[n] = '\0';
+}
+
+static void on_mcu_dv_toggle(GuiIdx node, uint32_t block_idx, bool collapsed, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_dv_toggle_cnt++;
+    g_mcu_dv_toggle_idx = block_idx;
+    g_mcu_dv_toggle_state = collapsed;
+}
+
+static void test_docview_and_markdown_mcu(void)
+{
+    static const GuiDocBlock k_blocks[7] = {
+        { EGUI_DOC_HEADING, 0u, 1u, (const char *)0, 0u, 0u, "Session Title", 13u, 1u },
+        { EGUI_DOC_PARAGRAPH, 0u, EGUI_DOC_ROLE_USER, "User", 4u, 0u, "Summarize diff", 14u, 2u },
+        { EGUI_DOC_TOOL_CALL, 0u, EGUI_DOC_COLLAPSED | EGUI_DOC_STATUS_OK, "read_file", 9u, 0u,
+          "src/egui_docview.c lines 1-40\nok", 32u, 3u },
+        { EGUI_DOC_CODE, 0u, 0u, "c", 1u, 0u, "int x = 1;\nreturn x;", 20u, 4u },
+        { EGUI_DOC_QUOTE, 0u, 0u, (const char *)0, 0u, 0u, "Zero malloc inside src/", 23u, 5u },
+        { EGUI_DOC_LIST_ITEM, 0u, 0u, "1.", 2u, 0u, "First item in stream", 20u, 6u },
+        { EGUI_DOC_DIVIDER, 0u, 0u, (const char *)0, 0u, 0u, (const char *)0, 0u, 7u }
+    };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 320, 240);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, CLS_CARD);
+    egui_set_size(&ctx, dv, 300, 180);
+
+    CHECK(egui_docview_set_blocks(&ctx, dv, k_blocks, 7u));
+    g_mcu_dv_copy_cnt = 0;
+    g_mcu_dv_toggle_cnt = 0;
+    egui_docview_set_on_copy_code(&ctx, dv, on_mcu_dv_copy);
+    egui_docview_set_on_toggle_block(&ctx, dv, on_mcu_dv_toggle);
+    egui_layout(&ctx);
+
+    GuiRect body = { 0, 0, 0, 0 };
+    int32_t max_s = 0, total_h = 0;
+    CHECK(egui_docview_viewport(&ctx, dv, &body, &max_s, &total_h));
+    CHECK(total_h > 100 && max_s > 0);
+    /* Initial set_blocks pins to bottom when FOLLOW_BOTTOM is enabled */
+    CHECK(egui_docview_is_at_bottom(&ctx, dv));
+    CHECK(egui_docview_get_scroll(&ctx, dv) == max_s);
+
+    /* Scroll to top, verify tool call toggle expands height & invokes callback */
+    egui_docview_set_scroll(&ctx, dv, 0);
+    CHECK(egui_docview_get_scroll(&ctx, dv) == 0);
+    CHECK(egui_docview_is_block_collapsed(&ctx, dv, 2u));
+
+    GuiRect tool_r = { 0, 0, 0, 0 };
+    CHECK(egui_docview_block_rect(&ctx, dv, 2u, &tool_r));
+    int16_t tx = (int16_t)(tool_r.x1 + 12);
+    int16_t ty = (int16_t)(tool_r.y1 + 6);
+    egui_input_touch(&ctx, tx, ty, true);
+    egui_input_touch(&ctx, tx, ty, false);
+    CHECK(g_mcu_dv_toggle_cnt == 1 && g_mcu_dv_toggle_idx == 2u && !g_mcu_dv_toggle_state);
+    CHECK(!egui_docview_is_block_collapsed(&ctx, dv, 2u));
+
+    int32_t total_expanded = 0;
+    CHECK(egui_docview_viewport(&ctx, dv, &body, &max_s, &total_expanded));
+    CHECK(total_expanded > total_h);
+
+    /* Click again to collapse back */
+    CHECK(egui_docview_block_rect(&ctx, dv, 2u, &tool_r));
+    ty = (int16_t)(tool_r.y1 + 6);
+    egui_input_touch(&ctx, tx, ty, true);
+    egui_input_touch(&ctx, tx, ty, false);
+    CHECK(g_mcu_dv_toggle_cnt == 2 && g_mcu_dv_toggle_state);
+    int32_t total_recollapsed = 0;
+    CHECK(egui_docview_viewport(&ctx, dv, &body, &max_s, &total_recollapsed));
+    CHECK(total_recollapsed == total_h);
+
+    /* Code block Copy button click triggers on_copy_code with exact slice */
+    GuiRect copy_r = { 0, 0, 0, 0 };
+    CHECK(egui_docview_copy_btn_rect(&ctx, dv, 3u, &copy_r));
+    int16_t cx = (int16_t)((copy_r.x1 + copy_r.x2) / 2);
+    int16_t cy = (int16_t)((copy_r.y1 + copy_r.y2) / 2);
+    egui_input_touch(&ctx, cx, cy, true);
+    egui_input_touch(&ctx, cx, cy, false);
+    CHECK(g_mcu_dv_copy_cnt == 1 && g_mcu_dv_copy_idx == 3u && g_mcu_dv_copy_len == 20u);
+    CHECK(strcmp(g_mcu_dv_copy_buf, "int x = 1;\nreturn x;") == 0);
+
+    /* Render frame cleanly across all block types */
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    /* Cross-block selection + UTF-8 safe truncation + Ctrl+A / Escape */
+    egui_docview_set_selection(&ctx, dv, 0u, 8u, 1u, 9u);
+    uint32_t sb = 0u, so = 0u, eb = 0u, eo = 0u;
+    CHECK(egui_docview_get_selection(&ctx, dv, &sb, &so, &eb, &eo));
+    CHECK(sb == 0u && so == 8u && eb == 1u && eo == 9u);
+    char copied[128];
+    uint32_t ncopy = egui_docview_copy_selection(&ctx, dv, copied, (uint32_t)sizeof(copied));
+    CHECK(ncopy == 15u);
+    CHECK(strcmp(copied, "Title\nSummarize") == 0);
+
+    egui_input_key(&ctx, EGUI_KEY_SELECT_ALL, true);
+    CHECK(egui_docview_get_selection(&ctx, dv, &sb, &so, &eb, &eo));
+    CHECK(sb == 0u && so == 0u && eb == 6u);
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_docview_get_selection(&ctx, dv, &sb, &so, &eb, &eo));
+
+    /* UTF-8 boundary-safe copy check */
+    static const GuiDocBlock k_utf8[1] = {
+        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u, "A\xE4\xB8\xAD" "B", 5u, 1u }
+    };
+    CHECK(egui_docview_set_blocks(&ctx, dv, k_utf8, 1u));
+    egui_docview_set_selection(&ctx, dv, 0u, 0u, 0u, 5u);
+    char utf8_out[4]; /* room for 3 bytes + NUL -> must copy only 'A' (1 byte), not split '中' */
+    CHECK(egui_docview_copy_selection(&ctx, dv, utf8_out, (uint32_t)sizeof(utf8_out)) == 1u);
+    CHECK(strcmp(utf8_out, "A") == 0);
+
+    /* Large virtualized document (> 40000px total_h) + auto-stick-to-bottom pause/resume */
+    static GuiDocBlock k_big[2000];
+    for (uint32_t i = 0u; i < 2000u; i++) {
+        k_big[i].kind = (i % 10u == 0u) ? EGUI_DOC_HEADING : EGUI_DOC_PARAGRAPH;
+        k_big[i].reserved = 0u;
+        k_big[i].flags = (i % 10u == 0u) ? 2u : 0u;
+        k_big[i].title = (const char *)0;
+        k_big[i].title_len = 0u;
+        k_big[i]._pad = 0u;
+        k_big[i].text = "Streaming message line inside virtual docview";
+        k_big[i].text_len = 45u;
+        k_big[i].id = i;
+    }
+    CHECK(egui_docview_set_blocks(&ctx, dv, k_big, 1900u));
+    int32_t big_h = 0, big_max = 0;
+    CHECK(egui_docview_viewport(&ctx, dv, &body, &big_max, &big_h));
+    CHECK(big_h > 40000 && big_max > 38000);
+    CHECK(egui_docview_is_at_bottom(&ctx, dv));
+    CHECK(egui_docview_get_scroll(&ctx, dv) == big_max);
+
+    /* Growing while at bottom auto-follows */
+    CHECK(egui_docview_set_blocks(&ctx, dv, k_big, 1950u));
+    int32_t big_max2 = 0;
+    CHECK(egui_docview_viewport(&ctx, dv, &body, &big_max2, &big_h));
+    CHECK(big_max2 > big_max);
+    CHECK(egui_docview_get_scroll(&ctx, dv) == big_max2);
+
+    /* User scrolls up -> auto-follow pauses even on notify_changed(true) */
+    egui_docview_set_scroll(&ctx, dv, 10000);
+    CHECK(!egui_docview_is_at_bottom(&ctx, dv));
+    k_big[1950].text = "Appended chunk";
+    k_big[1950].text_len = 14u;
+    egui_docview_set_blocks(&ctx, dv, k_big, 1960u);
+    CHECK(egui_docview_get_scroll(&ctx, dv) == 10000);
+
+    /* scroll_to_bottom resumes stickiness, notify_changed follows again */
+    egui_docview_scroll_to_bottom(&ctx, dv);
+    CHECK(egui_docview_is_at_bottom(&ctx, dv));
+    GuiRect last_r = { 0, 0, 0, 0 };
+    CHECK(egui_docview_block_rect(&ctx, dv, 1959u, &last_r));
+    CHECK(last_r.y2 <= body.y2);
+    k_big[1959].text = "Expanded line 1\nExpanded line 2\nExpanded line 3";
+    k_big[1959].text_len = 0u;
+    int32_t prev_s = egui_docview_get_scroll(&ctx, dv);
+    egui_docview_notify_changed(&ctx, dv, true);
+    CHECK(egui_docview_is_at_bottom(&ctx, dv));
+    CHECK(egui_docview_get_scroll(&ctx, dv) > prev_s);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    /* Keyboard scroll navigation */
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    CHECK(egui_docview_get_scroll(&ctx, dv) == 0);
+    egui_input_key(&ctx, EGUI_KEY_PAGE_DOWN, true);
+    CHECK(egui_docview_get_scroll(&ctx, dv) > 0);
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+    CHECK(egui_docview_is_at_bottom(&ctx, dv));
+
+    /* Zero-malloc incremental Markdown parser (closed + unclosed streaming fence) */
+    static const char k_md[] =
+        "# Heading One\n"
+        "## Heading Two\n"
+        "\n"
+        "First line\n"
+        "second line\n"
+        "\n"
+        "> Quoted text\n"
+        "- Bullet item\n"
+        "2. Ordered item\n"
+        "---\n"
+        "```python\n"
+        "print('ok')\n"
+        "```\n"
+        "```c\n"
+        "streaming_half_line";
+    GuiDocBlock md_blocks[16];
+    uint32_t md_n = egui_md_parse_blocks(k_md, (uint32_t)(sizeof(k_md) - 1u), md_blocks, 16u);
+    CHECK(md_n == 9u);
+    CHECK(md_blocks[0].kind == EGUI_DOC_HEADING && (md_blocks[0].flags & EGUI_DOC_HEADING_MASK) == 1u);
+    CHECK(md_blocks[0].text_len == 11u && strncmp(md_blocks[0].text, "Heading One", 11u) == 0);
+    CHECK(md_blocks[1].kind == EGUI_DOC_HEADING && (md_blocks[1].flags & EGUI_DOC_HEADING_MASK) == 2u);
+    CHECK(md_blocks[2].kind == EGUI_DOC_PARAGRAPH &&
+          md_blocks[2].text_len == 22u && strncmp(md_blocks[2].text, "First line\nsecond line", 22u) == 0);
+    CHECK(md_blocks[3].kind == EGUI_DOC_QUOTE &&
+          md_blocks[3].text_len == 11u && strncmp(md_blocks[3].text, "Quoted text", 11u) == 0);
+    CHECK(md_blocks[4].kind == EGUI_DOC_LIST_ITEM && md_blocks[4].title_len == 0u &&
+          strncmp(md_blocks[4].text, "Bullet item", 11u) == 0);
+    CHECK(md_blocks[5].kind == EGUI_DOC_LIST_ITEM && md_blocks[5].title_len == 2u &&
+          strncmp(md_blocks[5].title, "2.", 2u) == 0 &&
+          strncmp(md_blocks[5].text, "Ordered item", 12u) == 0);
+    CHECK(md_blocks[6].kind == EGUI_DOC_DIVIDER);
+    CHECK(md_blocks[7].kind == EGUI_DOC_CODE && md_blocks[7].title_len == 6u &&
+          strncmp(md_blocks[7].title, "python", 6u) == 0 &&
+          md_blocks[7].text_len == 11u && strncmp(md_blocks[7].text, "print('ok')", 11u) == 0);
+    CHECK(md_blocks[8].kind == EGUI_DOC_CODE && md_blocks[8].title_len == 1u &&
+          strncmp(md_blocks[8].title, "c", 1u) == 0 &&
+          md_blocks[8].text_len == 19u &&
+          strncmp(md_blocks[8].text, "streaming_half_line", 19u) == 0);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -4047,6 +4281,7 @@ int main(void)
     test_key_mods_and_textarea_prompt();
     test_textarea_undo_redo();
     test_richtext_code_and_selection();
+    test_docview_and_markdown_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

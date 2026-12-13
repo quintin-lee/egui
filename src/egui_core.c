@@ -237,6 +237,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     egui__nav_init(ctx);
     egui__gridview_init(ctx);
     egui__richtext_init(ctx);
+    egui__docview_init(ctx);
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -599,6 +600,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     egui__nav_free(ctx, idx);
     egui__gridview_free(ctx, idx);
     egui__richtext_free(ctx, idx);
+    egui__docview_free(ctx, idx);
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
@@ -1111,7 +1113,7 @@ static bool is_interactive_tag(uint8_t tag)
            tag == TAG_DATEPICKER || tag == TAG_COLORPICKER ||
            tag == TAG_SEGMENTED || tag == TAG_CHIP ||
            tag == TAG_BREADCRUMB || tag == TAG_PAGINATION ||
-           tag == TAG_GRIDVIEW || tag == TAG_RICHTEXT;
+           tag == TAG_GRIDVIEW || tag == TAG_RICHTEXT || tag == TAG_DOCVIEW;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -1528,6 +1530,9 @@ static void set_hover(GuiCtx *ctx, GuiIdx idx)
         }
         if (ctx->nodes[ctx->hovered_node].tag == TAG_RICHTEXT) {
             egui__richtext_clear_hover(ctx, ctx->hovered_node);
+        }
+        if (ctx->nodes[ctx->hovered_node].tag == TAG_DOCVIEW) {
+            egui__docview_clear_hover(ctx, ctx->hovered_node);
         }
         ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
         egui_invalidate_node(ctx, ctx->hovered_node);
@@ -2518,6 +2523,10 @@ static void scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, uint8_t axis, int16_t p
         egui_gridview_set_scroll(ctx, idx, scroll);
         return;
     }
+    if (ctx->nodes[idx].tag == TAG_DOCVIEW) {
+        egui_docview_set_scroll(ctx, idx, scroll);
+        return;
+    }
 #if EGUI_DESKTOP
     GuiNode *n = &ctx->nodes[idx];
     if (scroll > 32767) scroll = 32767;
@@ -2748,6 +2757,8 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
         egui__gridview_hover(ctx, hit, x, y);
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_RICHTEXT) {
         egui__richtext_hover(ctx, hit, x, y);
+    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_DOCVIEW) {
+        egui__docview_hover(ctx, hit, x, y);
     }
 }
 
@@ -2821,6 +2832,11 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
         if (egui__richtext_has_hover_link(ctx, ctx->hovered_node)) return EGUI_CURSOR_POINTER;
         return egui__richtext_is_selectable(ctx, ctx->hovered_node) ? EGUI_CURSOR_TEXT
                                                                    : EGUI_CURSOR_DEFAULT;
+    }
+    if (n->tag == TAG_DOCVIEW) {
+        return (ctx->sb_hover_node == ctx->hovered_node)
+                   ? EGUI_CURSOR_DEFAULT
+                   : egui__docview_cursor(ctx, ctx->hovered_node);
     }
     if (n->tag == TAG_ACCORDION) {
         return egui__accordion_is_header_hovered(ctx, ctx->hovered_node)
@@ -3680,6 +3696,8 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 egui__colorpicker_touch_down(ctx, hit, x, y);
             } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_RICHTEXT) {
                 egui__richtext_touch_down(ctx, hit, x, y);
+            } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_DOCVIEW) {
+                egui__docview_touch_down(ctx, hit, x, y);
             }
         } else {
             if (ctx->list_resize_node != EGUI_NULL_IDX && node_alive(ctx, ctx->list_resize_node)) {
@@ -3756,6 +3774,13 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_RICHTEXT) {
                 if (egui__richtext_touch_drag(ctx, ctx->touch_node, x, y)) {
+                    return;
+                }
+            }
+            if (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
+                !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
+                ctx->nodes[ctx->touch_node].tag == TAG_DOCVIEW) {
+                if (egui__docview_touch_drag(ctx, ctx->touch_node, x, y)) {
                     return;
                 }
             }
@@ -3970,6 +3995,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         } else if (ctx->nodes[target].tag == TAG_RICHTEXT) {
             egui__richtext_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        } else if (ctx->nodes[target].tag == TAG_DOCVIEW) {
+            egui__docview_click(ctx, target, x, y);
+            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
         } else {
             activate_toggle_or_radio(ctx, target);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
@@ -4165,6 +4193,9 @@ static void dispatch_key_event(GuiCtx *ctx, GuiKey key, bool pressed)
             else if (ctx->focused_node != EGUI_NULL_IDX && is_focusable(ctx, ctx->focused_node) &&
                      ctx->nodes[ctx->focused_node].tag == TAG_RICHTEXT) {
                 egui__richtext_key(ctx, ctx->focused_node, key);
+            } else if (ctx->focused_node != EGUI_NULL_IDX && is_focusable(ctx, ctx->focused_node) &&
+                       ctx->nodes[ctx->focused_node].tag == TAG_DOCVIEW) {
+                egui__docview_key(ctx, ctx->focused_node, key);
             }
         }
         return;
@@ -4565,6 +4596,9 @@ static void dispatch_key_event(GuiCtx *ctx, GuiKey key, bool pressed)
     if (ctx->nodes[f].tag == TAG_RICHTEXT) {
         if (pressed && egui__richtext_key(ctx, f, key)) return;
     }
+    if (ctx->nodes[f].tag == TAG_DOCVIEW) {
+        if (pressed && egui__docview_key(ctx, f, key)) return;
+    }
     if (key != EGUI_KEY_ENTER && key != EGUI_KEY_SPACE) return;
     if (pressed) {
         if (!(ctx->nodes[f].state & ST_PRESSED)) {
@@ -4665,6 +4699,11 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
             int32_t prev = egui_gridview_get_scroll(ctx, cur);
             egui_gridview_set_scroll(ctx, cur, prev + dy);
             if (egui_gridview_get_scroll(ctx, cur) != prev) return;
+        }
+        if (ctx->nodes[cur].tag == TAG_DOCVIEW && dy != 0) {
+            int32_t prev = egui_docview_get_scroll(ctx, cur);
+            egui_docview_set_scroll(ctx, cur, prev + dy);
+            if (egui_docview_get_scroll(ctx, cur) != prev) return;
         }
         if (ctx->nodes[cur].tag == TAG_ROLLER && dy != 0) {
             if (egui__roller_wheel(ctx, cur, dy)) return;
@@ -7150,6 +7189,23 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
         thumb_h = (int32_t)((int64_t)track_h * body_h / (total_h > 0 ? total_h : 1));
         if (thumb_h < 16) thumb_h = 16;
         if (thumb_h > track_h) thumb_h = track_h;
+    } else if (n->tag == TAG_DOCVIEW) {
+        GuiRect body;
+        int64_t total_h = 0;
+        if (!egui__docview_scrollbar_info(ctx, idx, &body, &max_s, &total_h, &cur_scroll) ||
+            max_s <= 0) {
+            return false;
+        }
+        tx2 = (int16_t)(body.x2 - 1);
+        tx1 = (int16_t)(tx2 - 4);
+        ty1 = (int16_t)(body.y1 + 2);
+        ty2 = (int16_t)(body.y2 - 2);
+        if (ty2 <= ty1 + 6) return false;
+        int32_t body_h = (int32_t)body.y2 - body.y1 + 1;
+        track_h = (int32_t)ty2 - ty1 + 1;
+        thumb_h = (int32_t)((int64_t)track_h * body_h / (total_h > 0 ? total_h : 1));
+        if (thumb_h < 16) thumb_h = 16;
+        if (thumb_h > track_h) thumb_h = track_h;
     } else {
 #if EGUI_DESKTOP
         CssComputed st;
@@ -7207,7 +7263,8 @@ bool egui_scrollbar_h_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
     if (!ctx || !node_alive(ctx, idx)) return false;
     const GuiNode *n = &ctx->nodes[idx];
     if (n->w <= 0 || n->h <= 0 || n->tag == TAG_LIST || n->tag == TAG_TREE ||
-        n->tag == TAG_TEXTAREA || n->tag == TAG_GRIDVIEW || ancestor_hidden(ctx, idx)) {
+        n->tag == TAG_TEXTAREA || n->tag == TAG_GRIDVIEW || n->tag == TAG_DOCVIEW ||
+        ancestor_hidden(ctx, idx)) {
         return false;
     }
 

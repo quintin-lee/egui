@@ -392,6 +392,11 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         egui__richtext_measure(ctx, idx, &st, avail_w, &rw, &rh);
         if (cw < rw) cw = rw;
         if (ch < rh) ch = rh;
+    } else if (n->tag == TAG_DOCVIEW) {
+        int32_t min_w = EGUI_DESKTOP ? 320 : 180;
+        int32_t min_h = EGUI_DESKTOP ? 200 : 120;
+        if (cw < min_w) cw = min_w;
+        if (ch < min_h) ch = min_h;
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages
@@ -896,6 +901,7 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
     n->x = x; n->y = y;
     n->w = w < 0 ? 0 : w;
     n->h = h < 0 ? 0 : h;
+    if (n->tag == TAG_DOCVIEW) egui__docview_on_layout(ctx, idx);
 
     /* inset is the padding+border width on ONE side; the content box is
      * the border box minus the inset on all four sides */
