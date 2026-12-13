@@ -103,7 +103,7 @@ Supported scripted flags: `--headless`, `--frames N`, `--click X,Y`, `--press X,
 
 ## Supported CSS Subset (`tools/css2c.py`)
 
-- **Tags**: `*`, `box`, `btn`, `label`, `input`
+- **Tags**: `*`, `box`, `btn`, `label`, `input`, `checkbox`, `switch`, `radio`, `progress`, `slider`, `select`, `divider`
 - **Classes**: up to 16 classes (`--class-bits 16`, MCU default) or 32 classes (`--class-bits 32`, PC desktop)
 - **Pseudo-classes**: `:pressed`, `:focused`, `:checked`, `:disabled`, `:hover`
 - **Variables**: `:root { --name: value; }` with static nested `var(--name)` expansion (cycle-checked)
@@ -126,6 +126,7 @@ python3 tools/css2c.py examples/pc_dark.css --classes-from examples/pc_light.css
 - **Node properties**: `egui_set_text`, `egui_set_on_click`, `egui_set_size`, `egui_add_class`, `egui_remove_class`, `egui_toggle_class`, `egui_set_state`, `egui_toggle_state`
 - **Layout & rendering**: `egui_layout`, `egui_layout_subtree`, `egui_measure`, `egui_invalidate`, `egui_invalidate_node`, `egui_request_relayout`, `egui_render_frame`, `egui_render_rect`
 - **Input & desktop widgets**: `egui_input_touch`, `egui_input_pointer_move`, `egui_input_pointer_leave`, `egui_get_cursor`, `egui_input_focus_next`, `egui_input_focus_prev`, `egui_input_key`, `egui_hit_test`, `egui_input_wheel`, `egui_input_bind`, `egui_input_set_callbacks`, `egui_input_text`, `egui_input_set_composition`, `egui_input_get_selection`, `egui_input_get_ime_rect`
+- **Range & select widgets**: `egui_set_range`, `egui_set_value`, `egui_get_value`, `egui_set_on_value_change`, `egui_select_set_options`, `egui_select_get_index`, `egui_select_set_index`, `egui_select_set_on_change`, `egui_has_open_popup`
 
 ## MCU Porting Notes
 

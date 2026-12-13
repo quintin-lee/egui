@@ -749,6 +749,106 @@ static void test_flex_grow_text_align_and_zorder(void)
     CHECK(px(0, 0) == 0x0000u);
 }
 
+static int16_t g_mcu_slider_val;
+static uint16_t g_mcu_select_idx;
+
+static void on_mcu_slider(GuiIdx node, int16_t val, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_slider_val = val;
+}
+
+static void on_mcu_select(GuiIdx node, uint16_t idx, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_select_idx = idx;
+}
+
+static void test_new_widgets_mcu(void)
+{
+    static const char *const opts[] = { "One", "Two", "Three" };
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx chk = egui_add_node(&ctx, root, TAG_CHECKBOX, 0);
+    egui_set_text(&ctx, chk, "Opt");
+    GuiIdx sw = egui_add_node(&ctx, root, TAG_SWITCH, 0);
+    egui_set_text(&ctx, sw, "Sw");
+    GuiIdx row = egui_add_node(&ctx, root, TAG_BOX, CLS_ROW);
+    GuiIdx r1 = egui_add_node(&ctx, row, TAG_RADIO, 0);
+    GuiIdx r2 = egui_add_node(&ctx, row, TAG_RADIO, 0);
+    egui_set_text(&ctx, r1, "R1");
+    egui_set_text(&ctx, r2, "R2");
+    egui_set_state(&ctx, r1, ST_CHECKED, true);
+    GuiIdx div = egui_add_node(&ctx, root, TAG_DIVIDER, 0);
+    GuiIdx prog = egui_add_node(&ctx, root, TAG_PROGRESS, 0);
+    CHECK(egui_set_range(&ctx, prog, 0, 100, 40, 1));
+    GuiIdx sld = egui_add_node(&ctx, root, TAG_SLIDER, 0);
+    CHECK(egui_set_range(&ctx, sld, 0, 100, 20, 10));
+    egui_set_on_value_change(&ctx, sld, on_mcu_slider);
+    GuiIdx sel = egui_add_node(&ctx, root, TAG_SELECT, 0);
+    CHECK(egui_select_set_options(&ctx, sel, opts, 3, 0));
+    egui_select_set_on_change(&ctx, sel, on_mcu_select);
+
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[chk].w > 0 && ctx.nodes[chk].h >= 14);
+    CHECK(ctx.nodes[sw].w > 0 && ctx.nodes[sw].h >= 16);
+    CHECK(ctx.nodes[div].h >= 1);
+    CHECK(ctx.nodes[prog].w >= 120 && ctx.nodes[sld].w >= 140);
+    CHECK(ctx.nodes[sel].w >= 72);
+
+    /* checkbox & switch toggle */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[chk].x + 5), (int16_t)(ctx.nodes[chk].y + 5), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[chk].x + 5), (int16_t)(ctx.nodes[chk].y + 5), false);
+    CHECK((ctx.nodes[chk].state & ST_CHECKED) != 0);
+
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sw].x + 5), (int16_t)(ctx.nodes[sw].y + 5), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sw].x + 5), (int16_t)(ctx.nodes[sw].y + 5), false);
+    CHECK((ctx.nodes[sw].state & ST_CHECKED) != 0);
+
+    /* radio sibling mutual exclusion */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[r2].x + 5), (int16_t)(ctx.nodes[r2].y + 5), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[r2].x + 5), (int16_t)(ctx.nodes[r2].y + 5), false);
+    CHECK((ctx.nodes[r2].state & ST_CHECKED) != 0);
+    CHECK((ctx.nodes[r1].state & ST_CHECKED) == 0);
+
+    /* slider drag + keyboard */
+    g_mcu_slider_val = -1;
+    int16_t sx_far = (int16_t)(ctx.nodes[sld].x + ctx.nodes[sld].w - 10);
+    int16_t sy_mid = (int16_t)(ctx.nodes[sld].y + ctx.nodes[sld].h / 2);
+    egui_input_touch(&ctx, sx_far, sy_mid, true);
+    egui_input_touch(&ctx, sx_far, sy_mid, false);
+    CHECK(egui_get_value(&ctx, sld) >= 90 && g_mcu_slider_val == egui_get_value(&ctx, sld));
+    egui_input_key(&ctx, EGUI_KEY_LEFT, true);
+    CHECK(egui_get_value(&ctx, sld) == g_mcu_slider_val);
+
+    /* select popup open, click item 1, and keyboard Esc dismiss */
+    g_mcu_select_idx = 0;
+    int16_t sel_x = (int16_t)(ctx.nodes[sel].x + 10);
+    int16_t sel_y = (int16_t)(ctx.nodes[sel].y + 5);
+    egui_input_touch(&ctx, sel_x, sel_y, true);
+    egui_input_touch(&ctx, sel_x, sel_y, false);
+    CHECK(egui_has_open_popup(&ctx));
+    GuiRect pr;
+    int16_t ih = 0;
+    CHECK(egui_select_popup_rect(&ctx, sel, &pr, &ih));
+    int16_t opt1_y = (int16_t)(pr.y1 + 4 + ih + ih / 2);
+    egui_input_touch(&ctx, (int16_t)(pr.x1 + 10), opt1_y, true);
+    egui_input_touch(&ctx, (int16_t)(pr.x1 + 10), opt1_y, false);
+    CHECK(!egui_has_open_popup(&ctx));
+    CHECK(egui_select_get_index(&ctx, sel) == 1 && g_mcu_select_idx == 1);
+
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(egui_has_open_popup(&ctx));
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_has_open_popup(&ctx));
+    egui_render_frame(&ctx, g_tile_ptrs);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -767,6 +867,7 @@ int main(void)
     test_keyboard_and_user_data();
     test_class_and_size_helpers();
     test_flex_grow_text_align_and_zorder();
+    test_new_widgets_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

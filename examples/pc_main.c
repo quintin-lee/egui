@@ -4,8 +4,8 @@
  *   - True resizable OS window + HiDPI + dynamic responsive layout
  *   - 32-bit ARGB8888 alpha blending + 4x4 AA rounded corners
  *   - FreeType2 + Fontconfig UTF-8 Chinese/English multi-size rendering
- *   - Scrollable list with mouse wheel & scrollbar
- *   - Editable UTF-8 search input (IME, selection, clipboard)
+ *   - Full widget set: box, btn, label, input, checkbox, switch, radio,
+ *     progress, slider, select, divider
  */
 #include "egui.h"
 #include "egui_ft.h"
@@ -22,42 +22,51 @@
 typedef struct {
     const char *title;
     const char *badge;
+    uint8_t cat; /* 1 = Desktop, 2 = MCU & HAL, 3 = Toolchain */
     GuiIdx row_node;
     GuiIdx badge_btn;
 } WorkItem;
 
 static WorkItem g_items[] = {
-    { "Core Layout Engine · 整数弹性布局引擎", "Active", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "ARGB8888 Compositor · 32位真彩透明合成", "Ready", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "Anti-Aliased Rounded Rect · 4x4抗锯齿圆角", "Ready", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "FreeType2 CJK Font Cache · 中英混排缓存", "UTF-8", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "SDL2 Native Window · 原生可变分辨率", "PC", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "Scroll Container · 滚轮与裁剪视口", "L3", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "UTF-8 Text Input · 文本编辑与输入法", "IME", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "STM32 DMA2D HAL · 嵌入式显示端口", "MCU", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "ESP32-S3 RGB/SPI Panel · 面板驱动", "MCU", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "AOT CSS Compiler · css2c 32位样式表", "Tool", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "Hover & System Cursor · 悬停与原生光标", "UX", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "Keyboard Focus Ring · Tab 键盘导航", "A11y", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "Dark & Light Themes · F2 明暗主题切换", "Theme", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "Translucent Modal · 半透明居中对话框", "Overlay", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "Clipboard Integration · Ctrl+C/V 剪贴板", "OS", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "Zero-Malloc MCU Core · 双配置共用核心", "Core", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "Dirty Rect Scheduler · 局部脏矩形重绘", "Perf", EGUI_NULL_IDX, EGUI_NULL_IDX },
-    { "Sanitizer Verification · ASan/UBSan 零泄漏", "QA", EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "Core Layout Engine · 整数弹性布局引擎", "Ready", 1, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "ARGB8888 Compositor · 32位真彩透明合成", "Ready", 1, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "Anti-Aliased Rounded Rect · 4x4抗锯齿圆角", "Ready", 1, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "FreeType2 CJK Font Cache · 中英混排缓存", "UTF-8", 1, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "SDL2 Native Window · 原生可变分辨率", "Ready", 1, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "Scroll Container · 滚轮与裁剪视口", "Ready", 1, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "UTF-8 Text Input · 文本编辑与输入法", "IME", 1, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "Slider & Progress · 滑块与进度条控件", "Ready", 1, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "Select Dropdown · 弹出下拉选择框", "Ready", 1, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "Checkbox, Switch & Radio · 开关与单复选", "Ready", 1, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "STM32 DMA2D HAL · 嵌入式显示端口", "MCU", 2, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "ESP32-S3 RGB/SPI Panel · 面板驱动", "MCU", 2, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "Zero-Malloc MCU Core · 双配置共用核心", "MCU", 2, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "Dirty Rect Scheduler · 局部脏矩形重绘", "MCU", 2, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "AOT CSS Compiler · css2c 32位样式表", "Tool", 3, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "1bpp Font Baker · font2c 点阵字体烘焙", "Tool", 3, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "Translucent Modal · 半透明居中对话框", "Ready", 1, EGUI_NULL_IDX, EGUI_NULL_IDX },
+    { "Sanitizer Verification · ASan/UBSan 零泄漏", "Tool", 3, EGUI_NULL_IDX, EGUI_NULL_IDX },
 };
 
 #define ITEM_COUNT ((int)(sizeof(g_items) / sizeof(g_items[0])))
+
+static const char *const g_view_opts[] = {
+    "All · 全部模块",
+    "Desktop · 桌面引擎",
+    "MCU & HAL · 嵌入式",
+    "Toolchain · 工具链",
+};
 
 static GuiCtx g_ctx;
 static EguiFtEngine *g_ft;
 static bool g_dark;
 static int g_level = 60;
-static int16_t g_last_w;
 static char g_filter[128];
 
 static GuiIdx g_nav_btns[4];
-static GuiIdx g_search, g_heading, g_count_label, g_level_label, g_track, g_fill;
+static GuiIdx g_radios[3];
+static GuiIdx g_search, g_heading, g_count_label, g_level_label;
+static GuiIdx g_progress, g_slider, g_select, g_theme_switch, g_badges_chk;
 static GuiIdx g_status_dot, g_modal_overlay, g_list_card;
 
 static const char *g_nav_titles[4] = {
@@ -82,13 +91,10 @@ static bool contains_ci(const char *hay, const char *needle)
     return false;
 }
 
-static void apply_level(void)
+static void sync_level_ui(int16_t val)
 {
-    const GuiNode *track = &g_ctx.nodes[g_track];
-    int16_t fw = (int16_t)(track->w * g_level / 100);
-    if (fw < 10) fw = 10;
-    egui_set_size(&g_ctx, g_fill, fw, track->h);
-
+    g_level = val;
+    egui_set_value(&g_ctx, g_progress, val);
     static char bufs[2][32];
     static int cur;
     cur ^= 1;
@@ -96,23 +102,34 @@ static void apply_level(void)
     egui_set_text(&g_ctx, g_level_label, bufs[cur]);
 }
 
-static void apply_filter(const char *q)
+static void apply_filter(void)
 {
     int shown = 0;
+    uint16_t cat_filter = egui_select_get_index(&g_ctx, g_select);
+    bool only_ready = (g_ctx.nodes[g_radios[1]].state & ST_CHECKED) != 0;
+    bool only_mcu = (g_ctx.nodes[g_radios[2]].state & ST_CHECKED) != 0;
+    bool show_badges = (g_ctx.nodes[g_badges_chk].state & ST_CHECKED) != 0;
+
     for (int i = 0; i < ITEM_COUNT; i++) {
-        bool match = contains_ci(g_items[i].title, q) || contains_ci(g_items[i].badge, q);
+        bool match = contains_ci(g_items[i].title, g_filter) || contains_ci(g_items[i].badge, g_filter);
+        if (cat_filter != 0 && g_items[i].cat != cat_filter) match = false;
+        if (only_ready && strcmp(g_items[i].badge, "Ready") != 0) match = false;
+        if (only_mcu && strcmp(g_items[i].badge, "MCU") != 0) match = false;
+
         if (match) {
             egui_remove_class(&g_ctx, g_items[i].row_node, CLS_HIDDEN);
             shown++;
         } else {
             egui_add_class(&g_ctx, g_items[i].row_node, CLS_HIDDEN);
         }
+        if (show_badges) egui_remove_class(&g_ctx, g_items[i].badge_btn, CLS_HIDDEN);
+        else egui_add_class(&g_ctx, g_items[i].badge_btn, CLS_HIDDEN);
     }
+
     static char cnt_bufs[2][64];
     static int cnt_cur;
     cnt_cur ^= 1;
-    snprintf(cnt_bufs[cnt_cur], sizeof(cnt_bufs[cnt_cur]),
-             "项目列表: %d / %d (支持滚轮与中英文筛选)", shown, ITEM_COUNT);
+    snprintf(cnt_bufs[cnt_cur], sizeof(cnt_bufs[cnt_cur]), "显示 %d / %d 项", shown, ITEM_COUNT);
     egui_set_text(&g_ctx, g_count_label, cnt_bufs[cnt_cur]);
     egui_layout(&g_ctx);
 }
@@ -120,8 +137,31 @@ static void apply_filter(const char *q)
 static void on_filter_change(GuiIdx node, const char *text, void *user)
 {
     (void)node;
+    (void)text;
     (void)user;
-    apply_filter(text);
+    apply_filter();
+}
+
+static void on_slider_change(GuiIdx node, int16_t value, void *user)
+{
+    (void)node;
+    (void)user;
+    sync_level_ui(value);
+}
+
+static void on_select_change(GuiIdx node, uint16_t index, void *user)
+{
+    (void)node;
+    (void)index;
+    (void)user;
+    apply_filter();
+}
+
+static void on_filter_widget_click(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    apply_filter();
 }
 
 static void on_theme_click(GuiIdx node, void *user)
@@ -129,6 +169,13 @@ static void on_theme_click(GuiIdx node, void *user)
     (void)node;
     (void)user;
     egui_pc_toggle_theme();
+}
+
+static void on_switch_theme(GuiIdx node, void *user)
+{
+    (void)user;
+    g_dark = (g_ctx.nodes[node].state & ST_CHECKED) != 0;
+    egui_set_theme(&g_ctx, g_dark ? &g_pc_dark_sheet : &g_pc_light_sheet);
 }
 
 static void on_open_modal(GuiIdx node, void *user)
@@ -163,25 +210,10 @@ static void on_toggle_chip(GuiIdx node, void *user)
     egui_toggle_state(&g_ctx, node, ST_CHECKED);
 }
 
-static void on_level_down(GuiIdx node, void *user)
-{
-    (void)node;
-    int *lvl = (int *)user;
-    if (*lvl > 0) *lvl -= 10;
-    apply_level();
-}
-
-static void on_level_up(GuiIdx node, void *user)
-{
-    (void)node;
-    int *lvl = (int *)user;
-    if (*lvl < 100) *lvl += 10;
-    apply_level();
-}
-
 void egui_pc_toggle_theme(void)
 {
     g_dark = !g_dark;
+    egui_set_state(&g_ctx, g_theme_switch, ST_CHECKED, g_dark);
     egui_set_theme(&g_ctx, g_dark ? &g_pc_dark_sheet : &g_pc_light_sheet);
 }
 
@@ -230,9 +262,22 @@ static void build_desktop_ui(void)
     }
     egui_set_state(&g_ctx, g_nav_btns[0], ST_CHECKED, true);
 
+    (void)egui_add_node(&g_ctx, sidebar, TAG_DIVIDER, 0);
+    GuiIdx pref_hdr = egui_add_node(&g_ctx, sidebar, TAG_LABEL, CLS_SECTION);
+    egui_set_text(&g_ctx, pref_hdr, "PREFERENCES 偏好");
+
+    g_theme_switch = egui_add_node(&g_ctx, sidebar, TAG_SWITCH, 0);
+    egui_set_text(&g_ctx, g_theme_switch, "Dark 暗色");
+    egui_set_on_click(&g_ctx, g_theme_switch, on_switch_theme);
+
+    g_badges_chk = egui_add_node(&g_ctx, sidebar, TAG_CHECKBOX, 0);
+    egui_set_text(&g_ctx, g_badges_chk, "Badges 标签");
+    egui_set_state(&g_ctx, g_badges_chk, ST_CHECKED, true);
+    egui_set_on_click(&g_ctx, g_badges_chk, on_filter_widget_click);
+
     (void)egui_add_node(&g_ctx, sidebar, TAG_BOX, CLS_GROW);
     GuiIdx ver = egui_add_node(&g_ctx, sidebar, TAG_LABEL, CLS_MUTED);
-    egui_set_text(&g_ctx, ver, "32-bit ARGB8888 · Native");
+    egui_set_text(&g_ctx, ver, "12 Widgets · ARGB8888");
 
     GuiIdx main_pane = egui_add_node(&g_ctx, workspace, TAG_BOX, CLS_MAIN_PANE);
 
@@ -245,21 +290,30 @@ static void build_desktop_ui(void)
     (void)egui_add_node(&g_ctx, head_row, TAG_BOX, CLS_GROW);
     g_level_label = egui_add_node(&g_ctx, head_row, TAG_LABEL, CLS_MUTED);
 
-    g_track = egui_add_node(&g_ctx, card, TAG_LABEL, CLS_TRACK);
-    g_fill = egui_add_node(&g_ctx, g_track, TAG_BOX, CLS_FILL);
+    g_progress = egui_add_node(&g_ctx, card, TAG_PROGRESS, 0);
+    egui_set_range(&g_ctx, g_progress, 0, 100, (int16_t)g_level, 1);
+
+    g_slider = egui_add_node(&g_ctx, card, TAG_SLIDER, 0);
+    egui_set_range(&g_ctx, g_slider, 0, 100, (int16_t)g_level, 5);
+    egui_set_on_value_change(&g_ctx, g_slider, on_slider_change);
+
+    (void)egui_add_node(&g_ctx, card, TAG_DIVIDER, 0);
 
     GuiIdx ctrl_row = egui_add_node(&g_ctx, card, TAG_BOX, CLS_ROW);
-    GuiIdx minus = egui_add_node(&g_ctx, ctrl_row, TAG_BTN, CLS_CHIP);
-    egui_set_text(&g_ctx, minus, "-10%");
-    egui_set_on_click(&g_ctx, minus, on_level_down);
-    GuiIdx plus = egui_add_node(&g_ctx, ctrl_row, TAG_BTN, CLS_CHIP);
-    egui_set_text(&g_ctx, plus, "+10%");
-    egui_set_on_click(&g_ctx, plus, on_level_up);
-    GuiIdx auto_chip = egui_add_node(&g_ctx, ctrl_row, TAG_BTN, CLS_CHIP);
-    egui_set_text(&g_ctx, auto_chip, "Auto 自动");
-    egui_set_on_click(&g_ctx, auto_chip, on_toggle_chip);
+    static const char *radio_labels[3] = { "All 全部", "Ready 就绪", "MCU" };
+    for (int i = 0; i < 3; i++) {
+        g_radios[i] = egui_add_node(&g_ctx, ctrl_row, TAG_RADIO, 0);
+        egui_set_text(&g_ctx, g_radios[i], radio_labels[i]);
+        egui_set_on_click(&g_ctx, g_radios[i], on_filter_widget_click);
+    }
+    egui_set_state(&g_ctx, g_radios[0], ST_CHECKED, true);
+
     (void)egui_add_node(&g_ctx, ctrl_row, TAG_BOX, CLS_GROW);
     g_count_label = egui_add_node(&g_ctx, ctrl_row, TAG_LABEL, CLS_MUTED);
+    g_select = egui_add_node(&g_ctx, ctrl_row, TAG_SELECT, 0);
+    egui_select_set_options(&g_ctx, g_select, g_view_opts,
+                            (uint16_t)(sizeof(g_view_opts) / sizeof(g_view_opts[0])), 0);
+    egui_select_set_on_change(&g_ctx, g_select, on_select_change);
 
     /* scrollable items container */
     g_list_card = egui_add_node(&g_ctx, main_pane, TAG_BOX, CLS_LIST_CARD);
@@ -288,36 +342,31 @@ static void build_desktop_ui(void)
     egui_set_text(&g_ctx, ok, "Close 关闭");
     egui_set_on_click(&g_ctx, ok, on_close_modal);
 
-    egui_layout(&g_ctx);
-    g_last_w = g_ctx.hal.screen_w;
-    apply_level();
-    apply_filter(g_filter);
-    egui_layout(&g_ctx);
-}
-
-static void sync_responsive_bars(void)
-{
-    if (g_ctx.hal.screen_w != g_last_w) {
-        egui_layout(&g_ctx);
-        g_last_w = g_ctx.hal.screen_w;
-        apply_level();
-        egui_layout(&g_ctx);
-    }
+    sync_level_ui((int16_t)g_level);
+    apply_filter();
 }
 
 static void run_headless_script(int argc, char **argv, const char *dump)
 {
     egui_render_frame(&g_ctx, pc_tile_bufs());
     for (int i = 1; i < argc; i++) {
-        int x = 0, y = 0, w = 0, h = 0, dy = 0;
+        int x = 0, y = 0, w = 0, h = 0, dy = 0, v = 0;
         if (!strcmp(argv[i], "--resize") && i + 1 < argc &&
             sscanf(argv[++i], "%dx%d", &w, &h) == 2) {
             pc_resize_surface(&g_ctx, w, h);
-            sync_responsive_bars();
         } else if (!strcmp(argv[i], "--theme") && i + 1 < argc) {
             const char *th = argv[++i];
             g_dark = (strcmp(th, "dark") == 0);
+            egui_set_state(&g_ctx, g_theme_switch, ST_CHECKED, g_dark);
             egui_set_theme(&g_ctx, g_dark ? &g_pc_dark_sheet : &g_pc_light_sheet);
+        } else if (!strcmp(argv[i], "--slider") && i + 1 < argc) {
+            v = atoi(argv[++i]);
+            egui_set_value(&g_ctx, g_slider, (int16_t)v);
+            sync_level_ui((int16_t)egui_get_value(&g_ctx, g_slider));
+        } else if (!strcmp(argv[i], "--select") && i + 1 < argc) {
+            v = atoi(argv[++i]);
+            egui_select_set_index(&g_ctx, g_select, (uint16_t)v);
+            apply_filter();
         } else if (!strcmp(argv[i], "--click") && i + 1 < argc &&
                    sscanf(argv[++i], "%d,%d", &x, &y) == 2) {
             egui_input_pointer_move(&g_ctx, (int16_t)x, (int16_t)y);
@@ -339,6 +388,9 @@ static void run_headless_script(int argc, char **argv, const char *dump)
             if (!strcmp(k, "tab")) egui_input_key(&g_ctx, EGUI_KEY_TAB, true);
             else if (!strcmp(k, "shift-tab")) egui_input_key(&g_ctx, EGUI_KEY_SHIFT_TAB, true);
             else if (!strcmp(k, "enter")) egui_input_key(&g_ctx, EGUI_KEY_ENTER, true);
+            else if (!strcmp(k, "up")) egui_input_key(&g_ctx, EGUI_KEY_UP, true);
+            else if (!strcmp(k, "down")) egui_input_key(&g_ctx, EGUI_KEY_DOWN, true);
+            else if (!strcmp(k, "escape")) egui_input_key(&g_ctx, EGUI_KEY_ESCAPE, true);
             else if (!strcmp(k, "backspace")) egui_input_key(&g_ctx, EGUI_KEY_BACKSPACE, true);
             else if (!strcmp(k, "select-all")) egui_input_key(&g_ctx, EGUI_KEY_SELECT_ALL, true);
             else if (!strcmp(k, "page-down")) egui_input_key(&g_ctx, EGUI_KEY_PAGE_DOWN, true);
@@ -352,11 +404,11 @@ static void run_headless_script(int argc, char **argv, const char *dump)
 int main(int argc, char **argv)
 {
     PcPortConfig cfg = {
-        .title = "eGUI Desktop · 原生桌面示例",
+        .title = "eGUI Desktop · 原生桌面工作台",
         .width = 960,
         .height = 640,
-        .min_width = 520,
-        .min_height = 380,
+        .min_width = 560,
+        .min_height = 420,
         .headless = 0,
     };
     const char *dump = NULL;
@@ -382,7 +434,6 @@ int main(int argc, char **argv)
         int redraw = 1;
         for (;;) {
             if (!pc_poll(&g_ctx, &redraw, 100)) break;
-            sync_responsive_bars();
             if (redraw || g_ctx.has_dirty) {
                 egui_render_frame(&g_ctx, pc_tile_bufs());
                 pc_present();

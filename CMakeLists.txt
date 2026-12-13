@@ -225,7 +225,7 @@ if(EGUI_BUILD_DESKTOP)
     if(EGUI_BUILD_TESTS)
       add_test(NAME egui_pc_demo_headless
                COMMAND ${Python3_EXECUTABLE} -c
-               "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--size', '960x640', '--focus-search', '--type', 'UTF8', '--wheel', '72', '--theme', 'dark', '--resize', '640x480', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n640 480\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 640 * 480 * 3; p.unlink()"
+               "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--size', '960x640', '--focus-search', '--type', 'UTF8', '--slider', '85', '--select', '1', '--wheel', '72', '--theme', 'dark', '--resize', '640x480', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n640 480\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 640 * 480 * 3; p.unlink()"
                $<TARGET_FILE:egui_pc_demo>
                ${CMAKE_CURRENT_BINARY_DIR}/pc_headless_smoke.ppm)
     endif()

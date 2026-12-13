@@ -121,6 +121,20 @@ class Css2cTests(unittest.TestCase):
         self.assertIn("PROP_CURSOR, 3, {.u16 = 0x0002}", out)
         self.assertIn("0x00100000u", out)
 
+    def test_new_widget_tags(self) -> None:
+        css = """
+        checkbox { height: 24px; }
+        switch { height: 24px; }
+        radio { height: 24px; }
+        progress { height: 10px; }
+        slider { height: 24px; }
+        select { height: 32px; }
+        divider { height: 1px; }
+        """
+        out = css2c.compile_css(css, prefix="g_w")
+        for tag_id in range(5, 12):
+            self.assertRegex(out, rf"\{{\s*\d+u,\s*{tag_id}u,\s*0u,")
+
 
 class Font2cTests(unittest.TestCase):
     def test_builtin_5x7_stdlib_only(self) -> None:

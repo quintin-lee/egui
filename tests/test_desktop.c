@@ -358,6 +358,107 @@ static void test_freetype_utf8_and_multisize(void)
 }
 #endif
 
+static int16_t g_desk_slider_val;
+static uint16_t g_desk_select_idx;
+
+static void on_desk_slider(GuiIdx node, int16_t val, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_slider_val = val;
+}
+
+static void on_desk_select(GuiIdx node, uint16_t idx, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_select_idx = idx;
+}
+
+static void test_widgets_desktop(void)
+{
+    static const char *const choices[] = { "Alpha", "Beta", "Gamma" };
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx chk = egui_add_node(&ctx, root, TAG_CHECKBOX, 0);
+    egui_set_text(&ctx, chk, "Check");
+    GuiIdx sw = egui_add_node(&ctx, root, TAG_SWITCH, 0);
+    egui_set_text(&ctx, sw, "Toggle");
+    GuiIdx row = egui_add_node(&ctx, root, TAG_BOX, CLS_ROW);
+    GuiIdx r1 = egui_add_node(&ctx, row, TAG_RADIO, 0);
+    GuiIdx r2 = egui_add_node(&ctx, row, TAG_RADIO, 0);
+    egui_set_state(&ctx, r1, ST_CHECKED, true);
+    GuiIdx div = egui_add_node(&ctx, root, TAG_DIVIDER, 0);
+    GuiIdx prog = egui_add_node(&ctx, root, TAG_PROGRESS, 0);
+    CHECK(egui_set_range(&ctx, prog, 0, 100, 50, 1));
+    GuiIdx sld = egui_add_node(&ctx, root, TAG_SLIDER, 0);
+    CHECK(egui_set_range(&ctx, sld, 0, 100, 50, 10));
+    egui_set_on_value_change(&ctx, sld, on_desk_slider);
+    GuiIdx sel = egui_add_node(&ctx, root, TAG_SELECT, 0);
+    CHECK(egui_select_set_options(&ctx, sel, choices, 3, 0));
+    egui_select_set_on_change(&ctx, sel, on_desk_select);
+    egui_layout(&ctx);
+
+    CHECK(ctx.nodes[div].h == 1);
+    CHECK(ctx.nodes[prog].w > 200);
+
+    /* checkbox & radio mutual exclusion */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[chk].x + 6), (int16_t)(ctx.nodes[chk].y + 6), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[chk].x + 6), (int16_t)(ctx.nodes[chk].y + 6), false);
+    CHECK((ctx.nodes[chk].state & ST_CHECKED) != 0);
+
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[r2].x + 6), (int16_t)(ctx.nodes[r2].y + 6), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[r2].x + 6), (int16_t)(ctx.nodes[r2].y + 6), false);
+    CHECK((ctx.nodes[r2].state & ST_CHECKED) != 0);
+    CHECK((ctx.nodes[r1].state & ST_CHECKED) == 0);
+
+    /* render switch OFF vs ON and verify knob white pixel shifts right */
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    int16_t sw_y = (int16_t)(ctx.nodes[sw].y + ctx.nodes[sw].h / 2);
+    CHECK(px_at(ctx.nodes[sw].x + 6, sw_y) == 0xFFFFFFFFu);
+
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sw].x + 5), sw_y, true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sw].x + 5), sw_y, false);
+    CHECK((ctx.nodes[sw].state & ST_CHECKED) != 0);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(ctx.nodes[sw].x + 22, sw_y) == 0xFFFFFFFFu);
+
+    /* slider drag continues tracking even if pointer drifts vertically */
+    int16_t sld_x0 = (int16_t)(ctx.nodes[sld].x + 12);
+    int16_t sld_y0 = (int16_t)(ctx.nodes[sld].y + ctx.nodes[sld].h / 2);
+    egui_input_touch(&ctx, sld_x0, sld_y0, true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sld].x + ctx.nodes[sld].w - 12),
+                     (int16_t)(sld_y0 + 60), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sld].x + ctx.nodes[sld].w - 12),
+                     (int16_t)(sld_y0 + 60), false);
+    CHECK(egui_get_value(&ctx, sld) == 100 && g_desk_slider_val == 100);
+
+    /* wheel over slider adjusts value */
+    egui_input_wheel(&ctx, (int16_t)(ctx.nodes[sld].x + 20), sld_y0, 0, 36);
+    CHECK(egui_get_value(&ctx, sld) == 90);
+
+    /* select popup renders above siblings and selects option 2 via keyboard */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sel].x + 8), (int16_t)(ctx.nodes[sel].y + 8), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sel].x + 8), (int16_t)(ctx.nodes[sel].y + 8), false);
+    CHECK(egui_has_open_popup(&ctx));
+    egui_render_frame(&ctx, g_tile_ptrs);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(!egui_has_open_popup(&ctx));
+    CHECK(egui_select_get_index(&ctx, sel) == 2 && g_desk_select_idx == 2);
+
+    /* node removal cleanly releases range & select sidecar slots */
+    egui_remove_node(&ctx, sld);
+    egui_remove_node(&ctx, sel);
+    CHECK(egui_get_value(&ctx, sld) == 0);
+    CHECK(egui_select_get_index(&ctx, sel) == 0);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -371,6 +472,7 @@ int main(void)
 #ifdef EGUI_USE_FREETYPE
     test_freetype_utf8_and_multisize();
 #endif
+    test_widgets_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);
