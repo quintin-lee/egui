@@ -35,9 +35,9 @@ When reporting a Bug, please provide:
    ```
 2. Make sure your code follows the project style (C11, `clang-format`, see `.clang-format` if present).
 3. Add or update relevant tests:
-   - MCU core: `tests/test_egui.c`
-   - PC Desktop: `tests/test_desktop.c`
-   - Tools scripts: `tests/test_tools.py`
+   - MCU core: `tests/mcu/test_egui.c`
+   - PC Desktop: `tests/desktop/test_desktop.c`
+   - Tools scripts: `tests/tools/test_tools.py`
 4. Build and run all tests locally:
    ```bash
    cmake -B build -DEGUI_ENABLE_SANITIZERS=ON
@@ -74,12 +74,13 @@ Types include: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`, `per
 ## Project Structure Overview
 
 ```
-include/       Public headers (egui.h, egui_ft.h)
-src/           Core implementation (core, style, layout, draw, font)
-port/          Platform porting layer (STM32, ESP32, SDL2 sim/pc)
+include/egui/  Public headers (egui.h, async.h, ft.h; forwarding headers in include/)
+src/           Core implementation (core/, font/, async/, overlay/, widgets/)
+port/          Platform porting layer (mcu/, sim/, desktop/)
+cmake/         CMake modules (egui_sources.cmake, egui_deps.cmake)
 tools/         Asset compilers (css2c, font2c, img2c)
-examples/      Example projects (MCU demo, PC workbench)
-tests/         Unit tests (C tests + Python tools tests)
+examples/      Example projects (mcu_demo/, pc_workbench/)
+tests/         Unit tests (mcu/, desktop/, tools/)
 ```
 
 ---
@@ -88,7 +89,7 @@ tests/         Unit tests (C tests + Python tools tests)
 
 - All PRs require at least one maintainer approval.
 - CI must be fully green (compilation, unit tests, headless smoke tests).
-- PRs involving public API changes must update `include/egui.h` and `README.md`.
+- PRs involving public API changes must update `include/egui/egui.h` and `README.md`.
 
 ---
 

@@ -5,7 +5,7 @@ Cross-platform, CSS-styled GUI core in C11 for both **embedded MCUs** (Cortex-M4
 - **Dual compile-time profiles** over one core codebase:
   - **MCU profile (default, `EGUI_DESKTOP=0`)**: **zero `malloc`**, **zero floating-point**, and **zero `<stdio.h>`** in runtime `src/` code, 16-bit RGB565 colors, 16 CSS classes, compact static pools (`EGUI_MAX_NODES=128`, `EGUI_TILE_H=24`), and strict footprint budgets enforced by tests (`sizeof(GuiNode) <= 40`, `sizeof(CssComputed) <= 32`, `sizeof(CssRule) == 10`, `sizeof(CssProp) == 4`).
   - **PC Desktop profile (`EGUI_DESKTOP=1`)**: 32-bit ARGB8888 alpha blending, 4x4 integer-only anti-aliased rounded rects/borders, 32 CSS classes, expanded static pools (`EGUI_MAX_NODES=1024`, `EGUI_TILE_H=64`), resizable HiDPI windows (`egui_resize`), `:hover` + native OS cursor tracking, `overflow: auto/scroll` containers, UTF-8 clipboard/IME editing, drag-and-drop file intake (`SDL_DROPFILE`), and an optional FreeType2 + Fontconfig UTF-8 / CJK / Monospace font backend (`egui_ft_create_ex`).
-- **42 built-in widgets, unified overlays & AI Worker GUI stack**: covers embedded HMI instruments, desktop split panes/trees/forms, cascading menus, command palette (`Ctrl+K`), prompt `/` & `@` autocomplete, streaming Markdown/diff/table document view (`TAG_DOCVIEW`), and a zero-malloc lock-free C11 SPSC async worker ring queue (`include/egui_async.h`).
+- **42 built-in widgets, unified overlays & AI Worker GUI stack**: covers embedded HMI instruments, desktop split panes/trees/forms, cascading menus, command palette (`Ctrl+K`), prompt `/` & `@` autocomplete, streaming Markdown/diff/table document view (`TAG_DOCVIEW`), and a zero-malloc lock-free C11 SPSC async worker ring queue (`include/egui/async.h`).
 - **AOT CSS compiler** (`tools/css2c.py`): expands `:root` variables, resolves RGB565 (`--color-format rgb565`) or ARGB8888 (`--color-format argb8888`) colors, sorts rules by `(specificity, source_order)`, and emits `const` C tables.
 - **1bpp bitmap font baker** (`tools/font2c.py`): bakes TTF fonts via Pillow or falls back to a built-in pure-stdlib 5x7 ASCII font (`--fallback-mono`).
 - **AOT image asset compiler** (`tools/img2c.py`): converts binary `P6` PPMs (pure stdlib) or PNG/JPG images (via Pillow) and procedural built-in icons (`logo`/`info`/`warn`/`check`) into `const GuiImage` C headers (`RGB565`, `ARGB8888`, `A8`).
@@ -13,7 +13,7 @@ Cross-platform, CSS-styled GUI core in C11 for both **embedded MCUs** (Cortex-M4
 
 ## Built-in Widgets (42) & Unified Overlays
 
-All node types are defined in `include/egui.h` (`TAG_ANY = 0`, `TAG_BOX = 1` .. `TAG_DOCVIEW = 42`):
+All node types are defined in `include/egui/egui.h` (`TAG_ANY = 0`, `TAG_BOX = 1` .. `TAG_DOCVIEW = 42`):
 
 | Category | Count | CSS / Node Tags | Highlights |
 | :--- | :---: | :--- | :--- |
@@ -33,15 +33,15 @@ All node types are defined in `include/egui.h` (`TAG_ANY = 0`, `TAG_BOX = 1` .. 
 
 eGUI includes dedicated primitives for building responsive AI coding/agent workbenches on desktop (and streaming text/status on MCU) without dynamic heap allocation inside the core GUI library:
 
-- **Streaming AI Document View (`TAG_DOCVIEW`, `src/egui_docview.c`)**:
+- **Streaming AI Document View (`TAG_DOCVIEW`, `src/widgets/egui_docview.c`)**:
   - Virtualized variable-height block layout with checkpoint caching (`EGUI_DOCVIEW_CHECKPOINTS`), auto-scroll follow mode (`EGUI_DOCVIEW_FOLLOW_BOTTOM`), cross-block drag selection, and `Ctrl+A` / `Ctrl+C` copy (`egui_docview_copy_selection`).
   - **9 block kinds**: `EGUI_DOC_PARAGRAPH`, `EGUI_DOC_HEADING` (H1–H3), `EGUI_DOC_CODE` (monospace block with header + copy callback), `EGUI_DOC_QUOTE`, `EGUI_DOC_LIST_ITEM`, `EGUI_DOC_TOOL_CALL` (collapsible cards with `EGUI_DOC_STATUS_RUNNING` / `EGUI_DOC_STATUS_OK` / `EGUI_DOC_STATUS_ERR` pills), `EGUI_DOC_DIVIDER`, `EGUI_DOC_DIFF` (unified diff `+` / `-` / `@@` coloring & hunk metadata), and `EGUI_DOC_TABLE` (GFM Markdown tables with header & column alignment).
   - **Inline Markdown & Incremental Parser**: renders `**bold**`, `*italic*`, `` `inline code` ``, `~~strikethrough~~`, and `[link](url)` (with hover pointer cursor and `egui_docview_set_on_link_click`; opt out per block/view via `EGUI_DOC_PLAIN_TEXT` / `EGUI_DOCVIEW_PLAIN_TEXT`), backed by zero-malloc `egui_md_parse_blocks()`.
-- **Prompt & Code Editor (`TAG_TEXTAREA`, `src/egui_textarea.c`)**:
+- **Prompt & Code Editor (`TAG_TEXTAREA`, `src/widgets/egui_textarea.c`)**:
   - Multi-line editor with `EGUI_TEXTAREA_ENTER_SUBMIT` (`Enter` submits, `Shift+Enter` inserts `\n`), `EGUI_TEXTAREA_MONO`, `EGUI_TEXTAREA_NOWRAP`, `EGUI_TEXTAREA_READONLY`, ring-buffer Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), streaming `egui_textarea_append(..., follow_bottom)`, `egui_textarea_caret_rect()`, and `egui_textarea_replace_range()`.
-- **Command Palette & Prompt Autocomplete (`src/egui_palette.c`)**:
+- **Command Palette & Prompt Autocomplete (`src/overlay/egui_palette.c`)**:
   - `Ctrl+K` fuzzy command palette (`egui_cmdpalette_*`) and caret-anchored `/` & `@` popup (`egui_autocomplete_*`).
-- **Lock-Free Async Worker Bridge (`include/egui_async.h`, `src/egui_async.c`, `examples/pc_worker.h`)**:
+- **Lock-Free Async Worker Bridge (`include/egui/async.h`, `src/async/egui_async.c`, `examples/pc_workbench/pc_worker.h`)**:
   - Zero-malloc C11 `<stdatomic.h>` bounded SPSC ring queue (`GuiWorkerQueue`) over caller-owned power-of-2 `GuiWorkerEvent` slots (`TOOL_START`, `TOOL_OUTPUT`, `TEXT_DELTA`, `STATUS`, `DONE`, `CANCELLED`, `ERROR`).
   - UTF-8 multi-byte safe chunking (`egui_worker_queue_push_chunked`), bounded GUI drain (`egui_worker_queue_poll`), backpressure `dropped` tracking, wake callback (`pc_wake()` waking `SDL_WaitEventTimeout`), cooperative `GuiCancelToken`, and `SDL_DROPFILE` drag-and-drop file attachment support (`pc_set_drop_file_cb`).
 
@@ -49,57 +49,72 @@ eGUI includes dedicated primitives for building responsive AI coding/agent workb
 
 ```text
 include/
-  egui.h              Public C11 API, MCU/Desktop profile macros, 42 widget tags & style types
-  egui_async.h        Zero-malloc C11 lock-free SPSC worker event ring queue & GuiCancelToken
-  egui_ft.h           FreeType2 + Fontconfig UTF-8 / CJK / Mono font backend API (PC desktop)
+  egui.h, egui_async.h, egui_ft.h   Compatibility forwarding headers
+  egui/
+    egui.h            Public C11 API, MCU/Desktop profile macros, 42 widget tags & style types
+    async.h           Zero-malloc C11 lock-free SPSC worker event ring queue & GuiCancelToken
+    ft.h              FreeType2 + Fontconfig UTF-8 / CJK / Mono font backend API (PC desktop)
+cmake/
+  egui_sources.cmake  Subsystem source groups (core, font, async, overlay, widgets)
+  egui_deps.cmake     Python/Pillow, SDL2, and FreeType2/Fontconfig discovery helpers
 src/
-  egui_core.c         Node pool, dirty rects, touch/hover/wheel/key/IME input routing & animations
-  egui_style.c        Stack-only CSS rule cascade with specificity early-exit
-  egui_layout.c       Single-axis integer flexbox, wrapping, absolute overlays, scroll offsets
-  egui_draw.c         Tile rasterizer, 16/32-bit rounded-rect AA, overflow clipping & scrollbars
-  egui_font.c         1bpp bitmap text, single-line input rendering, font backend dispatch
-  egui_font_ft.c      FreeType2 + Fontconfig UTF-8 / CJK / Mono glyph cache (EGUI_DESKTOP)
-  egui_internal.h     Internal cross-module declarations
-  egui_async.c        Lock-free SPSC GuiWorkerQueue & GuiCancelToken implementation
-  egui_splitter.c     TAG_SPLITTER resizable split panes
-  egui_accordion.c    TAG_ACCORDION collapsible sections
-  egui_tree.c         TAG_TREE expandable hierarchical tree
-  egui_textarea.c     TAG_TEXTAREA multi-line editor, caret/selection, undo/redo, mono mode
-  egui_keyboard.c     TAG_KEYBOARD on-screen touch keyboard
-  egui_roller.c       TAG_ROLLER wheel selector
-  egui_pageview.c     TAG_PAGEVIEW paged/swipe container
-  egui_arc_led.c      TAG_ARC & TAG_LED HMI widgets
-  egui_chart.c        TAG_CHART line/bar/area/scatter plots
-  egui_gauge.c        TAG_GAUGE dial/needle gauge
-  egui_combobox.c     TAG_COMBOBOX filterable dropdown combo
-  egui_pickers.c      TAG_DATEPICKER & TAG_COLORPICKER
-  egui_overlays.c     Modal, popover, drawer, cascading menus, menubar, msgbox, file-dialog hooks
-  egui_nav_widgets.c  TAG_SEGMENTED, TAG_CHIP, TAG_BREADCRUMB & TAG_PAGINATION
-  egui_gridview.c     TAG_GRIDVIEW virtualized 2D tile grid
-  egui_richtext.c     TAG_RICHTEXT selectable inline rich-text spans
-  egui_docview.c      TAG_DOCVIEW streaming Markdown/diff/table document view & block parser
-  egui_palette.c      Command palette (Ctrl+K) & caret-anchored prompt autocomplete overlays
+  core/
+    egui_internal.h   Internal cross-module declarations
+    egui_core.c       Node pool, dirty rects, touch/hover/wheel/key/IME input routing & animations
+    egui_style.c      Stack-only CSS rule cascade with specificity early-exit
+    egui_layout.c     Single-axis integer flexbox, wrapping, absolute overlays, scroll offsets
+    egui_draw.c       Tile rasterizer, 16/32-bit rounded-rect AA, overflow clipping & scrollbars
+  font/
+    egui_font.c       1bpp bitmap text, single-line input rendering, font backend dispatch
+    egui_font_ft.c    FreeType2 + Fontconfig UTF-8 / CJK / Mono glyph cache (EGUI_DESKTOP)
+  async/
+    egui_async.c      Lock-free SPSC GuiWorkerQueue & GuiCancelToken implementation
+  overlay/
+    egui_overlays.c   Modal, popover, drawer, cascading menus, menubar, msgbox, file-dialog hooks
+    egui_palette.c    Command palette (Ctrl+K) & caret-anchored prompt autocomplete overlays
+  widgets/
+    egui_splitter.c   TAG_SPLITTER resizable split panes
+    egui_accordion.c  TAG_ACCORDION collapsible sections
+    egui_tree.c       TAG_TREE expandable hierarchical tree
+    egui_textarea.c   TAG_TEXTAREA multi-line editor, caret/selection, undo/redo, mono mode
+    egui_keyboard.c   TAG_KEYBOARD on-screen touch keyboard
+    egui_roller.c     TAG_ROLLER wheel selector
+    egui_pageview.c   TAG_PAGEVIEW paged/swipe container
+    egui_arc_led.c    TAG_ARC & TAG_LED HMI widgets
+    egui_chart.c      TAG_CHART line/bar/area/scatter plots
+    egui_gauge.c      TAG_GAUGE dial/needle gauge
+    egui_combobox.c   TAG_COMBOBOX filterable dropdown combo
+    egui_pickers.c    TAG_DATEPICKER & TAG_COLORPICKER
+    egui_nav_widgets.c TAG_SEGMENTED, TAG_CHIP, TAG_BREADCRUMB & TAG_PAGINATION
+    egui_gridview.c   TAG_GRIDVIEW virtualized 2D tile grid
+    egui_richtext.c   TAG_RICHTEXT selectable inline rich-text spans
+    egui_docview.c    TAG_DOCVIEW streaming Markdown/diff/table document view & block parser
 port/
-  sim_port.h          320x240 MCU simulator HAL interface
-  port_sdl2.c         320x240 SDL2 MCU simulator
-  pc_port.h           Native PC desktop HAL interface (resize, wake, drop-file, clipboard)
-  port_pc_sdl2.c      Native resizable SDL2 desktop port (HiDPI, wheel, cursors, IME, drop-file)
-  port_stm32.c        STM32 SPI DMA + DMA2D HAL integration template (stub-checkable)
-  port_esp32.c        ESP32 / ESP32-S3 esp_lcd integration template (stub-checkable)
+  mcu/
+    port_stm32.c      STM32 SPI DMA + DMA2D HAL integration template (stub-checkable)
+    port_esp32.c      ESP32 / ESP32-S3 esp_lcd integration template (stub-checkable)
+  sim/
+    sim_port.h        320x240 MCU simulator HAL interface
+    port_sdl2.c       320x240 SDL2 MCU simulator
+  desktop/
+    pc_port.h         Native PC desktop HAL interface (resize, wake, drop-file, clipboard)
+    port_pc_sdl2.c    Native resizable SDL2 desktop port (HiDPI, wheel, cursors, IME, drop-file)
 tools/
   css2c.py            AOT .css -> .h stylesheet compiler (16/32-bit colors & 16/32 classes)
   font2c.py           TTF / stdlib 5x7 -> .h 1bpp font compiler
   img2c.py            PPM / image / built-in icons -> .h GuiImage compiler (RGB565/ARGB8888/A8)
 examples/
-  main.c              MCU demo UI (ui.css, ui_dark.css)
-  pc_main.c           Native PC 42-widget workbench demo (pc_light.css, pc_dark.css)
-  pc_worker.h         Background SDL2 AI worker thread bridge header
-  pc_worker.c         Background SDL2 thread streaming tool calls & Markdown over GuiWorkerQueue
-  shots/*.png         Headless simulator screenshots (light, dark, pressed, focus, dialog)
+  mcu_demo/
+    main.c            MCU demo UI (ui.css, ui_dark.css)
+    shots/*.png       Headless simulator screenshots (light, dark, pressed, focus, dialog)
+  pc_workbench/
+    pc_main.c         Native PC 42-widget workbench demo (pc_light.css, pc_dark.css)
+    pc_worker.h       Background SDL2 AI worker thread bridge header
+    pc_worker.c       Background SDL2 thread streaming tool calls & Markdown over GuiWorkerQueue
 tests/
-  test_egui.c         MCU core, widget, Markdown/DocView & lock-free worker queue tests
-  test_desktop.c      PC desktop correctness & multi-thread streaming tests (32-bit AA, UTF-8, FT2)
-  test_tools.py       Python unit tests for css2c.py, font2c.py, and img2c.py
+  mcu/test_egui.c     MCU core, widget, Markdown/DocView & lock-free worker queue tests
+  desktop/test_desktop.c PC desktop correctness & multi-thread streaming tests (32-bit AA, UTF-8, FT2)
+  tools/test_tools.py Python unit tests for css2c.py, font2c.py, and img2c.py
 ```
 
 ## Build & Run
@@ -153,7 +168,7 @@ Headless scripted mode supports:
 - Overlays & AI Worker workbench: `--menu`, `--modal`, `--popover`, `--drawer`, `--msgbox`, `--cmd-palette`, `--toast`, `--focus-ai-prompt`, `--drop PATH`, `--ai-prompt TEXT`, `--wait-ai`, `--stop-ai`
 
 ```bash
-./build-sim/egui_pc_demo --headless --size 960x640 --tab 7 --drop examples/pc_worker.c --ai-prompt "/diff inspect async bridge" --wait-ai --theme dark --dump pc_ai_out.ppm
+./build-sim/egui_pc_demo --headless --size 960x640 --tab 7 --drop examples/pc_workbench/pc_worker.c --ai-prompt "/diff inspect async bridge" --wait-ai --theme dark --dump pc_ai_out.ppm
 ```
 
 ### Run the 320x240 MCU Simulator (`egui_sim`)
@@ -186,23 +201,23 @@ Headless scripted mode renders deterministic 320x240 PPM frames without opening 
 Multi-theme builds share identical class bit masks by seeding secondary stylesheets from the base theme:
 
 ```bash
-python3 tools/css2c.py examples/pc_dark.css --classes-from examples/pc_light.css --no-class-macros --color-format argb8888 --class-bits 32 --prefix g_pc_dark > pc_style_dark.h
+python3 tools/css2c.py examples/pc_workbench/pc_dark.css --classes-from examples/pc_workbench/pc_light.css --no-class-macros --color-format argb8888 --class-bits 32 --prefix g_pc_dark > pc_style_dark.h
 ```
 
 ## Core API Overview
 
-- **Lifecycle & tree (`include/egui.h`)**: `egui_init`, `egui_clear`, `egui_resize`, `egui_add_node`, `egui_remove_node` (reclaims subtrees into a static free-list), `egui_set_theme`, `egui_set_font`, `egui_set_font_backend`, `egui_set_user_data`
+- **Lifecycle & tree (`include/egui/egui.h`)**: `egui_init`, `egui_clear`, `egui_resize`, `egui_add_node`, `egui_remove_node` (reclaims subtrees into a static free-list), `egui_set_theme`, `egui_set_font`, `egui_set_font_backend`, `egui_set_user_data`
 - **Node properties**: `egui_set_text`, `egui_set_on_click`, `egui_set_size`, `egui_set_visible`, `egui_is_visible`, `egui_add_class`, `egui_remove_class`, `egui_toggle_class`, `egui_set_state`, `egui_toggle_state`
 - **Layout & rendering**: `egui_layout`, `egui_layout_subtree`, `egui_measure`, `egui_measure_text_wrapped`, `egui_paint_str_wrapped`, `egui_draw_image`, `egui_draw_rect`, `egui_draw_rrect`, `egui_draw_rrect_border`, `egui_draw_line`, `egui_draw_circle`, `egui_draw_arc`, `egui_invalidate`, `egui_invalidate_node`, `egui_request_relayout`, `egui_render_frame`, `egui_render_rect`
 - **Input, text & editors**: `egui_input_touch`, `egui_input_pointer_move`, `egui_input_pointer_leave`, `egui_input_context_menu`, `egui_set_on_context_menu`, `egui_get_cursor`, `egui_input_focus_next`, `egui_input_focus_prev`, `egui_input_key`, `egui_input_key_mod`, `egui_hit_test`, `egui_input_wheel`, `egui_scrollbar_rects`, `egui_input_bind`, `egui_input_text`, `egui_input_set_composition`, `egui_textarea_*` (binding, flags, caret/selection, `append`, `undo`/`redo`, `replace_range`, `on_submit`)
 - **Widgets & data views**: `egui_set_range`, `egui_set_value`, `egui_get_value`, `egui_select_*`, `egui_image_*`, `egui_tabs_*`, `egui_canvas_*`, `egui_list_*`, `egui_splitter_*`, `egui_accordion_*`, `egui_tree_*`, `egui_keyboard_*`, `egui_roller_*`, `egui_pageview_*`, `egui_arc_*`, `egui_led_*`, `egui_chart_*`, `egui_gauge_*`, `egui_combobox_*`, `egui_datepicker_*`, `egui_colorpicker_*`, `egui_segmented_*`, `egui_chip_*`, `egui_breadcrumb_*`, `egui_pagination_*`, `egui_gridview_*`, `egui_richtext_*`
 - **Document & Markdown (`TAG_DOCVIEW`)**: `egui_docview_set_blocks`, `egui_docview_notify_changed`, `egui_docview_set_flags`, `egui_docview_set_on_copy_code`, `egui_docview_set_on_toggle_block`, `egui_docview_set_on_link_click`, `egui_docview_set_scroll` / `scroll_to_bottom`, `egui_docview_set_block_collapsed`, `egui_docview_copy_selection`, `egui_md_parse_blocks`
 - **Overlays, palettes & animation**: `egui_modal_*`, `egui_popover_*`, `egui_drawer_*`, `egui_menu_*`, `egui_menubar_*`, `egui_msgbox_*`, `egui_cmdpalette_*`, `egui_autocomplete_*`, `egui_set_file_dialog_handler`, `egui_open_file_dialog`, `egui_set_tooltip`, `egui_toast_show` / `hide`, `egui_anim_start` / `stop`, `egui_tick`
-- **Lock-free async worker queue (`include/egui_async.h`)**: `egui_worker_queue_init`, `egui_worker_queue_reset`, `egui_worker_queue_push`, `egui_worker_queue_push_chunked`, `egui_worker_queue_pop`, `egui_worker_queue_poll`, `egui_worker_queue_count` / `free` / `dropped` / `wake_count`, `egui_cancel_init` / `request` / `reset` / `is_requested`
-- **PC FreeType2 font backend (`include/egui_ft.h`)**: `egui_ft_create`, `egui_ft_create_ex`, `egui_ft_has_mono`, `egui_ft_backend`, `egui_ft_destroy`
+- **Lock-free async worker queue (`include/egui/async.h`)**: `egui_worker_queue_init`, `egui_worker_queue_reset`, `egui_worker_queue_push`, `egui_worker_queue_push_chunked`, `egui_worker_queue_pop`, `egui_worker_queue_poll`, `egui_worker_queue_count` / `free` / `dropped` / `wake_count`, `egui_cancel_init` / `request` / `reset` / `is_requested`
+- **PC FreeType2 font backend (`include/egui/ft.h`)**: `egui_ft_create`, `egui_ft_create_ex`, `egui_ft_has_mono`, `egui_ft_backend`, `egui_ft_destroy`
 
 ## MCU Porting Notes
 
-1. Implement `GuiHal` (`screen_w`, `screen_h`, `flush_cb`, and optional `fill_rect_cb`) following [port/port_stm32.c](port/port_stm32.c) or [port/port_esp32.c](port/port_esp32.c).
+1. Implement `GuiHal` (`screen_w`, `screen_h`, `flush_cb`, and optional `fill_rect_cb`) following [port/mcu/port_stm32.c](port/mcu/port_stm32.c) or [port/mcu/port_esp32.c](port/mcu/port_esp32.c).
 2. Allocate two static tile buffers `GuiColor tile_bufs[2][SCREEN_W * EGUI_TILE_H]` to overlap DMA flush of one tile with CPU rasterization of the next.
 3. Feed touch/keypad events into `egui_input_touch` / `egui_input_key`, optionally drain background RTOS task events via `GuiWorkerQueue`, advance timers with `egui_tick`, and call `egui_render_frame(&ctx, tile_bufs)` in your tick loop.

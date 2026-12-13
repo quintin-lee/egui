@@ -1,0 +1,45 @@
+# eGUI translation units grouped by subsystem.
+
+set(EGUI_CORE_SRCS
+  src/core/egui_core.c
+  src/core/egui_style.c
+  src/core/egui_layout.c
+  src/core/egui_draw.c)
+
+set(EGUI_FONT_SRCS
+  src/font/egui_font.c)
+
+set(EGUI_ASYNC_SRCS
+  src/async/egui_async.c)
+
+set(EGUI_OVERLAY_SRCS
+  src/overlay/egui_overlays.c
+  src/overlay/egui_palette.c)
+
+set(EGUI_WIDGET_SRCS
+  src/widgets/egui_accordion.c
+  src/widgets/egui_arc_led.c
+  src/widgets/egui_chart.c
+  src/widgets/egui_combobox.c
+  src/widgets/egui_docview.c
+  src/widgets/egui_gauge.c
+  src/widgets/egui_gridview.c
+  src/widgets/egui_keyboard.c
+  src/widgets/egui_nav_widgets.c
+  src/widgets/egui_pageview.c
+  src/widgets/egui_pickers.c
+  src/widgets/egui_richtext.c
+  src/widgets/egui_roller.c
+  src/widgets/egui_splitter.c
+  src/widgets/egui_textarea.c
+  src/widgets/egui_tree.c)
+
+set(EGUI_COMMON_SRCS
+  ${EGUI_CORE_SRCS}
+  ${EGUI_FONT_SRCS}
+  ${EGUI_ASYNC_SRCS}
+  ${EGUI_OVERLAY_SRCS}
+  ${EGUI_WIDGET_SRCS})
+
+set(EGUI_FREETYPE_SRCS
+  src/font/egui_font_ft.c)

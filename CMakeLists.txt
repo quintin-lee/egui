@@ -23,29 +23,16 @@ if(EGUI_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   set(EGUI_SAN_FLAGS -fsanitize=address,undefined -fno-omit-frame-pointer)
 endif()
 
-# css2c.py is stdlib-only; font2c.py needs Pillow for TTF baking, falling back
-# to a pure-stdlib 5x7 bitmap font when Pillow is absent.
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-set(EGUI_PY_CANDIDATES $ENV{PYTHON3} ${Python3_EXECUTABLE} python3 python)
-foreach(cand IN LISTS EGUI_PY_CANDIDATES)
-  if(cand AND NOT EGUI_PYTHON)
-    execute_process(COMMAND ${cand} -c "import PIL"
-                    RESULT_VARIABLE rc OUTPUT_QUIET ERROR_QUIET)
-    if(rc EQUAL 0)
-      set(EGUI_PYTHON ${cand})
-    endif()
-  endif()
-endforeach()
-if(NOT EGUI_PYTHON)
-  set(EGUI_PYTHON ${Python3_EXECUTABLE})
-endif()
+include(cmake/egui_sources.cmake)
+include(cmake/egui_deps.cmake)
+
 set(GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${GEN_DIR})
 
 # ---- AOT assets -----------------------------------------------------------
-set(UI_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/ui.css)
+set(UI_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/mcu_demo/ui.css)
 set(STYLE_OUT ${GEN_DIR}/ui_style.h)
-set(DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/ui_dark.css)
+set(DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/mcu_demo/ui_dark.css)
 set(DARK_OUT ${GEN_DIR}/ui_style_dark.h)
 set(FONT_TTF /usr/share/fonts/liberation/LiberationSans-Regular.ttf)
 set(FONT_OUT ${GEN_DIR}/font_ui.h)
@@ -85,112 +72,31 @@ endif()
 
 add_custom_target(egui_gen ALL DEPENDS ${STYLE_OUT} ${DARK_OUT} ${FONT_OUT})
 
-# ---- core library ---------------------------------------------------------
-add_library(egui_core STATIC
-  src/egui_core.c
-  src/egui_style.c
-  src/egui_layout.c
-  src/egui_draw.c
-  src/egui_font.c
-  src/egui_splitter.c
-  src/egui_accordion.c
-  src/egui_tree.c
-  src/egui_textarea.c
-  src/egui_keyboard.c
-  src/egui_roller.c
-  src/egui_pageview.c
-  src/egui_arc_led.c
-  src/egui_chart.c
-  src/egui_gauge.c
-  src/egui_combobox.c
-  src/egui_pickers.c
-  src/egui_overlays.c
-  src/egui_nav_widgets.c
-  src/egui_gridview.c
-  src/egui_richtext.c
-  src/egui_docview.c
-  src/egui_palette.c
-  src/egui_async.c)
-target_include_directories(egui_core PUBLIC include ${GEN_DIR})
+# ---- core library (MCU profile) -------------------------------------------
+add_library(egui_core STATIC ${EGUI_COMMON_SRCS})
+target_include_directories(egui_core
+  PUBLIC include ${GEN_DIR}
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(egui_core PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
 target_link_options(egui_core PUBLIC ${EGUI_SAN_FLAGS})
 add_dependencies(egui_core egui_gen)
 
+# ---- desktop library (PC profile) -----------------------------------------
 if(EGUI_BUILD_DESKTOP)
-  set(EGUI_DESKTOP_SRCS
-    src/egui_core.c
-    src/egui_style.c
-    src/egui_layout.c
-    src/egui_draw.c
-    src/egui_font.c
-    src/egui_splitter.c
-    src/egui_accordion.c
-    src/egui_tree.c
-    src/egui_textarea.c
-    src/egui_keyboard.c
-    src/egui_roller.c
-    src/egui_pageview.c
-    src/egui_arc_led.c
-    src/egui_chart.c
-    src/egui_gauge.c
-    src/egui_combobox.c
-    src/egui_pickers.c
-    src/egui_overlays.c
-    src/egui_nav_widgets.c
-    src/egui_gridview.c
-    src/egui_richtext.c
-    src/egui_docview.c
-    src/egui_palette.c
-    src/egui_async.c)
-  set(EGUI_DESKTOP_LIBS "")
-  set(EGUI_DESKTOP_INCS include)
-  set(EGUI_DESKTOP_DEFS EGUI_DESKTOP=1)
-
+  add_library(egui_desktop STATIC ${EGUI_COMMON_SRCS})
+  target_include_directories(egui_desktop
+    PUBLIC include
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_definitions(egui_desktop PUBLIC EGUI_DESKTOP=1)
   if(EGUI_USE_FREETYPE)
-    find_package(Freetype QUIET)
-    if(NOT (Freetype_FOUND OR FREETYPE_FOUND))
-      find_package(PkgConfig QUIET)
-      if(PkgConfig_FOUND)
-        pkg_check_modules(PC_FREETYPE QUIET freetype2)
-        if(PC_FREETYPE_FOUND)
-          set(Freetype_FOUND TRUE)
-          set(FREETYPE_INCLUDE_DIRS ${PC_FREETYPE_INCLUDE_DIRS})
-          set(FREETYPE_LIBRARIES ${PC_FREETYPE_LIBRARIES})
-          list(APPEND EGUI_DESKTOP_LIBS ${PC_FREETYPE_LINK_LIBRARIES})
-        endif()
-      endif()
-    endif()
-    if(Freetype_FOUND OR FREETYPE_FOUND)
-      list(APPEND EGUI_DESKTOP_SRCS src/egui_font_ft.c)
-      list(APPEND EGUI_DESKTOP_DEFS EGUI_USE_FREETYPE=1)
-      if(TARGET Freetype::Freetype)
-        list(APPEND EGUI_DESKTOP_LIBS Freetype::Freetype)
-      else()
-        list(APPEND EGUI_DESKTOP_INCS ${FREETYPE_INCLUDE_DIRS})
-        list(APPEND EGUI_DESKTOP_LIBS ${FREETYPE_LIBRARIES})
-      endif()
-      find_package(PkgConfig QUIET)
-      if(PkgConfig_FOUND)
-        pkg_check_modules(FONTCONFIG QUIET fontconfig)
-        if(FONTCONFIG_FOUND)
-          list(APPEND EGUI_DESKTOP_DEFS EGUI_HAVE_FONTCONFIG=1)
-          list(APPEND EGUI_DESKTOP_INCS ${FONTCONFIG_INCLUDE_DIRS})
-          list(APPEND EGUI_DESKTOP_LIBS ${FONTCONFIG_LIBRARIES})
-        endif()
-      endif()
-    endif()
+    egui_configure_freetype(egui_desktop)
   endif()
-
-  add_library(egui_desktop STATIC ${EGUI_DESKTOP_SRCS})
-  target_include_directories(egui_desktop PUBLIC ${EGUI_DESKTOP_INCS})
-  target_compile_definitions(egui_desktop PUBLIC ${EGUI_DESKTOP_DEFS})
-  target_link_libraries(egui_desktop PUBLIC ${EGUI_DESKTOP_LIBS})
   target_compile_options(egui_desktop PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   target_link_options(egui_desktop PUBLIC ${EGUI_SAN_FLAGS})
 
-  set(PC_LIGHT_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/pc_light.css)
+  set(PC_LIGHT_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/pc_workbench/pc_light.css)
   set(PC_LIGHT_OUT ${GEN_DIR}/pc_style_light.h)
-  set(PC_DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/pc_dark.css)
+  set(PC_DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/pc_workbench/pc_dark.css)
   set(PC_DARK_OUT ${GEN_DIR}/pc_style_dark.h)
   set(PC_LOGO_OUT ${GEN_DIR}/pc_logo.h)
 
@@ -223,13 +129,14 @@ if(EGUI_BUILD_DESKTOP)
   add_custom_target(egui_pc_gen ALL DEPENDS ${PC_LIGHT_OUT} ${PC_DARK_OUT} ${PC_LOGO_OUT})
 endif()
 
+# ---- MCU port stubs -------------------------------------------------------
 if(EGUI_CHECK_MCU_PORTS)
-  add_library(egui_port_stm32_stub OBJECT port/port_stm32.c)
+  add_library(egui_port_stm32_stub OBJECT port/mcu/port_stm32.c)
   target_include_directories(egui_port_stm32_stub PRIVATE include)
   target_compile_definitions(egui_port_stm32_stub PRIVATE EGUI_PORT_STM32_STUB)
   target_compile_options(egui_port_stm32_stub PRIVATE ${EGUI_WARN})
 
-  add_library(egui_port_esp32_stub OBJECT port/port_esp32.c)
+  add_library(egui_port_esp32_stub OBJECT port/mcu/port_esp32.c)
   target_include_directories(egui_port_esp32_stub PRIVATE include)
   target_compile_definitions(egui_port_esp32_stub PRIVATE EGUI_PORT_ESP32_STUB)
   target_compile_options(egui_port_esp32_stub PRIVATE ${EGUI_WARN})
@@ -238,47 +145,24 @@ endif()
 # ---- tests ----------------------------------------------------------------
 if(EGUI_BUILD_TESTS)
   enable_testing()
-  add_executable(egui_tests tests/test_egui.c)
+  add_executable(egui_tests tests/mcu/test_egui.c)
   target_link_libraries(egui_tests PRIVATE egui_core)
   target_compile_options(egui_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   add_test(NAME egui_tests COMMAND egui_tests)
   add_test(NAME egui_tools_tests
            COMMAND ${Python3_EXECUTABLE} -m unittest discover
-                   -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p "test_*.py" -v)
+                   -s ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools -p "test_*.py" -v)
 endif()
 
-# Ensure SDL2::SDL2 imported target exists (CMake package or pkg-config fallback)
-if(NOT TARGET SDL2::SDL2)
-  find_package(SDL2 QUIET)
-endif()
-if(NOT TARGET SDL2::SDL2 AND SDL2_FOUND)
-  # FindSDL2.cmake may set variables without creating the imported target
-  add_library(SDL2::SDL2 UNKNOWN IMPORTED)
-  set_target_properties(SDL2::SDL2 PROPERTIES
-    IMPORTED_LOCATION "${SDL2_LIBRARY}"
-    INTERFACE_INCLUDE_DIRECTORIES "${SDL2_INCLUDE_DIR}")
-endif()
-if(NOT TARGET SDL2::SDL2)
-  find_package(PkgConfig QUIET)
-  if(PkgConfig_FOUND)
-    pkg_check_modules(PC_SDL2 QUIET sdl2)
-    if(PC_SDL2_FOUND)
-      add_library(SDL2::SDL2 UNKNOWN IMPORTED)
-      set_target_properties(SDL2::SDL2 PROPERTIES
-        IMPORTED_LOCATION "${PC_SDL2_LIBRARIES}"
-        INTERFACE_INCLUDE_DIRECTORIES "${PC_SDL2_INCLUDE_DIRS}"
-        INTERFACE_LINK_LIBRARIES "${PC_SDL2_LINK_LIBRARIES}")
-    endif()
-  endif()
-endif()
+egui_find_sdl2()
 
 # ---- SDL2 simulator -------------------------------------------------------
 if(EGUI_BUILD_SIM)
   if(NOT TARGET SDL2::SDL2)
     message(FATAL_ERROR "SDL2 not found: required for simulator")
   endif()
-  add_executable(egui_sim port/port_sdl2.c examples/main.c)
-  target_include_directories(egui_sim PRIVATE ${GEN_DIR} port)
+  add_executable(egui_sim port/sim/port_sdl2.c examples/mcu_demo/main.c)
+  target_include_directories(egui_sim PRIVATE ${GEN_DIR} port/sim)
   target_link_libraries(egui_sim PRIVATE egui_core SDL2::SDL2)
   target_compile_options(egui_sim PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
   if(EGUI_BUILD_TESTS)
@@ -294,7 +178,7 @@ endif()
 if(EGUI_BUILD_DESKTOP)
   if(EGUI_BUILD_TESTS)
     find_package(Threads REQUIRED)
-    add_executable(egui_desktop_tests tests/test_desktop.c)
+    add_executable(egui_desktop_tests tests/desktop/test_desktop.c)
     target_include_directories(egui_desktop_tests PRIVATE ${GEN_DIR})
     target_link_libraries(egui_desktop_tests PRIVATE egui_desktop Threads::Threads)
     target_compile_options(egui_desktop_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
@@ -303,8 +187,11 @@ if(EGUI_BUILD_DESKTOP)
   endif()
 
   if(TARGET SDL2::SDL2)
-    add_executable(egui_pc_demo port/port_pc_sdl2.c examples/pc_main.c examples/pc_worker.c)
-    target_include_directories(egui_pc_demo PRIVATE ${GEN_DIR} port)
+    add_executable(egui_pc_demo
+      port/desktop/port_pc_sdl2.c
+      examples/pc_workbench/pc_main.c
+      examples/pc_workbench/pc_worker.c)
+    target_include_directories(egui_pc_demo PRIVATE ${GEN_DIR} port/desktop)
     target_link_libraries(egui_pc_demo PRIVATE egui_desktop SDL2::SDL2)
     target_compile_options(egui_pc_demo PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
     add_dependencies(egui_pc_demo egui_pc_gen egui_gen)

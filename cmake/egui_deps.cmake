@@ -1,0 +1,83 @@
+# Toolchain & optional dependency discovery for eGUI.
+
+# css2c.py is stdlib-only; font2c.py needs Pillow for TTF baking, falling back
+# to a pure-stdlib 5x7 bitmap font when Pillow is absent.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(EGUI_PY_CANDIDATES $ENV{PYTHON3} ${Python3_EXECUTABLE} python3 python)
+foreach(cand IN LISTS EGUI_PY_CANDIDATES)
+  if(cand AND NOT EGUI_PYTHON)
+    execute_process(COMMAND ${cand} -c "import PIL"
+                    RESULT_VARIABLE rc OUTPUT_QUIET ERROR_QUIET)
+    if(rc EQUAL 0)
+      set(EGUI_PYTHON ${cand})
+    endif()
+  endif()
+endforeach()
+if(NOT EGUI_PYTHON)
+  set(EGUI_PYTHON ${Python3_EXECUTABLE})
+endif()
+
+# Ensure SDL2::SDL2 imported target exists (CMake package or pkg-config fallback).
+function(egui_find_sdl2)
+  if(TARGET SDL2::SDL2)
+    return()
+  endif()
+  find_package(SDL2 QUIET)
+  if(NOT TARGET SDL2::SDL2 AND SDL2_FOUND)
+    # FindSDL2.cmake may set variables without creating the imported target.
+    add_library(SDL2::SDL2 UNKNOWN IMPORTED)
+    set_target_properties(SDL2::SDL2 PROPERTIES
+      IMPORTED_LOCATION "${SDL2_LIBRARY}"
+      INTERFACE_INCLUDE_DIRECTORIES "${SDL2_INCLUDE_DIR}")
+  endif()
+  if(NOT TARGET SDL2::SDL2)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(PC_SDL2 QUIET sdl2)
+      if(PC_SDL2_FOUND)
+        add_library(SDL2::SDL2 UNKNOWN IMPORTED)
+        set_target_properties(SDL2::SDL2 PROPERTIES
+          IMPORTED_LOCATION "${PC_SDL2_LIBRARIES}"
+          INTERFACE_INCLUDE_DIRECTORIES "${PC_SDL2_INCLUDE_DIRS}"
+          INTERFACE_LINK_LIBRARIES "${PC_SDL2_LINK_LIBRARIES}")
+      endif()
+    endif()
+  endif()
+endfunction()
+
+# Attach FreeType2 + optional Fontconfig to an eGUI desktop library target.
+function(egui_configure_freetype target_name)
+  set(EGUI_FT_EXTRA_LIBS "")
+  find_package(Freetype QUIET)
+  if(NOT (Freetype_FOUND OR FREETYPE_FOUND))
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(PC_FREETYPE QUIET freetype2)
+      if(PC_FREETYPE_FOUND)
+        set(Freetype_FOUND TRUE)
+        set(FREETYPE_INCLUDE_DIRS ${PC_FREETYPE_INCLUDE_DIRS})
+        set(FREETYPE_LIBRARIES ${PC_FREETYPE_LIBRARIES})
+        list(APPEND EGUI_FT_EXTRA_LIBS ${PC_FREETYPE_LINK_LIBRARIES})
+      endif()
+    endif()
+  endif()
+  if(Freetype_FOUND OR FREETYPE_FOUND)
+    target_sources(${target_name} PRIVATE ${EGUI_FREETYPE_SRCS})
+    target_compile_definitions(${target_name} PUBLIC EGUI_USE_FREETYPE=1)
+    if(TARGET Freetype::Freetype)
+      target_link_libraries(${target_name} PUBLIC Freetype::Freetype ${EGUI_FT_EXTRA_LIBS})
+    else()
+      target_include_directories(${target_name} PUBLIC ${FREETYPE_INCLUDE_DIRS})
+      target_link_libraries(${target_name} PUBLIC ${FREETYPE_LIBRARIES} ${EGUI_FT_EXTRA_LIBS})
+    endif()
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(FONTCONFIG QUIET fontconfig)
+      if(FONTCONFIG_FOUND)
+        target_compile_definitions(${target_name} PUBLIC EGUI_HAVE_FONTCONFIG=1)
+        target_include_directories(${target_name} PUBLIC ${FONTCONFIG_INCLUDE_DIRS})
+        target_link_libraries(${target_name} PUBLIC ${FONTCONFIG_LIBRARIES})
+      endif()
+    endif()
+  endif()
+endfunction()

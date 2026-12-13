@@ -5,27 +5,26 @@
 *       @quintin
 
 # 核心库
-/include/*.h          @quintin
-/src/*.c              @quintin
-/src/*.h              @quintin
+/include/**           @quintin
+/src/**               @quintin
 
 # 移植层
-/port/*.c             @quintin
-/port/*.h             @quintin
+/port/**              @quintin
 
 # 构建系统
 CMakeLists.txt        @quintin
+/cmake/**             @quintin
 .gitignore            @quintin
 .gitattributes        @quintin
 
 # 工具脚本
-/tools/*.py           @quintin
+/tools/**             @quintin
 
 # 测试
-/tests/*              @quintin
+/tests/**             @quintin
 
 # 示例
-/examples/*           @quintin
+/examples/**          @quintin
 
 # GitHub 配置
 .github/*             @quintin

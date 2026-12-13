@@ -1,0 +1,318 @@
+"""Unit tests for tools/css2c.py and tools/font2c.py."""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import sys
+import unittest
+
+TOOLS_DIR = pathlib.Path(__file__).resolve().parent.parent.parent / "tools"
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+import css2c  # noqa: E402
+import font2c  # noqa: E402
+import img2c  # noqa: E402
+
+
+class Css2cTests(unittest.TestCase):
+    def test_variable_chaining_and_missing_trailing_semicolon(self) -> None:
+        css = """
+        :root {
+            --base: #1d4ed8;
+            --accent: var(--base)
+        }
+        btn.primary {
+            background-color: var(--accent);
+            padding: 6px;
+            flex-grow: 2;
+            text-align: right
+        }
+        """
+        out = css2c.compile_css(css, prefix="g_t")
+        self.assertIn("#define CLS_PRIMARY (1u << 0)", out)
+        self.assertIn("PROP_BG_COLOR", out)
+        self.assertIn("PROP_FLEX_GROW, 0, {.i16 = 2}", out)
+        self.assertIn("PROP_TEXT_ALIGN, 3, {.u16 = 0x0003}", out)
+        self.assertIn("static const GuiStylesheet g_t_sheet", out)
+
+    def test_cyclic_variables_raise(self) -> None:
+        css = """
+        :root {
+            --a: var(--b);
+            --b: var(--a);
+        }
+        box.card { background-color: var(--a); }
+        """
+        with self.assertRaises(css2c.CssError):
+            css2c.compile_css(css)
+
+    def test_invalid_values_raise(self) -> None:
+        bad_cases = [
+            "box.a { background-color: #zzzzzz; }",
+            "box.a { width: abc%; }",
+            "box.a { padding: 300px; }",
+            "box.a { padding: -1px; }",
+            "box.a { padding: 50%; }",
+            "box.a { flex-direction: center; }",
+            "box.a { left: 10%; }",
+            "box.a { unknown-prop: 1px; }",
+            "box.a { color }",
+        ]
+        for css in bad_cases:
+            with self.subTest(css=css):
+                with self.assertRaises(css2c.CssError):
+                    css2c.compile_css(css)
+
+    def test_shared_class_table_across_themes(self) -> None:
+        base = """
+        box.screen { padding: 4px; }
+        btn.primary { color: #ffffff; }
+        box.modal { display: none; }
+        """
+        dark = """
+        box.modal { background-color: #000000; }
+        btn.primary { color: #111111; }
+        box.screen { padding: 4px; }
+        """
+        seed = css2c.extract_classes(base)
+        out_base = css2c.compile_css(base, prefix="g_light")
+        out_dark = css2c.compile_css(
+            dark, prefix="g_dark", seed_classes=seed, emit_class_macros=False
+        )
+        self.assertIn("#define CLS_MODAL (1u << 2)", out_base)
+        self.assertNotIn("#define CLS_", out_dark)
+        # In dark theme, modal must still carry class_mask 0x0004 (bit 2).
+        self.assertRegex(out_dark, r"\{\s*\d+u,\s*1u,\s*0u,\s*0x0004,")
+
+    def test_text_align_enum_distinct_from_justify(self) -> None:
+        css = """
+        box.row { justify-content: center; text-align: center; }
+        """
+        out = css2c.compile_css(css)
+        self.assertIn("PROP_JUSTIFY, 3, {.u16 = 0x0001}", out)
+        self.assertIn("PROP_TEXT_ALIGN, 3, {.u16 = 0x0002}", out)
+
+    def test_desktop_argb8888_and_32_classes(self) -> None:
+        rules = "\n".join(f"box.c{i} {{ padding: 1px; }}" for i in range(20))
+        css = (
+            rules
+            + """
+        input.search {
+            background-color: #11223344;
+            color: rgba(15, 23, 42, 0.5);
+            border-color: transparent;
+            overflow: auto;
+            font-size: 16px;
+            cursor: text;
+        }
+        input.search:hover { border-color: #abcdef; }
+        """
+        )
+        out = css2c.compile_css(css, prefix="g_pc", color_format="argb8888", class_bits=32)
+        self.assertIn("#define CLS_C19 (1u << 19)", out)
+        self.assertIn("#define CLS_SEARCH (1u << 20)", out)
+        self.assertIn("PROP_BG_COLOR, 3, {.u32 = 0x44112233u}", out)
+        self.assertIn("PROP_TEXT_COLOR, 3, {.u32 = 0x800F172Au}", out)
+        self.assertIn("PROP_BORDER_COLOR, 3, {.u32 = 0x00000000u}", out)
+        self.assertIn("PROP_BORDER_COLOR, 3, {.u32 = 0xFFABCDEFu}", out)
+        self.assertIn("PROP_OVERFLOW, 3, {.u16 = 0x0003}", out)
+        self.assertIn("PROP_FONT_SIZE, 0, {.i16 = 16}", out)
+        self.assertIn("PROP_CURSOR, 3, {.u16 = 0x0002}", out)
+        self.assertIn("0x00100000u", out)
+
+    def test_new_widget_tags(self) -> None:
+        css = """
+        checkbox { height: 24px; }
+        switch { height: 24px; }
+        radio { height: 24px; }
+        progress { height: 10px; }
+        slider { height: 24px; }
+        select { height: 32px; }
+        divider { height: 1px; }
+        """
+        out = css2c.compile_css(css, prefix="g_w")
+        for tag_id in range(5, 12):
+            self.assertRegex(out, rf"\{{\s*\d+u,\s*{tag_id}u,\s*0u,")
+        img_out = css2c.compile_css("image { padding: 4px; }", prefix="g_img")
+        self.assertRegex(img_out, r"\{\s*\d+u,\s*12u,\s*0u,")
+        modal_out = css2c.compile_css("modal { padding: 12px; }", prefix="g_m")
+        self.assertRegex(modal_out, r"\{\s*\d+u,\s*13u,\s*0u,")
+        tabs_out = css2c.compile_css("tabs { height: 36px; }", prefix="g_tb")
+        self.assertRegex(tabs_out, r"\{\s*\d+u,\s*14u,\s*0u,")
+        spin_out = css2c.compile_css("spinbox { width: 120px; }", prefix="g_sp")
+        self.assertRegex(spin_out, r"\{\s*\d+u,\s*15u,\s*0u,")
+        canvas_out = css2c.compile_css("canvas { width: 200px; }", prefix="g_cv")
+        self.assertRegex(canvas_out, r"\{\s*\d+u,\s*16u,\s*0u,")
+        spinner_out = css2c.compile_css("spinner { color: #2563eb; }", prefix="g_sr")
+        self.assertRegex(spinner_out, r"\{\s*\d+u,\s*17u,\s*0u,")
+        list_out = css2c.compile_css("list { border-radius: 8px; }", prefix="g_ls")
+        self.assertRegex(list_out, r"\{\s*\d+u,\s*18u,\s*0u,")
+
+    def test_white_space_normal(self) -> None:
+        css = "label.wrap { white-space: normal; }"
+        out = css2c.compile_css(css, prefix="g_ws")
+        self.assertIn("PROP_WHITE_SPACE, 3, {.u16 = 0x0001}", out)
+
+    def test_extended_cursors(self) -> None:
+        css = """
+        box.rh { cursor: ew-resize; }
+        box.rh2 { cursor: col-resize; }
+        box.rv { cursor: ns-resize; }
+        box.rv2 { cursor: row-resize; }
+        box.gr { cursor: grab; }
+        box.na { cursor: not-allowed; }
+        """
+        out = css2c.compile_css(css, prefix="g_cur")
+        self.assertIn("PROP_CURSOR, 3, {.u16 = 0x0003}", out)
+        self.assertIn("PROP_CURSOR, 3, {.u16 = 0x0004}", out)
+        self.assertIn("PROP_CURSOR, 3, {.u16 = 0x0005}", out)
+        self.assertIn("PROP_CURSOR, 3, {.u16 = 0x0006}", out)
+
+    def test_flex_wrap(self) -> None:
+        css = """
+        box.wrap { flex-direction: row; flex-wrap: wrap; }
+        box.nowrap { flex-wrap: nowrap; }
+        """
+        out = css2c.compile_css(css, prefix="g_fw")
+        self.assertIn("PROP_FLEX_WRAP, 3, {.u16 = 0x0001}", out)
+        self.assertIn("PROP_FLEX_WRAP, 3, {.u16 = 0x0000}", out)
+
+    def test_menubar_tag(self) -> None:
+        out = css2c.compile_css("menubar { height: 28px; }", prefix="g_mb")
+        self.assertRegex(out, r"\{\s*\d+u,\s*19u,\s*0u,")
+
+    def test_splitter_tag(self) -> None:
+        out = css2c.compile_css("splitter { padding: 2px; }", prefix="g_sp")
+        self.assertRegex(out, r"\{\s*\d+u,\s*20u,\s*0u,")
+
+    def test_accordion_tag(self) -> None:
+        out = css2c.compile_css("accordion { gap: 2px; }", prefix="g_ac")
+        self.assertRegex(out, r"\{\s*\d+u,\s*21u,\s*0u,")
+
+    def test_tree_tag(self) -> None:
+        out = css2c.compile_css("tree { padding: 4px; }", prefix="g_tr")
+        self.assertRegex(out, r"\{\s*\d+u,\s*22u,\s*0u,")
+
+    def test_textarea_tag(self) -> None:
+        out = css2c.compile_css("textarea { padding: 6px; }", prefix="g_ta")
+        self.assertRegex(out, r"\{\s*\d+u,\s*23u,\s*0u,")
+
+    def test_keyboard_tag(self) -> None:
+        out = css2c.compile_css("keyboard { padding: 4px; }", prefix="g_kb")
+        self.assertRegex(out, r"\{\s*\d+u,\s*24u,\s*0u,")
+
+    def test_roller_tag(self) -> None:
+        out = css2c.compile_css("roller { padding: 4px; }", prefix="g_rl")
+        self.assertRegex(out, r"\{\s*\d+u,\s*25u,\s*0u,")
+
+    def test_pageview_tag(self) -> None:
+        out = css2c.compile_css("pageview { padding: 4px; }", prefix="g_pv")
+        self.assertRegex(out, r"\{\s*\d+u,\s*26u,\s*0u,")
+
+    def test_arc_led_tags(self) -> None:
+        out = css2c.compile_css("arc { padding: 4px; }\nled { padding: 2px; }", prefix="g_al")
+        self.assertRegex(out, r"\{\s*\d+u,\s*27u,\s*0u,")
+        self.assertRegex(out, r"\{\s*\d+u,\s*28u,\s*0u,")
+
+    def test_chart_tag(self) -> None:
+        out = css2c.compile_css("chart { padding: 4px; }", prefix="g_ch")
+        self.assertRegex(out, r"\{\s*\d+u,\s*29u,\s*0u,")
+
+    def test_gauge_tag(self) -> None:
+        out = css2c.compile_css("gauge { padding: 4px; }", prefix="g_gg")
+        self.assertRegex(out, r"\{\s*\d+u,\s*30u,\s*0u,")
+
+    def test_combobox_tag(self) -> None:
+        out = css2c.compile_css("combobox { padding: 4px; }", prefix="g_cb")
+        self.assertRegex(out, r"\{\s*\d+u,\s*31u,\s*0u,")
+
+    def test_picker_tags(self) -> None:
+        out = css2c.compile_css(
+            "datepicker { padding: 4px; }\ncolorpicker { padding: 4px; }", prefix="g_pk"
+        )
+        self.assertRegex(out, r"\{\s*\d+u,\s*32u,\s*0u,")
+        self.assertRegex(out, r"\{\s*\d+u,\s*33u,\s*0u,")
+
+    def test_overlay_tags(self) -> None:
+        out = css2c.compile_css(
+            "popover { padding: 6px; }\ndrawer { padding: 8px; }", prefix="g_ov"
+        )
+        self.assertRegex(out, r"\{\s*\d+u,\s*34u,\s*0u,")
+        self.assertRegex(out, r"\{\s*\d+u,\s*35u,\s*0u,")
+
+    def test_nav_widget_tags(self) -> None:
+        out = css2c.compile_css(
+            "segmented { padding: 2px; }\n"
+            "chip { padding: 4px; }\n"
+            "breadcrumb { padding: 4px; }\n"
+            "pagination { padding: 4px; }",
+            prefix="g_nv",
+        )
+        self.assertRegex(out, r"\{\s*\d+u,\s*36u,\s*0u,")
+        self.assertRegex(out, r"\{\s*\d+u,\s*37u,\s*0u,")
+        self.assertRegex(out, r"\{\s*\d+u,\s*38u,\s*0u,")
+        self.assertRegex(out, r"\{\s*\d+u,\s*39u,\s*0u,")
+
+    def test_gridview_tag(self) -> None:
+        out = css2c.compile_css("gridview { padding: 4px; }", prefix="g_gv")
+        self.assertRegex(out, r"\{\s*\d+u,\s*40u,\s*0u,")
+
+    def test_richtext_tag(self) -> None:
+        out = css2c.compile_css("richtext { padding: 4px; }", prefix="g_rt")
+        self.assertRegex(out, r"\{\s*\d+u,\s*41u,\s*0u,")
+
+    def test_docview_tag(self) -> None:
+        out = css2c.compile_css("docview { padding: 8px; }", prefix="g_dv")
+        self.assertRegex(out, r"\{\s*\d+u,\s*42u,\s*0u,")
+
+
+class Img2cTests(unittest.TestCase):
+    def test_builtin_icons_all_formats(self) -> None:
+        for icon in ("logo", "info", "warn", "check"):
+            rgba = img2c.builtin_icon_rgba(icon, 16, 16)
+            self.assertEqual(len(rgba), 256)
+            for fmt, ctype, enum_name in (
+                ("argb8888", "uint32_t", "EGUI_IMG_ARGB8888"),
+                ("rgb565", "uint16_t", "EGUI_IMG_RGB565"),
+                ("a8", "uint8_t", "EGUI_IMG_A8"),
+            ):
+                hdr = img2c.generate_header("g_icon", fmt, 16, 16, rgba)
+                self.assertIn(f"static const {ctype} g_icon_pixels[256]", hdr)
+                self.assertIn(f"16u, 16u, {enum_name}, 0u, g_icon_pixels", hdr)
+
+    def test_ppm_parse_without_pillow(self) -> None:
+        ppm = b"P6\n# test comment\n2 1\n255\n\xff\x00\x00\x00\xff\x00"
+        w, h, rgba = img2c.parse_ppm(ppm)
+        self.assertEqual((w, h), (2, 1))
+        self.assertEqual(rgba, [(255, 0, 0, 255), (0, 255, 0, 255)])
+        hdr = img2c.generate_header("g_ppm", "rgb565", w, h, rgba)
+        self.assertIn("0xF800u, 0x07E0u", hdr)
+
+
+class Font2cTests(unittest.TestCase):
+    def test_builtin_5x7_stdlib_only(self) -> None:
+        old_pil = sys.modules.get("PIL")
+        sys.modules["PIL"] = None  # type: ignore[assignment]
+        try:
+            out = font2c.bake_builtin_5x7(0x20, 0x7E, "g_fb")
+        finally:
+            if old_pil is None:
+                sys.modules.pop("PIL", None)
+            else:
+                sys.modules["PIL"] = old_pil
+
+        self.assertIn("#define G_FB_FIRST 0x20", out)
+        self.assertIn("#define G_FB_LAST  0x7E", out)
+        self.assertIn("static const GuiFont g_fb", out)
+        # Verify 'H' (0x48, slot 40, 8 bytes per glyph) starts with 0x88,0x88,0x88,0xF8
+        m = re.search(r"g_fb_glyphs\[\]\s*=\s*\{([^}]+)\}", out)
+        self.assertIsNotNone(m)
+        vals = [int(x, 16) for x in re.findall(r"0x[0-9A-Fa-f]{2}", m.group(1))]  # type: ignore[union-attr]
+        h_off = (ord("H") - 0x20) * 8
+        self.assertEqual(vals[h_off : h_off + 7], [0x88, 0x88, 0x88, 0xF8, 0x88, 0x88, 0x88])
+
+
+if __name__ == "__main__":
+    unittest.main()
