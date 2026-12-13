@@ -1061,45 +1061,68 @@ static void paint_select_popup(const GuiCtx *ctx, GuiIdx idx, GuiRect tile,
 }
 
 #if EGUI_DESKTOP
-static void paint_scrollbar(GuiColor *buf, int16_t stride, const GuiRect *tile,
-                            const GuiRect *clip_bounds, const GuiNode *n, const CssComputed *st)
+static void paint_scrollbar(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                            const GuiRect *tile, const GuiRect *clip_bounds)
 {
-    int16_t inset = (int16_t)(st->pad + st->border_w);
-    int16_t inner_w = (int16_t)(n->w - inset * 2);
-    int16_t inner_h = (int16_t)(n->h - inset * 2);
-    if (inner_w <= 8 || inner_h <= 12) return;
-    bool show = (st->overflow == OVERFLOW_SCROLL) ||
-                (st->overflow == OVERFLOW_AUTO && n->content_h > inner_h);
-    if (!show || n->content_h <= inner_h) return;
-
-    int16_t tx2 = (int16_t)(n->x + n->w - 1 - st->border_w - 2);
-    int16_t tx1 = (int16_t)(tx2 - 4);
-    int16_t ty1 = (int16_t)(n->y + inset);
-    int16_t ty2 = (int16_t)(n->y + n->h - 1 - inset);
-    GuiRect track = { tx1, ty1, tx2, ty2 };
+    GuiRect track, thumb;
+    int32_t max_s = 0;
+    if (!egui_scrollbar_rects(ctx, idx, &track, &thumb, &max_s)) return;
     GuiRect tr_clip;
     if (rect_intersect(track, *clip_bounds, &tr_clip)) {
         fill_rounded_rect(buf, stride, to_local(tr_clip, tile), to_local(track, tile),
                           2, 0x2664748Bu);
     }
-
-    int32_t track_h = (int32_t)ty2 - ty1 + 1;
-    int32_t thumb_h = track_h * inner_h / n->content_h;
-    if (thumb_h < 20) thumb_h = 20;
-    if (thumb_h > track_h) thumb_h = track_h;
-    int32_t max_scroll = (int32_t)n->content_h - inner_h;
-    int32_t thumb_y = ty1;
-    if (max_scroll > 0 && track_h > thumb_h) {
-        thumb_y = ty1 + (track_h - thumb_h) * n->scroll_y / max_scroll;
-    }
-    GuiRect thumb = { tx1, (int16_t)thumb_y, tx2, (int16_t)(thumb_y + thumb_h - 1) };
     GuiRect th_clip;
     if (rect_intersect(thumb, *clip_bounds, &th_clip)) {
+        bool hot = (ctx->sb_hover_node == idx || ctx->sb_drag_node == idx);
         fill_rounded_rect(buf, stride, to_local(th_clip, tile), to_local(thumb, tile),
-                          2, 0x9964748Bu);
+                          2, hot ? 0xCC2563EBu : 0x9964748Bu);
     }
 }
 #endif
+
+static void paint_menu(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
+{
+    GuiRect mr;
+    if (!egui_menu_rect(ctx, &mr)) return;
+    GuiRect mclip;
+    if (!rect_intersect(mr, tile, &mclip)) return;
+
+    GuiColor bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFAFFFFFFu : EGUI_COLOR_WHITE);
+    GuiColor edge = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFCBD5E1u : 0x8C71u);
+    GuiColor fg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF0F172Au : EGUI_COLOR_BLACK);
+    GuiColor muted = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF94A3B8u : 0x8410u);
+    GuiColor hi_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x262563EBu : 0xD6BFu);
+    GuiColor sep_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFE2E8F0u : 0xDEFBu);
+    draw_box_with_border(buf, stride, &tile, &mclip, mr, 8, bg, true, 1, edge);
+
+    int16_t cy = (int16_t)(mr.y1 + 4);
+    for (uint16_t i = 0u; i < ctx->menu.count; i++) {
+        const GuiMenuItem *it = &ctx->menu.items[i];
+        bool is_sep = (it->flags & EGUI_MENU_SEPARATOR) != 0u;
+        int16_t ih = is_sep ? 9 : (EGUI_DESKTOP ? 26 : 20);
+        GuiRect row = { (int16_t)(mr.x1 + 4), cy, (int16_t)(mr.x2 - 4), (int16_t)(cy + ih - 1) };
+        cy = (int16_t)(cy + ih);
+        GuiRect rclip;
+        if (!rect_intersect(row, mclip, &rclip)) continue;
+
+        if (is_sep) {
+            int16_t sy = (int16_t)((row.y1 + row.y2) / 2);
+            GuiRect line = { (int16_t)(row.x1 + 6), sy, (int16_t)(row.x2 - 6), sy };
+            egui_draw_rect(buf, stride, &tile, &rclip, line, sep_c);
+            continue;
+        }
+        bool disabled = (it->flags & EGUI_MENU_DISABLED) != 0u;
+        if (!disabled && (int16_t)i == ctx->menu.hover_item) {
+            draw_box_with_border(buf, stride, &tile, &rclip, row, 4, hi_c, true, 0, hi_c);
+        }
+        if (it->label && it->label[0]) {
+            GuiRect tb = { (int16_t)(row.x1 + 10), row.y1, (int16_t)(row.x2 - 10), row.y2 };
+            egui_paint_str_in_rect(ctx, buf, stride, &tile, &rclip, tb, it->label,
+                                   13, disabled ? muted : fg, TEXT_ALIGN_LEFT);
+        }
+    }
+}
 
 static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
                        GuiColor *buf, int16_t stride);
@@ -1547,37 +1570,21 @@ static void paint_list(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
         }
     }
 
-    if (max_scroll > 0) {
-        int16_t tx2 = (int16_t)(body.x2 - 1);
-        int16_t tx1 = (int16_t)(tx2 - 4);
-        int16_t ty1 = (int16_t)(body.y1 + 2);
-        int16_t ty2 = (int16_t)(body.y2 - 2);
-        if (ty2 > ty1 + 6) {
-            GuiRect track = { tx1, ty1, tx2, ty2 };
-            GuiRect tclip;
-            if (rect_intersect(track, *clip, &tclip)) {
-                GuiColor tr_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x2664748Bu : 0xDEFBu);
-                GuiColor th_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x9964748Bu : 0x7BEFu);
-                fill_rounded_rect(buf, stride, to_local(tclip, tile), to_local(track, tile), 2, tr_c);
-                int32_t body_h = (int32_t)body.y2 - body.y1 + 1;
-                int64_t total_h = (int64_t)ls->row_count * ls->row_height;
-                int32_t track_h = (int32_t)ty2 - ty1 + 1;
-                int32_t thumb_h = (int32_t)((int64_t)track_h * body_h / (total_h > 0 ? total_h : 1));
-                if (thumb_h < 16) thumb_h = 16;
-                if (thumb_h > track_h) thumb_h = track_h;
-                int32_t eff_scroll = ls->scroll_y;
-                if (eff_scroll < 0) eff_scroll = 0;
-                if (eff_scroll > max_scroll) eff_scroll = max_scroll;
-                int32_t thumb_y = ty1;
-                if (max_scroll > 0 && track_h > thumb_h) {
-                    thumb_y = ty1 + (int32_t)((int64_t)(track_h - thumb_h) * eff_scroll / max_scroll);
-                }
-                GuiRect thumb = { tx1, (int16_t)thumb_y, tx2, (int16_t)(thumb_y + thumb_h - 1) };
-                GuiRect hclip;
-                if (rect_intersect(thumb, *clip, &hclip)) {
-                    fill_rounded_rect(buf, stride, to_local(hclip, tile), to_local(thumb, tile),
-                                      2, th_c);
-                }
+    GuiRect sb_tr, sb_th;
+    int32_t sb_ms = 0;
+    if (egui_scrollbar_rects(ctx, idx, &sb_tr, &sb_th, &sb_ms)) {
+        GuiRect tclip;
+        if (rect_intersect(sb_tr, *clip, &tclip)) {
+            GuiColor tr_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x2664748Bu : 0xDEFBu);
+            bool hot = (ctx->sb_hover_node == idx || ctx->sb_drag_node == idx);
+            GuiColor th_c = hot
+                                ? (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xCC2563EBu : 0x1A7Bu)
+                                : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x9964748Bu : 0x7BEFu);
+            fill_rounded_rect(buf, stride, to_local(tclip, tile), to_local(sb_tr, tile), 2, tr_c);
+            GuiRect hclip;
+            if (rect_intersect(sb_th, *clip, &hclip)) {
+                fill_rounded_rect(buf, stride, to_local(hclip, tile), to_local(sb_th, tile),
+                                  2, th_c);
             }
         }
     }
@@ -1666,7 +1673,7 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
 
 #if EGUI_DESKTOP
     if (visible && st.overflow != OVERFLOW_VISIBLE) {
-        paint_scrollbar(buf, stride, &tile, &clip_bounds, n, &st);
+        paint_scrollbar(ctx, idx, buf, stride, &tile, &clip_bounds);
     }
 #endif
 }
@@ -1708,6 +1715,9 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
         }
         if (egui_has_open_popup(ctx)) {
             paint_select_popup(ctx, ctx->open_select, tile, tile_bufs[buf_idx], stride);
+        }
+        if (egui_menu_is_open(ctx)) {
+            paint_menu(ctx, tile, tile_bufs[buf_idx], stride);
         }
         if (ctx->tooltip_node != EGUI_NULL_IDX) {
             paint_tooltip(ctx, tile, tile_bufs[buf_idx], stride);

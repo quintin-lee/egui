@@ -381,6 +381,23 @@ typedef struct {
     void (*on_close)(GuiIdx modal_node, void *user);
 } GuiModalState;
 
+#define EGUI_MENU_DISABLED  0x01u
+#define EGUI_MENU_SEPARATOR 0x02u
+
+typedef struct {
+    const char *label;
+    uint8_t flags;
+} GuiMenuItem;
+
+typedef struct {
+    const GuiMenuItem *items;
+    uint16_t count;
+    int16_t x, y;
+    int16_t hover_item;
+    bool open;
+    void (*on_select)(uint16_t index, void *user);
+} GuiMenuState;
+
 typedef struct {
     char text[96];
     uint8_t kind;
@@ -484,7 +501,12 @@ typedef struct GuiCtx {
     int16_t select_hover_item;
     int8_t spin_hover_part;
     int8_t spin_press_part;
+    GuiIdx sb_drag_node;
+    GuiIdx sb_hover_node;
+    int16_t sb_drag_offset;
     GuiModalState modal;
+    GuiMenuState menu;
+    void (*on_context_menu)(GuiIdx hit_node, int16_t x, int16_t y, void *user);
     GuiIdx tooltip_node;
     uint16_t tooltip_hover_ms;
     int16_t pointer_x, pointer_y;
@@ -585,6 +607,15 @@ void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
 void egui_modal_close(GuiCtx *ctx);
 bool egui_modal_is_open(const GuiCtx *ctx);
 
+void egui_menu_open(GuiCtx *ctx, int16_t x, int16_t y, const GuiMenuItem *items, uint16_t count,
+                    void (*on_select)(uint16_t index, void *user));
+void egui_menu_close(GuiCtx *ctx);
+bool egui_menu_is_open(const GuiCtx *ctx);
+bool egui_menu_rect(const GuiCtx *ctx, GuiRect *out_rect);
+void egui_set_on_context_menu(GuiCtx *ctx,
+                              void (*cb)(GuiIdx hit_node, int16_t x, int16_t y, void *user));
+void egui_input_context_menu(GuiCtx *ctx, int16_t x, int16_t y);
+
 bool egui_set_tooltip(GuiCtx *ctx, GuiIdx idx, const char *text);
 const char *egui_get_tooltip(const GuiCtx *ctx, GuiIdx idx);
 bool egui_tooltip_rect(const GuiCtx *ctx, GuiRect *out_rect);
@@ -639,6 +670,8 @@ void egui_list_set_callbacks(GuiCtx *ctx, GuiIdx idx,
                              void (*on_activate)(GuiIdx node, uint32_t row, void *user));
 bool egui_list_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                         int32_t *out_max_scroll);
+bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
+                          GuiRect *out_thumb, int32_t *out_max_scroll);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

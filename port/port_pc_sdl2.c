@@ -259,6 +259,10 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
             egui_input_pointer_move(ctx, (int16_t)e->button.x, (int16_t)e->button.y);
             egui_input_touch(ctx, (int16_t)e->button.x, (int16_t)e->button.y, true);
             *redraw = 1;
+        } else if (e->button.button == SDL_BUTTON_RIGHT) {
+            egui_input_pointer_move(ctx, (int16_t)e->button.x, (int16_t)e->button.y);
+            egui_input_context_menu(ctx, (int16_t)e->button.x, (int16_t)e->button.y);
+            *redraw = 1;
         }
         break;
     case SDL_MOUSEBUTTONUP:
@@ -292,7 +296,7 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
         Uint16 mod = e->key.keysym.mod;
         bool ctrl = (mod & KMOD_CTRL) != 0;
         if (sym == SDLK_ESCAPE) {
-            if (egui_has_open_popup(ctx)) {
+            if (egui_menu_is_open(ctx) || egui_has_open_popup(ctx) || egui_modal_is_open(ctx)) {
                 egui_input_key(ctx, EGUI_KEY_ESCAPE, true);
                 *redraw = 1;
                 break;

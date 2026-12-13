@@ -809,6 +809,112 @@ static void test_virtual_list_desktop(void)
     CHECK(egui_list_get_selected(&ctx, list) == 2 && g_desk_list_sel == 2u);
 }
 
+static int g_desk_menu_sel;
+static GuiIdx g_desk_ctx_hit;
+
+static void on_desk_menu(uint16_t index, void *user)
+{
+    (void)user;
+    g_desk_menu_sel = (int)index;
+}
+
+static void on_desk_ctx_menu(GuiIdx hit, int16_t x, int16_t y, void *user)
+{
+    (void)x;
+    (void)y;
+    (void)user;
+    g_desk_ctx_hit = hit;
+}
+
+static void test_scrollbar_menu_and_drag_select_desktop(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PX, {.i16 = 300} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 300} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFFFFFFFu} },
+        { PROP_WIDTH, UNIT_PX, {.i16 = 200} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 120} },
+        { PROP_OVERFLOW, UNIT_RAW, {.u16 = OVERFLOW_AUTO} },
+        { PROP_FLEX_DIR, UNIT_RAW, {.u16 = FLEX_COL} },
+        { PROP_PAD, UNIT_PX, {.u16 = 4} },
+        { PROP_GAP, UNIT_PX, {.u16 = 4} },
+        { PROP_WIDTH, UNIT_PX, {.i16 = 160} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 40} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFF2563EBu} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x00000001u, 0, 3 },
+        { 0x0101u, TAG_BOX, 0u, 0x00000002u, 3, 6 },
+        { 0x0102u, TAG_BTN, 0u, 0x00000004u, 9, 3 },
+    };
+    static const GuiStylesheet sheet = { rules, 3, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 320), &sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x1u);
+    GuiIdx sc = egui_add_node(&ctx, root, TAG_BOX, 0x2u);
+    for (int i = 0; i < 6; i++) (void)egui_add_node(&ctx, sc, TAG_BTN, 0x4u);
+    egui_layout(&ctx);
+
+    GuiRect tr, th;
+    int32_t ms = 0;
+    CHECK(egui_scrollbar_rects(&ctx, sc, &tr, &th, &ms));
+    CHECK(ms == 148);
+    int16_t sbx = (int16_t)((tr.x1 + tr.x2) / 2);
+    egui_input_pointer_move(&ctx, sbx, (int16_t)(th.y1 + 2));
+    CHECK(ctx.sb_hover_node == sc);
+    egui_input_touch(&ctx, sbx, (int16_t)(th.y1 + 2), true);
+    egui_input_pointer_move(&ctx, sbx, (int16_t)(th.y1 + 2 + (tr.y2 - th.y2)));
+    egui_input_touch(&ctx, sbx, (int16_t)(th.y1 + 2 + (tr.y2 - th.y2)), false);
+    CHECK(ctx.nodes[sc].scroll_y == 148);
+
+    /* context menu open, clamp, pixel render, click select */
+    static const GuiMenuItem mitems[3] = {
+        { "Refresh", 0u },
+        { "", EGUI_MENU_SEPARATOR },
+        { "Reset", 0u },
+    };
+    g_desk_ctx_hit = EGUI_NULL_IDX;
+    egui_set_on_context_menu(&ctx, on_desk_ctx_menu);
+    egui_input_context_menu(&ctx, 50, 50);
+    CHECK(g_desk_ctx_hit != EGUI_NULL_IDX);
+
+    g_desk_menu_sel = -1;
+    egui_menu_open(&ctx, 470, 310, mitems, 3u, on_desk_menu);
+    GuiRect mr;
+    CHECK(egui_menu_rect(&ctx, &mr));
+    CHECK(mr.x2 < 480 && mr.y2 < 320);
+    egui_input_pointer_move(&ctx, (int16_t)(mr.x1 + 20), (int16_t)(mr.y1 + 12));
+    CHECK(ctx.menu.hover_item == 0);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    /* menu top-left border is slate #CBD5E1 */
+    CHECK(px_at(mr.x1, mr.y1 + 10) == 0xFFCBD5E1u);
+    egui_input_touch(&ctx, (int16_t)(mr.x1 + 20), (int16_t)(mr.y1 + 12), true);
+    egui_input_touch(&ctx, (int16_t)(mr.x1 + 20), (int16_t)(mr.y1 + 12), false);
+    CHECK(!egui_menu_is_open(&ctx) && g_desk_menu_sel == 0);
+
+    /* mouse drag text selection on TAG_INPUT */
+    GuiCtx ictx;
+    egui_init(&ictx, make_hal(480, 200), &g_pc_light_sheet);
+    egui_set_font(&ictx, &g_font_ui);
+    GuiIdx iroot = egui_add_node(&ictx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx inp = egui_add_node(&ictx, iroot, TAG_INPUT, CLS_SEARCH);
+    char ibuf[32] = "HelloWorld";
+    CHECK(egui_input_bind(&ictx, inp, ibuf, sizeof(ibuf), NULL));
+    egui_layout(&ictx);
+    int16_t iy = (int16_t)(ictx.nodes[inp].y + ictx.nodes[inp].h / 2);
+    int16_t x_start = (int16_t)(ictx.nodes[inp].x + 10);
+    int16_t x_end = (int16_t)(ictx.nodes[inp].x + 58);
+    egui_input_touch(&ictx, x_start, iy, true);
+    egui_input_touch(&ictx, x_end, iy, true);
+    egui_input_touch(&ictx, x_end, iy, false);
+    uint16_t sel_s = 0u, sel_e = 0u;
+    CHECK(egui_input_get_selection(&ictx, inp, &sel_s, &sel_e));
+    CHECK(sel_s == 0u && sel_e >= 4u && sel_e <= 10u);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -829,6 +935,7 @@ int main(void)
     test_tabs_and_spinbox_desktop();
     test_canvas_and_spinner_desktop();
     test_virtual_list_desktop();
+    test_scrollbar_menu_and_drag_select_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

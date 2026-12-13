@@ -120,10 +120,21 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->select_hover_item = -1;
     ctx->spin_hover_part = 0;
     ctx->spin_press_part = 0;
+    ctx->sb_drag_node = EGUI_NULL_IDX;
+    ctx->sb_hover_node = EGUI_NULL_IDX;
+    ctx->sb_drag_offset = 0;
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
     ctx->modal.on_close = (void (*)(GuiIdx, void *))0;
+    ctx->menu.items = (const GuiMenuItem *)0;
+    ctx->menu.count = 0u;
+    ctx->menu.x = 0;
+    ctx->menu.y = 0;
+    ctx->menu.hover_item = -1;
+    ctx->menu.open = false;
+    ctx->menu.on_select = (void (*)(uint16_t, void *))0;
+    ctx->on_context_menu = (void (*)(GuiIdx, int16_t, int16_t, void *))0;
     ctx->tooltip_node = EGUI_NULL_IDX;
     ctx->tooltip_hover_ms = 0;
     ctx->pointer_x = 0;
@@ -263,6 +274,8 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     }
     if (ctx->focused_node == idx) ctx->focused_node = EGUI_NULL_IDX;
     if (ctx->hovered_node == idx) ctx->hovered_node = EGUI_NULL_IDX;
+    if (ctx->sb_drag_node == idx) ctx->sb_drag_node = EGUI_NULL_IDX;
+    if (ctx->sb_hover_node == idx) ctx->sb_hover_node = EGUI_NULL_IDX;
     if (ctx->open_select == idx) {
         ctx->open_select = EGUI_NULL_IDX;
         ctx->select_hover_item = -1;
@@ -1009,11 +1022,137 @@ static int16_t popup_item_at(const GuiCtx *ctx, GuiIdx sel_idx, GuiRect pr, int1
     return (int16_t)idx;
 }
 
+static int16_t menu_item_h(const GuiMenuItem *it)
+{
+    if (it->flags & EGUI_MENU_SEPARATOR) return 9;
+    return EGUI_DESKTOP ? 26 : 20;
+}
+
+static bool menu_item_interactive(const GuiMenuItem *it)
+{
+    return (it->flags & (EGUI_MENU_DISABLED | EGUI_MENU_SEPARATOR)) == 0u;
+}
+
+static int16_t menu_item_at(const GuiCtx *ctx, GuiRect mr, int16_t y)
+{
+    if (!egui_menu_is_open(ctx)) return -1;
+    int16_t cy = (int16_t)(mr.y1 + 4);
+    for (uint16_t i = 0u; i < ctx->menu.count; i++) {
+        int16_t ih = menu_item_h(&ctx->menu.items[i]);
+        if (y >= cy && y < cy + ih) {
+            return menu_item_interactive(&ctx->menu.items[i]) ? (int16_t)i : -1;
+        }
+        cy = (int16_t)(cy + ih);
+    }
+    return -1;
+}
+
+static void menu_step_hover(GuiCtx *ctx, int32_t dir)
+{
+    if (!egui_menu_is_open(ctx)) return;
+    uint16_t cnt = ctx->menu.count;
+    int32_t cur = ctx->menu.hover_item;
+    if (cur < 0 || cur >= (int32_t)cnt) cur = (dir > 0) ? -1 : (int32_t)cnt;
+    for (uint16_t tries = 0u; tries < cnt; tries++) {
+        cur = (cur + dir + (int32_t)cnt) % (int32_t)cnt;
+        if (menu_item_interactive(&ctx->menu.items[cur])) {
+            if (ctx->menu.hover_item != (int16_t)cur) {
+                ctx->menu.hover_item = (int16_t)cur;
+                GuiRect mr;
+                if (egui_menu_rect(ctx, &mr)) egui_invalidate(ctx, mr);
+            }
+            return;
+        }
+    }
+}
+
+static bool scrollbar_hit_check(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y,
+                                GuiRect *out_track, GuiRect *out_thumb, int32_t *out_max_s)
+{
+    GuiRect tr, th;
+    int32_t ms = 0;
+    if (!egui_scrollbar_rects(ctx, idx, &tr, &th, &ms)) return false;
+    GuiRect hit_r = { (int16_t)(tr.x1 - 2), tr.y1, (int16_t)(tr.x2 + 1), tr.y2 };
+    if (!pt_in_rect(hit_r, x, y)) return false;
+    if (out_track) *out_track = tr;
+    if (out_thumb) *out_thumb = th;
+    if (out_max_s) *out_max_s = ms;
+    return true;
+}
+
+static GuiIdx hit_scrollbar(GuiCtx *ctx, int16_t x, int16_t y, GuiRect *out_track,
+                            GuiRect *out_thumb, int32_t *out_max_s)
+{
+    GuiIdx cur = egui_hit_test(ctx, x, y);
+    while (cur != EGUI_NULL_IDX && node_alive(ctx, cur)) {
+        if (scrollbar_hit_check(ctx, cur, x, y, out_track, out_thumb, out_max_s)) return cur;
+        cur = ctx->nodes[cur].parent;
+    }
+    return EGUI_NULL_IDX;
+}
+
+static void scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, int16_t y, int16_t drag_offset)
+{
+    GuiRect tr, th;
+    int32_t ms = 0;
+    if (!egui_scrollbar_rects(ctx, idx, &tr, &th, &ms) || ms <= 0) return;
+    int32_t track_h = (int32_t)tr.y2 - tr.y1 + 1;
+    int32_t thumb_h = (int32_t)th.y2 - th.y1 + 1;
+    int32_t span = track_h - thumb_h;
+    if (span <= 0) return;
+    int32_t rel = ((int32_t)y - drag_offset) - tr.y1;
+    if (rel < 0) rel = 0;
+    if (rel > span) rel = span;
+    int32_t scroll = (int32_t)((int64_t)rel * ms / span);
+    if (ctx->nodes[idx].tag == TAG_LIST) {
+        egui_list_set_scroll(ctx, idx, scroll);
+        return;
+    }
+#if EGUI_DESKTOP
+    GuiNode *n = &ctx->nodes[idx];
+    if (scroll > 32767) scroll = 32767;
+    if (n->scroll_y != (int16_t)scroll) {
+        n->scroll_y = (int16_t)scroll;
+        egui_layout_subtree(ctx, idx);
+        egui_invalidate_node(ctx, idx);
+    }
+#endif
+}
+
+static void set_sb_hover(GuiCtx *ctx, GuiIdx idx)
+{
+    if (ctx->sb_hover_node == idx) return;
+    if (ctx->sb_hover_node != EGUI_NULL_IDX && node_alive(ctx, ctx->sb_hover_node)) {
+        egui_invalidate_node(ctx, ctx->sb_hover_node);
+    }
+    ctx->sb_hover_node = idx;
+    if (idx != EGUI_NULL_IDX && node_alive(ctx, idx)) {
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
 void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
     ctx->pointer_x = x;
     ctx->pointer_y = y;
+    if (egui_menu_is_open(ctx)) {
+        GuiRect mr;
+        if (egui_menu_rect(ctx, &mr)) {
+            int16_t item = pt_in_rect(mr, x, y) ? menu_item_at(ctx, mr, y) : -1;
+            if (item != ctx->menu.hover_item) {
+                ctx->menu.hover_item = item;
+                egui_invalidate(ctx, mr);
+            }
+        }
+        set_sb_hover(ctx, EGUI_NULL_IDX);
+        set_hover(ctx, EGUI_NULL_IDX);
+        return;
+    }
+    if (ctx->sb_drag_node != EGUI_NULL_IDX && node_alive(ctx, ctx->sb_drag_node)) {
+        scrollbar_apply_pos(ctx, ctx->sb_drag_node, y, ctx->sb_drag_offset);
+        return;
+    }
     if (egui_has_open_popup(ctx)) {
         GuiRect pr;
         int16_t ih = 0;
@@ -1023,6 +1162,7 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
                 ctx->select_hover_item = item;
                 egui_invalidate(ctx, pr);
             }
+            set_sb_hover(ctx, EGUI_NULL_IDX);
             set_hover(ctx, ctx->open_select);
             return;
         }
@@ -1032,6 +1172,10 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
             egui_invalidate(ctx, pr);
         }
     }
+    GuiRect sb_tr, sb_th;
+    int32_t sb_ms = 0;
+    GuiIdx sb_h = hit_scrollbar(ctx, x, y, &sb_tr, &sb_th, &sb_ms);
+    set_sb_hover(ctx, sb_h);
     GuiIdx hit = pressable_from(ctx, egui_hit_test(ctx, x, y));
     set_hover(ctx, hit);
     if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_TABS) {
@@ -1060,6 +1204,7 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
 void egui_input_pointer_leave(GuiCtx *ctx)
 {
     hide_active_tooltip(ctx);
+    set_sb_hover(ctx, EGUI_NULL_IDX);
     set_hover(ctx, EGUI_NULL_IDX);
 }
 
@@ -1304,6 +1449,43 @@ static void activate_toggle_or_radio(GuiCtx *ctx, GuiIdx idx)
 void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
+    if (egui_menu_is_open(ctx)) {
+        GuiRect mr;
+        if (egui_menu_rect(ctx, &mr)) {
+            bool in_menu = pt_in_rect(mr, x, y);
+            if (pressed) {
+                if (!ctx->touch_active) {
+                    if (in_menu) {
+                        ctx->touch_active = true;
+                        ctx->touch_node = EGUI_NULL_IDX;
+                        ctx->menu.hover_item = menu_item_at(ctx, mr, y);
+                        egui_invalidate(ctx, mr);
+                        return;
+                    }
+                    egui_menu_close(ctx);
+                    ctx->touch_active = true;
+                    ctx->touch_node = EGUI_NULL_IDX;
+                    return;
+                }
+                if (in_menu) {
+                    int16_t item = menu_item_at(ctx, mr, y);
+                    if (item != ctx->menu.hover_item) {
+                        ctx->menu.hover_item = item;
+                        egui_invalidate(ctx, mr);
+                    }
+                }
+                return;
+            }
+            int16_t pick = in_menu ? menu_item_at(ctx, mr, y) : -1;
+            void (*cb)(uint16_t, void *) = ctx->menu.on_select;
+            ctx->touch_active = false;
+            ctx->touch_node = EGUI_NULL_IDX;
+            egui_menu_close(ctx);
+            if (pick >= 0 && cb) cb((uint16_t)pick, ctx->user_data);
+            return;
+        }
+        egui_menu_close(ctx);
+    }
     if (egui_has_open_popup(ctx)) {
         GuiRect pr;
         int16_t ih = 0;
@@ -1362,6 +1544,23 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             }
         }
         if (!ctx->touch_active) {
+            GuiRect sb_tr, sb_th;
+            int32_t sb_ms = 0;
+            GuiIdx sb = hit_scrollbar(ctx, x, y, &sb_tr, &sb_th, &sb_ms);
+            if (sb != EGUI_NULL_IDX) {
+                ctx->touch_active = true;
+                ctx->touch_node = EGUI_NULL_IDX;
+                ctx->sb_drag_node = sb;
+                if (y >= sb_th.y1 && y <= sb_th.y2) {
+                    ctx->sb_drag_offset = (int16_t)(y - sb_th.y1);
+                } else {
+                    int16_t th_h = (int16_t)(sb_th.y2 - sb_th.y1 + 1);
+                    ctx->sb_drag_offset = (int16_t)(th_h / 2);
+                    scrollbar_apply_pos(ctx, sb, y, ctx->sb_drag_offset);
+                }
+                egui_invalidate_node(ctx, sb);
+                return;
+            }
             ctx->touch_active = true;
             ctx->touch_node = hit;
             if (ctx->pressed_node != hit) {
@@ -1404,12 +1603,38 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             }
 #endif
         } else {
+            if (ctx->sb_drag_node != EGUI_NULL_IDX && node_alive(ctx, ctx->sb_drag_node)) {
+                scrollbar_apply_pos(ctx, ctx->sb_drag_node, y, ctx->sb_drag_offset);
+                return;
+            }
             if (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_SLIDER) {
                 slider_update_from_x(ctx, ctx->touch_node, x);
                 return;
             }
+#if EGUI_DESKTOP
+            if (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
+                !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
+                ctx->nodes[ctx->touch_node].tag == TAG_INPUT) {
+                GuiInputSlot *slot = get_input_slot(ctx, ctx->touch_node);
+                if (slot) {
+                    const GuiNode *in = &ctx->nodes[ctx->touch_node];
+                    CssComputed st;
+                    egui_resolve_style(ctx, in, &st);
+                    int16_t inset = (int16_t)(st.pad + st.border_w);
+                    int16_t rel_x = (int16_t)(x - (in->x + inset) + slot->scroll_x);
+                    uint16_t pos = input_hit_byte(ctx, slot->buf, rel_x, st.font_size);
+                    if (slot->caret != pos) {
+                        slot->caret = pos;
+                        ctx->ime_comp[0] = '\0';
+                        input_sync_scroll(ctx, in, slot);
+                        egui_invalidate_node(ctx, ctx->touch_node);
+                    }
+                }
+                return;
+            }
+#endif
             GuiIdx want = (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
                            !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                            hit == ctx->touch_node)
@@ -1430,6 +1655,14 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         return;
     }
 
+    if (ctx->sb_drag_node != EGUI_NULL_IDX) {
+        GuiIdx old_sb = ctx->sb_drag_node;
+        ctx->sb_drag_node = EGUI_NULL_IDX;
+        ctx->touch_node = EGUI_NULL_IDX;
+        ctx->touch_active = false;
+        if (node_alive(ctx, old_sb)) egui_invalidate_node(ctx, old_sb);
+        return;
+    }
     GuiIdx target = ctx->touch_node;
     ctx->touch_node = EGUI_NULL_IDX;
     ctx->touch_active = false;
@@ -1551,8 +1784,34 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
     if (ctx->root == EGUI_NULL_IDX) return;
     if (key == EGUI_KEY_ESCAPE) {
         if (pressed) {
-            if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+            if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
+            else if (egui_has_open_popup(ctx)) close_select_popup(ctx);
             else if (egui_modal_is_open(ctx)) egui_modal_close(ctx);
+        }
+        return;
+    }
+    if (egui_menu_is_open(ctx)) {
+        if (!pressed) return;
+        if (key == EGUI_KEY_DOWN) {
+            menu_step_hover(ctx, 1);
+        } else if (key == EGUI_KEY_UP) {
+            menu_step_hover(ctx, -1);
+        } else if (key == EGUI_KEY_HOME) {
+            ctx->menu.hover_item = -1;
+            menu_step_hover(ctx, 1);
+        } else if (key == EGUI_KEY_END) {
+            ctx->menu.hover_item = (int16_t)ctx->menu.count;
+            menu_step_hover(ctx, -1);
+        } else if (key == EGUI_KEY_ENTER || key == EGUI_KEY_SPACE) {
+            int16_t hi = ctx->menu.hover_item;
+            if (hi >= 0 && (uint16_t)hi < ctx->menu.count &&
+                menu_item_interactive(&ctx->menu.items[hi])) {
+                void (*cb)(uint16_t, void *) = ctx->menu.on_select;
+                egui_menu_close(ctx);
+                if (cb) cb((uint16_t)hi, ctx->user_data);
+            }
+        } else if (key == EGUI_KEY_TAB || key == EGUI_KEY_ESCAPE) {
+            egui_menu_close(ctx);
         }
         return;
     }
@@ -2128,6 +2387,93 @@ void egui_modal_close(GuiCtx *ctx)
     if (cb) cb(closed, ctx->user_data);
 }
 
+bool egui_menu_is_open(const GuiCtx *ctx)
+{
+    return ctx && ctx->menu.open && ctx->menu.items && ctx->menu.count > 0u;
+}
+
+bool egui_menu_rect(const GuiCtx *ctx, GuiRect *out_rect)
+{
+    if (!out_rect || !egui_menu_is_open(ctx)) return false;
+    int16_t sw = ctx->hal.screen_w;
+    int16_t sh = ctx->hal.screen_h;
+    if (sw <= 16 || sh <= 16) return false;
+
+    int16_t max_w = 0;
+    int32_t total_h = 8;
+    for (uint16_t i = 0u; i < ctx->menu.count; i++) {
+        const GuiMenuItem *it = &ctx->menu.items[i];
+        total_h += menu_item_h(it);
+        if (!(it->flags & EGUI_MENU_SEPARATOR) && it->label) {
+            int16_t tw = 0, th = 0;
+            egui_measure_text(ctx, it->label, 13, &tw, &th);
+            if (tw > max_w) max_w = tw;
+        }
+    }
+    int16_t min_w = EGUI_DESKTOP ? 120 : 96;
+    int16_t cap_w = EGUI_DESKTOP ? 260 : 200;
+    int16_t w = (int16_t)(max_w + 28);
+    if (w < min_w) w = min_w;
+    if (w > cap_w) w = cap_w;
+    if (w > sw - 8) w = (int16_t)(sw - 8);
+    int16_t h = (total_h > sh - 8) ? (int16_t)(sh - 8) : (int16_t)total_h;
+
+    int16_t x = ctx->menu.x;
+    int16_t y = ctx->menu.y;
+    if (x + w > sw - 4) x = (int16_t)(sw - 4 - w);
+    if (x < 4) x = 4;
+    if (y + h > sh - 4) y = (int16_t)(sh - 4 - h);
+    if (y < 4) y = 4;
+    *out_rect = (GuiRect) { x, y, (int16_t)(x + w - 1), (int16_t)(y + h - 1) };
+    return true;
+}
+
+void egui_menu_open(GuiCtx *ctx, int16_t x, int16_t y, const GuiMenuItem *items, uint16_t count,
+                    void (*on_select)(uint16_t index, void *user))
+{
+    if (!ctx) return;
+    if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+    if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
+    hide_active_tooltip(ctx);
+    if (!items || count == 0u) return;
+    ctx->menu.items = items;
+    ctx->menu.count = count;
+    ctx->menu.x = x;
+    ctx->menu.y = y;
+    ctx->menu.hover_item = -1;
+    ctx->menu.open = true;
+    ctx->menu.on_select = on_select;
+    GuiRect mr;
+    if (egui_menu_rect(ctx, &mr)) egui_invalidate(ctx, mr);
+}
+
+void egui_menu_close(GuiCtx *ctx)
+{
+    if (!egui_menu_is_open(ctx)) return;
+    GuiRect mr;
+    if (egui_menu_rect(ctx, &mr)) egui_invalidate(ctx, mr);
+    ctx->menu.open = false;
+    ctx->menu.items = (const GuiMenuItem *)0;
+    ctx->menu.count = 0u;
+    ctx->menu.hover_item = -1;
+    ctx->menu.on_select = (void (*)(uint16_t, void *))0;
+}
+
+void egui_set_on_context_menu(GuiCtx *ctx,
+                              void (*cb)(GuiIdx hit_node, int16_t x, int16_t y, void *user))
+{
+    if (ctx) ctx->on_context_menu = cb;
+}
+
+void egui_input_context_menu(GuiCtx *ctx, int16_t x, int16_t y)
+{
+    if (!ctx || ctx->root == EGUI_NULL_IDX) return;
+    if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+    if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
+    GuiIdx hit = egui_hit_test(ctx, x, y);
+    if (ctx->on_context_menu) ctx->on_context_menu(hit, x, y, ctx->user_data);
+}
+
 bool egui_set_tooltip(GuiCtx *ctx, GuiIdx idx, const char *text)
 {
     if (!ctx || !node_alive(ctx, idx)) return false;
@@ -2553,4 +2899,68 @@ void egui_list_set_callbacks(GuiCtx *ctx, GuiIdx idx,
     if (!ls) return;
     ls->on_select = on_select;
     ls->on_activate = on_activate;
+}
+
+bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
+                          GuiRect *out_thumb, int32_t *out_max_scroll)
+{
+    if (!ctx || !node_alive(ctx, idx)) return false;
+    const GuiNode *n = &ctx->nodes[idx];
+    if (n->w <= 0 || n->h <= 0 || ancestor_hidden(ctx, idx)) return false;
+
+    int16_t tx1, ty1, tx2, ty2;
+    int32_t max_s = 0;
+    int32_t track_h = 0, thumb_h = 0, cur_scroll = 0;
+    if (n->tag == TAG_LIST) {
+        GuiRect body;
+        if (!egui_list_viewport(ctx, idx, &body, &max_s) || max_s <= 0) return false;
+        const GuiListSlot *ls = find_list_slot_c(ctx, idx);
+        if (!ls) return false;
+        tx2 = (int16_t)(body.x2 - 1);
+        tx1 = (int16_t)(tx2 - 4);
+        ty1 = (int16_t)(body.y1 + 2);
+        ty2 = (int16_t)(body.y2 - 2);
+        if (ty2 <= ty1 + 6) return false;
+        int32_t body_h = (int32_t)body.y2 - body.y1 + 1;
+        int64_t total_h = (int64_t)ls->row_count * (ls->row_height > 0 ? ls->row_height : (EGUI_DESKTOP ? 28 : 20));
+        track_h = (int32_t)ty2 - ty1 + 1;
+        thumb_h = (int32_t)((int64_t)track_h * body_h / (total_h > 0 ? total_h : 1));
+        if (thumb_h < 16) thumb_h = 16;
+        if (thumb_h > track_h) thumb_h = track_h;
+        cur_scroll = ls->scroll_y;
+    } else {
+#if EGUI_DESKTOP
+        CssComputed st;
+        egui_resolve_style(ctx, n, &st);
+        if (st.overflow != OVERFLOW_SCROLL && st.overflow != OVERFLOW_AUTO) return false;
+        int16_t inset = (int16_t)(st.pad + st.border_w);
+        int16_t inner_w = (int16_t)(n->w - inset * 2);
+        int16_t inner_h = (int16_t)(n->h - inset * 2);
+        if (inner_w <= 8 || inner_h <= 12 || n->content_h <= inner_h) return false;
+        tx2 = (int16_t)(n->x + n->w - 1 - st.border_w - 2);
+        tx1 = (int16_t)(tx2 - 4);
+        ty1 = (int16_t)(n->y + inset);
+        ty2 = (int16_t)(n->y + n->h - 1 - inset);
+        if (ty2 <= ty1 + 6) return false;
+        max_s = (int32_t)n->content_h - inner_h;
+        track_h = (int32_t)ty2 - ty1 + 1;
+        thumb_h = track_h * inner_h / n->content_h;
+        if (thumb_h < 20) thumb_h = 20;
+        if (thumb_h > track_h) thumb_h = track_h;
+        cur_scroll = n->scroll_y;
+#else
+        return false;
+#endif
+    }
+
+    if (cur_scroll < 0) cur_scroll = 0;
+    if (cur_scroll > max_s) cur_scroll = max_s;
+    int32_t thumb_y = ty1;
+    if (max_s > 0 && track_h > thumb_h) {
+        thumb_y = ty1 + (int32_t)((int64_t)(track_h - thumb_h) * cur_scroll / max_s);
+    }
+    if (out_track) *out_track = (GuiRect) { tx1, ty1, tx2, ty2 };
+    if (out_thumb) *out_thumb = (GuiRect) { tx1, (int16_t)thumb_y, tx2, (int16_t)(thumb_y + thumb_h - 1) };
+    if (out_max_scroll) *out_max_scroll = max_s;
+    return true;
 }

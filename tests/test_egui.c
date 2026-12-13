@@ -1292,6 +1292,99 @@ static void test_virtual_list_mcu(void)
     CHECK(ctx.lists[0].node == EGUI_NULL_IDX);
 }
 
+static int g_mcu_menu_picked;
+static GuiIdx g_mcu_ctx_hit;
+
+static void on_mcu_menu(uint16_t index, void *user)
+{
+    (void)user;
+    g_mcu_menu_picked = (int)index;
+}
+
+static void on_mcu_ctx_menu(GuiIdx hit, int16_t x, int16_t y, void *user)
+{
+    (void)x;
+    (void)y;
+    (void)user;
+    g_mcu_ctx_hit = hit;
+}
+
+static void test_scrollbar_and_menu_mcu(void)
+{
+    static const GuiMenuItem items[4] = {
+        { "Copy", 0u },
+        { "", EGUI_MENU_SEPARATOR },
+        { "Disabled", EGUI_MENU_DISABLED },
+        { "Paste", 0u },
+    };
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx list = egui_add_node(&ctx, root, TAG_LIST, 0);
+    egui_set_size(&ctx, list, 160, 80);
+    CHECK(egui_list_configure(&ctx, list, 60u, 16, mcu_list_cell));
+    egui_layout(&ctx);
+
+    GuiRect tr, th;
+    int32_t ms = 0;
+    CHECK(egui_scrollbar_rects(&ctx, list, &tr, &th, &ms));
+    CHECK(ms > 0);
+
+    /* drag scrollbar thumb to the bottom */
+    int16_t sx = (int16_t)((tr.x1 + tr.x2) / 2);
+    int16_t start_y = (int16_t)(th.y1 + 2);
+    egui_input_touch(&ctx, sx, start_y, true);
+    CHECK(ctx.sb_drag_node == list);
+    egui_input_touch(&ctx, sx, (int16_t)(start_y + (tr.y2 - th.y2)), true);
+    egui_input_touch(&ctx, sx, (int16_t)(start_y + (tr.y2 - th.y2)), false);
+    CHECK(ctx.sb_drag_node == EGUI_NULL_IDX);
+    CHECK(egui_list_get_scroll(&ctx, list) == ms);
+
+    /* click track near top jumps scroll upward */
+    egui_input_touch(&ctx, sx, (int16_t)(tr.y1 + 1), true);
+    egui_input_touch(&ctx, sx, (int16_t)(tr.y1 + 1), false);
+    CHECK(egui_list_get_scroll(&ctx, list) < ms / 2);
+
+    /* context menu callback hit test */
+    g_mcu_ctx_hit = EGUI_NULL_IDX;
+    egui_set_on_context_menu(&ctx, on_mcu_ctx_menu);
+    egui_input_context_menu(&ctx, (int16_t)(ctx.nodes[list].x + 12),
+                            (int16_t)(ctx.nodes[list].y + 12));
+    CHECK(g_mcu_ctx_hit == list);
+
+    /* menu near bottom-right clamps inside 320x240 and skips separator + disabled */
+    g_mcu_menu_picked = -1;
+    egui_menu_open(&ctx, 310, 230, items, 4u, on_mcu_menu);
+    CHECK(egui_menu_is_open(&ctx));
+    GuiRect mr;
+    CHECK(egui_menu_rect(&ctx, &mr));
+    CHECK(mr.x2 < CAP_W && mr.y2 < CAP_H);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    CHECK(ctx.menu.hover_item == 0);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    CHECK(ctx.menu.hover_item == 3);
+    egui_input_key(&ctx, EGUI_KEY_UP, true);
+    CHECK(ctx.menu.hover_item == 0);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(!egui_menu_is_open(&ctx) && g_mcu_menu_picked == 3);
+
+    /* Esc and outside-click close without firing callback */
+    g_mcu_menu_picked = -1;
+    egui_menu_open(&ctx, 20, 20, items, 4u, on_mcu_menu);
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_menu_is_open(&ctx) && g_mcu_menu_picked == -1);
+
+    egui_menu_open(&ctx, 20, 20, items, 4u, on_mcu_menu);
+    egui_input_touch(&ctx, 300, 10, true);
+    egui_input_touch(&ctx, 300, 10, false);
+    CHECK(!egui_menu_is_open(&ctx) && g_mcu_menu_picked == -1);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1317,6 +1410,7 @@ int main(void)
     test_tabs_and_spinbox_mcu();
     test_canvas_and_spinner_mcu();
     test_virtual_list_mcu();
+    test_scrollbar_and_menu_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }
