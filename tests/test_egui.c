@@ -1752,6 +1752,83 @@ static void test_list_enhancements_mcu(void)
     CHECK(egui_list_get_selected_count(&ctx, list) == 0u);
 }
 
+static int g_mcu_tab_closes;
+static uint16_t g_mcu_tab_closed_idx;
+
+static void on_mcu_tab_close(GuiIdx node, uint16_t index, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_tab_closes++;
+    g_mcu_tab_closed_idx = index;
+}
+
+static void test_tabs_enhancements_mcu(void)
+{
+    static const char *const labels[5] = { "Tab0", "Tab1", "Tab2", "Tab3", "Tab4" };
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx tabs = egui_add_node(&ctx, root, TAG_TABS, 0);
+    egui_set_size(&ctx, tabs, 160, 28);
+    CHECK(egui_tabs_set_items(&ctx, tabs, labels, 5u, 0u));
+    egui_tabs_set_flags(&ctx, tabs, EGUI_TABS_CLOSABLE | EGUI_TABS_SCROLLABLE);
+    egui_tabs_set_on_close(&ctx, tabs, on_mcu_tab_close);
+    CHECK(egui_tabs_get_flags(&ctx, tabs) == (EGUI_TABS_CLOSABLE | EGUI_TABS_SCROLLABLE));
+    egui_layout(&ctx);
+
+    GuiRect vp, prev_r, next_r, t0, c0, t1, c1;
+    int16_t max_s = 0;
+    CHECK(egui_tabs_scroll_info(&ctx, tabs, &vp, &prev_r, &next_r, &max_s));
+    CHECK(max_s > 0 && prev_r.x1 <= prev_r.x2 && next_r.x1 <= next_r.x2);
+    CHECK(egui_tabs_item_rect(&ctx, tabs, 0u, &t0, &c0));
+    CHECK(c0.x1 <= c0.x2 && c0.y1 <= c0.y2);
+
+    /* clicking close icon of tab 0 calls on_close without altering active tab */
+    g_mcu_tab_closes = 0;
+    egui_input_touch(&ctx, (int16_t)((c0.x1 + c0.x2) / 2), (int16_t)((c0.y1 + c0.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((c0.x1 + c0.x2) / 2), (int16_t)((c0.y1 + c0.y2) / 2), false);
+    CHECK(g_mcu_tab_closes == 1 && g_mcu_tab_closed_idx == 0u);
+    CHECK(egui_tabs_get_active(&ctx, tabs) == 0u);
+
+    /* clicking body of tab 1 switches active to 1 */
+    CHECK(egui_tabs_item_rect(&ctx, tabs, 1u, &t1, &c1));
+    egui_input_touch(&ctx, (int16_t)(t1.x1 + 6), (int16_t)((t1.y1 + t1.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)(t1.x1 + 6), (int16_t)((t1.y1 + t1.y2) / 2), false);
+    CHECK(egui_tabs_get_active(&ctx, tabs) == 1u);
+
+    /* clicking next/prev arrows scrolls offset */
+    egui_tabs_set_scroll(&ctx, tabs, 0);
+    egui_input_touch(&ctx, (int16_t)((next_r.x1 + next_r.x2) / 2),
+                     (int16_t)((next_r.y1 + next_r.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((next_r.x1 + next_r.x2) / 2),
+                     (int16_t)((next_r.y1 + next_r.y2) / 2), false);
+    CHECK(egui_tabs_get_scroll(&ctx, tabs) > 0);
+    egui_input_touch(&ctx, (int16_t)((prev_r.x1 + prev_r.x2) / 2),
+                     (int16_t)((prev_r.y1 + prev_r.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((prev_r.x1 + prev_r.x2) / 2),
+                     (int16_t)((prev_r.y1 + prev_r.y2) / 2), false);
+    CHECK(egui_tabs_get_scroll(&ctx, tabs) == 0);
+
+    /* vertical mode stacks tabs vertically & paints cleanly */
+    GuiIdx vtabs = egui_add_node(&ctx, root, TAG_TABS, 0);
+    CHECK(egui_tabs_set_items(&ctx, vtabs, labels, 3u, 0u));
+    egui_tabs_set_flags(&ctx, vtabs, EGUI_TABS_VERTICAL | EGUI_TABS_CLOSABLE);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[vtabs].h >= 68);
+    GuiRect vt0, vc0, vt1, vc1;
+    CHECK(egui_tabs_item_rect(&ctx, vtabs, 0u, &vt0, &vc0));
+    CHECK(egui_tabs_item_rect(&ctx, vtabs, 1u, &vt1, &vc1));
+    CHECK(vt0.y2 < vt1.y1 && vt0.x1 == vt1.x1);
+    egui_input_touch(&ctx, (int16_t)(vt1.x1 + 10), (int16_t)((vt1.y1 + vt1.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)(vt1.x1 + 10), (int16_t)((vt1.y1 + vt1.y2) / 2), false);
+    CHECK(egui_tabs_get_active(&ctx, vtabs) == 1u);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px((int)(vt1.x1 + 3), (int)((vt1.y1 + vt1.y2) / 2)) == 0x231Du);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1782,6 +1859,7 @@ int main(void)
     test_flex_wrap_mcu();
     test_input_mcu();
     test_list_enhancements_mcu();
+    test_tabs_enhancements_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

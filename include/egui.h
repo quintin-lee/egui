@@ -439,15 +439,23 @@ typedef struct {
     bool visible;
 } GuiToastState;
 
+#define EGUI_TABS_CLOSABLE   0x01u
+#define EGUI_TABS_VERTICAL   0x02u
+#define EGUI_TABS_SCROLLABLE 0x04u
+
 typedef struct {
     GuiIdx node;
     const char *const *labels;
     uint16_t count;
     uint16_t active;
     int16_t hover_tab;
+    int16_t hover_close;
+    uint8_t flags;
+    int16_t scroll_offset;
     const GuiIdx *panels;
     uint16_t panel_count;
     void (*on_change)(GuiIdx node, uint16_t index, void *user);
+    void (*on_close)(GuiIdx node, uint16_t index, void *user);
 } GuiTabsSlot;
 
 struct GuiCtx;
@@ -732,6 +740,16 @@ uint16_t egui_tabs_get_active(const GuiCtx *ctx, GuiIdx idx);
 void egui_tabs_set_active(GuiCtx *ctx, GuiIdx idx, uint16_t index);
 void egui_tabs_set_on_change(GuiCtx *ctx, GuiIdx idx,
                              void (*on_change)(GuiIdx node, uint16_t index, void *user));
+void egui_tabs_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+uint8_t egui_tabs_get_flags(const GuiCtx *ctx, GuiIdx idx);
+void egui_tabs_set_on_close(GuiCtx *ctx, GuiIdx idx,
+                            void (*on_close)(GuiIdx node, uint16_t index, void *user));
+void egui_tabs_set_scroll(GuiCtx *ctx, GuiIdx idx, int16_t offset);
+int16_t egui_tabs_get_scroll(const GuiCtx *ctx, GuiIdx idx);
+bool egui_tabs_scroll_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_vp,
+                           GuiRect *out_prev, GuiRect *out_next, int16_t *out_max_scroll);
+bool egui_tabs_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t tab_index,
+                         GuiRect *out_tab, GuiRect *out_close);
 
 /* custom canvas widget (TAG_CANVAS) & 2D integer vector primitives */
 bool egui_canvas_set_draw(GuiCtx *ctx, GuiIdx idx, GuiCanvasDrawFn on_draw);

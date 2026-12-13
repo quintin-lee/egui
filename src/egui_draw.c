@@ -1276,47 +1276,101 @@ static void paint_tabs(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
     const GuiTabsSlot *ts = find_draw_tabs(ctx, idx);
     if (!ts || ts->count == 0) return;
 
-    int16_t inset = (int16_t)(st->pad + st->border_w);
-    int16_t ix1 = (int16_t)(n->x + inset);
-    int16_t iy1 = (int16_t)(n->y + inset);
-    int16_t ix2 = (int16_t)(n->x + n->w - 1 - inset);
-    int16_t iy2 = (int16_t)(n->y + n->h - 1 - inset);
-    int16_t iw = (int16_t)(ix2 - ix1 + 1);
-    if (iw <= 0 || iy1 > iy2) return;
+    GuiRect vp, prev_r, next_r;
+    int16_t max_s = 0;
+    if (!egui_tabs_scroll_info(ctx, idx, &vp, &prev_r, &next_r, &max_s)) return;
+    GuiRect vclip;
+    bool vp_vis = rect_intersect(vp, *clip, &vclip);
 
     GuiColor accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF2563EBu : 0x231Du);
     GuiColor act_bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFFFFFFFu : 0xFFFFu);
     GuiColor hov_bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFE2E8F0u : 0xDEFB);
+    GuiColor close_hov = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x33EF4444u : 0xFBB2u);
+    GuiColor muted = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF64748Bu : 0x5AEBu);
+    bool is_vert = (ts->flags & EGUI_TABS_VERTICAL) != 0u;
+    bool closable = (ts->flags & EGUI_TABS_CLOSABLE) != 0u;
 
-    for (uint16_t i = 0; i < ts->count; i++) {
-        int16_t sx1 = (int16_t)(ix1 + (int32_t)i * iw / (int32_t)ts->count);
-        int16_t sx2 = (int16_t)(ix1 + (int32_t)(i + 1u) * iw / (int32_t)ts->count - 1);
-        if (sx1 > sx2) continue;
-        GuiRect seg = { sx1, iy1, sx2, iy2 };
-        GuiRect sclip;
-        if (!rect_intersect(seg, *clip, &sclip)) continue;
+    if (vp_vis) {
+        for (uint16_t i = 0; i < ts->count; i++) {
+            GuiRect seg, close_r;
+            if (!egui_tabs_item_rect(ctx, idx, i, &seg, &close_r)) continue;
+            GuiRect sclip;
+            if (!rect_intersect(seg, vclip, &sclip)) continue;
 
-        bool is_act = (i == ts->active);
-        bool is_hov = ((int16_t)i == ts->hover_tab && (n->state & ST_HOVERED) != 0);
-        if (is_act) {
-            int16_t srad = (rad > 2) ? (int16_t)(rad - 2) : 0;
-            draw_box_with_border(buf, stride, tile, &sclip, seg, srad, act_bg, true, 0, act_bg);
-            GuiRect bar = { (int16_t)(sx1 + 4), (int16_t)(iy2 - 2),
-                            (int16_t)(sx2 - 4), iy2 };
-            if (bar.x1 <= bar.x2 && bar.y1 <= bar.y2) {
-                GuiRect bclip;
-                if (rect_intersect(bar, sclip, &bclip)) {
-                    draw_box_with_border(buf, stride, tile, &bclip, bar, 1, accent, true, 0, accent);
+            bool is_act = (i == ts->active);
+            bool is_hov = ((int16_t)i == ts->hover_tab && (n->state & ST_HOVERED) != 0);
+            if (is_act) {
+                int16_t srad = (rad > 2) ? (int16_t)(rad - 2) : 0;
+                draw_box_with_border(buf, stride, tile, &sclip, seg, srad, act_bg, true, 0, act_bg);
+                GuiRect bar;
+                if (is_vert) {
+                    bar = (GuiRect) { (int16_t)(seg.x1 + 2), (int16_t)(seg.y1 + 4),
+                                      (int16_t)(seg.x1 + 4), (int16_t)(seg.y2 - 4) };
+                } else {
+                    bar = (GuiRect) { (int16_t)(seg.x1 + 4), (int16_t)(seg.y2 - 2),
+                                      (int16_t)(seg.x2 - 4), seg.y2 };
+                }
+                if (bar.x1 <= bar.x2 && bar.y1 <= bar.y2) {
+                    GuiRect bclip;
+                    if (rect_intersect(bar, sclip, &bclip)) {
+                        draw_box_with_border(buf, stride, tile, &bclip, bar, 1, accent, true, 0,
+                                             accent);
+                    }
+                }
+            } else if (is_hov) {
+                int16_t srad = (rad > 2) ? (int16_t)(rad - 2) : 0;
+                draw_box_with_border(buf, stride, tile, &sclip, seg, srad, hov_bg, true, 0, hov_bg);
+            }
+            if (ts->labels && ts->labels[i]) {
+                GuiColor tc = is_act ? accent : st->text_color;
+                GuiRect lr = seg;
+                if (is_vert) lr.x1 = (int16_t)(lr.x1 + 8);
+                if (closable && close_r.x1 <= close_r.x2) lr.x2 = (int16_t)(close_r.x1 - 3);
+                if (lr.x1 <= lr.x2) {
+                    egui_paint_str_in_rect(ctx, buf, stride, tile, &sclip, lr, ts->labels[i],
+                                           st->font_size, tc,
+                                           is_vert ? TEXT_ALIGN_LEFT : TEXT_ALIGN_CENTER);
                 }
             }
-        } else if (is_hov) {
-            int16_t srad = (rad > 2) ? (int16_t)(rad - 2) : 0;
-            draw_box_with_border(buf, stride, tile, &sclip, seg, srad, hov_bg, true, 0, hov_bg);
+            if (closable && close_r.x1 <= close_r.x2) {
+                GuiRect cclip;
+                if (rect_intersect(close_r, sclip, &cclip)) {
+                    bool chov = ((int16_t)i == ts->hover_close && (n->state & ST_HOVERED) != 0);
+                    if (chov) {
+                        draw_box_with_border(buf, stride, tile, &cclip, close_r, 3, close_hov,
+                                             true, 0, close_hov);
+                    }
+                    int16_t cx1 = (int16_t)(close_r.x1 + 3);
+                    int16_t cy1 = (int16_t)(close_r.y1 + 3);
+                    int16_t cx2 = (int16_t)(close_r.x2 - 3);
+                    int16_t cy2 = (int16_t)(close_r.y2 - 3);
+                    GuiColor xc = chov ? accent : muted;
+                    if (cx1 < cx2 && cy1 < cy2) {
+                        egui_draw_line(buf, stride, tile, &cclip, cx1, cy1, cx2, cy2, 1, xc);
+                        egui_draw_line(buf, stride, tile, &cclip, cx1, cy2, cx2, cy1, 1, xc);
+                    }
+                }
+            }
         }
-        if (ts->labels && ts->labels[i]) {
-            GuiColor tc = is_act ? accent : st->text_color;
-            egui_paint_str_in_rect(ctx, buf, stride, tile, &sclip, seg, ts->labels[i],
-                                   st->font_size, tc, TEXT_ALIGN_CENTER);
+    }
+    if (max_s > 0) {
+        GuiColor abg = hov_bg;
+        GuiColor afg = st->text_color;
+        if (prev_r.x1 <= prev_r.x2) {
+            GuiRect pclip;
+            if (rect_intersect(prev_r, *clip, &pclip)) {
+                draw_box_with_border(buf, stride, tile, &pclip, prev_r, 4, abg, true, 0, abg);
+                egui_paint_str_in_rect(ctx, buf, stride, tile, &pclip, prev_r,
+                                       is_vert ? "^" : "<", st->font_size, afg, TEXT_ALIGN_CENTER);
+            }
+        }
+        if (next_r.x1 <= next_r.x2) {
+            GuiRect nclip;
+            if (rect_intersect(next_r, *clip, &nclip)) {
+                draw_box_with_border(buf, stride, tile, &nclip, next_r, 4, abg, true, 0, abg);
+                egui_paint_str_in_rect(ctx, buf, stride, tile, &nclip, next_r,
+                                       is_vert ? "v" : ">", st->font_size, afg, TEXT_ALIGN_CENTER);
+            }
         }
     }
     if (n->state & ST_FOCUSED) {

@@ -1224,6 +1224,69 @@ static void test_list_enhancements_desktop(void)
     CHECK(px_at((int)(cx[1] + 10), (int)(body.y1 + 24 + 5)) == 0xFF10B981u);
 }
 
+static int g_desk_tab_closes;
+static uint16_t g_desk_tab_closed_idx;
+
+static void on_desk_tab_close(GuiIdx node, uint16_t index, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_tab_closes++;
+    g_desk_tab_closed_idx = index;
+}
+
+static void test_tabs_enhancements_desktop(void)
+{
+    static const char *const labels[6] = {
+        "Home", "Metrics", "Network", "Storage", "Security", "Logs"
+    };
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 260), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx tabs = egui_add_node(&ctx, root, TAG_TABS, 0);
+    egui_set_size(&ctx, tabs, 220, 34);
+    CHECK(egui_tabs_set_items(&ctx, tabs, labels, 6u, 0u));
+    egui_tabs_set_flags(&ctx, tabs, EGUI_TABS_CLOSABLE | EGUI_TABS_SCROLLABLE);
+    egui_tabs_set_on_close(&ctx, tabs, on_desk_tab_close);
+    egui_layout(&ctx);
+
+    GuiRect vp, prev_r, next_r, t0, c0;
+    int16_t max_s = 0;
+    CHECK(egui_tabs_scroll_info(&ctx, tabs, &vp, &prev_r, &next_r, &max_s));
+    CHECK(max_s > 0);
+    CHECK(egui_tabs_item_rect(&ctx, tabs, 0u, &t0, &c0));
+    CHECK(c0.x1 <= c0.x2);
+
+    /* hover close button -> hover_close updated, click triggers on_close */
+    egui_input_pointer_move(&ctx, (int16_t)((c0.x1 + c0.x2) / 2), (int16_t)((c0.y1 + c0.y2) / 2));
+    g_desk_tab_closes = 0;
+    egui_input_touch(&ctx, (int16_t)((c0.x1 + c0.x2) / 2), (int16_t)((c0.y1 + c0.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((c0.x1 + c0.x2) / 2), (int16_t)((c0.y1 + c0.y2) / 2), false);
+    CHECK(g_desk_tab_closes == 1 && g_desk_tab_closed_idx == 0u);
+    CHECK(egui_tabs_get_active(&ctx, tabs) == 0u);
+
+    /* mouse wheel over scrollable tabs updates scroll_offset */
+    egui_input_wheel(&ctx, (int16_t)((vp.x1 + vp.x2) / 2), (int16_t)((vp.y1 + vp.y2) / 2), 0, 50);
+    CHECK(egui_tabs_get_scroll(&ctx, tabs) == 50);
+
+    /* programmatic set_active on last tab auto-scrolls it into view */
+    egui_tabs_set_active(&ctx, tabs, 5u);
+    CHECK(egui_tabs_get_scroll(&ctx, tabs) > 50);
+
+    /* vertical closable tabs render & hit-test cleanly */
+    GuiIdx vtabs = egui_add_node(&ctx, root, TAG_TABS, 0);
+    egui_set_size(&ctx, vtabs, 140, 120);
+    CHECK(egui_tabs_set_items(&ctx, vtabs, labels, 4u, 2u));
+    egui_tabs_set_flags(&ctx, vtabs, EGUI_TABS_VERTICAL | EGUI_TABS_CLOSABLE);
+    egui_layout(&ctx);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiRect vt2, vc2;
+    CHECK(egui_tabs_item_rect(&ctx, vtabs, 2u, &vt2, &vc2));
+    CHECK(px_at((int)(vt2.x1 + 3), (int)((vt2.y1 + vt2.y2) / 2)) == 0xFF2563EBu);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1249,6 +1312,7 @@ int main(void)
     test_anim_and_flex_wrap_desktop();
     test_input_password_readonly_filter_desktop();
     test_list_enhancements_desktop();
+    test_tabs_enhancements_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

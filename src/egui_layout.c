@@ -122,7 +122,10 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
     } else if (n->tag == TAG_TABS) {
         int16_t lh = egui_font_line_height(ctx, st.font_size);
         int16_t pad_tab = EGUI_DESKTOP ? 24 : 14;
-        int32_t sum_w = 0;
+        uint8_t tflags = egui_tabs_get_flags(ctx, idx);
+        bool is_vert = (tflags & EGUI_TABS_VERTICAL) != 0u;
+        int16_t close_w = (tflags & EGUI_TABS_CLOSABLE) ? (EGUI_DESKTOP ? 18 : 14) : 0;
+        int32_t sum_w = 0, max_w = 0, sum_h = 0;
         for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
             if (ctx->tabs[i].node == idx) {
                 for (uint16_t t = 0; t < ctx->tabs[i].count; t++) {
@@ -130,18 +133,31 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
                     if (ctx->tabs[i].labels && ctx->tabs[i].labels[t]) {
                         egui_measure_text(ctx, ctx->tabs[i].labels[t], st.font_size, &tw, &th);
                     }
-                    sum_w += (int32_t)tw + pad_tab;
+                    int32_t w_item = (int32_t)tw + pad_tab + close_w;
+                    sum_w += w_item;
+                    if (w_item > max_w) max_w = w_item;
+                    int16_t ih = (int16_t)(lh + 12);
+                    int16_t min_ih = EGUI_DESKTOP ? 28 : 22;
+                    if (ih < min_ih) ih = min_ih;
+                    sum_h += ih;
                     if (th > ch) ch = th;
                 }
                 break;
             }
         }
-        int32_t min_w = EGUI_DESKTOP ? 160 : 120;
-        cw = (sum_w > min_w) ? sum_w : min_w;
-        int32_t want_h = (int32_t)lh + (EGUI_DESKTOP ? 14 : 10);
-        int32_t min_h = EGUI_DESKTOP ? 34 : 24;
-        if (want_h < min_h) want_h = min_h;
-        if (ch < want_h) ch = want_h;
+        if (is_vert) {
+            int32_t min_w = EGUI_DESKTOP ? 100 : 80;
+            int32_t min_h = EGUI_DESKTOP ? 96 : 68;
+            cw = (max_w > min_w) ? max_w : min_w;
+            ch = (sum_h > min_h) ? sum_h : min_h;
+        } else {
+            int32_t min_w = EGUI_DESKTOP ? 160 : 120;
+            cw = (sum_w > min_w) ? sum_w : min_w;
+            int32_t want_h = (int32_t)lh + (EGUI_DESKTOP ? 14 : 10);
+            int32_t min_h = EGUI_DESKTOP ? 34 : 24;
+            if (want_h < min_h) want_h = min_h;
+            if (ch < want_h) ch = want_h;
+        }
     } else if (n->tag == TAG_SPINBOX) {
         int16_t lh = egui_font_line_height(ctx, st.font_size);
         int32_t min_w = EGUI_DESKTOP ? 116 : 96;
