@@ -157,6 +157,11 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         int32_t min_sz = EGUI_DESKTOP ? 28 : 24;
         if (cw < min_sz) cw = min_sz;
         if (ch < min_sz) ch = min_sz;
+    } else if (n->tag == TAG_LIST) {
+        int32_t min_w = EGUI_DESKTOP ? 240 : 160;
+        int32_t min_h = EGUI_DESKTOP ? 160 : 100;
+        if (cw < min_w) cw = min_w;
+        if (ch < min_h) ch = min_h;
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages

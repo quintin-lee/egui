@@ -749,6 +749,66 @@ static void test_canvas_and_spinner_desktop(void)
     CHECK(sp_top_before != sp_top_after || ctx.anim_ms == 450u);
 }
 
+static uint32_t g_desk_list_calls;
+static uint32_t g_desk_list_sel;
+
+static void desk_list_cell(GuiIdx node, uint32_t row, uint8_t col,
+                           char *buf, uint16_t cap, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_list_calls++;
+    if (col == 0u) snprintf(buf, cap, "%04lu", (unsigned long)row);
+    else if (col == 1u) snprintf(buf, cap, "Module_%lu", (unsigned long)row);
+    else snprintf(buf, cap, (row % 2u == 0u) ? "OK" : "IDLE");
+}
+
+static void on_desk_list_sel(GuiIdx node, uint32_t row, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_list_sel = row;
+}
+
+static void test_virtual_list_desktop(void)
+{
+    static const char *const hdrs[3] = { "ID", "Name", "State" };
+    static const uint16_t cols[3] = { 64u, 0u, 80u };
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx list = egui_add_node(&ctx, root, TAG_LIST, 0);
+    egui_set_size(&ctx, list, 380, 200);
+    CHECK(egui_list_configure(&ctx, list, 5000u, 28, desk_list_cell));
+    CHECK(egui_list_set_columns(&ctx, list, 3u, hdrs, cols, 30));
+    egui_list_set_callbacks(&ctx, list, on_desk_list_sel, NULL);
+
+    egui_layout(&ctx);
+    GuiRect body;
+    int32_t max_s = 0;
+    CHECK(egui_list_viewport(&ctx, list, &body, &max_s));
+    CHECK(max_s > 100000);
+
+    g_desk_list_calls = 0u;
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(g_desk_list_calls > 0u && g_desk_list_calls < 80u);
+
+    /* wheel scrolls virtual list smoothly */
+    egui_input_wheel(&ctx, (int16_t)(body.x1 + 40), (int16_t)(body.y1 + 40), 0, 56);
+    CHECK(egui_list_get_scroll(&ctx, list) == 56);
+
+    /* hover & click row after scrolling */
+    egui_input_pointer_move(&ctx, (int16_t)(body.x1 + 40), (int16_t)(body.y1 + 10));
+    CHECK(ctx.lists[0].hover_row == 2);
+    g_desk_list_sel = 0u;
+    egui_input_touch(&ctx, (int16_t)(body.x1 + 40), (int16_t)(body.y1 + 10), true);
+    egui_input_touch(&ctx, (int16_t)(body.x1 + 40), (int16_t)(body.y1 + 10), false);
+    CHECK(egui_list_get_selected(&ctx, list) == 2 && g_desk_list_sel == 2u);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -768,6 +828,7 @@ int main(void)
     test_overlay_modal_tooltip_toast_desktop();
     test_tabs_and_spinbox_desktop();
     test_canvas_and_spinner_desktop();
+    test_virtual_list_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

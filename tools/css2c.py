@@ -40,6 +40,7 @@ TAGS = {
     "spinbox": 15,
     "canvas": 16,
     "spinner": 17,
+    "list": 18,
 }
 TAG_ANY = 0
 STATES = {

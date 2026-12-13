@@ -108,6 +108,16 @@ extern "C" {
 #endif
 #endif
 
+#ifndef EGUI_MAX_LISTS
+#if EGUI_DESKTOP
+#define EGUI_MAX_LISTS 16
+#else
+#define EGUI_MAX_LISTS 4
+#endif
+#endif
+
+#define EGUI_LIST_MAX_COLS 8
+
 #define EGUI_NULL_IDX 0xFFFFu
 
 typedef uint16_t GuiIdx; /* pool index, never a pointer */
@@ -147,7 +157,8 @@ enum {
     TAG_TABS = 14,
     TAG_SPINBOX = 15,
     TAG_CANVAS = 16,
-    TAG_SPINNER = 17
+    TAG_SPINNER = 17,
+    TAG_LIST = 18
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -399,6 +410,25 @@ typedef struct {
     GuiCanvasDrawFn on_draw;
 } GuiCanvasSlot;
 
+typedef void (*GuiListCellFn)(GuiIdx node, uint32_t row, uint8_t col,
+                              char *buf, uint16_t cap, void *user);
+
+typedef struct {
+    GuiIdx node;
+    uint32_t row_count;
+    uint8_t col_count;
+    int16_t row_height;
+    int16_t header_height;
+    const char *const *headers;
+    uint16_t col_widths[EGUI_LIST_MAX_COLS];
+    int32_t scroll_y;
+    int32_t selected_row;
+    int32_t hover_row;
+    GuiListCellFn get_cell;
+    void (*on_select)(GuiIdx node, uint32_t row, void *user);
+    void (*on_activate)(GuiIdx node, uint32_t row, void *user);
+} GuiListSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -449,6 +479,7 @@ typedef struct GuiCtx {
     GuiTooltipSlot tooltips[EGUI_MAX_TOOLTIPS];
     GuiTabsSlot tabs[EGUI_MAX_TABS];
     GuiCanvasSlot canvases[EGUI_MAX_CANVASES];
+    GuiListSlot lists[EGUI_MAX_LISTS];
     GuiIdx open_select;
     int16_t select_hover_item;
     int8_t spin_hover_part;
@@ -590,6 +621,24 @@ void egui_draw_circle(GuiColor *buf, int16_t stride, const GuiRect *tile, const 
 void egui_draw_arc(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                    int16_t cx, int16_t cy, int16_t radius, uint8_t thickness,
                    int16_t start_deg, int16_t sweep_deg, GuiColor color);
+
+/* virtualized list / multi-column table widget (TAG_LIST) */
+bool egui_list_configure(GuiCtx *ctx, GuiIdx idx, uint32_t row_count, int16_t row_height,
+                         GuiListCellFn get_cell);
+bool egui_list_set_columns(GuiCtx *ctx, GuiIdx idx, uint8_t col_count,
+                           const char *const *headers, const uint16_t *col_widths,
+                           int16_t header_height);
+void egui_list_set_row_count(GuiCtx *ctx, GuiIdx idx, uint32_t row_count);
+void egui_list_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t row);
+int32_t egui_list_get_selected(const GuiCtx *ctx, GuiIdx idx);
+void egui_list_scroll_to_row(GuiCtx *ctx, GuiIdx idx, uint32_t row);
+void egui_list_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
+int32_t egui_list_get_scroll(const GuiCtx *ctx, GuiIdx idx);
+void egui_list_set_callbacks(GuiCtx *ctx, GuiIdx idx,
+                             void (*on_select)(GuiIdx node, uint32_t row, void *user),
+                             void (*on_activate)(GuiIdx node, uint32_t row, void *user));
+bool egui_list_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
+                        int32_t *out_max_scroll);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

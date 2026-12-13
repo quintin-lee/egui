@@ -1401,6 +1401,188 @@ static void paint_spinner(GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiR
     egui_draw_arc(buf, stride, tile, clip, cx, cy, rad, thick, start_deg, 250, fg_c);
 }
 
+static const GuiListSlot *find_draw_list(const GuiCtx *ctx, GuiIdx idx)
+{
+    for (uint16_t i = 0; i < EGUI_MAX_LISTS; i++) {
+        if (ctx->lists[i].node == idx) return &ctx->lists[i];
+    }
+    return (const GuiListSlot *)0;
+}
+
+static void paint_list(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                       const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                       const CssComputed *st)
+{
+    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiColor bg = st->has_bg ? st->bg_color : EGUI_COLOR_WHITE;
+    GuiColor edge = st->border_w ? st->border_color
+                                 : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFCBD5E1u : 0xCE79u);
+    int16_t bw = st->border_w ? (int16_t)st->border_w : 1;
+    draw_box_with_border(buf, stride, tile, clip, nb, st->radius, bg, true, bw, edge);
+
+    const GuiListSlot *ls = find_draw_list(ctx, idx);
+    GuiRect body;
+    int32_t max_scroll = 0;
+    if (!ls || !egui_list_viewport(ctx, idx, &body, &max_scroll)) return;
+
+    int16_t sb_w = (max_scroll > 0) ? 8 : 0;
+    int16_t avail_w = (int16_t)((body.x2 - body.x1 + 1) - sb_w);
+    if (avail_w <= 4) return;
+
+    uint8_t cols = (ls->col_count > 0u && ls->col_count <= EGUI_LIST_MAX_COLS) ? ls->col_count : 1u;
+    int16_t col_x[EGUI_LIST_MAX_COLS];
+    int16_t col_w[EGUI_LIST_MAX_COLS];
+    int32_t fixed_w = 0;
+    uint8_t flex_cnt = 0u;
+    uint8_t last_flex = 0u;
+    for (uint8_t c = 0u; c < cols; c++) {
+        if (ls->col_widths[c] > 0u) {
+            fixed_w += (int32_t)ls->col_widths[c];
+        } else {
+            flex_cnt++;
+            last_flex = c;
+        }
+    }
+    int32_t rem_w = (int32_t)avail_w - fixed_w;
+    if (rem_w < 0) rem_w = 0;
+    int32_t flex_each = (flex_cnt > 0u) ? (rem_w / (int32_t)flex_cnt) : 0;
+    int32_t flex_rem = (flex_cnt > 0u) ? (rem_w - flex_each * (int32_t)flex_cnt) : 0;
+    int16_t cx_cur = body.x1;
+    for (uint8_t c = 0u; c < cols; c++) {
+        int32_t w = (ls->col_widths[c] > 0u) ? (int32_t)ls->col_widths[c]
+                                             : (flex_each + (c == last_flex ? flex_rem : 0));
+        if (cx_cur + w - 1 > body.x1 + avail_w - 1) {
+            w = (int32_t)(body.x1 + avail_w) - cx_cur;
+        }
+        if (w < 0) w = 0;
+        col_x[c] = cx_cur;
+        col_w[c] = (int16_t)w;
+        cx_cur = (int16_t)(cx_cur + w);
+    }
+
+    int16_t inset = (int16_t)(st->pad + st->border_w);
+    if (ls->headers && ls->header_height > 0) {
+        GuiRect hbox = { body.x1, (int16_t)(n->y + inset), body.x2,
+                         (int16_t)(body.y1 - 1) };
+        GuiRect hclip;
+        if (rect_intersect(hbox, *clip, &hclip)) {
+            GuiColor hbg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFF1F5F9u : 0xEF7Du);
+            GuiColor hline = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFE2E8F0u : 0xDEFBu);
+            GuiColor hfg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF475569u : 0x5AEBu);
+            egui_draw_rect(buf, stride, tile, &hclip, hbox, hbg);
+            GuiRect div_r = { hbox.x1, hbox.y2, hbox.x2, hbox.y2 };
+            egui_draw_rect(buf, stride, tile, &hclip, div_r, hline);
+            for (uint8_t c = 0u; c < cols; c++) {
+                if (!ls->headers[c] || col_w[c] <= 8) continue;
+                GuiRect tr = { (int16_t)(col_x[c] + 6), hbox.y1,
+                               (int16_t)(col_x[c] + col_w[c] - 7), (int16_t)(hbox.y2 - 1) };
+                GuiRect tclip;
+                if (rect_intersect(tr, hclip, &tclip)) {
+                    egui_paint_str_in_rect(ctx, buf, stride, tile, &tclip, tr, ls->headers[c],
+                                           st->font_size, hfg, TEXT_ALIGN_LEFT);
+                }
+            }
+        }
+    }
+
+    GuiRect bclip;
+    if (rect_intersect(body, *clip, &bclip) && ls->row_count > 0u && ls->row_height > 0) {
+        int32_t eff_scroll = ls->scroll_y;
+        if (eff_scroll < 0) eff_scroll = 0;
+        if (eff_scroll > max_scroll) eff_scroll = max_scroll;
+        int16_t rh = ls->row_height;
+        int64_t r0 = ((int64_t)bclip.y1 - body.y1 + eff_scroll) / rh;
+        int64_t r1 = ((int64_t)bclip.y2 - body.y1 + eff_scroll) / rh;
+        if (r0 < 0) r0 = 0;
+        if (r1 >= (int64_t)ls->row_count) r1 = (int64_t)ls->row_count - 1;
+
+        GuiColor def_fg = (st->text_color != EGUI_COLOR_WHITE)
+                              ? st->text_color
+                              : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF0F172Au : 0x0000u);
+        GuiColor sel_bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x262563EBu : 0xD6BFu);
+        GuiColor sel_fg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF1D4ED8u : 0x1A7Bu);
+        GuiColor hov_bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x1464748Bu : 0xEF7Du);
+        GuiColor row_div = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x1864748Bu : 0xEF7Du);
+        char cell_buf[96];
+
+        for (uint32_t row = (uint32_t)r0; (int64_t)row <= r1; row++) {
+            int64_t ry1_64 = (int64_t)body.y1 + (int64_t)row * rh - eff_scroll;
+            int64_t ry2_64 = ry1_64 + rh - 1;
+            GuiRect rbox = { body.x1, (int16_t)ry1_64,
+                             (int16_t)(body.x1 + avail_w - 1), (int16_t)ry2_64 };
+            GuiRect rclip;
+            if (!rect_intersect(rbox, bclip, &rclip)) continue;
+
+            bool is_sel = ((int32_t)row == ls->selected_row);
+            bool is_hov = (!is_sel && (int32_t)row == ls->hover_row);
+            if (is_sel) {
+                egui_draw_rect(buf, stride, tile, &rclip, rbox, sel_bg);
+            } else if (is_hov) {
+                egui_draw_rect(buf, stride, tile, &rclip, rbox, hov_bg);
+            }
+#if EGUI_COLOR_DEPTH == 32
+            else if ((row & 1u) != 0u) {
+                egui_draw_rect(buf, stride, tile, &rclip, rbox, 0x0864748Bu);
+            }
+#endif
+            if (rbox.y2 >= rclip.y1 && rbox.y2 <= rclip.y2) {
+                GuiRect div_r = { rclip.x1, rbox.y2, rclip.x2, rbox.y2 };
+                egui_draw_rect(buf, stride, tile, &rclip, div_r, row_div);
+            }
+
+            GuiColor row_fg = is_sel ? sel_fg : def_fg;
+            for (uint8_t c = 0u; c < cols; c++) {
+                if (col_w[c] <= 8 || !ls->get_cell) continue;
+                cell_buf[0] = '\0';
+                ls->get_cell(idx, row, c, cell_buf, (uint16_t)sizeof(cell_buf), ctx->user_data);
+                if (!cell_buf[0]) continue;
+                GuiRect cr = { (int16_t)(col_x[c] + 6), rbox.y1,
+                               (int16_t)(col_x[c] + col_w[c] - 7), (int16_t)(rbox.y2 - 1) };
+                GuiRect cclip;
+                if (cr.x1 <= cr.x2 && rect_intersect(cr, rclip, &cclip)) {
+                    egui_paint_str_in_rect(ctx, buf, stride, tile, &cclip, cr, cell_buf,
+                                           st->font_size, row_fg, TEXT_ALIGN_LEFT);
+                }
+            }
+        }
+    }
+
+    if (max_scroll > 0) {
+        int16_t tx2 = (int16_t)(body.x2 - 1);
+        int16_t tx1 = (int16_t)(tx2 - 4);
+        int16_t ty1 = (int16_t)(body.y1 + 2);
+        int16_t ty2 = (int16_t)(body.y2 - 2);
+        if (ty2 > ty1 + 6) {
+            GuiRect track = { tx1, ty1, tx2, ty2 };
+            GuiRect tclip;
+            if (rect_intersect(track, *clip, &tclip)) {
+                GuiColor tr_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x2664748Bu : 0xDEFBu);
+                GuiColor th_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x9964748Bu : 0x7BEFu);
+                fill_rounded_rect(buf, stride, to_local(tclip, tile), to_local(track, tile), 2, tr_c);
+                int32_t body_h = (int32_t)body.y2 - body.y1 + 1;
+                int64_t total_h = (int64_t)ls->row_count * ls->row_height;
+                int32_t track_h = (int32_t)ty2 - ty1 + 1;
+                int32_t thumb_h = (int32_t)((int64_t)track_h * body_h / (total_h > 0 ? total_h : 1));
+                if (thumb_h < 16) thumb_h = 16;
+                if (thumb_h > track_h) thumb_h = track_h;
+                int32_t eff_scroll = ls->scroll_y;
+                if (eff_scroll < 0) eff_scroll = 0;
+                if (eff_scroll > max_scroll) eff_scroll = max_scroll;
+                int32_t thumb_y = ty1;
+                if (max_scroll > 0 && track_h > thumb_h) {
+                    thumb_y = ty1 + (int32_t)((int64_t)(track_h - thumb_h) * eff_scroll / max_scroll);
+                }
+                GuiRect thumb = { tx1, (int16_t)thumb_y, tx2, (int16_t)(thumb_y + thumb_h - 1) };
+                GuiRect hclip;
+                if (rect_intersect(thumb, *clip, &hclip)) {
+                    fill_rounded_rect(buf, stride, to_local(hclip, tile), to_local(thumb, tile),
+                                      2, th_c);
+                }
+            }
+        }
+    }
+}
+
 static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
                        GuiColor *buf, int16_t stride)
 {
@@ -1439,6 +1621,8 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             paint_canvas(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else if (n->tag == TAG_SPINNER) {
             paint_spinner(ctx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_LIST) {
+            paint_list(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else {
             if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
             if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);

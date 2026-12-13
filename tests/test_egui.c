@@ -1210,6 +1210,88 @@ static void test_canvas_and_spinner_mcu(void)
     CHECK(ctx.canvases[0].node == EGUI_NULL_IDX);
 }
 
+static uint32_t g_mcu_list_cell_calls;
+static uint32_t g_mcu_list_sel_row;
+static uint32_t g_mcu_list_act_row;
+
+static void mcu_list_cell(GuiIdx node, uint32_t row, uint8_t col,
+                          char *buf, uint16_t cap, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_list_cell_calls++;
+    if (col == 0u) snprintf(buf, cap, "#%lu", (unsigned long)row);
+    else snprintf(buf, cap, "Row %lu", (unsigned long)row);
+}
+
+static void on_mcu_list_sel(GuiIdx node, uint32_t row, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_list_sel_row = row;
+}
+
+static void on_mcu_list_act(GuiIdx node, uint32_t row, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_list_act_row = row;
+}
+
+static void test_virtual_list_mcu(void)
+{
+    static const char *const hdrs[2] = { "ID", "Item" };
+    static const uint16_t widths[2] = { 48u, 0u };
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx list = egui_add_node(&ctx, root, TAG_LIST, 0);
+    egui_set_size(&ctx, list, 200, 120);
+    CHECK(egui_list_configure(&ctx, list, 10000u, 20, mcu_list_cell));
+    CHECK(egui_list_set_columns(&ctx, list, 2u, hdrs, widths, 20));
+    egui_list_set_callbacks(&ctx, list, on_mcu_list_sel, on_mcu_list_act);
+
+    egui_layout(&ctx);
+    CHECK(ctx.node_count == 2); /* 10,000 rows take only 1 GuiNode */
+    GuiRect body;
+    int32_t max_s = 0;
+    CHECK(egui_list_viewport(&ctx, list, &body, &max_s));
+    CHECK(max_s > 190000);
+
+    g_mcu_list_cell_calls = 0u;
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    /* only visible rows (~5 rows * 2 cols = ~10-20 tile calls) are queried, never 10,000 */
+    CHECK(g_mcu_list_cell_calls > 0u && g_mcu_list_cell_calls < 60u);
+
+    /* click row 2 in viewport -> selects row 2 */
+    g_mcu_list_sel_row = 999999u;
+    int16_t lx = (int16_t)(body.x1 + 20);
+    int16_t ly = (int16_t)(body.y1 + 20 * 2 + 5);
+    egui_input_touch(&ctx, lx, ly, true);
+    egui_input_touch(&ctx, lx, ly, false);
+    CHECK(egui_list_get_selected(&ctx, list) == 2 && g_mcu_list_sel_row == 2u);
+
+    /* keyboard navigation + activation */
+    g_mcu_list_act_row = 0u;
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    CHECK(egui_list_get_selected(&ctx, list) == 3);
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+    CHECK(egui_list_get_selected(&ctx, list) == 9999 && egui_list_get_scroll(&ctx, list) == max_s);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(g_mcu_list_act_row == 9999u);
+
+    /* shrinking row_count clamps selection and scroll cleanly */
+    egui_list_set_row_count(&ctx, list, 3u);
+    CHECK(egui_list_get_selected(&ctx, list) == -1);
+    CHECK(egui_list_get_scroll(&ctx, list) == 0);
+
+    egui_remove_node(&ctx, list);
+    CHECK(ctx.lists[0].node == EGUI_NULL_IDX);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1234,6 +1316,7 @@ int main(void)
     test_overlay_modal_tooltip_toast_mcu();
     test_tabs_and_spinbox_mcu();
     test_canvas_and_spinner_mcu();
+    test_virtual_list_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

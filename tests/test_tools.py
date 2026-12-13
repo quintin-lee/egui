@@ -147,6 +147,8 @@ class Css2cTests(unittest.TestCase):
         self.assertRegex(canvas_out, r"\{\s*\d+u,\s*16u,\s*0u,")
         spinner_out = css2c.compile_css("spinner { color: #2563eb; }", prefix="g_sr")
         self.assertRegex(spinner_out, r"\{\s*\d+u,\s*17u,\s*0u,")
+        list_out = css2c.compile_css("list { border-radius: 8px; }", prefix="g_ls")
+        self.assertRegex(list_out, r"\{\s*\d+u,\s*18u,\s*0u,")
 
     def test_white_space_normal(self) -> None:
         css = "label.wrap { white-space: normal; }"

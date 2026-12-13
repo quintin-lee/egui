@@ -101,6 +101,21 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->canvases[i].node = EGUI_NULL_IDX;
         ctx->canvases[i].on_draw = (GuiCanvasDrawFn)0;
     }
+    for (uint16_t i = 0; i < EGUI_MAX_LISTS; i++) {
+        ctx->lists[i].node = EGUI_NULL_IDX;
+        ctx->lists[i].row_count = 0u;
+        ctx->lists[i].col_count = 1u;
+        ctx->lists[i].row_height = EGUI_DESKTOP ? 28 : 20;
+        ctx->lists[i].header_height = 0;
+        ctx->lists[i].headers = (const char *const *)0;
+        for (uint8_t c = 0; c < EGUI_LIST_MAX_COLS; c++) ctx->lists[i].col_widths[c] = 0u;
+        ctx->lists[i].scroll_y = 0;
+        ctx->lists[i].selected_row = -1;
+        ctx->lists[i].hover_row = -1;
+        ctx->lists[i].get_cell = (GuiListCellFn)0;
+        ctx->lists[i].on_select = (void (*)(GuiIdx, uint32_t, void *))0;
+        ctx->lists[i].on_activate = (void (*)(GuiIdx, uint32_t, void *))0;
+    }
     ctx->open_select = EGUI_NULL_IDX;
     ctx->select_hover_item = -1;
     ctx->spin_hover_part = 0;
@@ -293,6 +308,17 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
         if (ctx->canvases[i].node == idx) {
             ctx->canvases[i].node = EGUI_NULL_IDX;
             ctx->canvases[i].on_draw = (GuiCanvasDrawFn)0;
+        }
+    }
+    for (uint16_t i = 0; i < EGUI_MAX_LISTS; i++) {
+        if (ctx->lists[i].node == idx) {
+            ctx->lists[i].node = EGUI_NULL_IDX;
+            ctx->lists[i].row_count = 0u;
+            ctx->lists[i].col_count = 1u;
+            ctx->lists[i].headers = (const char *const *)0;
+            ctx->lists[i].get_cell = (GuiListCellFn)0;
+            ctx->lists[i].on_select = (void (*)(GuiIdx, uint32_t, void *))0;
+            ctx->lists[i].on_activate = (void (*)(GuiIdx, uint32_t, void *))0;
         }
     }
     if (ctx->tooltip_node == idx) {
@@ -571,7 +597,8 @@ static bool is_interactive_tag(uint8_t tag)
 {
     return tag == TAG_BTN || tag == TAG_INPUT || tag == TAG_CHECKBOX ||
            tag == TAG_SWITCH || tag == TAG_RADIO || tag == TAG_SLIDER ||
-           tag == TAG_SELECT || tag == TAG_TABS || tag == TAG_SPINBOX;
+           tag == TAG_SELECT || tag == TAG_TABS || tag == TAG_SPINBOX ||
+           tag == TAG_LIST;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -616,6 +643,92 @@ static const GuiTabsSlot *find_tabs_slot_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiTabsSlot *)0;
 }
 
+static GuiListSlot *find_list_slot(GuiCtx *ctx, GuiIdx idx)
+{
+    if (!node_alive(ctx, idx)) return (GuiListSlot *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_LISTS; i++) {
+        if (ctx->lists[i].node == idx) return &ctx->lists[i];
+    }
+    return (GuiListSlot *)0;
+}
+
+static const GuiListSlot *find_list_slot_c(const GuiCtx *ctx, GuiIdx idx)
+{
+    if (!node_alive(ctx, idx)) return (const GuiListSlot *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_LISTS; i++) {
+        if (ctx->lists[i].node == idx) return &ctx->lists[i];
+    }
+    return (const GuiListSlot *)0;
+}
+
+static GuiListSlot *ensure_list_slot(GuiCtx *ctx, GuiIdx idx)
+{
+    if (!ctx || !node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_LIST) return (GuiListSlot *)0;
+    GuiListSlot *ls = find_list_slot(ctx, idx);
+    if (ls) return ls;
+    for (uint16_t i = 0; i < EGUI_MAX_LISTS; i++) {
+        if (ctx->lists[i].node == EGUI_NULL_IDX) {
+            ls = &ctx->lists[i];
+            ls->node = idx;
+            ls->row_count = 0u;
+            ls->col_count = 1u;
+            ls->row_height = EGUI_DESKTOP ? 28 : 20;
+            ls->header_height = 0;
+            ls->headers = (const char *const *)0;
+            for (uint8_t c = 0; c < EGUI_LIST_MAX_COLS; c++) ls->col_widths[c] = 0u;
+            ls->scroll_y = 0;
+            ls->selected_row = -1;
+            ls->hover_row = -1;
+            ls->get_cell = (GuiListCellFn)0;
+            ls->on_select = (void (*)(GuiIdx, uint32_t, void *))0;
+            ls->on_activate = (void (*)(GuiIdx, uint32_t, void *))0;
+            return ls;
+        }
+    }
+    return (GuiListSlot *)0;
+}
+
+static void list_clamp_scroll(const GuiCtx *ctx, GuiIdx idx, GuiListSlot *ls)
+{
+    GuiRect body;
+    int32_t max_s = 0;
+    if (egui_list_viewport(ctx, idx, &body, &max_s)) {
+        if (ls->scroll_y < 0) ls->scroll_y = 0;
+        if (ls->scroll_y > max_s) ls->scroll_y = max_s;
+    } else if (ls->scroll_y < 0) {
+        ls->scroll_y = 0;
+    }
+}
+
+static int32_t list_row_at_y(const GuiCtx *ctx, GuiIdx idx, const GuiListSlot *ls, int16_t y)
+{
+    GuiRect body;
+    int32_t max_s = 0;
+    if (!egui_list_viewport(ctx, idx, &body, &max_s)) return -1;
+    if (y < body.y1 || y > body.y2 || ls->row_height <= 0 || ls->row_count == 0u) return -1;
+    int32_t eff_scroll = ls->scroll_y;
+    if (eff_scroll < 0) eff_scroll = 0;
+    if (eff_scroll > max_s) eff_scroll = max_s;
+    int64_t r = ((int64_t)y - body.y1 + eff_scroll) / ls->row_height;
+    if (r < 0 || (uint64_t)r >= ls->row_count) return -1;
+    return (int32_t)r;
+}
+
+static void list_commit_select(GuiCtx *ctx, GuiIdx idx, GuiListSlot *ls, int32_t row)
+{
+    if (ls->row_count == 0u || row < 0) {
+        row = -1;
+    } else if ((uint32_t)row >= ls->row_count) {
+        uint32_t last = ls->row_count - 1u;
+        row = (last > 0x7FFFFFFFu) ? 0x7FFFFFFF : (int32_t)last;
+    }
+    if (ls->selected_row != row) {
+        ls->selected_row = row;
+        egui_invalidate_node(ctx, idx);
+        if (row >= 0 && ls->on_select) ls->on_select(idx, (uint32_t)row, ctx->user_data);
+    }
+}
+
 static void set_hover(GuiCtx *ctx, GuiIdx idx)
 {
     if (ctx->hovered_node == idx) return;
@@ -624,6 +737,8 @@ static void set_hover(GuiCtx *ctx, GuiIdx idx)
     if (ctx->hovered_node != EGUI_NULL_IDX && node_alive(ctx, ctx->hovered_node)) {
         GuiTabsSlot *old_ts = find_tabs_slot(ctx, ctx->hovered_node);
         if (old_ts) old_ts->hover_tab = -1;
+        GuiListSlot *old_ls = find_list_slot(ctx, ctx->hovered_node);
+        if (old_ls) old_ls->hover_row = -1;
         ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
         egui_invalidate_node(ctx, ctx->hovered_node);
     }
@@ -930,6 +1045,13 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
         int8_t sp = spinbox_hit_part(ctx, hit, x);
         if (ctx->spin_hover_part != sp) {
             ctx->spin_hover_part = sp;
+            egui_invalidate_node(ctx, hit);
+        }
+    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_LIST) {
+        GuiListSlot *ls = find_list_slot(ctx, hit);
+        int32_t hr = ls ? list_row_at_y(ctx, hit, ls, y) : -1;
+        if (ls && ls->hover_row != hr) {
+            ls->hover_row = hr;
             egui_invalidate_node(ctx, hit);
         }
     }
@@ -1338,6 +1460,13 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 }
             }
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        } else if (ctx->nodes[target].tag == TAG_LIST) {
+            GuiListSlot *ls = find_list_slot(ctx, target);
+            if (ls) {
+                int32_t r = list_row_at_y(ctx, target, ls, y);
+                if (r >= 0) list_commit_select(ctx, target, ls, r);
+            }
+            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
         } else {
             activate_toggle_or_radio(ctx, target);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
@@ -1478,6 +1607,37 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
         } else if (key == EGUI_KEY_END) {
             tabs_commit_active(ctx, f, (uint16_t)(ts->count - 1));
         }
+        return;
+    }
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_LIST) {
+        if (!pressed) return;
+        GuiListSlot *ls = find_list_slot(ctx, f);
+        if (!ls || ls->row_count == 0u) return;
+        if (key == EGUI_KEY_ENTER || key == EGUI_KEY_SPACE) {
+            if (ls->selected_row >= 0 && (uint32_t)ls->selected_row < ls->row_count && ls->on_activate) {
+                ls->on_activate(f, (uint32_t)ls->selected_row, ctx->user_data);
+            }
+            return;
+        }
+        GuiRect body;
+        int32_t max_s = 0;
+        int32_t page = 5;
+        if (egui_list_viewport(ctx, f, &body, &max_s) && ls->row_height > 0) {
+            page = (int32_t)(body.y2 - body.y1 + 1) / ls->row_height;
+            if (page < 1) page = 1;
+        }
+        int32_t cur = ls->selected_row;
+        int32_t last = (ls->row_count - 1u > 0x7FFFFFFFu) ? 0x7FFFFFFF : (int32_t)(ls->row_count - 1u);
+        int32_t next = cur;
+        if (key == EGUI_KEY_UP) next = (cur < 0) ? 0 : (cur > 0 ? cur - 1 : 0);
+        else if (key == EGUI_KEY_DOWN) next = (cur < 0) ? 0 : (cur < last ? cur + 1 : last);
+        else if (key == EGUI_KEY_PAGE_UP) next = (cur < 0) ? 0 : (cur > page ? cur - page : 0);
+        else if (key == EGUI_KEY_PAGE_DOWN) next = (cur < 0) ? 0 : (cur + page <= last ? cur + page : last);
+        else if (key == EGUI_KEY_HOME) next = 0;
+        else if (key == EGUI_KEY_END) next = last;
+        else return;
+        list_commit_select(ctx, f, ls, next);
+        if (next >= 0) egui_list_scroll_to_row(ctx, f, (uint32_t)next);
         return;
     }
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_SELECT) {
@@ -1647,6 +1807,14 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
         }
     }
     while (cur != EGUI_NULL_IDX && node_alive(ctx, cur)) {
+        if (ctx->nodes[cur].tag == TAG_LIST && dy != 0) {
+            GuiListSlot *ls = find_list_slot(ctx, cur);
+            if (ls) {
+                int32_t prev = ls->scroll_y;
+                egui_list_set_scroll(ctx, cur, prev + dy);
+                if (ls->scroll_y != prev) return;
+            }
+        }
         if (scroll_node_by(ctx, cur, dx, dy)) return;
         cur = ctx->nodes[cur].parent;
     }
@@ -2229,4 +2397,160 @@ bool egui_canvas_set_draw(GuiCtx *ctx, GuiIdx idx, GuiCanvasDrawFn on_draw)
     slot->on_draw = on_draw;
     egui_invalidate_node(ctx, idx);
     return true;
+}
+
+bool egui_list_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
+                        int32_t *out_max_scroll)
+{
+    if (!ctx || !node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_LIST) return false;
+    const GuiNode *n = &ctx->nodes[idx];
+    const GuiListSlot *ls = find_list_slot_c(ctx, idx);
+    if (!ls || n->w <= 0 || n->h <= 0) return false;
+
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t hdr_h = (ls->headers && ls->header_height > 0) ? ls->header_height : 0;
+    int16_t bx1 = (int16_t)(n->x + inset);
+    int16_t by1 = (int16_t)(n->y + inset + hdr_h);
+    int16_t bx2 = (int16_t)(n->x + n->w - 1 - inset);
+    int16_t by2 = (int16_t)(n->y + n->h - 1 - inset);
+    if (bx1 > bx2 || by1 > by2) return false;
+
+    int32_t body_h = (int32_t)by2 - by1 + 1;
+    int16_t rh = ls->row_height > 0 ? ls->row_height : (EGUI_DESKTOP ? 28 : 20);
+    int64_t total_h = (int64_t)ls->row_count * (int64_t)rh;
+    int64_t ms = total_h - (int64_t)body_h;
+    if (ms < 0) ms = 0;
+    if (ms > 0x7FFFFFFF) ms = 0x7FFFFFFF;
+    if (out_body) *out_body = (GuiRect) { bx1, by1, bx2, by2 };
+    if (out_max_scroll) *out_max_scroll = (int32_t)ms;
+    return true;
+}
+
+bool egui_list_configure(GuiCtx *ctx, GuiIdx idx, uint32_t row_count, int16_t row_height,
+                         GuiListCellFn get_cell)
+{
+    GuiListSlot *ls = ensure_list_slot(ctx, idx);
+    if (!ls) return false;
+    ls->row_count = row_count;
+    ls->row_height = row_height > 0 ? row_height : (EGUI_DESKTOP ? 28 : 20);
+    ls->get_cell = get_cell;
+    if (ls->selected_row >= 0 && (uint32_t)ls->selected_row >= row_count) {
+        ls->selected_row = -1;
+    }
+    ls->hover_row = -1;
+    list_clamp_scroll(ctx, idx, ls);
+    egui_invalidate_node(ctx, idx);
+    return true;
+}
+
+bool egui_list_set_columns(GuiCtx *ctx, GuiIdx idx, uint8_t col_count,
+                           const char *const *headers, const uint16_t *col_widths,
+                           int16_t header_height)
+{
+    GuiListSlot *ls = ensure_list_slot(ctx, idx);
+    if (!ls || col_count == 0u || col_count > EGUI_LIST_MAX_COLS) return false;
+    ls->col_count = col_count;
+    ls->headers = headers;
+    ls->header_height = (headers && header_height > 0) ? header_height : 0;
+    for (uint8_t c = 0; c < EGUI_LIST_MAX_COLS; c++) {
+        ls->col_widths[c] = (col_widths && c < col_count) ? col_widths[c] : 0u;
+    }
+    list_clamp_scroll(ctx, idx, ls);
+    egui_invalidate_node(ctx, idx);
+    return true;
+}
+
+void egui_list_set_row_count(GuiCtx *ctx, GuiIdx idx, uint32_t row_count)
+{
+    GuiListSlot *ls = ensure_list_slot(ctx, idx);
+    if (!ls) return;
+    ls->row_count = row_count;
+    if (ls->selected_row >= 0 && (uint32_t)ls->selected_row >= row_count) {
+        ls->selected_row = -1;
+    }
+    if (ls->hover_row >= 0 && (uint32_t)ls->hover_row >= row_count) {
+        ls->hover_row = -1;
+    }
+    list_clamp_scroll(ctx, idx, ls);
+    egui_invalidate_node(ctx, idx);
+}
+
+void egui_list_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t row)
+{
+    GuiListSlot *ls = find_list_slot(ctx, idx);
+    if (!ls) return;
+    if (ls->row_count == 0u || row < 0) {
+        row = -1;
+    } else if ((uint32_t)row >= ls->row_count) {
+        uint32_t last = ls->row_count - 1u;
+        row = (last > 0x7FFFFFFFu) ? 0x7FFFFFFF : (int32_t)last;
+    }
+    if (ls->selected_row != row) {
+        ls->selected_row = row;
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
+int32_t egui_list_get_selected(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiListSlot *ls = find_list_slot_c(ctx, idx);
+    return ls ? ls->selected_row : -1;
+}
+
+void egui_list_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
+{
+    GuiListSlot *ls = find_list_slot(ctx, idx);
+    if (!ls) return;
+    int32_t prev = ls->scroll_y;
+    ls->scroll_y = scroll_y;
+    list_clamp_scroll(ctx, idx, ls);
+    if (ls->scroll_y != prev) egui_invalidate_node(ctx, idx);
+}
+
+int32_t egui_list_get_scroll(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiListSlot *ls = find_list_slot_c(ctx, idx);
+    if (!ls) return 0;
+    GuiRect body;
+    int32_t max_s = 0;
+    if (egui_list_viewport(ctx, idx, &body, &max_s)) {
+        if (ls->scroll_y < 0) return 0;
+        if (ls->scroll_y > max_s) return max_s;
+    }
+    return ls->scroll_y;
+}
+
+void egui_list_scroll_to_row(GuiCtx *ctx, GuiIdx idx, uint32_t row)
+{
+    GuiListSlot *ls = find_list_slot(ctx, idx);
+    if (!ls || ls->row_count == 0u || ls->row_height <= 0) return;
+    if (row >= ls->row_count) row = ls->row_count - 1u;
+    GuiRect body;
+    int32_t max_s = 0;
+    if (!egui_list_viewport(ctx, idx, &body, &max_s)) return;
+    int32_t body_h = (int32_t)body.y2 - body.y1 + 1;
+    int64_t r_top = (int64_t)row * ls->row_height;
+    int64_t r_bot = r_top + ls->row_height;
+    int32_t cur = ls->scroll_y;
+    if (cur < 0) cur = 0;
+    if (cur > max_s) cur = max_s;
+    int32_t want = cur;
+    if (r_top < cur) want = (r_top > 0x7FFFFFFF) ? max_s : (int32_t)r_top;
+    else if (r_bot > cur + body_h) {
+        int64_t w = r_bot - body_h;
+        want = (w > max_s) ? max_s : (int32_t)w;
+    }
+    egui_list_set_scroll(ctx, idx, want);
+}
+
+void egui_list_set_callbacks(GuiCtx *ctx, GuiIdx idx,
+                             void (*on_select)(GuiIdx node, uint32_t row, void *user),
+                             void (*on_activate)(GuiIdx node, uint32_t row, void *user))
+{
+    GuiListSlot *ls = ensure_list_slot(ctx, idx);
+    if (!ls) return;
+    ls->on_select = on_select;
+    ls->on_activate = on_activate;
 }
