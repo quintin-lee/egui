@@ -517,3 +517,36 @@ modal {
     border-width: 2px;
     border-color: var(--focus);
 }
+
+list {
+    width: 100%;
+    flex-grow: 1;
+    background-color: var(--surface);
+    color: var(--text);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 10px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+list:focused {
+    border-color: var(--focus);
+    border-width: 2px;
+}
+
+canvas {
+    width: 100%;
+    height: 150px;
+    background-color: var(--surface-alt);
+    border-color: var(--edge-soft);
+    border-width: 1px;
+    border-radius: 8px;
+    padding: 8px;
+}
+
+spinner {
+    width: 28px;
+    height: 28px;
+    color: var(--primary);
+}

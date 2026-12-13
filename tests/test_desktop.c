@@ -734,8 +734,11 @@ static void test_canvas_and_spinner_desktop(void)
 
     cap_clear(0u);
     egui_render_frame(&ctx, g_tile_ptrs);
-    int16_t cx0 = ctx.nodes[cv].x;
-    int16_t cy0 = ctx.nodes[cv].y;
+    CssComputed cv_st;
+    egui_resolve_style(&ctx, &ctx.nodes[cv], &cv_st);
+    int16_t cv_in = (int16_t)(cv_st.pad + cv_st.border_w);
+    int16_t cx0 = (int16_t)(ctx.nodes[cv].x + cv_in);
+    int16_t cy0 = (int16_t)(ctx.nodes[cv].y + cv_in);
     CHECK(px_at(cx0, cy0 + 20) == 0xFF2563EBu);
     CHECK(px_at(cx0 + 36, cy0 + 36) == 0xFF16A34Au);
     CHECK(px_at(cx0 + 90, cy0 + 36 - 18) == 0xFFDC2626u); /* -90 deg = top */

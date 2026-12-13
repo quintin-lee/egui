@@ -8,7 +8,7 @@ Cross-platform, CSS-styled GUI core in C11 for both **embedded MCUs** (Cortex-M4
 - **AOT CSS compiler** (`tools/css2c.py`): expands `:root` variables, resolves RGB565 (`--color-format rgb565`) or ARGB8888 (`--color-format argb8888`) colors, sorts rules by `(specificity, source_order)`, and emits `const` C tables.
 - **1bpp bitmap font baker** (`tools/font2c.py`): bakes TTF fonts via Pillow or falls back to a built-in pure-stdlib 5x7 ASCII font (`--fallback-mono`).
 - **AOT image asset compiler** (`tools/img2c.py`): converts binary `P6` PPMs (pure stdlib) or PNG/JPG images (via Pillow) and procedural built-in icons (`logo`/`info`/`warn`/`check`) into `const GuiImage` C headers (`RGB565`, `ARGB8888`, `A8`).
-- **15 built-in widgets & unified overlays**: `box` (scrollbars), `btn`, `label` (with `white-space: normal` multi-line wrapping), `input` (UTF-8/IME), `checkbox`, `switch`, `radio`, `progress`, `slider`, `select`, `divider`, `image`, `modal`, `tabs`, `spinbox`, plus delayed hover `Tooltip`, timed `Toast`, and `egui_tick(dt_ms)`.
+- **18 built-in widgets & unified overlays**: `box` (draggable scrollbars), `btn`, `label` (with `white-space: normal` multi-line wrapping), `input` (UTF-8/IME & drag selection), `checkbox`, `switch`, `radio`, `progress`, `slider`, `select`, `divider`, `image`, `modal`, `tabs`, `spinbox`, `canvas` (2D vector draw callback), `spinner` (tick-driven animation), `list` (virtualized multi-column table), plus context menus, delayed hover `Tooltip`, timed `Toast`, and `egui_tick(dt_ms)`.
 - **Tile-based double-buffer rendering**: renders only invalidated dirty rectangles in `EGUI_TILE_H`-pixel horizontal strips through `hal.flush_cb` (with optional `hal.fill_rect_cb` hardware acceleration).
 
 ## Directory Layout
@@ -82,10 +82,10 @@ Interactive resizable window (`960x640` default, `Tab`/`Shift+Tab` navigation, m
 ./build-sim/egui_pc_demo
 ```
 
-Headless scripted mode (supports `--headless`, `--size WxH`, `--resize WxH`, `--theme dark|light`, `--click X,Y`, `--focus-search`, `--type UTF8`, `--slider N`, `--spin N`, `--select N`, `--tab N`, `--modal`, `--toast`, `--wheel DY`, `--key ...`, `--dump PATH`):
+Headless scripted mode (supports `--headless`, `--size WxH`, `--resize WxH`, `--theme dark|light`, `--click X,Y`, `--focus-search`, `--type UTF8`, `--slider N`, `--spin N`, `--select N`, `--list-row N`, `--tab N`, `--tick MS`, `--menu`, `--modal`, `--toast`, `--wheel DY`, `--key ...`, `--dump PATH`):
 
 ```bash
-./build-sim/egui_pc_demo --headless --size 960x640 --focus-search --type "UTF8" --spin 45 --tab 1 --modal --toast --wheel 72 --resize 640x480 --dump pc_out.ppm
+./build-sim/egui_pc_demo --headless --size 960x640 --focus-search --type "UTF8" --list-row 42 --tab 1 --tick 180 --menu --modal --toast --wheel 72 --resize 640x480 --dump pc_out.ppm
 ```
 
 ### Run the 320x240 MCU Simulator (`egui_sim`)
@@ -106,7 +106,7 @@ Supported scripted flags: `--headless`, `--frames N`, `--click X,Y`, `--press X,
 
 ## Supported CSS Subset (`tools/css2c.py`)
 
-- **Tags**: `*`, `box`, `btn`, `label`, `input`, `checkbox`, `switch`, `radio`, `progress`, `slider`, `select`, `divider`, `image`, `modal`, `tabs`, `spinbox`
+- **Tags**: `*`, `box`, `btn`, `label`, `input`, `checkbox`, `switch`, `radio`, `progress`, `slider`, `select`, `divider`, `image`, `modal`, `tabs`, `spinbox`, `canvas`, `spinner`, `list`
 - **Classes**: up to 16 classes (`--class-bits 16`, MCU default) or 32 classes (`--class-bits 32`, PC desktop)
 - **Pseudo-classes**: `:pressed`, `:focused`, `:checked`, `:disabled`, `:hover`
 - **Variables**: `:root { --name: value; }` with static nested `var(--name)` expansion (cycle-checked)
@@ -127,9 +127,9 @@ python3 tools/css2c.py examples/pc_dark.css --classes-from examples/pc_light.css
 
 - **Lifecycle & tree**: `egui_init`, `egui_clear`, `egui_resize`, `egui_add_node`, `egui_remove_node` (reclaims subtrees into a static free-list), `egui_set_theme`, `egui_set_font`, `egui_set_font_backend`, `egui_set_user_data`
 - **Node properties**: `egui_set_text`, `egui_set_on_click`, `egui_set_size`, `egui_set_visible`, `egui_is_visible`, `egui_add_class`, `egui_remove_class`, `egui_toggle_class`, `egui_set_state`, `egui_toggle_state`
-- **Layout & rendering**: `egui_layout`, `egui_layout_subtree`, `egui_measure`, `egui_measure_text_wrapped`, `egui_paint_str_wrapped`, `egui_draw_image`, `egui_invalidate`, `egui_invalidate_node`, `egui_request_relayout`, `egui_render_frame`, `egui_render_rect`
-- **Input & desktop widgets**: `egui_input_touch`, `egui_input_pointer_move`, `egui_input_pointer_leave`, `egui_get_cursor`, `egui_input_focus_next`, `egui_input_focus_prev`, `egui_input_key`, `egui_hit_test`, `egui_input_wheel`, `egui_input_bind`, `egui_input_set_callbacks`, `egui_input_text`, `egui_input_set_composition`, `egui_input_get_selection`, `egui_input_get_ime_rect`
-- **Controls & overlays**: `egui_set_range`, `egui_set_value`, `egui_get_value`, `egui_set_on_value_change`, `egui_select_set_options`, `egui_select_get_index`, `egui_select_set_index`, `egui_select_set_on_change`, `egui_has_open_popup`, `egui_image_set`, `egui_image_get`, `egui_tabs_set_items`, `egui_tabs_set_panels`, `egui_tabs_get_active`, `egui_tabs_set_active`, `egui_tabs_set_on_change`, `egui_modal_open`, `egui_modal_close`, `egui_modal_is_open`, `egui_set_tooltip`, `egui_toast_show`, `egui_toast_hide`, `egui_tick`
+- **Layout & rendering**: `egui_layout`, `egui_layout_subtree`, `egui_measure`, `egui_measure_text_wrapped`, `egui_paint_str_wrapped`, `egui_draw_image`, `egui_draw_rect`, `egui_draw_rrect`, `egui_draw_rrect_border`, `egui_draw_line`, `egui_draw_circle`, `egui_draw_arc`, `egui_invalidate`, `egui_invalidate_node`, `egui_request_relayout`, `egui_render_frame`, `egui_render_rect`
+- **Input & desktop widgets**: `egui_input_touch`, `egui_input_pointer_move`, `egui_input_pointer_leave`, `egui_input_context_menu`, `egui_set_on_context_menu`, `egui_get_cursor`, `egui_input_focus_next`, `egui_input_focus_prev`, `egui_input_key`, `egui_hit_test`, `egui_input_wheel`, `egui_scrollbar_rects`, `egui_input_bind`, `egui_input_set_callbacks`, `egui_input_text`, `egui_input_set_composition`, `egui_input_get_selection`, `egui_input_get_ime_rect`
+- **Controls & overlays**: `egui_set_range`, `egui_set_value`, `egui_get_value`, `egui_set_on_value_change`, `egui_select_set_options`, `egui_select_get_index`, `egui_select_set_index`, `egui_select_set_on_change`, `egui_has_open_popup`, `egui_image_set`, `egui_image_get`, `egui_tabs_set_items`, `egui_tabs_set_panels`, `egui_tabs_get_active`, `egui_tabs_set_active`, `egui_tabs_set_on_change`, `egui_canvas_set_draw`, `egui_list_configure`, `egui_list_set_columns`, `egui_list_set_row_count`, `egui_list_set_selected`, `egui_list_get_selected`, `egui_list_scroll_to_row`, `egui_list_set_scroll`, `egui_list_get_scroll`, `egui_list_set_callbacks`, `egui_modal_open`, `egui_modal_close`, `egui_modal_is_open`, `egui_menu_open`, `egui_menu_close`, `egui_menu_is_open`, `egui_menu_rect`, `egui_set_tooltip`, `egui_toast_show`, `egui_toast_hide`, `egui_tick`
 
 ## MCU Porting Notes
 

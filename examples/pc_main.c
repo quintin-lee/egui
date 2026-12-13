@@ -5,7 +5,8 @@
  *   - 32-bit ARGB8888 alpha blending + 4x4 AA rounded corners
  *   - FreeType2 + Fontconfig UTF-8 Chinese/English multi-size rendering
  *   - Full widget set: box, btn, label (wrapped), input, checkbox, switch, radio,
- *     progress, slider, select, divider, image, modal, tabs, spinbox + tooltip/toast
+ *     progress, slider, select, divider, image, modal, tabs, spinbox, canvas,
+ *     spinner, list + tooltip/toast/context menu
  */
 #include "egui.h"
 #include "egui_ft.h"
@@ -50,6 +51,7 @@ static WorkItem g_items[] = {
 };
 
 #define ITEM_COUNT ((int)(sizeof(g_items) / sizeof(g_items[0])))
+#define VLIST_TOTAL 200u
 
 static const char *const g_view_opts[] = {
     "All · 全部模块",
@@ -63,13 +65,16 @@ static EguiFtEngine *g_ft;
 static bool g_dark;
 static int g_level = 60;
 static char g_filter[128];
+static uint16_t g_vlist_map[VLIST_TOTAL];
+static uint32_t g_vlist_shown;
 
 static GuiIdx g_nav_btns[4];
 static GuiIdx g_radios[3];
 static GuiIdx g_search, g_heading, g_count_label, g_level_label;
 static GuiIdx g_progress, g_slider, g_spinbox, g_select, g_tabs, g_theme_switch, g_badges_chk;
-static GuiIdx g_status_dot, g_modal, g_list_card, g_panel_wrap, g_panel_arch;
-static GuiIdx g_tab_panels[3];
+static GuiIdx g_status_dot, g_modal, g_vlist, g_list_card, g_panel_canvas, g_canvas, g_spinner;
+static GuiIdx g_panel_arch;
+static GuiIdx g_tab_panels[4];
 
 static const char *g_nav_titles[4] = {
     "Overview · 系统概览",
@@ -104,6 +109,51 @@ static void sync_level_ui(int16_t val)
     cur ^= 1;
     snprintf(bufs[cur], sizeof(bufs[cur]), "负载 Level: %d%%", g_level);
     egui_set_text(&g_ctx, g_level_label, bufs[cur]);
+    if (g_canvas != EGUI_NULL_IDX) egui_invalidate_node(&g_ctx, g_canvas);
+}
+
+static void vlist_row_info(uint16_t raw_idx, char *title_out, uint16_t title_cap,
+                           const char **badge_out, uint8_t *cat_out)
+{
+    if (raw_idx < (uint16_t)ITEM_COUNT) {
+        snprintf(title_out, title_cap, "%s", g_items[raw_idx].title);
+        *badge_out = g_items[raw_idx].badge;
+        *cat_out = g_items[raw_idx].cat;
+    } else {
+        uint8_t cat = (uint8_t)((raw_idx % 3u) + 1u);
+        *cat_out = cat;
+        *badge_out = (cat == 2u) ? "MCU" : ((raw_idx % 4u == 0u) ? "Ready" : "OK");
+        snprintf(title_out, title_cap, "Telemetry Channel #%03u · 虚拟监控通道",
+                 (unsigned)(raw_idx + 1u));
+    }
+}
+
+static void vlist_get_cell(GuiIdx node, uint32_t row, uint8_t col,
+                           char *buf, uint16_t cap, void *user)
+{
+    (void)node;
+    (void)user;
+    if (row >= g_vlist_shown) return;
+    uint16_t raw = g_vlist_map[row];
+    char title[96];
+    const char *badge = "OK";
+    uint8_t cat = 1u;
+    vlist_row_info(raw, title, (uint16_t)sizeof(title), &badge, &cat);
+    if (col == 0u) snprintf(buf, cap, "#%03u", (unsigned)(raw + 1u));
+    else if (col == 1u) snprintf(buf, cap, "%s", title);
+    else snprintf(buf, cap, "%s", badge);
+}
+
+static void on_vlist_select(GuiIdx node, uint32_t row, void *user)
+{
+    (void)node;
+    (void)user;
+    if (row < g_vlist_shown) {
+        char msg[64];
+        snprintf(msg, sizeof(msg), "Selected Row #%03u · 已选中数据行",
+                 (unsigned)(g_vlist_map[row] + 1u));
+        egui_toast_show(&g_ctx, msg, EGUI_TOAST_INFO, 1600u);
+    }
 }
 
 static void apply_filter(void)
@@ -130,10 +180,28 @@ static void apply_filter(void)
         else egui_add_class(&g_ctx, g_items[i].badge_btn, CLS_HIDDEN);
     }
 
+    g_vlist_shown = 0u;
+    for (uint16_t r = 0u; r < VLIST_TOTAL; r++) {
+        char title[96];
+        const char *badge = "OK";
+        uint8_t cat = 1u;
+        vlist_row_info(r, title, (uint16_t)sizeof(title), &badge, &cat);
+        bool match = contains_ci(title, g_filter) || contains_ci(badge, g_filter);
+        if (cat_filter != 0u && cat != cat_filter) match = false;
+        if (only_ready && strcmp(badge, "Ready") != 0) match = false;
+        if (only_mcu && strcmp(badge, "MCU") != 0) match = false;
+        if (match) g_vlist_map[g_vlist_shown++] = r;
+    }
+    if (g_vlist != EGUI_NULL_IDX) {
+        egui_list_set_row_count(&g_ctx, g_vlist, g_vlist_shown);
+    }
+    (void)shown;
+
     static char cnt_bufs[2][64];
     static int cnt_cur;
     cnt_cur ^= 1;
-    snprintf(cnt_bufs[cnt_cur], sizeof(cnt_bufs[cnt_cur]), "显示 %d / %d 项", shown, ITEM_COUNT);
+    snprintf(cnt_bufs[cnt_cur], sizeof(cnt_bufs[cnt_cur]), "显示 %u / %u 行",
+             (unsigned)g_vlist_shown, (unsigned)VLIST_TOTAL);
     egui_set_text(&g_ctx, g_count_label, cnt_bufs[cnt_cur]);
     egui_layout(&g_ctx);
 }
@@ -164,12 +232,13 @@ static void on_tab_change(GuiIdx node, uint16_t index, void *user)
 {
     (void)node;
     (void)user;
-    static const char *const msg[3] = {
-        "视图: 模块列表 / Modules",
-        "视图: 排版与浮层 / Layout & Overlays",
+    static const char *const msg[4] = {
+        "视图: 虚拟数据表 / Virtual Table",
+        "视图: 矢量画布 / Canvas & Spinner",
+        "视图: 滚动与浮层 / Scroll & Overlays",
         "视图: 双端架构 / Architecture"
     };
-    if (index < 3) egui_toast_show(&g_ctx, msg[index], EGUI_TOAST_INFO, 1800u);
+    if (index < 4) egui_toast_show(&g_ctx, msg[index], EGUI_TOAST_INFO, 1800u);
 }
 
 static void on_select_change(GuiIdx node, uint16_t index, void *user)
@@ -244,6 +313,93 @@ static void on_toggle_chip(GuiIdx node, void *user)
     egui_toggle_state(&g_ctx, node, ST_CHECKED);
 }
 
+static const GuiMenuItem g_ctx_menu_items[5] = {
+    { "Toggle Theme · 切换主题", 0u },
+    { "Open Modal · 打开模态框", 0u },
+    { "Show Toast · 发送通知", 0u },
+    { "", EGUI_MENU_SEPARATOR },
+    { "Reset Level (65%) · 重置负载", 0u },
+};
+
+static void on_menu_pick(uint16_t index, void *user)
+{
+    (void)user;
+    if (index == 0u) egui_pc_toggle_theme();
+    else if (index == 1u) on_open_modal(EGUI_NULL_IDX, NULL);
+    else if (index == 2u) on_toast_demo_btn(EGUI_NULL_IDX, NULL);
+    else if (index == 4u) sync_level_ui(65);
+}
+
+static void on_context_menu(GuiIdx hit_node, int16_t x, int16_t y, void *user)
+{
+    (void)hit_node;
+    (void)user;
+    egui_menu_open(&g_ctx, x, y, g_ctx_menu_items, 5u, on_menu_pick);
+}
+
+static void on_open_menu_btn(GuiIdx node, void *user)
+{
+    (void)user;
+    const GuiNode *bn = &g_ctx.nodes[node];
+    egui_menu_open(&g_ctx, bn->x, (int16_t)(bn->y + bn->h + 4),
+                   g_ctx_menu_items, 5u, on_menu_pick);
+}
+
+static void draw_telemetry_canvas(const GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t stride,
+                                  const GuiRect *tile, const GuiRect *clip, GuiRect bounds,
+                                  void *user)
+{
+    (void)ctx;
+    (void)node;
+    (void)user;
+    int16_t bw = (int16_t)(bounds.x2 - bounds.x1 + 1);
+    int16_t bh = (int16_t)(bounds.y2 - bounds.y1 + 1);
+    if (bw < 60 || bh < 40) return;
+
+    /* Left circular telemetry gauge driven by g_level */
+    int16_t gx = (int16_t)(bounds.x1 + 56);
+    int16_t gy = (int16_t)(bounds.y1 + bh / 2);
+    int16_t gr = (int16_t)((bh / 2 - 10 < 44) ? (bh / 2 - 10) : 44);
+    if (gr < 14) gr = 14;
+    GuiColor track_c = g_dark ? 0xFF334155u : 0xFFE2E8F0u;
+    GuiColor gauge_c = (g_level >= 80) ? 0xFFDC2626u : (g_level >= 50 ? 0xFF2563EBu : 0xFF16A34Au);
+    egui_draw_arc(buf, stride, tile, clip, gx, gy, gr, 6u, 135, 270, track_c);
+    int16_t sweep = (int16_t)(270 * g_level / 100);
+    if (sweep > 0) egui_draw_arc(buf, stride, tile, clip, gx, gy, gr, 6u, 135, sweep, gauge_c);
+    egui_draw_circle(buf, stride, tile, clip, gx, gy, 8, gauge_c, true);
+    egui_draw_circle(buf, stride, tile, clip, gx, gy, (int16_t)(gr - 10), track_c, false);
+
+    /* Right multi-point sparkline chart */
+    static const int16_t k_wave[16] = {
+        22, 34, 28, 48, 62, 54, 70, 58, 40, 52, 76, 84, 68, 74, 88, 64
+    };
+    int16_t sx1 = (int16_t)(bounds.x1 + 128);
+    int16_t sx2 = (int16_t)(bounds.x2 - 12);
+    int16_t sy1 = (int16_t)(bounds.y1 + 10);
+    int16_t sy2 = (int16_t)(bounds.y2 - 10);
+    if (sx2 - sx1 > 40 && sy2 - sy1 > 24) {
+        GuiRect chart = { sx1, sy1, sx2, sy2 };
+        egui_draw_rrect(buf, stride, tile, clip, chart, 6u, g_dark ? 0xFF0F172Au : 0xFFFFFFFFu);
+        egui_draw_rrect_border(buf, stride, tile, clip, chart, 6u, 1u, track_c);
+        int16_t cw = (int16_t)(sx2 - sx1 - 16);
+        int16_t ch = (int16_t)(sy2 - sy1 - 16);
+        int16_t px_prev = 0, py_prev = 0;
+        for (int i = 0; i < 16; i++) {
+            int16_t val = (int16_t)((k_wave[i] * (40 + g_level)) / 100);
+            if (val > 100) val = 100;
+            int16_t px_cur = (int16_t)(sx1 + 8 + (cw * i) / 15);
+            int16_t py_cur = (int16_t)(sy2 - 8 - (ch * val) / 100);
+            if (i > 0) {
+                egui_draw_line(buf, stride, tile, clip, px_prev, py_prev, px_cur, py_cur, 2u,
+                               0xFF38BDF8u);
+            }
+            egui_draw_circle(buf, stride, tile, clip, px_cur, py_cur, 3, gauge_c, true);
+            px_prev = px_cur;
+            py_prev = py_cur;
+        }
+    }
+}
+
 void egui_pc_toggle_theme(void)
 {
     g_dark = !g_dark;
@@ -262,6 +418,7 @@ static void build_desktop_ui(void)
     if (g_ft) egui_set_font_backend(&g_ctx, egui_ft_backend(g_ft));
 #endif
     egui_set_user_data(&g_ctx, &g_level);
+    egui_set_on_context_menu(&g_ctx, on_context_menu);
 
     GuiIdx root = egui_add_node(&g_ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
 
@@ -317,7 +474,7 @@ static void build_desktop_ui(void)
 
     (void)egui_add_node(&g_ctx, sidebar, TAG_BOX, CLS_GROW);
     GuiIdx ver = egui_add_node(&g_ctx, sidebar, TAG_LABEL, CLS_MUTED);
-    egui_set_text(&g_ctx, ver, "15 Widgets · ARGB8888");
+    egui_set_text(&g_ctx, ver, "18 Widgets · ARGB8888");
 
     GuiIdx main_pane = egui_add_node(&g_ctx, workspace, TAG_BOX, CLS_MAIN_PANE);
 
@@ -361,16 +518,55 @@ static void build_desktop_ui(void)
                             (uint16_t)(sizeof(g_view_opts) / sizeof(g_view_opts[0])), 0);
     egui_select_set_on_change(&g_ctx, g_select, on_select_change);
 
-    /* tabs bar switching 3 live panels */
-    static const char *const tab_labels[3] = {
-        "Modules · 模块列表", "Wrap & Overlay · 折行与浮层", "Architecture · 双端架构"
+    /* tabs bar switching 4 live panels */
+    static const char *const tab_labels[4] = {
+        "Table · 虚拟数据表", "Canvas · 矢量画布",
+        "Scroll & Overlay · 滚动与浮层", "Arch · 双端架构"
     };
     g_tabs = egui_add_node(&g_ctx, main_pane, TAG_TABS, 0);
-    egui_tabs_set_items(&g_ctx, g_tabs, tab_labels, 3, 0);
+    egui_tabs_set_items(&g_ctx, g_tabs, tab_labels, 4, 0);
     egui_tabs_set_on_change(&g_ctx, g_tabs, on_tab_change);
 
-    /* tab 0: scrollable items container */
+    /* tab 0: 200-row virtualized table */
+    static const char *const vhdrs[3] = { "ID", "Module / Telemetry · 模块与通道", "Status" };
+    static const uint16_t vcols[3] = { 64u, 0u, 88u };
+    g_vlist = egui_add_node(&g_ctx, main_pane, TAG_LIST, 0);
+    egui_list_configure(&g_ctx, g_vlist, VLIST_TOTAL, 28, vlist_get_cell);
+    egui_list_set_columns(&g_ctx, g_vlist, 3u, vhdrs, vcols, 30);
+    egui_list_set_callbacks(&g_ctx, g_vlist, on_vlist_select, NULL);
+    egui_set_tooltip(&g_ctx, g_vlist, "虚拟化 200 行表格 (支持滚轮/拖拽滚动条/键盘上下页)");
+
+    /* tab 1: custom 2D vector canvas + animated spinner + context menu */
+    g_panel_canvas = egui_add_node(&g_ctx, main_pane, TAG_BOX, CLS_CARD);
+    GuiIdx cv_hdr = egui_add_node(&g_ctx, g_panel_canvas, TAG_BOX, CLS_ROW);
+    GuiIdx cv_title = egui_add_node(&g_ctx, cv_hdr, TAG_LABEL, CLS_HEADING);
+    egui_set_text(&g_ctx, cv_title, "2D Vector Canvas & Spinner · 矢量仪表与加载");
+    (void)egui_add_node(&g_ctx, cv_hdr, TAG_BOX, CLS_GROW);
+    g_spinner = egui_add_node(&g_ctx, cv_hdr, TAG_SPINNER, 0);
+    GuiIdx menu_btn = egui_add_node(&g_ctx, cv_hdr, TAG_BTN, CLS_ACTION);
+    egui_set_text(&g_ctx, menu_btn, "Menu · 右键菜单");
+    egui_set_on_click(&g_ctx, menu_btn, on_open_menu_btn);
+    g_canvas = egui_add_node(&g_ctx, g_panel_canvas, TAG_CANVAS, 0);
+    egui_canvas_set_draw(&g_ctx, g_canvas, draw_telemetry_canvas);
+    GuiIdx cv_hint = egui_add_node(&g_ctx, g_panel_canvas, TAG_LABEL, CLS_MUTED);
+    egui_set_text(&g_ctx, cv_hint, "拖动上方 Slider/SpinBox 实时改变左圆弧仪表与右波形图；窗口内右键可打开全局菜单。");
+
+    /* tab 2: scrollable items container + wrapped text + overlay/toast playground */
     g_list_card = egui_add_node(&g_ctx, main_pane, TAG_BOX, CLS_LIST_CARD);
+    GuiIdx wrap_title = egui_add_node(&g_ctx, g_list_card, TAG_LABEL, CLS_HEADING);
+    egui_set_text(&g_ctx, wrap_title, "Word Wrap, Scroll Container & Unified Overlays");
+    GuiIdx wrap_body = egui_add_node(&g_ctx, g_list_card, TAG_LABEL, CLS_WRAP);
+    egui_set_text(&g_ctx, wrap_body,
+                  "支持零堆分配的中英文自动折行 (white-space: normal)、可拖拽滚动条、"
+                  "鼠标右键菜单 (Context Menu) 以及 Modal / Tooltip / Toast 统一浮层管理。");
+    GuiIdx play_row = egui_add_node(&g_ctx, g_list_card, TAG_BOX, CLS_ROW);
+    GuiIdx toast_btn = egui_add_node(&g_ctx, play_row, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&g_ctx, toast_btn, "Trigger Toast · 触发通知");
+    egui_set_on_click(&g_ctx, toast_btn, on_toast_demo_btn);
+    GuiIdx dlg_btn2 = egui_add_node(&g_ctx, play_row, TAG_BTN, CLS_ACTION);
+    egui_set_text(&g_ctx, dlg_btn2, "Open Modal · 打开模态框");
+    egui_set_on_click(&g_ctx, dlg_btn2, on_open_modal);
+    (void)egui_add_node(&g_ctx, g_list_card, TAG_DIVIDER, 0);
     for (int i = 0; i < ITEM_COUNT; i++) {
         GuiIdx row = egui_add_node(&g_ctx, g_list_card, TAG_BOX, CLS_LIST_ITEM);
         GuiIdx lbl = egui_add_node(&g_ctx, row, TAG_LABEL, CLS_BODY);
@@ -383,25 +579,7 @@ static void build_desktop_ui(void)
         g_items[i].badge_btn = b;
     }
 
-    /* tab 1: wrapped text + overlay/toast playground */
-    g_panel_wrap = egui_add_node(&g_ctx, main_pane, TAG_BOX, CLS_LIST_CARD);
-    GuiIdx wrap_title = egui_add_node(&g_ctx, g_panel_wrap, TAG_LABEL, CLS_HEADING);
-    egui_set_text(&g_ctx, wrap_title, "Multi-line Word Wrap & Unified Overlays");
-    GuiIdx wrap_body = egui_add_node(&g_ctx, g_panel_wrap, TAG_LABEL, CLS_WRAP);
-    egui_set_text(&g_ctx, wrap_body,
-                  "eGUI 支持零堆分配的中英文自动折行 (white-space: normal)、"
-                  "AOT 图像资源编译 (tools/img2c.py) 以及统一浮层管理："
-                  "居中模态对话框 Modal (焦点陷阱与 Esc 关闭)、悬停提示 Tooltip 与定时通知 Toast。");
-    (void)egui_add_node(&g_ctx, g_panel_wrap, TAG_DIVIDER, 0);
-    GuiIdx play_row = egui_add_node(&g_ctx, g_panel_wrap, TAG_BOX, CLS_ROW);
-    GuiIdx toast_btn = egui_add_node(&g_ctx, play_row, TAG_BTN, CLS_PRIMARY);
-    egui_set_text(&g_ctx, toast_btn, "Trigger Toast · 触发通知");
-    egui_set_on_click(&g_ctx, toast_btn, on_toast_demo_btn);
-    GuiIdx dlg_btn2 = egui_add_node(&g_ctx, play_row, TAG_BTN, CLS_ACTION);
-    egui_set_text(&g_ctx, dlg_btn2, "Open Modal · 打开模态框");
-    egui_set_on_click(&g_ctx, dlg_btn2, on_open_modal);
-
-    /* tab 2: dual-profile architecture panel */
+    /* tab 3: dual-profile architecture panel */
     g_panel_arch = egui_add_node(&g_ctx, main_pane, TAG_BOX, CLS_LIST_CARD);
     GuiIdx arch_title = egui_add_node(&g_ctx, g_panel_arch, TAG_LABEL, CLS_HEADING);
     egui_set_text(&g_ctx, arch_title, "MCU (EGUI_DESKTOP=0) + PC (EGUI_DESKTOP=1)");
@@ -409,12 +587,14 @@ static void build_desktop_ui(void)
     egui_set_text(&g_ctx, arch_body,
                   "同一套 C11 核心同时服务 STM32/ESP32/RISC-V (RGB565、零 malloc、零浮点) "
                   "与桌面操作系统 (ARGB8888、FreeType2 UTF-8、4x4 抗锯齿圆角、原生 SDL2 窗口)。\n"
-                  "新增控件：Image、Modal、Tabs、SpinBox，以及通用 Tooltip/Toast/egui_tick 调度。");
+                  "已覆盖 18 类内置控件（含 Canvas 矢量图元、Spinner、虚拟 List/Table、Tabs、SpinBox、Modal、Image）"
+                  "以及可拖拽滚动条、右键菜单、Tooltip/Toast/egui_tick 调度与鼠标拖拽文本选区。");
 
-    g_tab_panels[0] = g_list_card;
-    g_tab_panels[1] = g_panel_wrap;
-    g_tab_panels[2] = g_panel_arch;
-    egui_tabs_set_panels(&g_ctx, g_tabs, g_tab_panels, 3);
+    g_tab_panels[0] = g_vlist;
+    g_tab_panels[1] = g_panel_canvas;
+    g_tab_panels[2] = g_list_card;
+    g_tab_panels[3] = g_panel_arch;
+    egui_tabs_set_panels(&g_ctx, g_tabs, g_tab_panels, 4);
 
     /* native TAG_MODAL overlay */
     g_modal = egui_add_node(&g_ctx, root, TAG_MODAL, 0);
@@ -457,6 +637,17 @@ static void run_headless_script(int argc, char **argv, const char *dump)
         } else if (!strcmp(argv[i], "--tab") && i + 1 < argc) {
             v = atoi(argv[++i]);
             if (v >= 0) egui_tabs_set_active(&g_ctx, g_tabs, (uint16_t)v);
+        } else if (!strcmp(argv[i], "--list-row") && i + 1 < argc) {
+            v = atoi(argv[++i]);
+            if (v >= 0) {
+                egui_list_set_selected(&g_ctx, g_vlist, (int32_t)v);
+                egui_list_scroll_to_row(&g_ctx, g_vlist, (uint32_t)v);
+            }
+        } else if (!strcmp(argv[i], "--tick") && i + 1 < argc) {
+            v = atoi(argv[++i]);
+            if (v > 0) (void)egui_tick(&g_ctx, (uint32_t)v);
+        } else if (!strcmp(argv[i], "--menu")) {
+            egui_menu_open(&g_ctx, 420, 260, g_ctx_menu_items, 5u, on_menu_pick);
         } else if (!strcmp(argv[i], "--modal")) {
             egui_modal_open(&g_ctx, g_modal, true, NULL);
         } else if (!strcmp(argv[i], "--toast")) {
@@ -479,7 +670,8 @@ static void run_headless_script(int argc, char **argv, const char *dump)
             egui_input_text(&g_ctx, argv[++i]);
         } else if (!strcmp(argv[i], "--wheel") && i + 1 < argc) {
             dy = atoi(argv[++i]);
-            const GuiNode *ln = &g_ctx.nodes[g_list_card];
+            GuiIdx wt = egui_is_visible(&g_ctx, g_list_card) ? g_list_card : g_vlist;
+            const GuiNode *ln = &g_ctx.nodes[wt];
             egui_input_wheel(&g_ctx, (int16_t)(ln->x + 20), (int16_t)(ln->y + 20), 0, (int16_t)dy);
         } else if (!strcmp(argv[i], "--key") && i + 1 < argc) {
             const char *k = argv[++i];
