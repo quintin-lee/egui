@@ -145,7 +145,12 @@ endif()
 # ---- tests ----------------------------------------------------------------
 if(EGUI_BUILD_TESTS)
   enable_testing()
-  add_executable(egui_tests tests/mcu/test_egui.c)
+  add_executable(egui_tests
+    tests/mcu/test_egui.c
+    tests/mcu/test_mcu_core.c
+    tests/mcu/test_mcu_widgets.c
+    tests/mcu/test_mcu_hmi.c
+    tests/mcu/test_mcu_ai.c)
   target_link_libraries(egui_tests PRIVATE egui_core)
   target_compile_options(egui_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   add_test(NAME egui_tests COMMAND egui_tests)
@@ -178,7 +183,12 @@ endif()
 if(EGUI_BUILD_DESKTOP)
   if(EGUI_BUILD_TESTS)
     find_package(Threads REQUIRED)
-    add_executable(egui_desktop_tests tests/desktop/test_desktop.c)
+    add_executable(egui_desktop_tests
+      tests/desktop/test_desktop.c
+      tests/desktop/test_desktop_core.c
+      tests/desktop/test_desktop_widgets.c
+      tests/desktop/test_desktop_hmi.c
+      tests/desktop/test_desktop_ai.c)
     target_include_directories(egui_desktop_tests PRIVATE ${GEN_DIR})
     target_link_libraries(egui_desktop_tests PRIVATE egui_desktop Threads::Threads)
     target_compile_options(egui_desktop_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})

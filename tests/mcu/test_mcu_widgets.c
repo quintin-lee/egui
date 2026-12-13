@@ -1,0 +1,818 @@
+#include "test_mcu_common.h"
+#include "font_ui.h"
+#include "ui_style.h"
+
+static int g_mcu_inp_changes;
+static int g_mcu_inp_submits;
+static char g_mcu_inp_last[32];
+
+static void on_mcu_inp_change(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_inp_changes++;
+    uint16_t i = 0u;
+    while (text && text[i] && i + 1u < sizeof(g_mcu_inp_last)) {
+        g_mcu_inp_last[i] = text[i];
+        i++;
+    }
+    g_mcu_inp_last[i] = '\0';
+}
+
+static void on_mcu_inp_submit(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)text;
+    (void)user;
+    g_mcu_inp_submits++;
+}
+
+static bool filter_digits_only(uint32_t cp, void *user)
+{
+    (void)user;
+    return cp >= '0' && cp <= '9';
+}
+
+static void test_input_mcu(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0xFFFFu} },
+        { PROP_PAD, UNIT_PX, {.i16 = 8} },
+        { PROP_GAP, UNIT_PX, {.i16 = 6} },
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 160} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 28} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0xFFFFu} },
+        { PROP_TEXT_COLOR, UNIT_RAW, {.u16 = 0x0000u} },
+        { PROP_BORDER_COLOR, UNIT_RAW, {.u16 = 0x8410u} },
+        { PROP_BORDER_W, UNIT_PX, {.i16 = 1} },
+        { PROP_PAD, UNIT_PX, {.i16 = 4} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x0001u, 0, 5 },
+        { 0x0101u, TAG_INPUT, 0u, 0x0002u, 5, 7 },
+    };
+    static const GuiStylesheet sheet = { rules, 2, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x0001u);
+    GuiIdx inp_plain = egui_add_node(&ctx, root, TAG_INPUT, 0x0002u);
+    GuiIdx inp_pw = egui_add_node(&ctx, root, TAG_INPUT, 0x0002u);
+    char buf1[32] = { 0 };
+    char buf2[32] = "abc";
+    CHECK(egui_input_bind(&ctx, inp_plain, buf1, sizeof(buf1), "PIN"));
+    CHECK(egui_input_bind(&ctx, inp_pw, buf2, sizeof(buf2), "Pass"));
+    egui_input_set_callbacks(&ctx, inp_plain, on_mcu_inp_change, on_mcu_inp_submit);
+    egui_input_set_flags(&ctx, inp_pw, EGUI_INPUT_PASSWORD);
+    CHECK(egui_input_get_flags(&ctx, inp_pw) == EGUI_INPUT_PASSWORD);
+    egui_layout(&ctx);
+
+    /* focus via touch and insert filtered digits */
+    g_mcu_inp_changes = 0;
+    g_mcu_inp_submits = 0;
+    egui_input_set_filter(&ctx, inp_plain, filter_digits_only);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp_plain].x + 6),
+                     (int16_t)(ctx.nodes[inp_plain].y + 10), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp_plain].x + 6),
+                     (int16_t)(ctx.nodes[inp_plain].y + 10), false);
+    CHECK(ctx.focused_node == inp_plain);
+
+    egui_input_text(&ctx, "12a34b");
+    CHECK(mcu_str_eq(buf1, "1234"));
+    CHECK(g_mcu_inp_changes == 1);
+
+    /* select all, then send completely rejected input -> selection must remain intact! */
+    egui_input_key(&ctx, EGUI_KEY_SELECT_ALL, true);
+    uint16_t s = 0, e = 0;
+    CHECK(egui_input_get_selection(&ctx, inp_plain, &s, &e));
+    CHECK(s == 0 && e == 4);
+    egui_input_text(&ctx, "xyz");
+    CHECK(mcu_str_eq(buf1, "1234"));
+    CHECK(egui_input_get_selection(&ctx, inp_plain, &s, &e));
+    CHECK(s == 0 && e == 4);
+
+    /* readonly mode blocks edits/backspace/delete, allows nav & Enter submit */
+    egui_input_set_flags(&ctx, inp_plain, EGUI_INPUT_READONLY);
+    egui_input_text(&ctx, "9");
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    egui_input_key(&ctx, EGUI_KEY_DELETE, true);
+    CHECK(mcu_str_eq(buf1, "1234"));
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    CHECK(!egui_input_get_selection(&ctx, inp_plain, &s, &e));
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(g_mcu_inp_submits == 1);
+
+    /* password rendering: inp_pw holds "abc" masked as "***", should differ from plain render */
+    cap_clear(0xFFFFu);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    int black_masked = 0;
+    for (int y = ctx.nodes[inp_pw].y + 5; y < ctx.nodes[inp_pw].y + ctx.nodes[inp_pw].h - 5; y++) {
+        for (int x = ctx.nodes[inp_pw].x + 5; x < ctx.nodes[inp_pw].x + 40; x++) {
+            if (px(x, y) != 0xFFFFu) black_masked++;
+        }
+    }
+    CHECK(black_masked > 0);
+    GuiColor row_snap[32];
+    int mid_y = ctx.nodes[inp_pw].y + ctx.nodes[inp_pw].h / 2;
+    for (int i = 0; i < 32; i++) row_snap[i] = px(ctx.nodes[inp_pw].x + 5 + i, mid_y);
+    egui_input_set_flags(&ctx, inp_pw, 0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    int diffs = 0;
+    for (int i = 0; i < 32; i++) {
+        if (px(ctx.nodes[inp_pw].x + 5 + i, mid_y) != row_snap[i]) diffs++;
+    }
+    CHECK(diffs > 0);
+
+    /* removing node frees MCU input slot cleanly */
+    egui_remove_node(&ctx, inp_plain);
+    bool still_bound = false;
+    for (uint16_t i = 0; i < EGUI_MAX_INPUTS; i++) {
+        if (ctx.inputs[i].node == inp_plain) still_bound = true;
+    }
+    CHECK(!still_bound);
+}
+
+static int g_mcu_hdr_clicks;
+static uint8_t g_mcu_last_hdr_col;
+static int g_mcu_custom_cells;
+
+static void on_mcu_hdr_click(GuiIdx node, uint8_t col, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_hdr_clicks++;
+    g_mcu_last_hdr_col = col;
+}
+
+static void mcu_table_cell(GuiIdx node, uint32_t row, uint8_t col,
+                           char *buf, uint16_t cap, void *user)
+{
+    (void)node;
+    (void)row;
+    (void)user;
+    if (cap == 0u) return;
+    buf[0] = (col == 0u) ? 'A' : 'B';
+    buf[1] = '\0';
+}
+
+static bool mcu_draw_custom_cell(const GuiCtx *ctx, GuiIdx node, uint32_t row,
+                                 uint8_t col, GuiColor *buf, int16_t stride,
+                                 const GuiRect *tile, const GuiRect *clip, GuiRect cell_rect,
+                                 bool selected, void *user)
+{
+    (void)ctx;
+    (void)node;
+    (void)selected;
+    (void)user;
+    if (col != 1u || row != 0u) return false;
+    g_mcu_custom_cells++;
+    egui_draw_rect(buf, stride, tile, clip, cell_rect, 0xF800u);
+    return true;
+}
+
+static void test_list_enhancements_mcu(void)
+{
+    static const char *const hdrs[2] = { "Name", "Val" };
+    static const uint16_t widths[2] = { 80u, 80u };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx list = egui_add_node(&ctx, root, TAG_LIST, 0);
+    egui_set_size(&ctx, list, 180, 100);
+    CHECK(egui_list_configure(&ctx, list, 5u, 20, mcu_table_cell));
+    CHECK(egui_list_set_columns(&ctx, list, 2u, hdrs, widths, 20));
+    egui_list_set_on_header_click(&ctx, list, on_mcu_hdr_click);
+    egui_list_set_draw_cell(&ctx, list, mcu_draw_custom_cell);
+    egui_layout(&ctx);
+
+    /* click header column 1 -> header callback + sort indicator */
+    g_mcu_hdr_clicks = 0;
+    int16_t cx[EGUI_LIST_MAX_COLS];
+    int16_t cw[EGUI_LIST_MAX_COLS];
+    CHECK(egui_list_col_rects(&ctx, list, cx, cw) == 2u);
+    int16_t hy = (int16_t)(ctx.nodes[list].y + 8);
+    int16_t hx = (int16_t)(cx[1] + 20);
+    egui_input_touch(&ctx, hx, hy, true);
+    egui_input_touch(&ctx, hx, hy, false);
+    CHECK(g_mcu_hdr_clicks == 1 && g_mcu_last_hdr_col == 1u);
+
+    egui_list_set_sort(&ctx, list, 1, EGUI_SORT_ASC);
+    CHECK(egui_list_get_sort_col(&ctx, list) == 1);
+    CHECK(egui_list_get_sort_dir(&ctx, list) == EGUI_SORT_ASC);
+
+    /* custom cell draw & sort triangle pixel check */
+    g_mcu_custom_cells = 0;
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(g_mcu_custom_cells > 0);
+    GuiRect body;
+    CHECK(egui_list_viewport(&ctx, list, &body, NULL));
+    CHECK(px((int)(cx[1] + 10), (int)(body.y1 + 5)) == 0xF800u);
+    /* sort triangle on col 1 center ix = cx[1] + cw[1] - 10 */
+    int16_t tri_x = (int16_t)(cx[1] + cw[1] - 10);
+    int16_t tri_y = (int16_t)((ctx.nodes[list].y + body.y1) / 2);
+    CHECK(px(tri_x, tri_y) == 0x1A7Bu);
+
+    /* multi-select click toggle, Space toggle, shrink prune, clear */
+    egui_list_set_multi_select(&ctx, list, true);
+    int16_t rx = (int16_t)(cx[0] + 10);
+    egui_input_touch(&ctx, rx, (int16_t)(body.y1 + 5), true);
+    egui_input_touch(&ctx, rx, (int16_t)(body.y1 + 5), false);
+    egui_input_touch(&ctx, rx, (int16_t)(body.y1 + 45), true);
+    egui_input_touch(&ctx, rx, (int16_t)(body.y1 + 45), false);
+    CHECK(egui_list_get_selected_count(&ctx, list) == 2u);
+    CHECK(egui_list_is_row_selected(&ctx, list, 0u));
+    CHECK(egui_list_is_row_selected(&ctx, list, 2u));
+
+    /* focused Space toggles row 2 off */
+    egui_input_key(&ctx, EGUI_KEY_SPACE, true);
+    CHECK(!egui_list_is_row_selected(&ctx, list, 2u));
+    CHECK(egui_list_get_selected_count(&ctx, list) == 1u);
+
+    egui_list_toggle_row_selected(&ctx, list, 4u);
+    CHECK(egui_list_get_selected_count(&ctx, list) == 2u);
+    egui_list_set_row_count(&ctx, list, 2u);
+    CHECK(egui_list_get_selected_count(&ctx, list) == 1u);
+    CHECK(egui_list_is_row_selected(&ctx, list, 0u));
+
+    egui_list_clear_selection(&ctx, list);
+    CHECK(egui_list_get_selected_count(&ctx, list) == 0u);
+}
+
+static int g_mcu_tab_closes;
+static uint16_t g_mcu_tab_closed_idx;
+
+static void on_mcu_tab_close(GuiIdx node, uint16_t index, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_tab_closes++;
+    g_mcu_tab_closed_idx = index;
+}
+
+static void test_tabs_enhancements_mcu(void)
+{
+    static const char *const labels[5] = { "Tab0", "Tab1", "Tab2", "Tab3", "Tab4" };
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx tabs = egui_add_node(&ctx, root, TAG_TABS, 0);
+    egui_set_size(&ctx, tabs, 160, 28);
+    CHECK(egui_tabs_set_items(&ctx, tabs, labels, 5u, 0u));
+    egui_tabs_set_flags(&ctx, tabs, EGUI_TABS_CLOSABLE | EGUI_TABS_SCROLLABLE);
+    egui_tabs_set_on_close(&ctx, tabs, on_mcu_tab_close);
+    CHECK(egui_tabs_get_flags(&ctx, tabs) == (EGUI_TABS_CLOSABLE | EGUI_TABS_SCROLLABLE));
+    egui_layout(&ctx);
+
+    GuiRect vp, prev_r, next_r, t0, c0, t1, c1;
+    int16_t max_s = 0;
+    CHECK(egui_tabs_scroll_info(&ctx, tabs, &vp, &prev_r, &next_r, &max_s));
+    CHECK(max_s > 0 && prev_r.x1 <= prev_r.x2 && next_r.x1 <= next_r.x2);
+    CHECK(egui_tabs_item_rect(&ctx, tabs, 0u, &t0, &c0));
+    CHECK(c0.x1 <= c0.x2 && c0.y1 <= c0.y2);
+
+    /* clicking close icon of tab 0 calls on_close without altering active tab */
+    g_mcu_tab_closes = 0;
+    egui_input_touch(&ctx, (int16_t)((c0.x1 + c0.x2) / 2), (int16_t)((c0.y1 + c0.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((c0.x1 + c0.x2) / 2), (int16_t)((c0.y1 + c0.y2) / 2), false);
+    CHECK(g_mcu_tab_closes == 1 && g_mcu_tab_closed_idx == 0u);
+    CHECK(egui_tabs_get_active(&ctx, tabs) == 0u);
+
+    /* clicking body of tab 1 switches active to 1 */
+    CHECK(egui_tabs_item_rect(&ctx, tabs, 1u, &t1, &c1));
+    egui_input_touch(&ctx, (int16_t)(t1.x1 + 6), (int16_t)((t1.y1 + t1.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)(t1.x1 + 6), (int16_t)((t1.y1 + t1.y2) / 2), false);
+    CHECK(egui_tabs_get_active(&ctx, tabs) == 1u);
+
+    /* clicking next/prev arrows scrolls offset */
+    egui_tabs_set_scroll(&ctx, tabs, 0);
+    egui_input_touch(&ctx, (int16_t)((next_r.x1 + next_r.x2) / 2),
+                     (int16_t)((next_r.y1 + next_r.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((next_r.x1 + next_r.x2) / 2),
+                     (int16_t)((next_r.y1 + next_r.y2) / 2), false);
+    CHECK(egui_tabs_get_scroll(&ctx, tabs) > 0);
+    egui_input_touch(&ctx, (int16_t)((prev_r.x1 + prev_r.x2) / 2),
+                     (int16_t)((prev_r.y1 + prev_r.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((prev_r.x1 + prev_r.x2) / 2),
+                     (int16_t)((prev_r.y1 + prev_r.y2) / 2), false);
+    CHECK(egui_tabs_get_scroll(&ctx, tabs) == 0);
+
+    /* vertical mode stacks tabs vertically & paints cleanly */
+    GuiIdx vtabs = egui_add_node(&ctx, root, TAG_TABS, 0);
+    CHECK(egui_tabs_set_items(&ctx, vtabs, labels, 3u, 0u));
+    egui_tabs_set_flags(&ctx, vtabs, EGUI_TABS_VERTICAL | EGUI_TABS_CLOSABLE);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[vtabs].h >= 68);
+    GuiRect vt0, vc0, vt1, vc1;
+    CHECK(egui_tabs_item_rect(&ctx, vtabs, 0u, &vt0, &vc0));
+    CHECK(egui_tabs_item_rect(&ctx, vtabs, 1u, &vt1, &vc1));
+    CHECK(vt0.y2 < vt1.y1 && vt0.x1 == vt1.x1);
+    egui_input_touch(&ctx, (int16_t)(vt1.x1 + 10), (int16_t)((vt1.y1 + vt1.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)(vt1.x1 + 10), (int16_t)((vt1.y1 + vt1.y2) / 2), false);
+    CHECK(egui_tabs_get_active(&ctx, vtabs) == 1u);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px((int)(vt1.x1 + 3), (int)((vt1.y1 + vt1.y2) / 2)) == 0x231Du);
+}
+
+static int g_mcu_mb_picks;
+static uint16_t g_mcu_mb_menu;
+static uint8_t g_mcu_mb_depth;
+static uint16_t g_mcu_mb_path[EGUI_MENU_MAX_DEPTH];
+
+static void on_mcu_menubar_pick(GuiIdx node, uint16_t menu_idx,
+                                const uint16_t *path, uint8_t depth, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_mb_picks++;
+    g_mcu_mb_menu = menu_idx;
+    g_mcu_mb_depth = depth;
+    for (uint8_t i = 0u; i < depth && i < EGUI_MENU_MAX_DEPTH; i++) g_mcu_mb_path[i] = path[i];
+}
+
+static void on_mcu_menu_path(const uint16_t *path, uint8_t depth, void *user)
+{
+    (void)user;
+    g_mcu_mb_picks++;
+    g_mcu_mb_depth = depth;
+    for (uint8_t i = 0u; i < depth && i < EGUI_MENU_MAX_DEPTH; i++) g_mcu_mb_path[i] = path[i];
+}
+
+static void test_menu_and_menubar_mcu(void)
+{
+    static const GuiMenuItem leaf_items[2] = {
+        { .label = "Dark", .flags = EGUI_MENU_CHECKED },
+        { .label = "Light", .flags = 0u },
+    };
+    static const GuiMenuItem sub_items[2] = {
+        { .label = "Theme", .flags = 0u, .submenu = leaf_items, .submenu_count = 2u },
+        { .label = "Save", .flags = 0u, .shortcut = "Ctrl+S" },
+    };
+    static const GuiMenuItem file_items[2] = {
+        { .label = "New", .flags = 0u, .shortcut = "Ctrl+N" },
+        { .label = "Export", .flags = 0u, .submenu = sub_items, .submenu_count = 2u },
+    };
+    static const GuiMenuItem view_items[2] = {
+        { .label = "Grid", .flags = EGUI_MENU_CHECKED },
+        { .label = "Ruler", .flags = 0u },
+    };
+    static const GuiMenubarMenu bar_menus[2] = {
+        { "File", file_items, 2u },
+        { "View", view_items, 2u },
+    };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx mb = egui_add_node(&ctx, root, TAG_MENUBAR, 0);
+    CHECK(egui_menubar_set_menus(&ctx, mb, bar_menus, 2u, on_mcu_menubar_pick));
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[mb].w >= 120 && ctx.nodes[mb].h >= 22);
+
+    /* click "File" on menubar -> opens dropdown */
+    GuiRect r_file, r_view;
+    CHECK(egui_menubar_item_rect(&ctx, mb, 0u, &r_file));
+    CHECK(egui_menubar_item_rect(&ctx, mb, 1u, &r_view));
+    egui_input_touch(&ctx, (int16_t)((r_file.x1 + r_file.x2) / 2),
+                     (int16_t)((r_file.y1 + r_file.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((r_file.x1 + r_file.x2) / 2),
+                     (int16_t)((r_file.y1 + r_file.y2) / 2), false);
+    CHECK(egui_menu_is_open(&ctx) && egui_menu_depth(&ctx) == 1u);
+
+    /* hover over "View" while menu open -> switches dropdown to View */
+    egui_input_pointer_move(&ctx, (int16_t)((r_view.x1 + r_view.x2) / 2),
+                            (int16_t)((r_view.y1 + r_view.y2) / 2));
+    CHECK(egui_menu_is_open(&ctx) && ctx.menu.owner_bar_idx == 1);
+
+    /* keyboard LEFT switches back to File; navigate DOWN, DOWN -> Export, RIGHT -> Theme, RIGHT -> Dark */
+    egui_input_key(&ctx, EGUI_KEY_LEFT, true);
+    CHECK(ctx.menu.owner_bar_idx == 0);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(egui_menu_depth(&ctx) == 2u);
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(egui_menu_depth(&ctx) == 3u);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiRect r_lv2;
+    CHECK(egui_menu_level_rect(&ctx, 2u, &r_lv2));
+
+    /* ENTER selects leaf [1, 0, 0] ("Export -> Theme -> Dark") and closes all menus */
+    g_mcu_mb_picks = 0;
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(!egui_menu_is_open(&ctx) && egui_menu_depth(&ctx) == 0u);
+    CHECK(g_mcu_mb_picks == 1 && g_mcu_mb_menu == 0u && g_mcu_mb_depth == 3u);
+    CHECK(g_mcu_mb_path[0] == 1u && g_mcu_mb_path[1] == 0u && g_mcu_mb_path[2] == 0u);
+
+    /* standalone context menu with path callback */
+    g_mcu_mb_picks = 0;
+    egui_menu_open(&ctx, 10, 10, file_items, 2u, NULL);
+    egui_menu_set_on_select_path(&ctx, on_mcu_menu_path);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(g_mcu_mb_picks == 1 && g_mcu_mb_depth == 2u);
+    CHECK(g_mcu_mb_path[0] == 1u && g_mcu_mb_path[1] == 1u);
+}
+
+static int g_mcu_split_changes;
+static int16_t g_mcu_split_ratio;
+
+static void on_mcu_split_change(GuiIdx node, int16_t ratio, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_split_changes++;
+    g_mcu_split_ratio = ratio;
+}
+
+static void test_splitter_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+
+    /* horizontal splitter: 206px wide -> 6px sash -> 200px available */
+    GuiIdx sp = egui_add_node(&ctx, root, TAG_SPLITTER, 0);
+    egui_set_size(&ctx, sp, 206, 100);
+    CHECK(egui_splitter_configure(&ctx, sp, EGUI_SPLIT_HORIZONTAL, 500));
+    egui_splitter_set_sash_size(&ctx, sp, 6);
+    egui_splitter_set_min_sizes(&ctx, sp, 40, 50);
+    egui_splitter_set_on_change(&ctx, sp, on_mcu_split_change);
+
+    GuiIdx left = egui_add_node(&ctx, sp, TAG_BOX, 0);
+    GuiIdx right = egui_add_node(&ctx, sp, TAG_BOX, 0);
+    egui_layout(&ctx);
+
+    CHECK(ctx.nodes[left].w == 100 && ctx.nodes[left].h == 100);
+    CHECK(ctx.nodes[right].w == 100 && ctx.nodes[right].h == 100);
+    CHECK(ctx.nodes[right].x == ctx.nodes[left].x + 106);
+
+    GuiRect sash;
+    CHECK(egui_splitter_sash_rect(&ctx, sp, &sash));
+    CHECK(sash.x1 == ctx.nodes[left].x + 100 && sash.x2 == sash.x1 + 5);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    /* idle sash bar color is 0xDEFBu on 16-bit */
+    CHECK(px(sash.x1 + 1, sash.y1 + 2) == 0xDEFBu);
+
+    /* drag sash right by 100px -> clamped by min_b=50 (max left = 150px -> ratio 750) */
+    g_mcu_split_changes = 0;
+    int16_t drag_y = (int16_t)((sash.y1 + sash.y2) / 2);
+    int16_t drag_x0 = (int16_t)(sash.x1 + 2);
+    egui_input_touch(&ctx, drag_x0, drag_y, true);
+    egui_input_touch(&ctx, (int16_t)(drag_x0 + 100), drag_y, true);
+    egui_input_touch(&ctx, (int16_t)(drag_x0 + 100), drag_y, false);
+    CHECK(ctx.nodes[left].w == 150 && ctx.nodes[right].w == 50);
+    CHECK(egui_splitter_get_ratio(&ctx, sp) == 750);
+    CHECK(g_mcu_split_changes >= 1 && g_mcu_split_ratio == 750);
+
+    /* reset restores default 500 */
+    g_mcu_split_changes = 0;
+    egui_splitter_reset(&ctx, sp);
+    CHECK(egui_splitter_get_ratio(&ctx, sp) == 500);
+    CHECK(ctx.nodes[left].w == 100 && ctx.nodes[right].w == 100);
+    CHECK(g_mcu_split_changes == 1 && g_mcu_split_ratio == 500);
+
+    /* switch to vertical orientation */
+    CHECK(egui_splitter_configure(&ctx, sp, EGUI_SPLIT_VERTICAL, 250));
+    egui_set_size(&ctx, sp, 180, 106);
+    egui_splitter_set_min_sizes(&ctx, sp, 10, 10);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[left].h == 25 && ctx.nodes[right].h == 75);
+    CHECK(ctx.nodes[right].y == ctx.nodes[left].y + 31);
+}
+
+static int g_mcu_acc_toggles;
+static uint16_t g_mcu_acc_last_idx;
+static bool g_mcu_acc_last_exp;
+static int g_mcu_acc_btn_clicks;
+
+static void on_mcu_acc_toggle(GuiIdx node, uint16_t index, bool expanded, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_acc_toggles++;
+    g_mcu_acc_last_idx = index;
+    g_mcu_acc_last_exp = expanded;
+}
+
+static void on_mcu_acc_child_btn(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_acc_btn_clicks++;
+}
+
+static void test_accordion_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+
+    GuiIdx acc = egui_add_node(&ctx, root, TAG_ACCORDION, 0);
+    egui_accordion_set_header_height(&ctx, acc, 22);
+    egui_accordion_set_on_toggle(&ctx, acc, on_mcu_acc_toggle);
+
+    GuiIdx p0 = egui_add_node(&ctx, acc, TAG_BOX, CLS_CARD);
+    egui_set_size(&ctx, p0, 180, 40);
+    GuiIdx inner_btn = egui_add_node(&ctx, p0, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, inner_btn, "Go");
+    egui_set_size(&ctx, inner_btn, 60, 24);
+    egui_set_on_click(&ctx, inner_btn, on_mcu_acc_child_btn);
+
+    GuiIdx p1 = egui_add_node(&ctx, acc, TAG_BOX, CLS_CARD);
+    egui_set_size(&ctx, p1, 180, 36);
+    GuiIdx p2 = egui_add_node(&ctx, acc, TAG_BOX, CLS_CARD);
+    egui_set_size(&ctx, p2, 180, 30);
+
+    static const char *const titles[3] = { "General", "Network", "About" };
+    GuiIdx panels[3] = { p0, p1, p2 };
+    CHECK(egui_accordion_set_sections(&ctx, acc, titles, panels, 3u));
+    egui_layout(&ctx);
+
+    /* Section 0 open by default: h0=22, p0=40, h1=22, h2=22 => acc height 106 */
+    CHECK(egui_accordion_is_expanded(&ctx, acc, 0u));
+    CHECK(!egui_accordion_is_expanded(&ctx, acc, 1u));
+    CHECK(egui_is_visible(&ctx, p0) && !egui_is_visible(&ctx, p1));
+    CHECK(ctx.nodes[p0].h == 40 && !egui_is_visible(&ctx, p1));
+    CHECK(ctx.nodes[acc].h == 106);
+
+    GuiRect h0, h1, h2;
+    CHECK(egui_accordion_header_rect(&ctx, acc, 0u, &h0));
+    CHECK(egui_accordion_header_rect(&ctx, acc, 1u, &h1));
+    CHECK(egui_accordion_header_rect(&ctx, acc, 2u, &h2));
+    CHECK(h1.y1 == h0.y1 + 22 + 40);
+    CHECK(h2.y1 == h1.y1 + 22);
+
+    /* Clicking inner_btn inside expanded panel 0 fires child click without closing section 0 */
+    g_mcu_acc_btn_clicks = 0;
+    g_mcu_acc_toggles = 0;
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inner_btn].x + 10),
+                     (int16_t)(ctx.nodes[inner_btn].y + 10), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inner_btn].x + 10),
+                     (int16_t)(ctx.nodes[inner_btn].y + 10), false);
+    CHECK(g_mcu_acc_btn_clicks == 1);
+    CHECK(g_mcu_acc_toggles == 0 && egui_accordion_is_expanded(&ctx, acc, 0u));
+
+    /* Clicking header 1 in single-open mode expands section 1 & collapses section 0 */
+    egui_input_touch(&ctx, (int16_t)(h1.x1 + 20), (int16_t)((h1.y1 + h1.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)(h1.x1 + 20), (int16_t)((h1.y1 + h1.y2) / 2), false);
+    egui_layout(&ctx);
+    CHECK(!egui_accordion_is_expanded(&ctx, acc, 0u));
+    CHECK(egui_accordion_is_expanded(&ctx, acc, 1u));
+    CHECK(g_mcu_acc_toggles == 1 && g_mcu_acc_last_idx == 1u && g_mcu_acc_last_exp);
+    CHECK(!egui_is_visible(&ctx, p0) && egui_is_visible(&ctx, p1));
+    CHECK(ctx.nodes[acc].h == 102);
+
+    /* Switch to multi-open mode and expand section 0 via keyboard UP + SPACE */
+    egui_accordion_set_flags(&ctx, acc, EGUI_ACCORDION_MULTI);
+    egui_input_key(&ctx, EGUI_KEY_UP, true);
+    egui_input_key(&ctx, EGUI_KEY_SPACE, true);
+    egui_layout(&ctx);
+    CHECK(egui_accordion_is_expanded(&ctx, acc, 0u));
+    CHECK(egui_accordion_is_expanded(&ctx, acc, 1u));
+    CHECK(ctx.nodes[acc].h == 142);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(egui_accordion_header_rect(&ctx, acc, 0u, &h0));
+    CHECK(px(h0.x1 + 4, (int16_t)((h0.y1 + h0.y2) / 2)) == 0xDEFAu);
+}
+
+static int g_mcu_tree_sel_cnt;
+static uint16_t g_mcu_tree_last_sel;
+static int g_mcu_tree_tog_cnt;
+static int g_mcu_tree_act_cnt;
+
+static void on_mcu_tree_sel(GuiIdx node, uint16_t item_index, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_tree_sel_cnt++;
+    g_mcu_tree_last_sel = item_index;
+}
+
+static void on_mcu_tree_tog(GuiIdx node, uint16_t item_index, bool expanded, void *user)
+{
+    (void)node;
+    (void)item_index;
+    (void)expanded;
+    (void)user;
+    g_mcu_tree_tog_cnt++;
+}
+
+static void on_mcu_tree_act(GuiIdx node, uint16_t item_index, void *user)
+{
+    (void)node;
+    (void)item_index;
+    (void)user;
+    g_mcu_tree_act_cnt++;
+}
+
+static void test_tree_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+
+    GuiIdx tr = egui_add_node(&ctx, root, TAG_TREE, 0);
+    egui_set_size(&ctx, tr, 180, 62); /* ~3 rows visible at rh=20 -> scrollbar active */
+
+    GuiTreeItem items[6] = {
+        { "src", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
+        { "core.c", 1u, 0u },
+        { "tree.c", 1u, 0u },
+        { "docs", 0u, EGUI_TREE_HAS_CHILDREN },
+        { "readme.md", 1u, 0u },
+        { "build", 0u, 0u }
+    };
+    CHECK(egui_tree_set_items(&ctx, tr, items, 6u));
+    egui_tree_set_row_height(&ctx, tr, 20);
+    egui_tree_set_callbacks(&ctx, tr, on_mcu_tree_sel, on_mcu_tree_tog, on_mcu_tree_act);
+    egui_layout(&ctx);
+
+    /* "readme.md" is hidden under collapsed "docs", so 5 visible items */
+    CHECK(egui_tree_visible_count(&ctx, tr) == 5u);
+
+    GuiRect r0, c0, r3, c3, r4, c4;
+    CHECK(egui_tree_item_rect(&ctx, tr, 0u, &r0, &c0));
+    CHECK(egui_tree_item_rect(&ctx, tr, 3u, &r3, &c3));
+    CHECK(!egui_tree_item_rect(&ctx, tr, 4u, &r4, &c4));
+
+    /* Click row 1 ("core.c") body (past chevron) -> selects 1 */
+    g_mcu_tree_sel_cnt = 0;
+    GuiRect r1, c1;
+    CHECK(egui_tree_item_rect(&ctx, tr, 1u, &r1, &c1));
+    egui_input_touch(&ctx, (int16_t)(c1.x2 + 12), (int16_t)((r1.y1 + r1.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)(c1.x2 + 12), (int16_t)((r1.y1 + r1.y2) / 2), false);
+    CHECK(egui_tree_get_selected(&ctx, tr) == 1);
+    CHECK(g_mcu_tree_sel_cnt == 1 && g_mcu_tree_last_sel == 1u);
+
+    /* Keyboard DOWN -> selects 2 ("tree.c"); LEFT jumps up to parent 0 ("src"); LEFT collapses 0 */
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    CHECK(egui_tree_get_selected(&ctx, tr) == 2);
+    egui_input_key(&ctx, EGUI_KEY_LEFT, true);
+    CHECK(egui_tree_get_selected(&ctx, tr) == 0);
+    egui_input_key(&ctx, EGUI_KEY_LEFT, true);
+    CHECK(!egui_tree_is_expanded(&ctx, tr, 0u));
+    CHECK(egui_tree_visible_count(&ctx, tr) == 3u);
+
+    /* Re-expand 0 via RIGHT, move to child 2, then collapse 0 programmatically -> pulls sel to 0 */
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(egui_tree_is_expanded(&ctx, tr, 0u));
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    CHECK(egui_tree_get_selected(&ctx, tr) == 2);
+    egui_tree_set_expanded(&ctx, tr, 0u, false);
+    CHECK(egui_tree_get_selected(&ctx, tr) == 0);
+    egui_tree_set_expanded(&ctx, tr, 0u, true);
+
+    /* Click chevron on "docs" (index 3) -> expands "docs", visible count becomes 6 */
+    g_mcu_tree_tog_cnt = 0;
+    CHECK(egui_tree_item_rect(&ctx, tr, 3u, &r3, &c3));
+    if (r3.y1 > ctx.nodes[tr].y + ctx.nodes[tr].h - 10) {
+        egui_tree_scroll_to_item(&ctx, tr, 3u);
+        CHECK(egui_tree_item_rect(&ctx, tr, 3u, &r3, &c3));
+    }
+    egui_input_touch(&ctx, (int16_t)((c3.x1 + c3.x2) / 2), (int16_t)((c3.y1 + c3.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((c3.x1 + c3.x2) / 2), (int16_t)((c3.y1 + c3.y2) / 2), false);
+    CHECK(g_mcu_tree_tog_cnt == 1);
+    CHECK(egui_tree_is_expanded(&ctx, tr, 3u));
+    CHECK(egui_tree_visible_count(&ctx, tr) == 6u);
+
+    /* Scrollbar present when total_h > body_h */
+    GuiRect sb_tr, sb_th;
+    int32_t sb_ms = 0;
+    CHECK(egui_scrollbar_rects(&ctx, tr, &sb_tr, &sb_th, &sb_ms) && sb_ms > 0);
+
+    egui_tree_set_scroll(&ctx, tr, 0);
+    egui_tree_set_selected(&ctx, tr, 0);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(egui_tree_item_rect(&ctx, tr, 0u, &r0, &c0));
+    /* selected row highlight on 16-bit is 0xBDFEu */
+    CHECK(px(r0.x1 + 3, (int16_t)((r0.y1 + r0.y2) / 2)) == 0xBDFEu);
+}
+
+static int g_mcu_ta_changes;
+
+static void on_mcu_ta_change(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)text;
+    (void)user;
+    g_mcu_ta_changes++;
+}
+
+static void test_textarea_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, 0);
+    egui_set_size(&ctx, ta, 140, 48);
+
+    char buf[256] = "";
+    CHECK(egui_textarea_bind(&ctx, ta, buf, (uint16_t)sizeof(buf), "Notes..."));
+    egui_textarea_set_on_change(&ctx, ta, on_mcu_ta_change);
+    egui_layout(&ctx);
+
+    GuiRect body;
+    int32_t max_s = 0;
+    CHECK(egui_textarea_viewport(&ctx, ta, &body, &max_s));
+    CHECK(max_s == 0);
+
+    /* Focus and insert multi-line text + ENTER + BACKSPACE + UP/DOWN/HOME/END */
+    g_mcu_ta_changes = 0;
+    egui_input_touch(&ctx, (int16_t)(body.x1 + 4), (int16_t)(body.y1 + 4), true);
+    egui_input_touch(&ctx, (int16_t)(body.x1 + 4), (int16_t)(body.y1 + 4), false);
+    egui_input_text(&ctx, "hello");
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    egui_input_text(&ctx, "world!");
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    CHECK(g_mcu_ta_changes == 4);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 11u);
+    CHECK(egui_textarea_get_text(&ctx, ta)[5] == '\n');
+    CHECK(egui_textarea_get_text(&ctx, ta)[10] == 'd');
+    CHECK(egui_textarea_get_text(&ctx, ta)[11] == '\0');
+
+    /* HOME jumps to start of line 1 ('w' at byte 6); UP goes to line 0 */
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 6u);
+    egui_input_key(&ctx, EGUI_KEY_UP, true);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 0u);
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 5u);
+
+    /* Read-only blocks edits but allows navigation & select-all */
+    egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_READONLY);
+    egui_input_text(&ctx, "X");
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 5u);
+    egui_input_key(&ctx, EGUI_KEY_SELECT_ALL, true);
+    uint16_t sa = 0u, sb = 0u;
+    CHECK(egui_textarea_get_selection(&ctx, ta, &sa, &sb));
+    CHECK(sa == 0u && sb == 11u);
+    egui_textarea_set_flags(&ctx, ta, 0u);
+
+    /* Add multiple lines -> vertical scroll & scrollbar activate; soft wrap long line */
+    egui_textarea_set_text(&ctx, ta,
+        "alpha beta gamma delta epsilon\nline two\nline three\nline four\nline five");
+    CHECK(egui_textarea_viewport(&ctx, ta, &body, &max_s) && max_s > 0);
+    GuiRect sb_tr, sb_th;
+    int32_t sb_ms = 0;
+    CHECK(egui_scrollbar_rects(&ctx, ta, &sb_tr, &sb_th, &sb_ms) && sb_ms == max_s);
+
+    /* Drag selection from line 0 to line 1 */
+    egui_textarea_set_scroll(&ctx, ta, 0);
+    egui_input_touch(&ctx, (int16_t)(body.x1 + 2), (int16_t)(body.y1 + 2), true);
+    egui_input_touch(&ctx, (int16_t)(body.x1 + 40), (int16_t)(body.y1 + 20), true);
+    egui_input_touch(&ctx, (int16_t)(body.x1 + 40), (int16_t)(body.y1 + 20), false);
+    CHECK(egui_textarea_get_selection(&ctx, ta, &sa, &sb) && sb > sa);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    /* selected highlight on 16-bit is 0xBDFEu */
+    CHECK(px(body.x1 + 3, body.y1 + 3) == 0xBDFEu);
+}
+
+void run_mcu_widgets_tests(void)
+{
+    test_input_mcu();
+    test_list_enhancements_mcu();
+    test_tabs_enhancements_mcu();
+    test_menu_and_menubar_mcu();
+    test_splitter_mcu();
+    test_accordion_mcu();
+    test_tree_mcu();
+    test_textarea_mcu();
+}

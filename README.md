@@ -121,8 +121,8 @@ examples/
     pc_worker.h       Background SDL2 AI worker thread bridge header
     pc_worker.c       Background SDL2 thread streaming tool calls & Markdown over GuiWorkerQueue
 tests/
-  mcu/test_egui.c     MCU core, widget, Markdown/DocView & lock-free worker queue tests
-  desktop/test_desktop.c PC desktop correctness & multi-thread streaming tests (32-bit AA, UTF-8, FT2)
+  mcu/                MCU suite runner & modules (test_egui.c, test_mcu_{core,widgets,hmi,ai}.c, test_mcu_common.h)
+  desktop/            PC desktop suite runner & modules (test_desktop.c, test_desktop_{core,widgets,hmi,ai}.c, test_desktop_common.h)
   tools/test_tools.py Python unit tests for css2c.py, font2c.py, and img2c.py
 ```
 
