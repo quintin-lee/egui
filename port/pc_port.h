@@ -29,6 +29,10 @@ void pc_present(void);
 void pc_dump_ppm(const char *path);
 void pc_shutdown(void);
 
+typedef void (*PcDropFileFn)(const char *path, void *user);
+void pc_wake(void);
+void pc_set_drop_file_cb(PcDropFileFn cb, void *user);
+
 /* application hook toggled on F2 / Ctrl+D */
 void egui_pc_toggle_theme(void);
 

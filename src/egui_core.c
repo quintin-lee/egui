@@ -284,6 +284,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->has_dirty = (hal.screen_w > 0 && hal.screen_h > 0);
     ctx->relayout = true;
     ctx->touch_active = false;
+    ctx->key_mods = EGUI_MOD_NONE;
 }
 
 /**
@@ -4140,7 +4141,7 @@ void egui_input_focus_prev(GuiCtx *ctx)
  * Side effects: updates focus, selection, scroll, and value state;
  *   fires widget callbacks.
  */
-void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
+static void dispatch_key_event(GuiCtx *ctx, GuiKey key, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
     if (egui__msgbox_key(ctx, key, pressed)) return;
@@ -4446,6 +4447,7 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
         GuiInputSlot *slot = get_input_slot(ctx, f);
         if (!slot) return;
         bool ro = (slot->flags & EGUI_INPUT_READONLY) != 0u;
+        bool shift = (ctx->key_mods & EGUI_MOD_SHIFT) != 0u;
         bool changed = false;
         switch (key) {
         case EGUI_KEY_BACKSPACE:
@@ -4480,37 +4482,45 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
 #if EGUI_DESKTOP
             ctx->ime_comp[0] = '\0';
 #endif
-            if (slot->caret != slot->sel_anchor) {
-                slot->caret = (slot->caret < slot->sel_anchor) ? slot->caret : slot->sel_anchor;
-            } else if (slot->caret > 0) {
-                slot->caret = utf8_prev(slot->buf, slot->caret);
+            if (shift) {
+                if (slot->caret > 0) slot->caret = utf8_prev(slot->buf, slot->caret);
+            } else {
+                if (slot->caret != slot->sel_anchor) {
+                    slot->caret = (slot->caret < slot->sel_anchor) ? slot->caret : slot->sel_anchor;
+                } else if (slot->caret > 0) {
+                    slot->caret = utf8_prev(slot->buf, slot->caret);
+                }
+                slot->sel_anchor = slot->caret;
             }
-            slot->sel_anchor = slot->caret;
             break;
         case EGUI_KEY_RIGHT:
 #if EGUI_DESKTOP
             ctx->ime_comp[0] = '\0';
 #endif
-            if (slot->caret != slot->sel_anchor) {
-                slot->caret = (slot->caret > slot->sel_anchor) ? slot->caret : slot->sel_anchor;
-            } else if (slot->caret < slot->len) {
-                slot->caret = utf8_next(slot->buf, slot->len, slot->caret);
+            if (shift) {
+                if (slot->caret < slot->len) slot->caret = utf8_next(slot->buf, slot->len, slot->caret);
+            } else {
+                if (slot->caret != slot->sel_anchor) {
+                    slot->caret = (slot->caret > slot->sel_anchor) ? slot->caret : slot->sel_anchor;
+                } else if (slot->caret < slot->len) {
+                    slot->caret = utf8_next(slot->buf, slot->len, slot->caret);
+                }
+                slot->sel_anchor = slot->caret;
             }
-            slot->sel_anchor = slot->caret;
             break;
         case EGUI_KEY_HOME:
 #if EGUI_DESKTOP
             ctx->ime_comp[0] = '\0';
 #endif
             slot->caret = 0;
-            slot->sel_anchor = 0;
+            if (!shift) slot->sel_anchor = 0;
             break;
         case EGUI_KEY_END:
 #if EGUI_DESKTOP
             ctx->ime_comp[0] = '\0';
 #endif
             slot->caret = slot->len;
-            slot->sel_anchor = slot->len;
+            if (!shift) slot->sel_anchor = slot->len;
             break;
         case EGUI_KEY_SELECT_ALL:
 #if EGUI_DESKTOP
@@ -4550,6 +4560,25 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
         activate_toggle_or_radio(ctx, f);
         if (ctx->nodes[f].on_click) ctx->nodes[f].on_click(f, ctx->user_data);
     }
+}
+
+void egui_input_key_mod(GuiCtx *ctx, GuiKey key, uint8_t mods, bool pressed)
+{
+    if (!ctx || ctx->root == EGUI_NULL_IDX) return;
+    uint8_t prev_mods = ctx->key_mods;
+    ctx->key_mods = mods;
+    dispatch_key_event(ctx, key, pressed);
+    ctx->key_mods = prev_mods;
+}
+
+void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
+{
+    egui_input_key_mod(ctx, key, EGUI_MOD_NONE, pressed);
+}
+
+uint8_t egui_input_get_mods(const GuiCtx *ctx)
+{
+    return ctx ? ctx->key_mods : EGUI_MOD_NONE;
 }
 
 #if EGUI_DESKTOP

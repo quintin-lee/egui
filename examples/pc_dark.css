@@ -605,7 +605,6 @@ textarea {
     border-radius: 8px;
     font-size: 13px;
     padding: 8px;
-    cursor: text;
 }
 
 textarea:hover {

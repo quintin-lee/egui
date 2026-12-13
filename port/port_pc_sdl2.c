@@ -31,6 +31,10 @@ typedef struct {
     int height;
     int headless;
     uint32_t last_tick_ms;
+    Uint32 wake_event;
+    SDL_atomic_t wake_pending;
+    PcDropFileFn on_drop_file;
+    void *drop_file_user;
 } PcPort;
 
 static PcPort g_pc;
@@ -104,6 +108,7 @@ static void pc_flush(const GuiRect *area, const GuiColor *pixels)
 int pc_init(const PcPortConfig *cfg)
 {
     memset(&g_pc, 0, sizeof(g_pc));
+    SDL_AtomicSet(&g_pc.wake_pending, 0);
     int w = (cfg && cfg->width > 0) ? cfg->width : 960;
     int h = (cfg && cfg->height > 0) ? cfg->height : 640;
     int mw = (cfg && cfg->min_width > 0) ? cfg->min_width : 480;
@@ -119,6 +124,8 @@ int pc_init(const PcPortConfig *cfg)
         fprintf(stderr, "pc_sdl2: %s\n", SDL_GetError());
         return -1;
     }
+    g_pc.wake_event = SDL_RegisterEvents(1);
+    SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
 
     Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
     g_pc.win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
@@ -260,11 +267,50 @@ static void copy_input_selection(const GuiCtx *ctx)
     free(tmp);
 }
 
+static uint8_t sdl_to_egui_mods(Uint16 mod)
+{
+    uint8_t m = EGUI_MOD_NONE;
+    if (mod & KMOD_SHIFT) m = (uint8_t)(m | EGUI_MOD_SHIFT);
+    if (mod & KMOD_CTRL)  m = (uint8_t)(m | EGUI_MOD_CTRL);
+    if (mod & KMOD_ALT)   m = (uint8_t)(m | EGUI_MOD_ALT);
+    if (mod & KMOD_GUI)   m = (uint8_t)(m | EGUI_MOD_META);
+    return m;
+}
+
+void pc_wake(void)
+{
+    if (!SDL_AtomicCAS(&g_pc.wake_pending, 0, 1)) return;
+    if (!g_pc.headless && g_pc.wake_event != 0u && g_pc.wake_event != (Uint32)-1) {
+        SDL_Event ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.type = g_pc.wake_event;
+        (void)SDL_PushEvent(&ev);
+    }
+}
+
+void pc_set_drop_file_cb(PcDropFileFn cb, void *user)
+{
+    g_pc.on_drop_file = cb;
+    g_pc.drop_file_user = user;
+}
+
 static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
 {
+    if (g_pc.wake_event != 0u && g_pc.wake_event != (Uint32)-1 &&
+        e->type == g_pc.wake_event) {
+        *redraw = 1;
+        return 1;
+    }
     switch (e->type) {
     case SDL_QUIT:
         return 0;
+    case SDL_DROPFILE:
+        if (g_pc.on_drop_file && e->drop.file) {
+            g_pc.on_drop_file(e->drop.file, g_pc.drop_file_user);
+        }
+        SDL_free(e->drop.file);
+        *redraw = 1;
+        break;
     case SDL_WINDOWEVENT:
         if (e->window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
             pc_resize_surface(ctx, e->window.data1, e->window.data2);
@@ -324,12 +370,13 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
     case SDL_KEYDOWN: {
         SDL_Keycode sym = e->key.keysym.sym;
         Uint16 mod = e->key.keysym.mod;
-        bool ctrl = (mod & KMOD_CTRL) != 0;
+        uint8_t emods = sdl_to_egui_mods(mod);
+        bool ctrl = (emods & EGUI_MOD_CTRL) != 0u;
         if (sym == SDLK_ESCAPE) {
             if (egui_msgbox_is_open(ctx) || egui_menu_is_open(ctx) ||
                 egui_has_open_popup(ctx) || egui_popover_is_open(ctx) ||
                 egui_modal_is_open(ctx) || egui_drawer_is_open(ctx)) {
-                egui_input_key(ctx, EGUI_KEY_ESCAPE, true);
+                egui_input_key_mod(ctx, EGUI_KEY_ESCAPE, emods, true);
                 *redraw = 1;
                 break;
             }
@@ -341,7 +388,18 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
             break;
         }
         if (ctrl && sym == SDLK_a) {
-            egui_input_key(ctx, EGUI_KEY_SELECT_ALL, true);
+            egui_input_key_mod(ctx, EGUI_KEY_SELECT_ALL, emods, true);
+            *redraw = 1;
+            break;
+        }
+        if (ctrl && sym == SDLK_z) {
+            egui_input_key_mod(ctx, (emods & EGUI_MOD_SHIFT) ? EGUI_KEY_REDO : EGUI_KEY_UNDO,
+                               emods, true);
+            *redraw = 1;
+            break;
+        }
+        if (ctrl && sym == SDLK_y) {
+            egui_input_key_mod(ctx, EGUI_KEY_REDO, emods, true);
             *redraw = 1;
             break;
         }
@@ -351,7 +409,7 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
         }
         if (ctrl && sym == SDLK_x) {
             copy_input_selection(ctx);
-            egui_input_key(ctx, EGUI_KEY_BACKSPACE, true);
+            egui_input_key_mod(ctx, EGUI_KEY_BACKSPACE, emods, true);
             *redraw = 1;
             break;
         }
@@ -367,58 +425,60 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
             break;
         }
         if (sym == SDLK_TAB) {
-            egui_input_key(ctx, (mod & KMOD_SHIFT) ? EGUI_KEY_SHIFT_TAB : EGUI_KEY_TAB, true);
+            egui_input_key_mod(ctx, (mod & KMOD_SHIFT) ? EGUI_KEY_SHIFT_TAB : EGUI_KEY_TAB,
+                               emods, true);
             *redraw = 1;
         } else if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) {
             if (!e->key.repeat) {
-                egui_input_key(ctx, EGUI_KEY_ENTER, true);
+                egui_input_key_mod(ctx, EGUI_KEY_ENTER, emods, true);
                 *redraw = 1;
             }
         } else if (sym == SDLK_SPACE && !focused_is_text_entry(ctx)) {
             if (!e->key.repeat) {
-                egui_input_key(ctx, EGUI_KEY_SPACE, true);
+                egui_input_key_mod(ctx, EGUI_KEY_SPACE, emods, true);
                 *redraw = 1;
             }
         } else if (sym == SDLK_BACKSPACE) {
-            egui_input_key(ctx, EGUI_KEY_BACKSPACE, true);
+            egui_input_key_mod(ctx, EGUI_KEY_BACKSPACE, emods, true);
             *redraw = 1;
         } else if (sym == SDLK_DELETE) {
-            egui_input_key(ctx, EGUI_KEY_DELETE, true);
+            egui_input_key_mod(ctx, EGUI_KEY_DELETE, emods, true);
             *redraw = 1;
         } else if (sym == SDLK_LEFT) {
-            egui_input_key(ctx, EGUI_KEY_LEFT, true);
+            egui_input_key_mod(ctx, EGUI_KEY_LEFT, emods, true);
             *redraw = 1;
         } else if (sym == SDLK_RIGHT) {
-            egui_input_key(ctx, EGUI_KEY_RIGHT, true);
+            egui_input_key_mod(ctx, EGUI_KEY_RIGHT, emods, true);
             *redraw = 1;
         } else if (sym == SDLK_UP) {
-            egui_input_key(ctx, EGUI_KEY_UP, true);
+            egui_input_key_mod(ctx, EGUI_KEY_UP, emods, true);
             *redraw = 1;
         } else if (sym == SDLK_DOWN) {
-            egui_input_key(ctx, EGUI_KEY_DOWN, true);
+            egui_input_key_mod(ctx, EGUI_KEY_DOWN, emods, true);
             *redraw = 1;
         } else if (sym == SDLK_HOME) {
-            egui_input_key(ctx, EGUI_KEY_HOME, true);
+            egui_input_key_mod(ctx, EGUI_KEY_HOME, emods, true);
             *redraw = 1;
         } else if (sym == SDLK_END) {
-            egui_input_key(ctx, EGUI_KEY_END, true);
+            egui_input_key_mod(ctx, EGUI_KEY_END, emods, true);
             *redraw = 1;
         } else if (sym == SDLK_PAGEUP) {
-            egui_input_key(ctx, EGUI_KEY_PAGE_UP, true);
+            egui_input_key_mod(ctx, EGUI_KEY_PAGE_UP, emods, true);
             *redraw = 1;
         } else if (sym == SDLK_PAGEDOWN) {
-            egui_input_key(ctx, EGUI_KEY_PAGE_DOWN, true);
+            egui_input_key_mod(ctx, EGUI_KEY_PAGE_DOWN, emods, true);
             *redraw = 1;
         }
         break;
     }
     case SDL_KEYUP: {
         SDL_Keycode sym = e->key.keysym.sym;
+        uint8_t emods = sdl_to_egui_mods(e->key.keysym.mod);
         if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) {
-            egui_input_key(ctx, EGUI_KEY_ENTER, false);
+            egui_input_key_mod(ctx, EGUI_KEY_ENTER, emods, false);
             *redraw = 1;
         } else if (sym == SDLK_SPACE && !focused_is_text_entry(ctx)) {
-            egui_input_key(ctx, EGUI_KEY_SPACE, false);
+            egui_input_key_mod(ctx, EGUI_KEY_SPACE, emods, false);
             *redraw = 1;
         }
         break;
@@ -438,6 +498,7 @@ int pc_poll(GuiCtx *ctx, int *redraw, int wait_ms)
     bool timer_active = egui_tick(ctx, dt);
     if (timer_active && (wait_ms <= 0 || wait_ms > 30)) wait_ms = 30;
 
+    if (SDL_AtomicSet(&g_pc.wake_pending, 0) != 0) *redraw = 1;
     if (ctx->has_dirty) *redraw = 1;
     if (g_pc.headless) return 1;
 
@@ -452,6 +513,7 @@ int pc_poll(GuiCtx *ctx, int *redraw, int wait_ms)
         if (!handle_event(ctx, &e, redraw)) return 0;
         have = SDL_PollEvent(&e);
     }
+    if (SDL_AtomicSet(&g_pc.wake_pending, 0) != 0) *redraw = 1;
     if (ctx->has_dirty) *redraw = 1;
     sync_cursor(ctx);
     sync_ime(ctx);

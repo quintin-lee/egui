@@ -1638,6 +1638,58 @@ static void test_textarea_desktop(void)
     CHECK(px_at(body.x1 + 4, body.y1 + 4) != 0u);
 }
 
+static int g_dt_prompt_submits;
+static uint8_t g_dt_prompt_mods;
+
+static void on_dt_prompt_submit(GuiIdx node, const char *text, void *user)
+{
+    GuiCtx *ctx = (GuiCtx *)user;
+    (void)node;
+    (void)text;
+    g_dt_prompt_submits++;
+    g_dt_prompt_mods = egui_input_get_mods(ctx);
+}
+
+static void test_key_mods_and_prompt_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    ctx.user_data = &ctx;
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, 0);
+    egui_set_size(&ctx, ta, 240, 72);
+    char buf[256] = "prompt";
+    CHECK(egui_textarea_bind(&ctx, ta, buf, (uint16_t)sizeof(buf), "Ask..."));
+    egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_ENTER_SUBMIT);
+    egui_textarea_set_on_submit(&ctx, ta, on_dt_prompt_submit);
+    egui_layout(&ctx);
+
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 6), (int16_t)(ctx.nodes[ta].y + 6), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 6), (int16_t)(ctx.nodes[ta].y + 6), false);
+    egui_input_key_mod(&ctx, EGUI_KEY_END, EGUI_MOD_NONE, true);
+    g_dt_prompt_submits = 0;
+    egui_input_key_mod(&ctx, EGUI_KEY_ENTER, EGUI_MOD_NONE, true);
+    CHECK(g_dt_prompt_submits == 1 && g_dt_prompt_mods == EGUI_MOD_NONE);
+    egui_input_key_mod(&ctx, EGUI_KEY_ENTER, EGUI_MOD_SHIFT, true);
+    CHECK(g_dt_prompt_submits == 1 && strcmp(egui_textarea_get_text(&ctx, ta), "prompt\n") == 0);
+    egui_input_text(&ctx, "line2");
+    egui_input_key_mod(&ctx, EGUI_KEY_UP, EGUI_MOD_SHIFT, true);
+    uint16_t s0 = 0u, s1 = 0u;
+    CHECK(egui_textarea_get_selection(&ctx, ta, &s0, &s1) && s1 == 12u && s0 < s1);
+
+    egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_READONLY);
+    egui_textarea_set_text(&ctx, ta, "1\n2\n3\n4\n5");
+    egui_textarea_scroll_to_bottom(&ctx, ta);
+    int32_t before = egui_textarea_get_scroll(&ctx, ta);
+    CHECK(egui_textarea_append(&ctx, ta, "\n6\n7\n8", true));
+    CHECK(egui_textarea_get_scroll(&ctx, ta) > before);
+    CHECK(egui_textarea_is_at_bottom(&ctx, ta));
+}
+
 static void dt_kb_tap(GuiCtx *ctx, GuiIdx kb, uint8_t row, uint8_t col)
 {
     GuiRect kr;
@@ -2452,6 +2504,7 @@ int main(void)
     test_nav_widgets_desktop();
     test_gridview_desktop();
     test_richtext_dialogs_desktop();
+    test_key_mods_and_prompt_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

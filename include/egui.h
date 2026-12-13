@@ -192,8 +192,9 @@ extern "C" {
 #define EGUI_MAX_TEXTAREAS 4
 #endif
 #endif
-#define EGUI_TEXTAREA_READONLY 0x01u /* flags: buffer must not be edited */
-#define EGUI_TEXTAREA_NOWRAP   0x02u /* flags: single-line, no wrap (horizontal scroll) */
+#define EGUI_TEXTAREA_READONLY     0x01u /* flags: buffer must not be edited */
+#define EGUI_TEXTAREA_NOWRAP       0x02u /* flags: single-line, no wrap (horizontal scroll) */
+#define EGUI_TEXTAREA_ENTER_SUBMIT 0x04u /* flags: Enter fires on_submit; Shift+Enter inserts '\n' */
 
 #ifndef EGUI_MAX_KEYBOARDS
 #if EGUI_DESKTOP
@@ -484,6 +485,13 @@ typedef enum {
     EGUI_CURSOR_NOT_ALLOWED = 6
 } GuiCursor;
 
+/* Modifier bitmask passed to egui_input_key_mod / queried by egui_input_get_mods. */
+#define EGUI_MOD_NONE  0x00u
+#define EGUI_MOD_SHIFT 0x01u
+#define EGUI_MOD_CTRL  0x02u
+#define EGUI_MOD_ALT   0x04u
+#define EGUI_MOD_META  0x08u
+
 /* Logical keys forwarded to widgets via egui_input_key (no raw scancodes). */
 typedef enum {
     EGUI_KEY_TAB = 0,
@@ -501,7 +509,9 @@ typedef enum {
     EGUI_KEY_PAGE_DOWN = 12,
     EGUI_KEY_UP = 13,
     EGUI_KEY_DOWN = 14,
-    EGUI_KEY_ESCAPE = 15
+    EGUI_KEY_ESCAPE = 15,
+    EGUI_KEY_UNDO = 16,
+    EGUI_KEY_REDO = 17
 } GuiKey;
 
 /* Computed style property ids. They index the flattened AOT property table
@@ -1040,6 +1050,7 @@ typedef struct {
     uint8_t flags;
     const char *placeholder;
     void (*on_change)(GuiIdx node, const char *text, void *user);
+    void (*on_submit)(GuiIdx node, const char *text, void *user);
 } GuiTextAreaSlot;
 
 /* On-screen keyboard layouts (GuiKeyboardSlot.mode). */
@@ -1476,6 +1487,7 @@ typedef struct GuiCtx {
     bool has_dirty;             /* a repaint is pending */
     bool relayout;             /* a re-layout is pending */
     bool touch_active;         /* a touch is in flight */
+    uint8_t key_mods;          /* active EGUI_MOD_* mask during key dispatch */
 } GuiCtx;
 
 /* ------------------------------------------------------------------- API */
@@ -1581,6 +1593,8 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx);
 void egui_input_focus_next(GuiCtx *ctx);
 void egui_input_focus_prev(GuiCtx *ctx);
 void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed);
+void egui_input_key_mod(GuiCtx *ctx, GuiKey key, uint8_t mods, bool pressed);
+uint8_t egui_input_get_mods(const GuiCtx *ctx);
 GuiIdx egui_focus_next_from(const GuiCtx *ctx, GuiIdx from);
 GuiIdx egui_focus_prev_from(const GuiCtx *ctx, GuiIdx from);
 GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y);
@@ -2069,8 +2083,13 @@ void egui_textarea_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
 int32_t egui_textarea_get_scroll(const GuiCtx *ctx, GuiIdx idx);
 void egui_textarea_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                  void (*on_change)(GuiIdx node, const char *text, void *user));
+void egui_textarea_set_on_submit(GuiCtx *ctx, GuiIdx idx,
+                                 void (*on_submit)(GuiIdx node, const char *text, void *user));
 bool egui_textarea_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                             int32_t *out_max_scroll);
+bool egui_textarea_is_at_bottom(const GuiCtx *ctx, GuiIdx idx);
+void egui_textarea_scroll_to_bottom(GuiCtx *ctx, GuiIdx idx);
+bool egui_textarea_append(GuiCtx *ctx, GuiIdx idx, const char *utf8, bool follow_bottom);
 
 /* On-screen virtual keyboard widget (TAG_KEYBOARD).
  *

@@ -3623,6 +3623,104 @@ static void test_richtext_dialogs_mcu(void)
     egui_remove_node(&ctx, root);
 }
 
+static int g_prompt_submits;
+static uint8_t g_prompt_last_mods;
+static char g_prompt_last_text[64];
+
+static void on_prompt_submit_cb(GuiIdx node, const char *text, void *user)
+{
+    GuiCtx *ctx = (GuiCtx *)user;
+    (void)node;
+    g_prompt_submits++;
+    g_prompt_last_mods = egui_input_get_mods(ctx);
+    snprintf(g_prompt_last_text, sizeof(g_prompt_last_text), "%s", text ? text : "");
+}
+
+static void test_key_mods_and_textarea_prompt(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    ctx.user_data = &ctx;
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+
+    GuiIdx inp = egui_add_node(&ctx, root, TAG_INPUT, 0);
+    egui_set_size(&ctx, inp, 120, 22);
+    char in_buf[32] = "abcd";
+    CHECK(egui_input_bind(&ctx, inp, in_buf, (uint16_t)sizeof(in_buf), NULL));
+
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, 0);
+    egui_set_size(&ctx, ta, 160, 48);
+    char ta_buf[48] = "hi";
+    CHECK(egui_textarea_bind(&ctx, ta, ta_buf, (uint16_t)sizeof(ta_buf), NULL));
+    egui_layout(&ctx);
+
+    /* TAG_INPUT Shift+Left / Shift+Right / Shift+Home / Shift+End */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 6), (int16_t)(ctx.nodes[inp].y + 6), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 6), (int16_t)(ctx.nodes[inp].y + 6), false);
+    egui_input_key_mod(&ctx, EGUI_KEY_END, EGUI_MOD_NONE, true);
+    egui_input_key_mod(&ctx, EGUI_KEY_LEFT, EGUI_MOD_SHIFT, true);
+    egui_input_key_mod(&ctx, EGUI_KEY_LEFT, EGUI_MOD_SHIFT, true);
+    uint16_t s0 = 0u, s1 = 0u;
+    CHECK(egui_input_get_selection(&ctx, inp, &s0, &s1) && s0 == 2u && s1 == 4u);
+    egui_input_key_mod(&ctx, EGUI_KEY_HOME, EGUI_MOD_SHIFT, true);
+    CHECK(egui_input_get_selection(&ctx, inp, &s0, &s1) && s0 == 0u && s1 == 4u);
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(!egui_input_get_selection(&ctx, inp, &s0, &s1));
+    CHECK(egui_input_get_mods(&ctx) == EGUI_MOD_NONE);
+
+    /* TAG_TEXTAREA EGUI_TEXTAREA_ENTER_SUBMIT vs Shift+Enter vs Ctrl+Enter */
+    g_prompt_submits = 0;
+    g_prompt_last_mods = 0xFFu;
+    g_prompt_last_text[0] = '\0';
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 6), (int16_t)(ctx.nodes[ta].y + 6), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 6), (int16_t)(ctx.nodes[ta].y + 6), false);
+    egui_input_key_mod(&ctx, EGUI_KEY_END, EGUI_MOD_NONE, true);
+    egui_textarea_set_on_submit(&ctx, ta, on_prompt_submit_cb);
+    egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_ENTER_SUBMIT);
+    egui_input_key_mod(&ctx, EGUI_KEY_ENTER, EGUI_MOD_NONE, true);
+    CHECK(g_prompt_submits == 1 && g_prompt_last_mods == EGUI_MOD_NONE);
+    CHECK(strcmp(egui_textarea_get_text(&ctx, ta), "hi") == 0);
+
+    egui_input_key_mod(&ctx, EGUI_KEY_ENTER, EGUI_MOD_SHIFT, true);
+    CHECK(g_prompt_submits == 1);
+    CHECK(strcmp(egui_textarea_get_text(&ctx, ta), "hi\n") == 0);
+    egui_input_text(&ctx, "you");
+
+    egui_textarea_set_flags(&ctx, ta, 0u);
+    egui_input_key_mod(&ctx, EGUI_KEY_ENTER, EGUI_MOD_CTRL, true);
+    CHECK(g_prompt_submits == 2 && g_prompt_last_mods == EGUI_MOD_CTRL);
+    CHECK(strcmp(g_prompt_last_text, "hi\nyou") == 0);
+    CHECK(egui_input_get_mods(&ctx) == EGUI_MOD_NONE);
+
+    /* TAG_TEXTAREA Shift+Left / Shift+Home / Shift+Down selection */
+    egui_input_key_mod(&ctx, EGUI_KEY_HOME, EGUI_MOD_SHIFT, true);
+    CHECK(egui_textarea_get_selection(&ctx, ta, &s0, &s1) && s0 == 3u && s1 == 6u);
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    egui_input_key(&ctx, EGUI_KEY_UP, true);
+    egui_input_key_mod(&ctx, EGUI_KEY_DOWN, EGUI_MOD_SHIFT, true);
+    CHECK(egui_textarea_get_selection(&ctx, ta, &s0, &s1) && s0 == 0u && s1 == 3u);
+
+    /* Read-only streaming append + follow_bottom behavior */
+    egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_READONLY);
+    egui_textarea_set_text(&ctx, ta, "L1\r\nL2\nL3\nL4");
+    egui_textarea_scroll_to_bottom(&ctx, ta);
+    CHECK(egui_textarea_is_at_bottom(&ctx, ta));
+    CHECK(egui_textarea_append(&ctx, ta, "\r\nL5\nL6\nL7\nL8", true));
+    CHECK(egui_textarea_is_at_bottom(&ctx, ta));
+    CHECK(strchr(egui_textarea_get_text(&ctx, ta), '\r') == NULL);
+
+    egui_textarea_set_scroll(&ctx, ta, 0);
+    CHECK(!egui_textarea_is_at_bottom(&ctx, ta));
+    CHECK(egui_textarea_append(&ctx, ta, "\nL9", true));
+    CHECK(egui_textarea_get_scroll(&ctx, ta) == 0);
+    /* UTF-8 capacity boundary: never split multi-byte char (3-byte CJK) */
+    egui_textarea_set_text(&ctx, ta, "123456789012345678901234567890123456789012345");
+    CHECK(!egui_textarea_append(&ctx, ta, "\xE4\xB8\xAD", false));
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -3671,6 +3769,7 @@ int main(void)
     test_nav_widgets_mcu();
     test_gridview_mcu();
     test_richtext_dialogs_mcu();
+    test_key_mods_and_textarea_prompt();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

@@ -468,7 +468,8 @@ static void ta_delete_range(GuiTextAreaSlot *ta, uint16_t a, uint16_t b)
  * boundary before preferred_x is used when preferred_x falls inside a
  * codepoint).
  */
-static void ta_move_vert(GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta, int32_t delta_lines)
+static void ta_move_vert(GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta, int32_t delta_lines,
+                         bool keep_sel)
 {
     GuiRect body;
     int32_t max_s = 0;
@@ -500,7 +501,7 @@ static void ta_move_vert(GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta, int32_t d
     uint16_t off = egui__hit_byte(ctx, ta->buf + dst_ln.start, ln_len, ta->preferred_x, st.font_size);
     if (off > max_off) off = max_off;
     ta->caret = (uint16_t)(dst_ln.start + off);
-    ta->sel_anchor = ta->caret;
+    if (!keep_sel) ta->sel_anchor = ta->caret;
 }
 
 /* ----- Slot lifecycle ----- */
@@ -524,6 +525,7 @@ void egui__textarea_init(GuiCtx *ctx)
         ctx->textareas[i].flags = 0u;
         ctx->textareas[i].placeholder = (const char *)0;
         ctx->textareas[i].on_change = (void (*)(GuiIdx, const char *, void *))0;
+        ctx->textareas[i].on_submit = (void (*)(GuiIdx, const char *, void *))0;
     }
 }
 
@@ -547,6 +549,7 @@ void egui__textarea_free(GuiCtx *ctx, GuiIdx idx)
             ctx->textareas[i].flags = 0u;
             ctx->textareas[i].placeholder = (const char *)0;
             ctx->textareas[i].on_change = (void (*)(GuiIdx, const char *, void *))0;
+            ctx->textareas[i].on_submit = (void (*)(GuiIdx, const char *, void *))0;
         }
     }
 }
@@ -641,6 +644,8 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
     if (!ta || !ta->buf) return;
     bool ro = (ta->flags & EGUI_TEXTAREA_READONLY) != 0u;
+    bool shift = (ctx->key_mods & EGUI_MOD_SHIFT) != 0u;
+    bool ctrl = (ctx->key_mods & EGUI_MOD_CTRL) != 0u;
     bool changed = false;
 
     switch (key) {
@@ -665,7 +670,7 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
             }
             d = (key == EGUI_KEY_PAGE_UP) ? -page : page;
         }
-        ta_move_vert(ctx, idx, ta, d);
+        ta_move_vert(ctx, idx, ta, d, shift);
         break;
     }
     case EGUI_KEY_HOME:
@@ -693,7 +698,7 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
         } else {
             ta->caret = (key == EGUI_KEY_HOME) ? 0u : ta->len;
         }
-        ta->sel_anchor = ta->caret;
+        if (!shift) ta->sel_anchor = ta->caret;
         ta->preferred_x = -1;
         break;
     }
@@ -701,24 +706,32 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 #if EGUI_DESKTOP
         ctx->ime_comp[0] = '\0';
 #endif
-        if (ta->caret != ta->sel_anchor) {
-            ta->caret = (ta->caret < ta->sel_anchor) ? ta->caret : ta->sel_anchor;
-        } else if (ta->caret > 0u) {
-            ta->caret = egui__utf8_prev(ta->buf, ta->caret);
+        if (shift) {
+            if (ta->caret > 0u) ta->caret = egui__utf8_prev(ta->buf, ta->caret);
+        } else {
+            if (ta->caret != ta->sel_anchor) {
+                ta->caret = (ta->caret < ta->sel_anchor) ? ta->caret : ta->sel_anchor;
+            } else if (ta->caret > 0u) {
+                ta->caret = egui__utf8_prev(ta->buf, ta->caret);
+            }
+            ta->sel_anchor = ta->caret;
         }
-        ta->sel_anchor = ta->caret;
         ta->preferred_x = -1;
         break;
     case EGUI_KEY_RIGHT:
 #if EGUI_DESKTOP
         ctx->ime_comp[0] = '\0';
 #endif
-        if (ta->caret != ta->sel_anchor) {
-            ta->caret = (ta->caret > ta->sel_anchor) ? ta->caret : ta->sel_anchor;
-        } else if (ta->caret < ta->len) {
-            ta->caret = egui__utf8_next(ta->buf, ta->len, ta->caret);
+        if (shift) {
+            if (ta->caret < ta->len) ta->caret = egui__utf8_next(ta->buf, ta->len, ta->caret);
+        } else {
+            if (ta->caret != ta->sel_anchor) {
+                ta->caret = (ta->caret > ta->sel_anchor) ? ta->caret : ta->sel_anchor;
+            } else if (ta->caret < ta->len) {
+                ta->caret = egui__utf8_next(ta->buf, ta->len, ta->caret);
+            }
+            ta->sel_anchor = ta->caret;
         }
-        ta->sel_anchor = ta->caret;
         ta->preferred_x = -1;
         break;
     case EGUI_KEY_SELECT_ALL:
@@ -729,10 +742,16 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
         ta->caret = ta->len;
         ta->preferred_x = -1;
         break;
-    case EGUI_KEY_ENTER:
+    case EGUI_KEY_ENTER: {
 #if EGUI_DESKTOP
         ctx->ime_comp[0] = '\0';
 #endif
+        bool enter_submit = (ta->flags & EGUI_TEXTAREA_ENTER_SUBMIT) != 0u;
+        if ((enter_submit && !shift) ||
+            (ctrl && ta->on_submit != (void (*)(GuiIdx, const char *, void *))0)) {
+            if (ta->on_submit) ta->on_submit(idx, ta->buf, ctx->user_data);
+            return;
+        }
         if (ro) return;
         if (ta->caret != ta->sel_anchor) {
             ta_delete_range(ta, ta->caret, ta->sel_anchor);
@@ -749,6 +768,7 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
         }
         ta->preferred_x = -1;
         break;
+    }
     case EGUI_KEY_BACKSPACE:
 #if EGUI_DESKTOP
         ctx->ime_comp[0] = '\0';
@@ -1109,6 +1129,7 @@ bool egui_textarea_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
     if (fresh) {
         ta->flags = 0u;
         ta->on_change = (void (*)(GuiIdx, const char *, void *))0;
+        ta->on_submit = (void (*)(GuiIdx, const char *, void *))0;
     }
     ta->node = idx;
     ta->buf = buf;
@@ -1284,6 +1305,18 @@ void egui_textarea_set_on_change(GuiCtx *ctx, GuiIdx idx,
 }
 
 /*
+ * Install (or clear, with 0) the on_submit callback, invoked when Enter
+ * triggers submission (EGUI_TEXTAREA_ENTER_SUBMIT without Shift, or Ctrl+Enter).
+ */
+void egui_textarea_set_on_submit(GuiCtx *ctx, GuiIdx idx,
+                                 void (*on_submit)(GuiIdx node, const char *text, void *user))
+{
+    GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
+    if (!ta) return;
+    ta->on_submit = on_submit;
+}
+
+/*
  * Report the body rect (interior after border + padding) and the max
  * scroll offset. The max is computed as (total visual lines * line step -
  * body height) in 64-bit, clamped to INT32.
@@ -1321,5 +1354,85 @@ bool egui_textarea_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
 
     if (out_body) *out_body = body;
     if (out_max_scroll) *out_max_scroll = (int32_t)max_s;
+    return true;
+}
+
+/*
+ * Return true when the textarea scroll position is at (or within 2 px of)
+ * the bottom of the viewport, or when the viewport is non-scrollable/unlaid.
+ */
+bool egui_textarea_is_at_bottom(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
+    if (!ta) return true;
+    GuiRect body;
+    int32_t max_s = 0;
+    if (!egui_textarea_viewport(ctx, idx, &body, &max_s) || max_s <= 0) return true;
+    return ta->scroll_y >= max_s - 2;
+}
+
+/*
+ * Scroll the textarea to the bottom of its current content.
+ */
+void egui_textarea_scroll_to_bottom(GuiCtx *ctx, GuiIdx idx)
+{
+    GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
+    if (!ta) return;
+    GuiRect body;
+    int32_t max_s = 0;
+    if (!egui_textarea_viewport(ctx, idx, &body, &max_s)) max_s = 0;
+    if (max_s < 0) max_s = 0;
+    if (ta->scroll_y == max_s) return;
+    ta->scroll_y = max_s;
+    egui_invalidate_node(ctx, idx);
+}
+
+/*
+ * Programmatically append UTF-8 text to the end of the buffer (permitted
+ * even when EGUI_TEXTAREA_READONLY is set, for streaming AI output).
+ * Strips '\r' and preserves UTF-8 codepoint boundaries within cap - 1.
+ *
+ * When follow_bottom is true and the viewport was already pinned to the
+ * bottom before the append, scroll_y advances to stay at the bottom; when
+ * scrolled up, scroll_y stays put (clamped to valid bounds).
+ */
+bool egui_textarea_append(GuiCtx *ctx, GuiIdx idx, const char *utf8, bool follow_bottom)
+{
+    GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
+    if (!ta || !ta->buf || ta->cap == 0u || !utf8 || !utf8[0]) return false;
+
+    bool was_at_bottom = follow_bottom ? egui_textarea_is_at_bottom(ctx, idx) : false;
+    uint16_t avail = (uint16_t)(ta->cap - 1u);
+    uint16_t raw_len = ta_cstr_len_cap(utf8, 0xFFFEu);
+    uint16_t wp = ta->len;
+    uint16_t p = 0u;
+    while (p < raw_len) {
+        if (utf8[p] == '\r') {
+            p++;
+            continue;
+        }
+        uint16_t nxt = egui__utf8_next(utf8, raw_len, p);
+        uint16_t clen = (uint16_t)(nxt - p);
+        if ((uint32_t)wp + clen > avail) break;
+        ta_bytes_copy(ta->buf + wp, utf8 + p, clen);
+        wp = (uint16_t)(wp + clen);
+        p = nxt;
+    }
+    if (wp == ta->len) return false;
+
+    ta->buf[wp] = '\0';
+    ta->len = wp;
+
+    GuiRect body;
+    int32_t max_s = 0;
+    if (egui_textarea_viewport(ctx, idx, &body, &max_s)) {
+        if (follow_bottom && was_at_bottom) {
+            ta->scroll_y = max_s;
+        } else {
+            if (ta->scroll_y > max_s) ta->scroll_y = max_s;
+            if (ta->scroll_y < 0) ta->scroll_y = 0;
+        }
+    }
+    egui_invalidate_node(ctx, idx);
     return true;
 }
