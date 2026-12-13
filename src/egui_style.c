@@ -19,7 +19,7 @@ static uint16_t upper_bound(const GuiNode *n)
     }
     for (uint8_t s = n->state; s; s >>= 1) count += (uint16_t)(s & 1u); /* pseudo-classes */
     /* a match is worth at most (classes + states) << 4, plus 1 for the tag */
-    return (uint16_t)((count << 4) | 1u);
+    return (uint16_t)(((uint32_t)count << 4) | 1u);
 }
 
 void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)

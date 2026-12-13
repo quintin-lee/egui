@@ -114,6 +114,9 @@ if(EGUI_BUILD_TESTS)
   target_link_libraries(egui_tests PRIVATE egui_core)
   target_compile_options(egui_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   add_test(NAME egui_tests COMMAND egui_tests)
+  add_test(NAME egui_tools_tests
+           COMMAND ${Python3_EXECUTABLE} -m unittest discover
+                   -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p "test_*.py" -v)
 endif()
 
 # ---- SDL2 simulator -------------------------------------------------------
@@ -123,4 +126,11 @@ if(EGUI_BUILD_SIM)
   target_include_directories(egui_sim PRIVATE ${SDL2_INCLUDE_DIRS} ${GEN_DIR} port)
   target_link_libraries(egui_sim PRIVATE egui_core ${SDL2_LIBRARIES})
   target_compile_options(egui_sim PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
+  if(EGUI_BUILD_TESTS)
+    add_test(NAME egui_sim_headless
+             COMMAND ${Python3_EXECUTABLE} -c
+             "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--key', 'tab', '--key', 'enter', '--key', 'd', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n320 240\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 320 * 240 * 3; p.unlink()"
+             $<TARGET_FILE:egui_sim>
+             ${CMAKE_CURRENT_BINARY_DIR}/headless_smoke.ppm)
+  endif()
 endif()

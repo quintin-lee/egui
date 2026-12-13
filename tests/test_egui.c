@@ -451,6 +451,304 @@ static void test_no_float_deps(void)
     CHECK(sizeof(CssRule) == 10);
 }
 
+static void inc_user_click(GuiIdx node, void *user)
+{
+    (void)node;
+    int *cnt = (int *)user;
+    if (cnt) (*cnt)++;
+}
+
+static void test_pool_reuse_and_remove(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx branch = egui_add_node(&ctx, root, TAG_BOX, CLS_ROW);
+    GuiIdx btn1 = egui_add_node(&ctx, branch, TAG_BTN, CLS_CHIP);
+    GuiIdx sub = egui_add_node(&ctx, branch, TAG_BOX, CLS_ROW);
+    GuiIdx btn2 = egui_add_node(&ctx, sub, TAG_BTN, CLS_CHIP);
+    (void)btn2;
+
+    while (ctx.node_count < EGUI_MAX_NODES) {
+        CHECK(egui_add_node(&ctx, root, TAG_BOX, 0) != EGUI_NULL_IDX);
+    }
+    CHECK(egui_add_node(&ctx, root, TAG_BOX, 0) == EGUI_NULL_IDX);
+
+    egui_layout(&ctx);
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == btn1);
+
+    /* removing `branch` frees 4 nodes (branch, btn1, sub, btn2) and clears focus */
+    egui_remove_node(&ctx, branch);
+    CHECK(ctx.focused_node == EGUI_NULL_IDX);
+    CHECK(egui_focus_next_from(&ctx, EGUI_NULL_IDX) == EGUI_NULL_IDX);
+
+    for (int i = 0; i < 4; i++) {
+        CHECK(egui_add_node(&ctx, root, TAG_BOX, 0) != EGUI_NULL_IDX);
+    }
+    CHECK(egui_add_node(&ctx, root, TAG_BOX, 0) == EGUI_NULL_IDX);
+
+    int cookie = 99;
+    egui_set_font(&ctx, &g_font_ui);
+    egui_set_user_data(&ctx, &cookie);
+    egui_clear(&ctx);
+    CHECK(ctx.node_count == 0);
+    CHECK(ctx.root == EGUI_NULL_IDX);
+    CHECK(ctx.sheet == &g_ui_sheet);
+    CHECK(ctx.font == &g_font_ui);
+    CHECK(ctx.user_data == &cookie);
+}
+
+static void test_disabled_and_hidden_input(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    int clicks_a = 0, clicks_b = 0, clicks_dis = 0;
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx btn_a = egui_add_node(&ctx, root, TAG_BTN, CLS_CHIP);
+    GuiIdx btn_dis = egui_add_node(&ctx, root, TAG_BTN, CLS_CHIP);
+    GuiIdx modal = egui_add_node(&ctx, root, TAG_BOX, CLS_MODAL);
+    GuiIdx btn_hid = egui_add_node(&ctx, modal, TAG_BTN, CLS_PRIMARY);
+    GuiIdx btn_b = egui_add_node(&ctx, root, TAG_BTN, CLS_CHIP);
+    (void)btn_hid;
+
+    egui_set_on_click(&ctx, btn_a, inc_user_click);
+    egui_set_on_click(&ctx, btn_dis, inc_user_click);
+    egui_set_on_click(&ctx, btn_b, inc_user_click);
+    egui_set_state(&ctx, btn_dis, ST_DISABLED, true);
+    egui_layout(&ctx);
+
+    /* disabled button refuses touch and is skipped by focus */
+    egui_set_user_data(&ctx, &clicks_dis);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[btn_dis].x + 2),
+                     (int16_t)(ctx.nodes[btn_dis].y + 2), true);
+    CHECK(ctx.pressed_node == EGUI_NULL_IDX);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[btn_dis].x + 2),
+                     (int16_t)(ctx.nodes[btn_dis].y + 2), false);
+    CHECK(clicks_dis == 0);
+
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == btn_a);
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == btn_b); /* skipped btn_dis and hidden modal button */
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == btn_a);
+
+    /* dragging finger from btn_a onto btn_b does NOT press or click btn_b */
+    egui_set_user_data(&ctx, &clicks_a);
+    int16_t ax = (int16_t)(ctx.nodes[btn_a].x + 2), ay = (int16_t)(ctx.nodes[btn_a].y + 2);
+    int16_t bx = (int16_t)(ctx.nodes[btn_b].x + 2), by = (int16_t)(ctx.nodes[btn_b].y + 2);
+    egui_input_touch(&ctx, ax, ay, true);
+    CHECK(ctx.pressed_node == btn_a);
+    egui_input_touch(&ctx, bx, by, true);
+    CHECK(ctx.pressed_node == EGUI_NULL_IDX);
+    CHECK((ctx.nodes[btn_b].state & ST_PRESSED) == 0);
+    egui_set_user_data(&ctx, &clicks_b);
+    egui_input_touch(&ctx, bx, by, false);
+    CHECK(clicks_a == 0 && clicks_b == 0);
+
+    /* dragging off then back onto btn_a still triggers click on release */
+    egui_set_user_data(&ctx, &clicks_a);
+    egui_input_touch(&ctx, ax, ay, true);
+    egui_input_touch(&ctx, bx, by, true);
+    egui_input_touch(&ctx, ax, ay, true);
+    CHECK(ctx.pressed_node == btn_a);
+    egui_input_touch(&ctx, ax, ay, false);
+    CHECK(clicks_a == 1);
+}
+
+static void test_keyboard_and_user_data(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    int count = 10;
+    egui_set_user_data(&ctx, &count);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx b1 = egui_add_node(&ctx, root, TAG_BTN, CLS_CHIP);
+    GuiIdx b2 = egui_add_node(&ctx, root, TAG_BTN, CLS_CHIP);
+    egui_set_on_click(&ctx, b1, inc_user_click);
+    egui_set_on_click(&ctx, b2, inc_user_click);
+    egui_layout(&ctx);
+
+    egui_input_key(&ctx, EGUI_KEY_TAB, true);
+    CHECK(ctx.focused_node == b1);
+    egui_input_key(&ctx, EGUI_KEY_SHIFT_TAB, true);
+    CHECK(ctx.focused_node == b2);
+    egui_input_key(&ctx, EGUI_KEY_SHIFT_TAB, true);
+    CHECK(ctx.focused_node == b1);
+
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK((ctx.nodes[b1].state & ST_PRESSED) != 0);
+    CHECK(count == 10);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, false);
+    CHECK((ctx.nodes[b1].state & ST_PRESSED) == 0);
+    CHECK(count == 11);
+
+    egui_input_key(&ctx, EGUI_KEY_SPACE, true);
+    egui_input_key(&ctx, EGUI_KEY_SPACE, false);
+    CHECK(count == 12);
+
+    /* disabling focused node prevents activation */
+    egui_set_state(&ctx, b1, ST_DISABLED, true);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, false);
+    CHECK(count == 12);
+}
+
+static void test_class_and_size_helpers(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx modal = egui_add_node(&ctx, root, TAG_BOX, CLS_MODAL);
+    GuiIdx box = egui_add_node(&ctx, root, TAG_BOX, 0);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[modal].w == 0);
+
+    egui_add_class(&ctx, modal, CLS_SHOWN);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[modal].w == 200);
+
+    egui_remove_class(&ctx, modal, CLS_SHOWN);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[modal].w == 0);
+
+    egui_toggle_class(&ctx, modal, CLS_SHOWN);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[modal].w == 200);
+
+    egui_set_size(&ctx, box, 77, 33);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[box].w == 77 && ctx.nodes[box].h == 33);
+}
+
+static void test_flex_grow_text_align_and_zorder(void)
+{
+    enum {
+        C_ROOT = 1u << 0,
+        C_G1 = 1u << 1,
+        C_G2 = 1u << 2,
+        C_TA_L = 1u << 3,
+        C_TA_C = 1u << 4,
+        C_TA_R = 1u << 5,
+        C_ABS = 1u << 6,
+        C_FLOW = 1u << 7
+    };
+    static const CssProp props[] = {
+        /* 0: C_ROOT (4 props) */
+        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
+        { PROP_FLEX_DIR, UNIT_RAW, {.u16 = FLEX_ROW} },
+        { PROP_PAD, UNIT_PX, {.i16 = 10} },
+        { PROP_BORDER_W, UNIT_PX, {.i16 = 2} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0x0000} },
+        /* 6: C_G1 (2 props) */
+        { PROP_FLEX_GROW, UNIT_PX, {.i16 = 1} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 20} },
+        /* 8: C_G2 (2 props) */
+        { PROP_FLEX_GROW, UNIT_PX, {.i16 = 2} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 20} },
+        /* 10: C_TA_L (4 props) */
+        { PROP_WIDTH, UNIT_PX, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 20} },
+        { PROP_TEXT_ALIGN, UNIT_RAW, {.u16 = TEXT_ALIGN_LEFT} },
+        { PROP_TEXT_COLOR, UNIT_RAW, {.u16 = 0xFFFF} },
+        /* 14: C_TA_C (4 props) */
+        { PROP_WIDTH, UNIT_PX, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 20} },
+        { PROP_TEXT_ALIGN, UNIT_RAW, {.u16 = TEXT_ALIGN_CENTER} },
+        { PROP_TEXT_COLOR, UNIT_RAW, {.u16 = 0xFFFF} },
+        /* 18: C_TA_R (4 props) */
+        { PROP_WIDTH, UNIT_PX, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 20} },
+        { PROP_TEXT_ALIGN, UNIT_RAW, {.u16 = TEXT_ALIGN_RIGHT} },
+        { PROP_TEXT_COLOR, UNIT_RAW, {.u16 = 0xFFFF} },
+        /* 22: C_ABS (6 props) */
+        { PROP_POSITION, UNIT_RAW, {.u16 = POS_ABSOLUTE} },
+        { PROP_LEFT, UNIT_PX, {.i16 = 20} },
+        { PROP_TOP, UNIT_PX, {.i16 = 20} },
+        { PROP_WIDTH, UNIT_PX, {.i16 = 30} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 30} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0xF800} },
+        /* 28: C_FLOW (3 props) */
+        { PROP_WIDTH, UNIT_PX, {.i16 = 50} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 50} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0x07E0} },
+    };
+    static const CssRule rules[] = {
+        { 0x1000u, TAG_BOX, 0, C_ROOT, 0, 6 },
+        { 0x1001u, TAG_BOX, 0, C_G1, 6, 2 },
+        { 0x1002u, TAG_BOX, 0, C_G2, 8, 2 },
+        { 0x1003u, TAG_LABEL, 0, C_TA_L, 10, 4 },
+        { 0x1004u, TAG_LABEL, 0, C_TA_C, 14, 4 },
+        { 0x1005u, TAG_LABEL, 0, C_TA_R, 18, 4 },
+        { 0x1006u, TAG_BOX, 0, C_ABS, 22, 6 },
+        { 0x1007u, TAG_BOX, 0, C_FLOW, 28, 3 },
+    };
+    static const GuiStylesheet sheet = { rules, 8, props };
+
+    /* 1. flex-grow 1:2 distribution inside border-box (320 - 2*(10+2) = 296) */
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, C_ROOT);
+    GuiIdx g1 = egui_add_node(&ctx, root, TAG_BOX, C_G1);
+    GuiIdx g2 = egui_add_node(&ctx, root, TAG_BOX, C_G2);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[g1].x == 12);
+    CHECK(ctx.nodes[g1].w == 98);
+    CHECK(ctx.nodes[g2].w == 198);
+    CHECK(ctx.nodes[g1].w + ctx.nodes[g2].w == 296);
+
+    /* 2. text-align left / center / right */
+    egui_clear(&ctx);
+    egui_set_font(&ctx, &g_font_ui);
+    root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, C_ROOT);
+    GuiIdx l = egui_add_node(&ctx, root, TAG_LABEL, C_TA_L);
+    GuiIdx c = egui_add_node(&ctx, root, TAG_LABEL, C_TA_C);
+    GuiIdx r = egui_add_node(&ctx, root, TAG_LABEL, C_TA_R);
+    egui_set_text(&ctx, l, "H");
+    egui_set_text(&ctx, c, "H");
+    egui_set_text(&ctx, r, "H");
+    full_render(&ctx);
+
+    int min_x[3] = { 999, 999, 999 };
+    GuiIdx nodes[3] = { l, c, r };
+    for (int i = 0; i < 3; i++) {
+        const GuiNode *gn = &ctx.nodes[nodes[i]];
+        for (int y = gn->y; y < gn->y + gn->h; y++) {
+            for (int x = gn->x; x < gn->x + gn->w; x++) {
+                if (px(x, y) == 0xFFFFu && x < min_x[i]) min_x[i] = x;
+            }
+        }
+    }
+    CHECK(min_x[0] < min_x[1]);
+    CHECK(min_x[1] < min_x[2]);
+    CHECK(min_x[0] >= ctx.nodes[l].x && min_x[0] < ctx.nodes[l].x + 6);
+    CHECK(min_x[2] > ctx.nodes[r].x + ctx.nodes[r].w - 20);
+
+    /* 3. position: absolute added BEFORE flow sibling still paints ON TOP */
+    egui_clear(&ctx);
+    root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, C_ROOT);
+    GuiIdx abs_n = egui_add_node(&ctx, root, TAG_BOX, C_ABS);
+    GuiIdx flow_n = egui_add_node(&ctx, root, TAG_BOX, C_FLOW);
+    (void)abs_n;
+    (void)flow_n;
+    full_render(&ctx);
+    CHECK(px(25, 25) == 0xF800u);
+    CHECK(px(55, 25) == 0x07E0u);
+    CHECK(egui_hit_test(&ctx, 25, 25) == abs_n);
+
+    /* 4. NULL sheet & no-bg root safely clears tile buffer to 0x0000 */
+    egui_init(&ctx, cap_hal(), (const GuiStylesheet *)0);
+    root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0);
+    CssComputed st;
+    egui_resolve_style(&ctx, &ctx.nodes[root], &st);
+    CHECK(!st.has_bg);
+    full_render(&ctx);
+    CHECK(px(0, 0) == 0x0000u);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -464,6 +762,11 @@ int main(void)
     test_text_paint();
     test_border_and_corners();
     test_absolute_and_focus();
+    test_pool_reuse_and_remove();
+    test_disabled_and_hidden_input();
+    test_keyboard_and_user_data();
+    test_class_and_size_helpers();
+    test_flex_grow_text_align_and_zorder();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

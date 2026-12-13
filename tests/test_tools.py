@@ -1,0 +1,121 @@
+"""Unit tests for tools/css2c.py and tools/font2c.py."""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import sys
+import unittest
+
+TOOLS_DIR = pathlib.Path(__file__).resolve().parent.parent / "tools"
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+import css2c  # noqa: E402
+import font2c  # noqa: E402
+
+
+class Css2cTests(unittest.TestCase):
+    def test_variable_chaining_and_missing_trailing_semicolon(self) -> None:
+        css = """
+        :root {
+            --base: #1d4ed8;
+            --accent: var(--base)
+        }
+        btn.primary {
+            background-color: var(--accent);
+            padding: 6px;
+            flex-grow: 2;
+            text-align: right
+        }
+        """
+        out = css2c.compile_css(css, prefix="g_t")
+        self.assertIn("#define CLS_PRIMARY (1u << 0)", out)
+        self.assertIn("PROP_BG_COLOR", out)
+        self.assertIn("PROP_FLEX_GROW, 0, {.i16 = 2}", out)
+        self.assertIn("PROP_TEXT_ALIGN, 3, {.u16 = 0x0003}", out)
+        self.assertIn("static const GuiStylesheet g_t_sheet", out)
+
+    def test_cyclic_variables_raise(self) -> None:
+        css = """
+        :root {
+            --a: var(--b);
+            --b: var(--a);
+        }
+        box.card { background-color: var(--a); }
+        """
+        with self.assertRaises(css2c.CssError):
+            css2c.compile_css(css)
+
+    def test_invalid_values_raise(self) -> None:
+        bad_cases = [
+            "box.a { background-color: #zzzzzz; }",
+            "box.a { width: abc%; }",
+            "box.a { padding: 300px; }",
+            "box.a { padding: -1px; }",
+            "box.a { padding: 50%; }",
+            "box.a { flex-direction: center; }",
+            "box.a { left: 10%; }",
+            "box.a { unknown-prop: 1px; }",
+            "box.a { color }",
+        ]
+        for css in bad_cases:
+            with self.subTest(css=css):
+                with self.assertRaises(css2c.CssError):
+                    css2c.compile_css(css)
+
+    def test_shared_class_table_across_themes(self) -> None:
+        base = """
+        box.screen { padding: 4px; }
+        btn.primary { color: #ffffff; }
+        box.modal { display: none; }
+        """
+        dark = """
+        box.modal { background-color: #000000; }
+        btn.primary { color: #111111; }
+        box.screen { padding: 4px; }
+        """
+        seed = css2c.extract_classes(base)
+        out_base = css2c.compile_css(base, prefix="g_light")
+        out_dark = css2c.compile_css(
+            dark, prefix="g_dark", seed_classes=seed, emit_class_macros=False
+        )
+        self.assertIn("#define CLS_MODAL (1u << 2)", out_base)
+        self.assertNotIn("#define CLS_", out_dark)
+        # In dark theme, modal must still carry class_mask 0x0004 (bit 2).
+        self.assertRegex(out_dark, r"\{\s*\d+u,\s*1u,\s*0u,\s*0x0004,")
+
+    def test_text_align_enum_distinct_from_justify(self) -> None:
+        css = """
+        box.row { justify-content: center; text-align: center; }
+        """
+        out = css2c.compile_css(css)
+        self.assertIn("PROP_JUSTIFY, 3, {.u16 = 0x0001}", out)
+        self.assertIn("PROP_TEXT_ALIGN, 3, {.u16 = 0x0002}", out)
+
+
+class Font2cTests(unittest.TestCase):
+    def test_builtin_5x7_stdlib_only(self) -> None:
+        old_pil = sys.modules.get("PIL")
+        sys.modules["PIL"] = None  # type: ignore[assignment]
+        try:
+            out = font2c.bake_builtin_5x7(0x20, 0x7E, "g_fb")
+        finally:
+            if old_pil is None:
+                sys.modules.pop("PIL", None)
+            else:
+                sys.modules["PIL"] = old_pil
+
+        self.assertIn("#define G_FB_FIRST 0x20", out)
+        self.assertIn("#define G_FB_LAST  0x7E", out)
+        self.assertIn("static const GuiFont g_fb", out)
+        # Verify 'H' (0x48, slot 40, 8 bytes per glyph) starts with 0x88,0x88,0x88,0xF8
+        m = re.search(r"g_fb_glyphs\[\]\s*=\s*\{([^}]+)\}", out)
+        self.assertIsNotNone(m)
+        vals = [int(x, 16) for x in re.findall(r"0x[0-9A-Fa-f]{2}", m.group(1))]  # type: ignore[union-attr]
+        h_off = (ord("H") - 0x20) * 8
+        self.assertEqual(vals[h_off : h_off + 7], [0x88, 0x88, 0x88, 0xF8, 0x88, 0x88, 0x88])
+
+
+if __name__ == "__main__":
+    unittest.main()
