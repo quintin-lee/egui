@@ -4157,6 +4157,8 @@ static void test_docview_and_markdown_mcu(void)
     CHECK(strcmp(utf8_out, "A") == 0);
 
     /* Large virtualized document (> 40000px total_h) + auto-stick-to-bottom pause/resume */
+    static const char k_big_line[] =
+        "Streaming message line 1\nStreaming message line 2\nStreaming message line 3";
     static GuiDocBlock k_big[2000];
     for (uint32_t i = 0u; i < 2000u; i++) {
         k_big[i].kind = (i % 10u == 0u) ? EGUI_DOC_HEADING : EGUI_DOC_PARAGRAPH;
@@ -4165,8 +4167,8 @@ static void test_docview_and_markdown_mcu(void)
         k_big[i].title = (const char *)0;
         k_big[i].title_len = 0u;
         k_big[i]._pad = 0u;
-        k_big[i].text = "Streaming message line inside virtual docview";
-        k_big[i].text_len = 45u;
+        k_big[i].text = k_big_line;
+        k_big[i].text_len = (uint32_t)(sizeof(k_big_line) - 1u);
         k_big[i].id = i;
     }
     CHECK(egui_docview_set_blocks(&ctx, dv, k_big, 1900u));
@@ -4197,7 +4199,7 @@ static void test_docview_and_markdown_mcu(void)
     GuiRect last_r = { 0, 0, 0, 0 };
     CHECK(egui_docview_block_rect(&ctx, dv, 1959u, &last_r));
     CHECK(last_r.y2 <= body.y2);
-    k_big[1959].text = "Expanded line 1\nExpanded line 2\nExpanded line 3";
+    k_big[1959].text = "Expanded line 1\nExpanded line 2\nExpanded line 3\nExpanded line 4";
     k_big[1959].text_len = 0u;
     int32_t prev_s = egui_docview_get_scroll(&ctx, dv);
     egui_docview_notify_changed(&ctx, dv, true);
