@@ -311,6 +311,14 @@ void egui_layout(GuiCtx *ctx)
             ctx->focused_node = EGUI_NULL_IDX;
         }
     }
+    if (ctx->open_select != EGUI_NULL_IDX) {
+        const GuiNode *sn = &ctx->nodes[ctx->open_select];
+        if (ctx->open_select >= ctx->node_count || (sn->reserved & EGUI_NODE_FREE) ||
+            sn->w <= 0 || sn->h <= 0 || (sn->state & ST_DISABLED)) {
+            ctx->open_select = EGUI_NULL_IDX;
+            ctx->select_hover_item = -1;
+        }
+    }
 }
 
 /* re-run placement under one node, keeping its current box */

@@ -290,7 +290,14 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
         SDL_Keycode sym = e->key.keysym.sym;
         Uint16 mod = e->key.keysym.mod;
         bool ctrl = (mod & KMOD_CTRL) != 0;
-        if (sym == SDLK_ESCAPE) return 0;
+        if (sym == SDLK_ESCAPE) {
+            if (egui_has_open_popup(ctx)) {
+                egui_input_key(ctx, EGUI_KEY_ESCAPE, true);
+                *redraw = 1;
+                break;
+            }
+            return 0;
+        }
         if (sym == SDLK_F2 || (ctrl && sym == SDLK_d)) {
             egui_pc_toggle_theme();
             *redraw = 1;
@@ -346,6 +353,12 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
             *redraw = 1;
         } else if (sym == SDLK_RIGHT) {
             egui_input_key(ctx, EGUI_KEY_RIGHT, true);
+            *redraw = 1;
+        } else if (sym == SDLK_UP) {
+            egui_input_key(ctx, EGUI_KEY_UP, true);
+            *redraw = 1;
+        } else if (sym == SDLK_DOWN) {
+            egui_input_key(ctx, EGUI_KEY_DOWN, true);
             *redraw = 1;
         } else if (sym == SDLK_HOME) {
             egui_input_key(ctx, EGUI_KEY_HOME, true);

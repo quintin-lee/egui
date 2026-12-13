@@ -502,9 +502,226 @@ static void set_hover(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+static GuiRangeSlot *find_range_slot(GuiCtx *ctx, GuiIdx idx)
+{
+    if (!node_alive(ctx, idx)) return (GuiRangeSlot *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_RANGES; i++) {
+        if (ctx->ranges[i].node == idx) return &ctx->ranges[i];
+    }
+    return (GuiRangeSlot *)0;
+}
+
+static const GuiRangeSlot *find_range_slot_c(const GuiCtx *ctx, GuiIdx idx)
+{
+    if (!node_alive(ctx, idx)) return (const GuiRangeSlot *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_RANGES; i++) {
+        if (ctx->ranges[i].node == idx) return &ctx->ranges[i];
+    }
+    return (const GuiRangeSlot *)0;
+}
+
+static GuiRangeSlot *ensure_range_slot(GuiCtx *ctx, GuiIdx idx)
+{
+    GuiRangeSlot *s = find_range_slot(ctx, idx);
+    if (s) return s;
+    if (!node_alive(ctx, idx)) return (GuiRangeSlot *)0;
+    uint8_t tag = ctx->nodes[idx].tag;
+    if (tag != TAG_PROGRESS && tag != TAG_SLIDER) return (GuiRangeSlot *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_RANGES; i++) {
+        if (ctx->ranges[i].node == EGUI_NULL_IDX) {
+            ctx->ranges[i].node = idx;
+            ctx->ranges[i].min_val = 0;
+            ctx->ranges[i].max_val = 100;
+            ctx->ranges[i].value = 0;
+            ctx->ranges[i].step = 1;
+            ctx->ranges[i].on_change = (void (*)(GuiIdx, int16_t, void *))0;
+            return &ctx->ranges[i];
+        }
+    }
+    return (GuiRangeSlot *)0;
+}
+
+static GuiSelectSlot *find_select_slot(GuiCtx *ctx, GuiIdx idx)
+{
+    if (!node_alive(ctx, idx)) return (GuiSelectSlot *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_SELECTS; i++) {
+        if (ctx->selects[i].node == idx) return &ctx->selects[i];
+    }
+    return (GuiSelectSlot *)0;
+}
+
+static const GuiSelectSlot *find_select_slot_c(const GuiCtx *ctx, GuiIdx idx)
+{
+    if (!node_alive(ctx, idx)) return (const GuiSelectSlot *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_SELECTS; i++) {
+        if (ctx->selects[i].node == idx) return &ctx->selects[i];
+    }
+    return (const GuiSelectSlot *)0;
+}
+
+static int16_t clamp_range_val(const GuiRangeSlot *s, int32_t v)
+{
+    if (v < s->min_val) v = s->min_val;
+    if (v > s->max_val) v = s->max_val;
+    return (int16_t)v;
+}
+
+static void slider_apply_value(GuiCtx *ctx, GuiIdx idx, GuiRangeSlot *s, int32_t v)
+{
+    int16_t nv = clamp_range_val(s, v);
+    if (nv == s->value) return;
+    s->value = nv;
+    egui_invalidate_node(ctx, idx);
+    if (s->on_change) s->on_change(idx, nv, ctx->user_data);
+}
+
+static void slider_update_from_x(GuiCtx *ctx, GuiIdx idx, int16_t x)
+{
+    if (!node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_SLIDER) return;
+    GuiRangeSlot *s = ensure_range_slot(ctx, idx);
+    if (!s || s->max_val <= s->min_val) return;
+
+    const GuiNode *n = &ctx->nodes[idx];
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t tr = 8;
+    int16_t tx1 = (int16_t)(n->x + inset + tr);
+    int16_t tx2 = (int16_t)(n->x + n->w - 1 - inset - tr);
+    if (tx2 <= tx1) {
+        tx1 = (int16_t)(n->x + inset);
+        tx2 = (int16_t)(n->x + n->w - 1 - inset);
+    }
+    int32_t span = (int32_t)tx2 - tx1;
+    if (span <= 0) return;
+
+    int32_t rel = (int32_t)x - tx1;
+    if (rel < 0) rel = 0;
+    if (rel > span) rel = span;
+    int32_t rng = (int32_t)s->max_val - s->min_val;
+    int32_t raw = s->min_val + (rng * rel + span / 2) / span;
+    if (s->step > 1) {
+        int32_t off = raw - s->min_val;
+        off = ((off + s->step / 2) / s->step) * s->step;
+        raw = s->min_val + off;
+    }
+    slider_apply_value(ctx, idx, s, raw);
+}
+
+bool egui_has_open_popup(const GuiCtx *ctx)
+{
+    return ctx && ctx->open_select != EGUI_NULL_IDX && node_alive(ctx, ctx->open_select);
+}
+
+bool egui_select_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect, int16_t *out_item_h)
+{
+    if (!ctx || !node_alive(ctx, idx)) return false;
+    const GuiNode *n = &ctx->nodes[idx];
+    if (n->tag != TAG_SELECT || n->w <= 0 || n->h <= 0) return false;
+    const GuiSelectSlot *s = find_select_slot_c(ctx, idx);
+    if (!s || s->count == 0) return false;
+
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    int16_t lh = egui_font_line_height(ctx, st.font_size);
+    int16_t ih = (int16_t)(lh + 12);
+    if (ih < 24) ih = 24;
+    int32_t ph = (int32_t)s->count * ih + 8;
+
+    int16_t x1 = n->x;
+    int16_t x2 = (int16_t)(n->x + n->w - 1);
+    int16_t y1 = (int16_t)(n->y + n->h + 4);
+    int16_t y2 = (int16_t)(y1 + ph - 1);
+    if (y2 >= ctx->hal.screen_h && (int32_t)n->y - 4 - ph >= 0) {
+        y2 = (int16_t)(n->y - 4);
+        y1 = (int16_t)(y2 - ph + 1);
+    }
+    if (x1 < 0) x1 = 0;
+    if (y1 < 0) y1 = 0;
+    if (x2 >= ctx->hal.screen_w) x2 = (int16_t)(ctx->hal.screen_w - 1);
+    if (y2 >= ctx->hal.screen_h) y2 = (int16_t)(ctx->hal.screen_h - 1);
+    if (x1 > x2 || y1 > y2) return false;
+
+    if (out_rect) *out_rect = (GuiRect) { x1, y1, x2, y2 };
+    if (out_item_h) *out_item_h = ih;
+    return true;
+}
+
+static void close_select_popup(GuiCtx *ctx)
+{
+    if (ctx->open_select == EGUI_NULL_IDX) return;
+    GuiIdx old = ctx->open_select;
+    GuiRect pr;
+    if (egui_select_popup_rect(ctx, old, &pr, (int16_t *)0)) egui_invalidate(ctx, pr);
+    egui_invalidate_node(ctx, old);
+    ctx->open_select = EGUI_NULL_IDX;
+    ctx->select_hover_item = -1;
+}
+
+static void open_select_popup(GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiSelectSlot *s = find_select_slot_c(ctx, idx);
+    if (!s || s->count == 0) return;
+    if (ctx->open_select != EGUI_NULL_IDX && ctx->open_select != idx) close_select_popup(ctx);
+    ctx->open_select = idx;
+    ctx->select_hover_item = (int16_t)s->selected;
+    GuiRect pr;
+    if (egui_select_popup_rect(ctx, idx, &pr, (int16_t *)0)) egui_invalidate(ctx, pr);
+    egui_invalidate_node(ctx, idx);
+}
+
+static void commit_select_index(GuiCtx *ctx, GuiIdx idx, uint16_t new_idx)
+{
+    GuiSelectSlot *s = find_select_slot(ctx, idx);
+    if (!s || s->count == 0) {
+        close_select_popup(ctx);
+        return;
+    }
+    if (new_idx >= s->count) new_idx = (uint16_t)(s->count - 1);
+    bool changed = (s->selected != new_idx);
+    s->selected = new_idx;
+    close_select_popup(ctx);
+    egui_invalidate_node(ctx, idx);
+    if (changed && s->on_change) s->on_change(idx, new_idx, ctx->user_data);
+}
+
+static bool pt_in_rect(GuiRect r, int16_t x, int16_t y)
+{
+    return x >= r.x1 && x <= r.x2 && y >= r.y1 && y <= r.y2;
+}
+
+static int16_t popup_item_at(const GuiCtx *ctx, GuiIdx sel_idx, GuiRect pr, int16_t ih, int16_t y)
+{
+    const GuiSelectSlot *s = find_select_slot_c(ctx, sel_idx);
+    if (!s || s->count == 0 || ih <= 0) return -1;
+    int32_t rel = (int32_t)y - (pr.y1 + 4);
+    if (rel < 0) return -1;
+    int32_t idx = rel / ih;
+    if (idx < 0 || idx >= (int32_t)s->count) return -1;
+    return (int16_t)idx;
+}
+
 void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
+    if (egui_has_open_popup(ctx)) {
+        GuiRect pr;
+        int16_t ih = 0;
+        if (egui_select_popup_rect(ctx, ctx->open_select, &pr, &ih) && pt_in_rect(pr, x, y)) {
+            int16_t item = popup_item_at(ctx, ctx->open_select, pr, ih, y);
+            if (item != ctx->select_hover_item) {
+                ctx->select_hover_item = item;
+                egui_invalidate(ctx, pr);
+            }
+            set_hover(ctx, ctx->open_select);
+            return;
+        }
+        if (ctx->select_hover_item != -1 &&
+            egui_select_popup_rect(ctx, ctx->open_select, &pr, &ih)) {
+            ctx->select_hover_item = -1;
+            egui_invalidate(ctx, pr);
+        }
+    }
     GuiIdx hit = pressable_from(ctx, egui_hit_test(ctx, x, y));
     set_hover(ctx, hit);
 }
@@ -755,6 +972,49 @@ static void activate_toggle_or_radio(GuiCtx *ctx, GuiIdx idx)
 void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
+    if (egui_has_open_popup(ctx)) {
+        GuiRect pr;
+        int16_t ih = 0;
+        if (egui_select_popup_rect(ctx, ctx->open_select, &pr, &ih)) {
+            bool in_popup = pt_in_rect(pr, x, y);
+            if (pressed) {
+                if (!ctx->touch_active) {
+                    if (in_popup) {
+                        ctx->touch_active = true;
+                        ctx->touch_node = ctx->open_select;
+                        ctx->select_hover_item = popup_item_at(ctx, ctx->open_select, pr, ih, y);
+                        egui_invalidate(ctx, pr);
+                        return;
+                    }
+                    close_select_popup(ctx);
+                    ctx->touch_active = true;
+                    ctx->touch_node = EGUI_NULL_IDX;
+                    return;
+                }
+                if (ctx->touch_node == ctx->open_select && in_popup) {
+                    int16_t item = popup_item_at(ctx, ctx->open_select, pr, ih, y);
+                    if (item != ctx->select_hover_item) {
+                        ctx->select_hover_item = item;
+                        egui_invalidate(ctx, pr);
+                    }
+                }
+                return;
+            }
+            if (ctx->touch_node == ctx->open_select) {
+                GuiIdx sel = ctx->open_select;
+                int16_t item = in_popup ? popup_item_at(ctx, sel, pr, ih, y) : -1;
+                ctx->touch_node = EGUI_NULL_IDX;
+                ctx->touch_active = false;
+                if (item >= 0) commit_select_index(ctx, sel, (uint16_t)item);
+                return;
+            }
+            ctx->touch_node = EGUI_NULL_IDX;
+            ctx->touch_active = false;
+            return;
+        }
+        close_select_popup(ctx);
+    }
+
     GuiIdx hit = pressable_from(ctx, egui_hit_test(ctx, x, y));
 
     if (pressed) {
@@ -776,6 +1036,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             if (hit != EGUI_NULL_IDX && is_interactive_tag(ctx->nodes[hit].tag)) {
                 set_focus(ctx, hit);
             }
+            if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_SLIDER) {
+                slider_update_from_x(ctx, hit, x);
+            }
 #if EGUI_DESKTOP
             if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_INPUT) {
                 GuiInputSlot *slot = get_input_slot(ctx, hit);
@@ -795,6 +1058,12 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             }
 #endif
         } else {
+            if (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
+                !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
+                ctx->nodes[ctx->touch_node].tag == TAG_SLIDER) {
+                slider_update_from_x(ctx, ctx->touch_node, x);
+                return;
+            }
             GuiIdx want = (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
                            !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                            hit == ctx->touch_node)
@@ -828,8 +1097,12 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
     }
     if (target != EGUI_NULL_IDX && node_alive(ctx, target) &&
         !(ctx->nodes[target].state & ST_DISABLED) && hit == target) {
-        activate_toggle_or_radio(ctx, target);
-        if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        if (ctx->nodes[target].tag == TAG_SELECT) {
+            open_select_popup(ctx, target);
+        } else {
+            activate_toggle_or_radio(ctx, target);
+            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        }
     }
 }
 
@@ -885,12 +1158,80 @@ void egui_input_focus_prev(GuiCtx *ctx)
 void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
+    if (key == EGUI_KEY_ESCAPE) {
+        if (pressed && egui_has_open_popup(ctx)) close_select_popup(ctx);
+        return;
+    }
     if (key == EGUI_KEY_TAB) {
-        if (pressed) egui_input_focus_next(ctx);
+        if (pressed) {
+            if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+            egui_input_focus_next(ctx);
+        }
         return;
     }
     if (key == EGUI_KEY_SHIFT_TAB) {
-        if (pressed) egui_input_focus_prev(ctx);
+        if (pressed) {
+            if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+            egui_input_focus_prev(ctx);
+        }
+        return;
+    }
+    GuiIdx f = ctx->focused_node;
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_SLIDER) {
+        if (!pressed) return;
+        GuiRangeSlot *rs = ensure_range_slot(ctx, f);
+        if (!rs) return;
+        int32_t d = 0;
+        if (key == EGUI_KEY_LEFT || key == EGUI_KEY_DOWN) d = -(int32_t)rs->step;
+        else if (key == EGUI_KEY_RIGHT || key == EGUI_KEY_UP) d = (int32_t)rs->step;
+        else if (key == EGUI_KEY_PAGE_DOWN) d = -(int32_t)rs->step * 5;
+        else if (key == EGUI_KEY_PAGE_UP) d = (int32_t)rs->step * 5;
+        else if (key == EGUI_KEY_HOME) {
+            slider_apply_value(ctx, f, rs, rs->min_val);
+            return;
+        } else if (key == EGUI_KEY_END) {
+            slider_apply_value(ctx, f, rs, rs->max_val);
+            return;
+        }
+        if (d != 0) slider_apply_value(ctx, f, rs, (int32_t)rs->value + d);
+        return;
+    }
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_SELECT) {
+        if (!pressed) return;
+        GuiSelectSlot *ss = find_select_slot(ctx, f);
+        if (!ss || ss->count == 0) return;
+        if (key == EGUI_KEY_ENTER || key == EGUI_KEY_SPACE) {
+            if (ctx->open_select == f) {
+                uint16_t pick = (ctx->select_hover_item >= 0 &&
+                                 (uint16_t)ctx->select_hover_item < ss->count)
+                                    ? (uint16_t)ctx->select_hover_item
+                                    : ss->selected;
+                commit_select_index(ctx, f, pick);
+            } else {
+                open_select_popup(ctx, f);
+            }
+            return;
+        }
+        if (key == EGUI_KEY_UP || key == EGUI_KEY_DOWN) {
+            int32_t step = (key == EGUI_KEY_DOWN) ? 1 : -1;
+            if (ctx->open_select == f) {
+                int32_t cur = ctx->select_hover_item >= 0 ? ctx->select_hover_item : (int32_t)ss->selected;
+                cur += step;
+                if (cur < 0) cur = 0;
+                if (cur >= (int32_t)ss->count) cur = (int32_t)ss->count - 1;
+                if (cur != ctx->select_hover_item) {
+                    ctx->select_hover_item = (int16_t)cur;
+                    GuiRect pr;
+                    if (egui_select_popup_rect(ctx, f, &pr, (int16_t *)0)) egui_invalidate(ctx, pr);
+                }
+            } else {
+                int32_t next = (int32_t)ss->selected + step;
+                if (next < 0) next = 0;
+                if (next >= (int32_t)ss->count) next = (int32_t)ss->count - 1;
+                commit_select_index(ctx, f, (uint16_t)next);
+            }
+            return;
+        }
         return;
     }
 #if EGUI_DESKTOP
@@ -915,7 +1256,6 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
         return;
     }
 #endif
-    GuiIdx f = ctx->focused_node;
     if (f == EGUI_NULL_IDX || !is_focusable(ctx, f)) return;
 #if EGUI_DESKTOP
     if (ctx->nodes[f].tag == TAG_INPUT) {
@@ -1011,6 +1351,15 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
 {
     if (ctx->root == EGUI_NULL_IDX || (dx == 0 && dy == 0)) return;
     GuiIdx cur = egui_hit_test(ctx, x, y);
+    GuiIdx act = pressable_from(ctx, cur);
+    if (act != EGUI_NULL_IDX && ctx->nodes[act].tag == TAG_SLIDER && dy != 0) {
+        GuiRangeSlot *rs = ensure_range_slot(ctx, act);
+        if (rs) {
+            int32_t d = (dy < 0) ? (int32_t)rs->step : -(int32_t)rs->step;
+            slider_apply_value(ctx, act, rs, (int32_t)rs->value + d);
+            return;
+        }
+    }
     while (cur != EGUI_NULL_IDX && node_alive(ctx, cur)) {
         if (scroll_node_by(ctx, cur, dx, dy)) return;
         cur = ctx->nodes[cur].parent;
@@ -1145,3 +1494,102 @@ bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out)
     return true;
 }
 #endif
+
+bool egui_set_range(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_val,
+                    int16_t value, int16_t step)
+{
+    GuiRangeSlot *s = ensure_range_slot(ctx, idx);
+    if (!s) return false;
+    if (max_val < min_val) max_val = min_val;
+    if (step < 1) step = 1;
+    s->min_val = min_val;
+    s->max_val = max_val;
+    s->step = step;
+    s->value = clamp_range_val(s, value);
+    egui_invalidate_node(ctx, idx);
+    return true;
+}
+
+void egui_set_value(GuiCtx *ctx, GuiIdx idx, int16_t value)
+{
+    GuiRangeSlot *s = ensure_range_slot(ctx, idx);
+    if (!s) return;
+    int16_t nv = clamp_range_val(s, value);
+    if (nv != s->value) {
+        s->value = nv;
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
+int16_t egui_get_value(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiRangeSlot *s = find_range_slot_c(ctx, idx);
+    return s ? s->value : 0;
+}
+
+void egui_set_on_value_change(GuiCtx *ctx, GuiIdx idx,
+                              void (*on_change)(GuiIdx node, int16_t value, void *user))
+{
+    GuiRangeSlot *s = ensure_range_slot(ctx, idx);
+    if (s) s->on_change = on_change;
+}
+
+bool egui_select_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options,
+                             uint16_t count, uint16_t selected)
+{
+    if (!node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_SELECT) return false;
+    GuiSelectSlot *s = find_select_slot(ctx, idx);
+    if (!s) {
+        for (uint16_t i = 0; i < EGUI_MAX_SELECTS; i++) {
+            if (ctx->selects[i].node == EGUI_NULL_IDX) {
+                s = &ctx->selects[i];
+                s->node = idx;
+                s->on_change = (void (*)(GuiIdx, uint16_t, void *))0;
+                break;
+            }
+        }
+    }
+    if (!s) return false;
+    s->options = options;
+    s->count = count;
+    s->selected = (count > 0 && selected < count) ? selected : 0;
+    egui_invalidate_node(ctx, idx);
+    return true;
+}
+
+uint16_t egui_select_get_index(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiSelectSlot *s = find_select_slot_c(ctx, idx);
+    return s ? s->selected : 0;
+}
+
+void egui_select_set_index(GuiCtx *ctx, GuiIdx idx, uint16_t index)
+{
+    GuiSelectSlot *s = find_select_slot(ctx, idx);
+    if (!s || s->count == 0) return;
+    if (index >= s->count) index = (uint16_t)(s->count - 1);
+    if (s->selected != index) {
+        s->selected = index;
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
+void egui_select_set_on_change(GuiCtx *ctx, GuiIdx idx,
+                               void (*on_change)(GuiIdx node, uint16_t index, void *user))
+{
+    if (!node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_SELECT) return;
+    GuiSelectSlot *s = find_select_slot(ctx, idx);
+    if (!s) {
+        for (uint16_t i = 0; i < EGUI_MAX_SELECTS; i++) {
+            if (ctx->selects[i].node == EGUI_NULL_IDX) {
+                s = &ctx->selects[i];
+                s->node = idx;
+                s->options = (const char *const *)0;
+                s->count = 0;
+                s->selected = 0;
+                break;
+            }
+        }
+    }
+    if (s) s->on_change = on_change;
+}
