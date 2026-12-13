@@ -171,6 +171,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     egui__gauge_init(ctx);
     egui__combobox_init(ctx);
     egui__pickers_init(ctx);
+    egui__overlays_init(ctx);
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -441,6 +442,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     egui__gauge_free(ctx, idx);
     egui__combobox_free(ctx, idx);
     egui__pickers_free(ctx, idx);
+    egui__overlays_free(ctx, idx);
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
@@ -681,7 +683,8 @@ static GuiIdx hit_test_children(const GuiCtx *ctx, GuiIdx parent, int16_t x, int
         last = c;
     }
     for (GuiIdx c = last; c != EGUI_NULL_IDX; c = prev_sibling(ctx, parent, c)) {
-        if (ctx->nodes[c].tag == TAG_MODAL) continue;
+        uint8_t ctag = ctx->nodes[c].tag;
+        if (ctag == TAG_MODAL || ctag == TAG_POPOVER || ctag == TAG_DRAWER) continue;
         CssComputed cst;
         egui_resolve_style(ctx, &ctx->nodes[c], &cst);
         if (cst.display == 1) continue;
@@ -746,7 +749,12 @@ GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y)
         return EGUI_NULL_IDX;
     }
     GuiRect screen = { 0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1) };
+    if (egui_popover_is_open(ctx)) {
+        GuiIdx ph = hit_test_node(ctx, ctx->popover.node, x, y, screen);
+        if (ph != EGUI_NULL_IDX) return ph;
+    }
     if (egui_modal_is_open(ctx)) return hit_test_node(ctx, ctx->modal.node, x, y, screen);
+    if (egui_drawer_is_open(ctx)) return hit_test_node(ctx, ctx->drawer.node, x, y, screen);
     return hit_test_node(ctx, ctx->root, x, y, screen);
 }
 
@@ -1363,6 +1371,16 @@ static void close_all_popups(GuiCtx *ctx)
 {
     close_select_popup(ctx);
     egui_combobox_close(ctx);
+}
+
+void egui__close_all_popups(GuiCtx *ctx)
+{
+    close_all_popups(ctx);
+}
+
+void egui__clear_hover(GuiCtx *ctx)
+{
+    set_hover(ctx, EGUI_NULL_IDX);
 }
 
 static void open_select_popup(GuiCtx *ctx, GuiIdx idx)
@@ -2431,11 +2449,28 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 
     if (pressed) {
         hide_active_tooltip(ctx);
+        if (!ctx->touch_active && egui_popover_is_open(ctx)) {
+            GuiRect pop_r;
+            if (egui_popover_rect(ctx, &pop_r) && !pt_in_rect(pop_r, x, y)) {
+                egui_popover_close(ctx);
+                ctx->touch_active = true;
+                ctx->touch_node = EGUI_NULL_IDX;
+                return;
+            }
+        }
         if (!ctx->touch_active && egui_modal_is_open(ctx)) {
             const GuiNode *mn = &ctx->nodes[ctx->modal.node];
             GuiRect mrect = { mn->x, mn->y, (int16_t)(mn->x + mn->w - 1), (int16_t)(mn->y + mn->h - 1) };
             if (!pt_in_rect(mrect, x, y)) {
                 if (ctx->modal.dismiss_backdrop) egui_modal_close(ctx);
+                ctx->touch_active = true;
+                ctx->touch_node = EGUI_NULL_IDX;
+                return;
+            }
+        } else if (!ctx->touch_active && egui_drawer_is_open(ctx)) {
+            GuiRect drw_r;
+            if (egui_drawer_rect(ctx, &drw_r) && !pt_in_rect(drw_r, x, y)) {
+                if (ctx->drawer.dismiss_backdrop) egui_drawer_close(ctx);
                 ctx->touch_active = true;
                 ctx->touch_node = EGUI_NULL_IDX;
                 return;
@@ -2835,10 +2870,11 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
     }
 }
 
-static GuiIdx node_modal_ancestor(const GuiCtx *ctx, GuiIdx idx)
+static GuiIdx node_overlay_ancestor(const GuiCtx *ctx, GuiIdx idx)
 {
     for (GuiIdx cur = idx; cur != EGUI_NULL_IDX && node_alive(ctx, cur); cur = ctx->nodes[cur].parent) {
-        if (ctx->nodes[cur].tag == TAG_MODAL) return cur;
+        uint8_t t = ctx->nodes[cur].tag;
+        if (t == TAG_MODAL || t == TAG_POPOVER || t == TAG_DRAWER) return cur;
     }
     return EGUI_NULL_IDX;
 }
@@ -2872,9 +2908,16 @@ static bool is_focusable(const GuiCtx *ctx, GuiIdx idx)
     if (n->w <= 0 || n->h <= 0) return false;
     if (n->state & ST_DISABLED) return false;
     if (ancestor_hidden(ctx, idx)) return false;
-    GuiIdx modal_anc = node_modal_ancestor(ctx, idx);
-    if (egui_modal_is_open(ctx)) return modal_anc == ctx->modal.node;
-    return modal_anc == EGUI_NULL_IDX;
+    GuiIdx ov = node_overlay_ancestor(ctx, idx);
+    if (egui_popover_is_open(ctx)) return ov == ctx->popover.node;
+    if (egui_modal_is_open(ctx)) return ov == ctx->modal.node;
+    if (egui_drawer_is_open(ctx)) return ov == ctx->drawer.node;
+    return ov == EGUI_NULL_IDX;
+}
+
+bool egui__is_focusable(const GuiCtx *ctx, GuiIdx idx)
+{
+    return is_focusable(ctx, idx);
 }
 
 GuiIdx egui_focus_next_from(const GuiCtx *ctx, GuiIdx from)
@@ -2922,7 +2965,9 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
         if (pressed) {
             if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
             else if (egui_has_open_popup(ctx)) close_all_popups(ctx);
+            else if (egui_popover_is_open(ctx)) egui_popover_close(ctx);
             else if (egui_modal_is_open(ctx)) egui_modal_close(ctx);
+            else if (egui_drawer_is_open(ctx)) egui_drawer_close(ctx);
         }
         return;
     }
@@ -4342,10 +4387,13 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
         if (t != TAG_SPINNER && !(t == TAG_LED && egui__led_is_blinking(ctx, i))) continue;
         const GuiNode *sn = &ctx->nodes[i];
         if (sn->w <= 0 || sn->h <= 0 || ancestor_hidden(ctx, i)) continue;
-        GuiIdx modal_anc = node_modal_ancestor(ctx, i);
-        if (modal_open) {
-            if (modal_anc != ctx->modal.node) continue;
-        } else if (modal_anc != EGUI_NULL_IDX) {
+        GuiIdx ov_anc = node_overlay_ancestor(ctx, i);
+        if (ov_anc != EGUI_NULL_IDX) {
+            bool ov_active = (modal_open && ctx->modal.node == ov_anc) ||
+                             (egui_popover_is_open(ctx) && ctx->popover.node == ov_anc) ||
+                             (egui_drawer_is_open(ctx) && ctx->drawer.node == ov_anc);
+            if (!ov_active) continue;
+        } else if (modal_open) {
             continue;
         }
         has_spinner = true;

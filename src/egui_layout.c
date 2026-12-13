@@ -13,6 +13,18 @@
  */
 #include "egui_internal.h"
 
+static inline bool is_overlay_tag(uint8_t tag)
+{
+    return tag == TAG_MODAL || tag == TAG_POPOVER || tag == TAG_DRAWER;
+}
+
+static bool overlay_is_active(const GuiCtx *ctx, GuiIdx idx)
+{
+    return (egui_modal_is_open(ctx) && ctx->modal.node == idx) ||
+           (egui_popover_is_open(ctx) && ctx->popover.node == idx) ||
+           (egui_drawer_is_open(ctx) && ctx->drawer.node == idx);
+}
+
 static int16_t clamp16(int32_t v)
 {
     if (v < -32768) return -32768;
@@ -278,7 +290,7 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
     int cnt = 0, line_cnt = 0;
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
         const GuiNode *cn = &ctx->nodes[c];
-        if (cn->tag == TAG_MODAL) continue;
+        if (is_overlay_tag(cn->tag)) continue;
         CssComputed cst;
         egui_resolve_style(ctx, cn, &cst);
         if (!in_flow(&cst)) continue;
@@ -420,7 +432,7 @@ static GuiIdx scan_wrap_line(const GuiCtx *ctx, GuiIdx start, int16_t inner_w, i
     int16_t cnt = 0;
     GuiIdx c = start;
     for (; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
-        if (ctx->nodes[c].tag == TAG_MODAL) continue;
+        if (is_overlay_tag(ctx->nodes[c].tag)) continue;
         CssComputed cst;
         egui_resolve_style(ctx, &ctx->nodes[c], &cst);
         if (!in_flow(&cst)) continue;
@@ -454,8 +466,8 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
     int16_t main_avail = is_row ? inner_w : inner_h;
 
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
-        if (ctx->nodes[c].tag == TAG_MODAL) {
-            if (!(egui_modal_is_open(ctx) && ctx->modal.node == c)) hide_subtree(ctx, c);
+        if (is_overlay_tag(ctx->nodes[c].tag)) {
+            if (!overlay_is_active(ctx, c)) hide_subtree(ctx, c);
             continue;
         }
         CssComputed cst;
@@ -522,7 +534,7 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
         }
 
         for (GuiIdx c = line_start; c != line_end; c = ctx->nodes[c].next_sibling) {
-            if (ctx->nodes[c].tag == TAG_MODAL) continue;
+            if (is_overlay_tag(ctx->nodes[c].tag)) continue;
             CssComputed cst;
             egui_resolve_style(ctx, &ctx->nodes[c], &cst);
             if (!in_flow(&cst)) continue;
@@ -636,8 +648,8 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
     GuiIdx last_grow = EGUI_NULL_IDX;
     int16_t child_cnt = 0;
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
-        if (ctx->nodes[c].tag == TAG_MODAL) {
-            if (!(egui_modal_is_open(ctx) && ctx->modal.node == c)) hide_subtree(ctx, c);
+        if (is_overlay_tag(ctx->nodes[c].tag)) {
+            if (!overlay_is_active(ctx, c)) hide_subtree(ctx, c);
             continue;
         }
         CssComputed cst;
@@ -696,7 +708,7 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
          * content origin and overflows instead of being centred backwards. */
         int16_t cross_avail = is_row ? inner_h : inner_w;
         for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
-            if (ctx->nodes[c].tag == TAG_MODAL) continue;
+            if (is_overlay_tag(ctx->nodes[c].tag)) continue;
             CssComputed cst;
             egui_resolve_style(ctx, &ctx->nodes[c], &cst);
             if (!in_flow(&cst)) continue;
@@ -733,7 +745,7 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
 
     /* out-of-flow children: sized against the parent's box, offset by left/top */
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
-        if (ctx->nodes[c].tag == TAG_MODAL) continue;
+        if (is_overlay_tag(ctx->nodes[c].tag)) continue;
         CssComputed cst;
         egui_resolve_style(ctx, &ctx->nodes[c], &cst);
         if (cst.display == 1 || cst.position != POS_ABSOLUTE) continue;
@@ -800,6 +812,7 @@ void egui_layout(GuiCtx *ctx)
             layout_node(ctx, m, mx, my, mw, mh);
         }
     }
+    egui__overlays_layout(ctx);
 
     for (GuiIdx i = 0; i < ctx->node_count; i++) ctx->nodes[i].dirty = 0;
     if (ctx->focused_node != EGUI_NULL_IDX) {

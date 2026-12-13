@@ -235,6 +235,13 @@ class Css2cTests(unittest.TestCase):
         self.assertRegex(out, r"\{\s*\d+u,\s*32u,\s*0u,")
         self.assertRegex(out, r"\{\s*\d+u,\s*33u,\s*0u,")
 
+    def test_overlay_tags(self) -> None:
+        out = css2c.compile_css(
+            "popover { padding: 6px; }\ndrawer { padding: 8px; }", prefix="g_ov"
+        )
+        self.assertRegex(out, r"\{\s*\d+u,\s*34u,\s*0u,")
+        self.assertRegex(out, r"\{\s*\d+u,\s*35u,\s*0u,")
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

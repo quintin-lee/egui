@@ -3123,6 +3123,156 @@ static void test_pickers_mcu(void)
     egui_render_frame(&ctx, g_tile_ptrs);
 }
 
+static int g_mcu_pop_closes;
+static int g_mcu_pop_btn_clicks;
+static int g_mcu_drw_closes;
+static int g_mcu_drw_btn_clicks;
+
+static void on_mcu_pop_close(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_pop_closes++;
+}
+
+static void on_mcu_pop_btn(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_pop_btn_clicks++;
+}
+
+static void on_mcu_drw_close(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_drw_closes++;
+}
+
+static void on_mcu_drw_btn(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_drw_btn_clicks++;
+}
+
+static void test_popover_drawer_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx anchor = egui_add_node(&ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, anchor, "Open");
+    egui_set_size(&ctx, anchor, 80, 28);
+    GuiIdx spacer = egui_add_node(&ctx, root, TAG_BOX, 0);
+    egui_set_size(&ctx, spacer, 40, 140);
+    GuiIdx bottom_anchor = egui_add_node(&ctx, root, TAG_BTN, 0);
+    egui_set_text(&ctx, bottom_anchor, "Low");
+    egui_set_size(&ctx, bottom_anchor, 80, 28);
+
+    GuiIdx pop = egui_add_node(&ctx, root, TAG_POPOVER, CLS_CARD);
+    egui_set_size(&ctx, pop, 120, 60);
+    GuiIdx pbtn = egui_add_node(&ctx, pop, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, pbtn, "PopAct");
+    egui_set_size(&ctx, pbtn, 80, 24);
+    egui_set_on_click(&ctx, pbtn, on_mcu_pop_btn);
+
+    GuiIdx drw = egui_add_node(&ctx, root, TAG_DRAWER, CLS_CARD);
+    GuiIdx dbtn = egui_add_node(&ctx, drw, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, dbtn, "DrwAct");
+    egui_set_size(&ctx, dbtn, 80, 24);
+    egui_set_on_click(&ctx, dbtn, on_mcu_drw_btn);
+
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[drw].w == 0 && !egui_popover_is_open(&ctx) && !egui_drawer_is_open(&ctx));
+    CHECK(egui_hit_test(&ctx, 10, 10) == anchor);
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == anchor);
+
+    /* Popover below anchor + click inside + click outside dismiss + focus restore */
+    g_mcu_pop_closes = 0;
+    g_mcu_pop_btn_clicks = 0;
+    egui_popover_open(&ctx, pop, anchor, EGUI_POPOVER_AUTO, on_mcu_pop_close);
+    CHECK(egui_popover_is_open(&ctx));
+    CHECK(ctx.focused_node == pbtn);
+    GuiRect pr;
+    CHECK(egui_popover_rect(&ctx, &pr));
+    CHECK(pr.y1 >= ctx.nodes[anchor].y + ctx.nodes[anchor].h);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px(pr.x1 + 4, pr.y1 + 4) != 0u);
+
+    int16_t pbx = (int16_t)(ctx.nodes[pbtn].x + ctx.nodes[pbtn].w / 2);
+    int16_t pby = (int16_t)(ctx.nodes[pbtn].y + ctx.nodes[pbtn].h / 2);
+    egui_input_touch(&ctx, pbx, pby, true);
+    egui_input_touch(&ctx, pbx, pby, false);
+    CHECK(g_mcu_pop_btn_clicks == 1);
+    CHECK(egui_popover_is_open(&ctx));
+
+    egui_input_touch(&ctx, 300, 220, true);
+    egui_input_touch(&ctx, 300, 220, false);
+    CHECK(!egui_popover_is_open(&ctx));
+    CHECK(g_mcu_pop_closes == 1);
+    CHECK(ctx.focused_node == anchor);
+
+    /* AUTO placement flips above when anchor is near bottom edge */
+    egui_popover_open(&ctx, pop, bottom_anchor, EGUI_POPOVER_AUTO, on_mcu_pop_close);
+    CHECK(egui_popover_rect(&ctx, &pr));
+    CHECK(pr.y2 < ctx.nodes[bottom_anchor].y);
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_popover_is_open(&ctx));
+    CHECK(g_mcu_pop_closes == 2);
+
+    /* Drawer animated open from LEFT, backdrop dismiss & Escape close */
+    g_mcu_drw_closes = 0;
+    g_mcu_drw_btn_clicks = 0;
+    egui_drawer_open_animated(&ctx, drw, EGUI_DRAWER_LEFT, 160, true, 160u, on_mcu_drw_close);
+    CHECK(egui_drawer_is_open(&ctx));
+    CHECK(egui_drawer_get_offset(&ctx) == 160);
+    CHECK(ctx.focused_node == dbtn);
+    CHECK(egui_tick(&ctx, 80u));
+    CHECK(egui_drawer_get_offset(&ctx) > 0 && egui_drawer_get_offset(&ctx) < 160);
+    CHECK(!egui_tick(&ctx, 80u));
+    CHECK(egui_drawer_get_offset(&ctx) == 0);
+
+    GuiRect dr;
+    CHECK(egui_drawer_rect(&ctx, &dr));
+    CHECK(dr.x1 == 0 && dr.x2 == 159 && dr.y2 == 239);
+    int16_t dbx = (int16_t)(ctx.nodes[dbtn].x + ctx.nodes[dbtn].w / 2);
+    int16_t dby = (int16_t)(ctx.nodes[dbtn].y + ctx.nodes[dbtn].h / 2);
+    egui_input_touch(&ctx, dbx, dby, true);
+    egui_input_touch(&ctx, dbx, dby, false);
+    CHECK(g_mcu_drw_btn_clicks == 1);
+
+    /* Tap backdrop (x=280) dismisses drawer and restores focus */
+    egui_input_touch(&ctx, 280, 120, true);
+    egui_input_touch(&ctx, 280, 120, false);
+    CHECK(!egui_drawer_is_open(&ctx));
+    CHECK(g_mcu_drw_closes == 1);
+    CHECK(ctx.focused_node == anchor);
+
+    /* Animated close runs smoothly via egui_tick and finishes cleanly */
+    egui_drawer_open(&ctx, drw, EGUI_DRAWER_RIGHT, 140, true, on_mcu_drw_close);
+    CHECK(egui_drawer_rect(&ctx, &dr));
+    CHECK(dr.x1 == 180 && dr.x2 == 319);
+    egui_drawer_close_animated(&ctx, 100u);
+    CHECK(egui_tick(&ctx, 50u));
+    CHECK(egui_drawer_is_open(&ctx));
+    CHECK(!egui_tick(&ctx, 50u));
+    CHECK(!egui_drawer_is_open(&ctx));
+    CHECK(g_mcu_drw_closes == 2);
+
+    /* Node removal cleans up active overlay safely */
+    egui_popover_open(&ctx, pop, anchor, EGUI_POPOVER_RIGHT, on_mcu_pop_close);
+    egui_drawer_open(&ctx, drw, EGUI_DRAWER_BOTTOM, 90, false, on_mcu_drw_close);
+    egui_remove_node(&ctx, pop);
+    egui_remove_node(&ctx, drw);
+    CHECK(!egui_popover_is_open(&ctx));
+    CHECK(!egui_drawer_is_open(&ctx));
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -3167,6 +3317,7 @@ int main(void)
     test_gauge_mcu();
     test_combobox_mcu();
     test_pickers_mcu();
+    test_popover_drawer_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

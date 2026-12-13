@@ -56,6 +56,8 @@ TAGS = {
     "combobox": 31,
     "datepicker": 32,
     "colorpicker": 33,
+    "popover": 34,
+    "drawer": 35,
 }
 TAG_ANY = 0
 STATES = {

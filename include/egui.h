@@ -349,7 +349,9 @@ enum {
     TAG_GAUGE = 30,
     TAG_COMBOBOX = 31,
     TAG_DATEPICKER = 32,
-    TAG_COLORPICKER = 33
+    TAG_COLORPICKER = 33,
+    TAG_POPOVER = 34,
+    TAG_DRAWER = 35
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -589,6 +591,42 @@ typedef struct {
     bool dismiss_backdrop;
     void (*on_close)(GuiIdx modal_node, void *user);
 } GuiModalState;
+
+typedef enum {
+    EGUI_POPOVER_AUTO = 0,
+    EGUI_POPOVER_BOTTOM = 1,
+    EGUI_POPOVER_TOP = 2,
+    EGUI_POPOVER_LEFT = 3,
+    EGUI_POPOVER_RIGHT = 4
+} GuiPopoverPlacement;
+
+typedef enum {
+    EGUI_DRAWER_LEFT = 0,
+    EGUI_DRAWER_RIGHT = 1,
+    EGUI_DRAWER_TOP = 2,
+    EGUI_DRAWER_BOTTOM = 3
+} GuiDrawerEdge;
+
+typedef struct {
+    GuiIdx node;
+    GuiIdx anchor;
+    GuiIdx prev_focus;
+    uint8_t placement;
+    uint8_t resolved_side;
+    bool show_arrow;
+    void (*on_close)(GuiIdx popover_node, void *user);
+} GuiPopoverState;
+
+typedef struct {
+    GuiIdx node;
+    GuiIdx prev_focus;
+    uint8_t edge;
+    bool dismiss_backdrop;
+    bool closing;
+    int16_t size_px;
+    int16_t anim_offset;
+    void (*on_close)(GuiIdx drawer_node, void *user);
+} GuiDrawerState;
 
 #define EGUI_MENU_DISABLED  0x01u
 #define EGUI_MENU_SEPARATOR 0x02u
@@ -1055,6 +1093,8 @@ typedef struct GuiCtx {
     int16_t split_drag_offset;
     GuiIdx pv_drag_node;
     GuiModalState modal;
+    GuiPopoverState popover;
+    GuiDrawerState drawer;
     GuiMenuState menu;
     void (*on_context_menu)(GuiIdx hit_node, int16_t x, int16_t y, void *user);
     GuiIdx tooltip_node;
@@ -1164,11 +1204,30 @@ const GuiImage *egui_image_get(const GuiCtx *ctx, GuiIdx idx);
 void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                      int16_t dst_x, int16_t dst_y, const GuiImage *img, GuiColor tint);
 
-/* unified overlay layer: modal, tooltip, toast & timer tick */
+/* unified overlay layer: modal, popover, drawer, tooltip, toast & timer tick */
 void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
                      void (*on_close)(GuiIdx modal_node, void *user));
 void egui_modal_close(GuiCtx *ctx);
 bool egui_modal_is_open(const GuiCtx *ctx);
+
+void egui_popover_open(GuiCtx *ctx, GuiIdx popover_node, GuiIdx anchor_node,
+                       GuiPopoverPlacement placement,
+                       void (*on_close)(GuiIdx popover_node, void *user));
+void egui_popover_close(GuiCtx *ctx);
+bool egui_popover_is_open(const GuiCtx *ctx);
+void egui_popover_set_arrow(GuiCtx *ctx, bool show_arrow);
+bool egui_popover_rect(const GuiCtx *ctx, GuiRect *out_rect);
+
+void egui_drawer_open(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge edge, int16_t size_px,
+                      bool dismiss_backdrop, void (*on_close)(GuiIdx drawer_node, void *user));
+void egui_drawer_open_animated(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge edge, int16_t size_px,
+                               bool dismiss_backdrop, uint16_t duration_ms,
+                               void (*on_close)(GuiIdx drawer_node, void *user));
+void egui_drawer_close(GuiCtx *ctx);
+void egui_drawer_close_animated(GuiCtx *ctx, uint16_t duration_ms);
+bool egui_drawer_is_open(const GuiCtx *ctx);
+bool egui_drawer_rect(const GuiCtx *ctx, GuiRect *out_rect);
+int16_t egui_drawer_get_offset(const GuiCtx *ctx);
 
 void egui_menu_open(GuiCtx *ctx, int16_t x, int16_t y, const GuiMenuItem *items, uint16_t count,
                     void (*on_select)(uint16_t index, void *user));

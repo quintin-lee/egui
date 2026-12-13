@@ -226,4 +226,17 @@ void egui__colorpicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16
                              const GuiRect *tile, const GuiRect *clip,
                              const GuiNode *n, const CssComputed *st);
 
+/* T5.1: anchored popover & edge-sliding drawer internal hooks */
+void egui__paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
+                      GuiColor *buf, int16_t stride);
+void egui__paint_backdrop(GuiRect tile, GuiColor *buf, int16_t stride);
+void egui__close_all_popups(GuiCtx *ctx);
+void egui__clear_hover(GuiCtx *ctx);
+bool egui__is_focusable(const GuiCtx *ctx, GuiIdx idx);
+void egui__overlays_init(GuiCtx *ctx);
+void egui__overlays_free(GuiCtx *ctx, GuiIdx idx);
+void egui__overlays_layout(GuiCtx *ctx);
+void egui__popover_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
+void egui__drawer_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
+
 #endif /* EGUI_INTERNAL_H */

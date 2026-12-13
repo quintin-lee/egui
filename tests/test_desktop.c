@@ -2084,6 +2084,74 @@ static void test_pickers_desktop(void)
     CHECK(px_at((sw2.x1 + sw2.x2) / 2, (sw2.y1 + sw2.y2) / 2) == 0xFF00FF00u);
 }
 
+static int g_desk_pop_closes;
+static int g_desk_drw_closes;
+
+static void on_desk_pop_close(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_pop_closes++;
+}
+
+static void on_desk_drw_close(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_drw_closes++;
+}
+
+static void test_popover_drawer_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx anchor = egui_add_node(&ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, anchor, "Trigger");
+    egui_set_size(&ctx, anchor, 100, 32);
+
+    GuiIdx pop = egui_add_node(&ctx, root, TAG_POPOVER, CLS_CARD);
+    egui_set_size(&ctx, pop, 160, 72);
+    GuiIdx lbl = egui_add_node(&ctx, pop, TAG_LABEL, 0);
+    egui_set_text(&ctx, lbl, "Popover");
+
+    GuiIdx drw = egui_add_node(&ctx, root, TAG_DRAWER, CLS_CARD);
+    GuiIdx dbtn = egui_add_node(&ctx, drw, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, dbtn, "Close");
+    egui_set_size(&ctx, dbtn, 90, 30);
+
+    g_desk_pop_closes = 0;
+    g_desk_drw_closes = 0;
+    egui_drawer_open(&ctx, drw, EGUI_DRAWER_RIGHT, 220, true, on_desk_drw_close);
+    CHECK(egui_drawer_is_open(&ctx));
+    GuiRect dr;
+    CHECK(egui_drawer_rect(&ctx, &dr));
+    CHECK(dr.x1 == 260 && dr.x2 == 479 && dr.y2 == 319);
+
+    /* Open Popover on top of Drawer -> Escape closes Popover first, then Drawer */
+    egui_popover_open(&ctx, pop, anchor, EGUI_POPOVER_RIGHT, on_desk_pop_close);
+    egui_popover_set_arrow(&ctx, true);
+    CHECK(egui_popover_is_open(&ctx));
+    GuiRect pr;
+    CHECK(egui_popover_rect(&ctx, &pr));
+    CHECK(pr.x1 > ctx.nodes[anchor].x + ctx.nodes[anchor].w);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(dr.x1 + 10, 40) != 0u);
+    CHECK(px_at(pr.x1 + 10, pr.y1 + 10) != 0u);
+
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_popover_is_open(&ctx));
+    CHECK(g_desk_pop_closes == 1);
+    CHECK(egui_drawer_is_open(&ctx));
+
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_drawer_is_open(&ctx));
+    CHECK(g_desk_drw_closes == 1);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2123,6 +2191,7 @@ int main(void)
     test_gauge_desktop();
     test_combobox_desktop();
     test_pickers_desktop();
+    test_popover_drawer_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

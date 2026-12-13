@@ -1286,9 +1286,14 @@ static void paint_menubar(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride
 static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
                        GuiColor *buf, int16_t stride);
 
-static void paint_modal_overlay(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
+void egui__paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
+                      GuiColor *buf, int16_t stride)
 {
-    if (!egui_modal_is_open(ctx)) return;
+    paint_node(ctx, idx, tile, clip_bounds, buf, stride);
+}
+
+void egui__paint_backdrop(GuiRect tile, GuiColor *buf, int16_t stride)
+{
 #if EGUI_COLOR_DEPTH == 32
     GuiRect local = { 0, 0, (int16_t)(tile.x2 - tile.x1), (int16_t)(tile.y2 - tile.y1) };
     blend_fill_rect(buf, stride, local, 0x780F172Au);
@@ -1300,6 +1305,12 @@ static void paint_modal_overlay(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_
         for (int16_t x = 0; x < tw; x++) row[x] = (uint16_t)((row[x] >> 1) & 0x7BEFu);
     }
 #endif
+}
+
+static void paint_modal_overlay(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
+{
+    if (!egui_modal_is_open(ctx)) return;
+    egui__paint_backdrop(tile, buf, stride);
     paint_node(ctx, ctx->modal.node, tile, tile, buf, stride);
 }
 
@@ -1930,7 +1941,8 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
     if (!children_clipped) {
         /* in-flow children first, then absolutely positioned overlays on top */
         for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
-            if (ctx->nodes[c].tag == TAG_MODAL) continue;
+            uint8_t ctag = ctx->nodes[c].tag;
+            if (ctag == TAG_MODAL || ctag == TAG_POPOVER || ctag == TAG_DRAWER) continue;
             CssComputed cst;
             egui_resolve_style(ctx, &ctx->nodes[c], &cst);
             if (cst.display != 1 && cst.position != POS_ABSOLUTE) {
@@ -1938,7 +1950,8 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             }
         }
         for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
-            if (ctx->nodes[c].tag == TAG_MODAL) continue;
+            uint8_t ctag = ctx->nodes[c].tag;
+            if (ctag == TAG_MODAL || ctag == TAG_POPOVER || ctag == TAG_DRAWER) continue;
             CssComputed cst;
             egui_resolve_style(ctx, &ctx->nodes[c], &cst);
             if (cst.display != 1 && cst.position == POS_ABSOLUTE) {
@@ -1986,8 +1999,14 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
             egui_hal_fill_rect(tile_bufs[buf_idx], stride, local_tile, EGUI_COLOR_BLACK);
         }
         paint_node(ctx, ctx->root, tile, tile, tile_bufs[buf_idx], stride);
+        if (egui_drawer_is_open(ctx)) {
+            egui__drawer_paint(ctx, tile, tile_bufs[buf_idx], stride);
+        }
         if (egui_modal_is_open(ctx)) {
             paint_modal_overlay(ctx, tile, tile_bufs[buf_idx], stride);
+        }
+        if (egui_popover_is_open(ctx)) {
+            egui__popover_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
         if (ctx->open_select != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->open_select)) {
             paint_select_popup(ctx, ctx->open_select, tile, tile_bufs[buf_idx], stride);
