@@ -20,3 +20,15 @@ Thumbs.db
 # 发布
 release/
 dist/
+# FreeType
+*.a
+*.so
+
+# CodeGraph
+.codegraph/
+# Cursor / CodeGraph
+.cursor/
+.codegraph/
+
+# Local screenshots
+shots/*.png
