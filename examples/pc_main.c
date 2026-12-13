@@ -1100,7 +1100,7 @@ static void ai_rebuild_blocks(bool follow_bottom)
             GuiDocBlock *b = &g_ai_blocks[n++];
             memset(b, 0, sizeof(*b));
             b->kind = EGUI_DOC_PARAGRAPH;
-            b->flags = EGUI_DOC_ROLE_USER;
+            b->flags = (uint16_t)(EGUI_DOC_ROLE_USER | EGUI_DOC_PLAIN_TEXT);
             b->text = turn->user_prompt;
             b->text_len = (uint32_t)strlen(turn->user_prompt);
         }
@@ -1150,12 +1150,12 @@ static void ai_seed_welcome(void)
              "sticky-bottom follow mode, and zero-malloc egui_md_parse_blocks().");
     snprintf(t0->reply_md, sizeof(t0->reply_md), "%s",
              "# eGUI AI Worker Workspace\n"
-             "Virtualizes long conversations with zero malloc across desktop & MCU.\n\n"
-             "> Scroll up to pause auto-follow; click tool cards to inspect traces, "
-             "drag across blocks and press Ctrl+C to copy.\n\n"
-             "- TAG_DOCVIEW: 7 block kinds, int32_t scroll & cross-block selection\n"
-             "- TAG_TEXTAREA: Enter submit, Shift+Enter newline, Ctrl+Z/Y undo & Mono\n"
-             "- SDL2 Port: Cross-thread pc_wake() and SDL_DROPFILE attachment\n\n"
+             "Virtualizes long conversations with **zero malloc** across *desktop & MCU*.\n\n"
+             "> Scroll up to pause auto-follow; inspect `TAG_DOCVIEW`, click ~~legacy~~ "
+             "[docs](egui://docview) or `[Copy]` on code cards, and drag across blocks.\n\n"
+             "- `TAG_DOCVIEW`: **7 block kinds**, inline formatting, *italic*, `code` & [links](egui://links)\n"
+             "- `TAG_TEXTAREA`: **Enter** submit, `Shift+Enter` newline, `Ctrl+Z/Y` undo & Mono\n"
+             "- SDL2 Port: Cross-thread `pc_wake()` and `SDL_DROPFILE` attachment\n\n"
              "```c\n"
              "uint32_t n = egui_md_parse_blocks(md, visible_len, blocks, 128u);\n"
              "egui_docview_set_blocks(&g_ctx, dv, blocks, n);\n"
@@ -1258,10 +1258,10 @@ static void ai_submit_prompt(const char *raw_prompt)
         snprintf(nt->reply_md, sizeof(nt->reply_md),
                  "## File Analysis: %s\n"
                  "Prompt received: **%s**\n\n"
-                 "> Streaming through egui_md_parse_blocks() supports partial code fences "
-                 "without flicker or heap allocation.\n\n"
-                 "- Attachment routed via SDL_DROPFILE -> pc_set_drop_file_cb()\n"
-                 "- Cross-block copy & [Copy] button active on code cards\n\n"
+                 "> Streaming through `egui_md_parse_blocks()` renders *partial* code fences "
+                 "and inline ~~drafts~~ without flicker.\n\n"
+                 "- Routed via `SDL_DROPFILE` -> [drop hook](egui://drop) (`pc_set_drop_file_cb()`)\n"
+                 "- Cross-block copy & `[Copy]` button active on code cards\n\n"
                  "```c\n"
                  "/* Zero-copy slice inspection */\n"
                  "egui_docview_notify_changed(&g_ctx, g_ai_docview, true);\n"
@@ -1274,10 +1274,11 @@ static void ai_submit_prompt(const char *raw_prompt)
                  "Supports headings, quotes, lists, dividers & unclosed streaming fences.");
         snprintf(nt->reply_md, sizeof(nt->reply_md),
                  "## Streaming Markdown Report\n"
-                 "Processing: %s\n\n"
-                 "> Incremental parsing closes unfinished ``` fences until the final chunk arrives.\n\n"
-                 "- Bounded UTF-8 measurement never overreads un-terminated slices\n"
-                 "- Tool card toggles preserve user state across stream ticks\n\n"
+                 "Processing: **%s**\n\n"
+                 "> Incremental parsing closes unfinished ``` fences and highlights "
+                 "`inline code`, *italic*, and ~~stale~~ hints.\n\n"
+                 "- Bounded UTF-8 measurement never overreads slices\n"
+                 "- Inspect [src/egui_docview.c](egui://src/egui_docview.c) for zero-malloc spans\n\n"
                  "```c\n"
                  "if (follow_bottom && sticky_bottom) {\n"
                  "    egui_docview_scroll_to_bottom(ctx, dv);\n"
@@ -1440,6 +1441,21 @@ static void on_ai_toggle_block(GuiIdx node, uint32_t block_idx, bool collapsed, 
     snprintf(msg, sizeof(msg), "Tool block #%u %s",
              (unsigned)block_idx, collapsed ? "collapsed · 已折叠" : "expanded · 已展开");
     ai_set_status(msg);
+}
+
+static void on_ai_link_click(GuiIdx node, uint32_t block_idx, const char *url, uint32_t url_len,
+                             const char *label, uint32_t label_len, void *user)
+{
+    (void)node;
+    (void)block_idx;
+    (void)user;
+    int lbl_n = (label && label_len > 0u) ? (int)(label_len > 24u ? 24u : label_len) : 0;
+    int url_n = (url && url_len > 0u) ? (int)(url_len > 64u ? 64u : url_len) : 0;
+    char msg[128];
+    snprintf(msg, sizeof(msg), "Link [%.*s] -> %.*s",
+             lbl_n, label ? label : "", url_n, url ? url : "");
+    ai_set_status(msg);
+    egui_toast_show(&g_ctx, msg, EGUI_TOAST_INFO, 2000u);
 }
 
 static void on_ai_attach_close(GuiIdx node, void *user)
@@ -1974,6 +1990,7 @@ static void build_desktop_ui(void)
                            (uint8_t)(EGUI_DOCVIEW_SELECTABLE | EGUI_DOCVIEW_FOLLOW_BOTTOM));
     egui_docview_set_on_copy_code(&g_ctx, g_ai_docview, on_ai_copy_code);
     egui_docview_set_on_toggle_block(&g_ctx, g_ai_docview, on_ai_toggle_block);
+    egui_docview_set_on_link_click(&g_ctx, g_ai_docview, on_ai_link_click);
 
     GuiIdx ai_comp = egui_add_node(&g_ctx, g_panel_ai, TAG_BOX, CLS_ROW);
     g_ai_prompt = egui_add_node(&g_ctx, ai_comp, TAG_TEXTAREA, CLS_GROW);

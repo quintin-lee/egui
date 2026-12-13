@@ -2691,6 +2691,29 @@ static void on_desk_dv_copy(GuiIdx node, uint32_t block_idx, const char *code,
     g_desk_dv_copy[n] = '\0';
 }
 
+static int g_desk_dv_link_cnt = 0;
+static char g_desk_dv_link_url[128];
+static char g_desk_dv_link_lbl[64];
+
+static void on_desk_dv_link(GuiIdx node, uint32_t block_idx, const char *url, uint32_t url_len,
+                            const char *label, uint32_t label_len, void *user)
+{
+    (void)node;
+    (void)block_idx;
+    (void)user;
+    g_desk_dv_link_cnt++;
+    uint32_t un = (url_len < (uint32_t)(sizeof(g_desk_dv_link_url) - 1u))
+                      ? url_len
+                      : (uint32_t)(sizeof(g_desk_dv_link_url) - 1u);
+    uint32_t ln = (label_len < (uint32_t)(sizeof(g_desk_dv_link_lbl) - 1u))
+                      ? label_len
+                      : (uint32_t)(sizeof(g_desk_dv_link_lbl) - 1u);
+    if (url && un > 0u) memcpy(g_desk_dv_link_url, url, un);
+    g_desk_dv_link_url[un] = '\0';
+    if (label && ln > 0u) memcpy(g_desk_dv_link_lbl, label, ln);
+    g_desk_dv_link_lbl[ln] = '\0';
+}
+
 static void test_docview_desktop(void)
 {
     static const GuiDocBlock k_blocks[5] = {
@@ -2808,6 +2831,139 @@ static void test_docview_desktop(void)
 #endif
 }
 
+static void test_docview_inline_md_desktop(void)
+{
+    static const GuiDocBlock k_md[2] = {
+        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
+          "Plain *italic* `fn()` ~~old~~ [Docs](https://example.com/ref)", 0u, 1u },
+        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
+          "Second line **bold** item", 0u, 2u }
+    };
+    static const GuiDocBlock k_ital[1] = {
+        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u, "*italic*", 8u, 1u }
+    };
+    static const GuiDocBlock k_plain[1] = {
+        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u, "italic", 6u, 1u }
+    };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, CLS_CARD);
+    egui_set_size(&ctx, dv, 520, 180);
+
+    /* Confirm italic shear changes rendered pixels compared to upright text */
+    CHECK(egui_docview_set_blocks(&ctx, dv, k_plain, 1u));
+    egui_layout(&ctx);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiRect rp = { 0, 0, 0, 0 };
+    CHECK(egui_docview_block_rect(&ctx, dv, 0u, &rp));
+    uint32_t hash_plain = 2166136261u;
+    for (int y = rp.y1; y <= rp.y2; y++) {
+        for (int x = rp.x1; x <= rp.x1 + 120; x++) {
+            hash_plain ^= (uint32_t)px_at(x, y);
+            hash_plain *= 16777619u;
+        }
+    }
+
+    CHECK(egui_docview_set_blocks(&ctx, dv, k_ital, 1u));
+    egui_layout(&ctx);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    uint32_t hash_ital = 2166136261u;
+    for (int y = rp.y1; y <= rp.y2; y++) {
+        for (int x = rp.x1; x <= rp.x1 + 120; x++) {
+            hash_ital ^= (uint32_t)px_at(x, y);
+            hash_ital *= 16777619u;
+        }
+    }
+    CHECK(hash_ital != hash_plain);
+
+    /* Hover cursor -> POINTER over link, TEXT over plain prefix; click & drag semantics */
+    CHECK(egui_docview_set_blocks(&ctx, dv, k_md, 2u));
+    g_desk_dv_link_cnt = 0;
+    egui_docview_set_on_link_click(&ctx, dv, on_desk_dv_link);
+    egui_layout(&ctx);
+    egui_docview_set_scroll(&ctx, dv, 0);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    GuiRect r0 = { 0, 0, 0, 0 };
+    CHECK(egui_docview_block_rect(&ctx, dv, 0u, &r0));
+    egui_input_pointer_move(&ctx, (int16_t)(r0.x1 + 4), (int16_t)(r0.y1 + 5));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_TEXT);
+
+    bool found_link = false;
+    int16_t lx = 0, ly = (int16_t)(r0.y1 + 6);
+    for (int16_t x = r0.x1; x <= r0.x2; x = (int16_t)(x + 4)) {
+        egui_input_pointer_move(&ctx, x, ly);
+        if (egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER) {
+            found_link = true;
+            lx = x;
+            break;
+        }
+    }
+    CHECK(found_link);
+
+    egui_input_touch(&ctx, lx, ly, true);
+    egui_input_touch(&ctx, lx, ly, false);
+    CHECK(g_desk_dv_link_cnt == 1);
+    CHECK(strcmp(g_desk_dv_link_url, "https://example.com/ref") == 0);
+    CHECK(strcmp(g_desk_dv_link_lbl, "Docs") == 0);
+
+    g_desk_dv_link_cnt = 0;
+    egui_input_touch(&ctx, lx, ly, true);
+    egui_input_touch(&ctx, (int16_t)(lx + 24), ly, true);
+    egui_input_touch(&ctx, (int16_t)(lx + 24), ly, false);
+    CHECK(g_desk_dv_link_cnt == 0);
+    uint32_t sb = 0u, so = 0u, eb = 0u, eo = 0u;
+    CHECK(egui_docview_get_selection(&ctx, dv, &sb, &so, &eb, &eo));
+
+#ifdef EGUI_USE_FREETYPE
+    static const GuiDocBlock k_cjk[1] = {
+        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
+          "\xE4\xBD\xBF\xE7\x94\xA8 **\xE7\xB2\x97\xE4\xBD\x93**\xE3\x80\x81"
+          "*\xE6\x96\x9C\xE4\xBD\x93*\xE3\x80\x81`egui_init()`\xE3\x80\x81"
+          "~~\xE6\x97\xA7\xE6\x8E\xA5\xE5\x8F\xA3~~ \xE5\x92\x8C "
+          "[\xE6\x96\x87\xE6\xA1\xA3](https://egui.dev)", 0u, 1u }
+    };
+    EguiFtEngine *ft = egui_ft_create_ex(NULL, NULL, NULL);
+    CHECK(ft != NULL);
+    const GuiFontBackend *fb = egui_ft_backend(ft);
+    GuiCtx fctx;
+    egui_init(&fctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font_backend(&fctx, fb);
+    GuiIdx froot = egui_add_node(&fctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&fctx, froot, 640, 480);
+    GuiIdx fdv = egui_add_node(&fctx, froot, TAG_DOCVIEW, CLS_CARD);
+    egui_set_size(&fctx, fdv, 460, 140);
+    CHECK(egui_docview_set_blocks(&fctx, fdv, k_cjk, 1u));
+    egui_layout(&fctx);
+    cap_clear(0u);
+    egui_render_frame(&fctx, g_tile_ptrs);
+    GuiColor fbg = px_at(fctx.nodes[fdv].x + 2, fctx.nodes[fdv].y + 2);
+    bool cjk_painted = false;
+    for (int y = fctx.nodes[fdv].y + 8; y < fctx.nodes[fdv].y + 80 && !cjk_painted; y += 2) {
+        for (int x = fctx.nodes[fdv].x + 12; x < fctx.nodes[fdv].x + 420; x += 4) {
+            if (px_at(x, y) != fbg) {
+                cjk_painted = true;
+                break;
+            }
+        }
+    }
+    CHECK(cjk_painted);
+    egui_input_focus_next(&fctx);
+    egui_input_key_mod(&fctx, EGUI_KEY_SELECT_ALL, EGUI_MOD_CTRL, true);
+    char ft_out[256];
+    CHECK(egui_docview_copy_selection(&fctx, fdv, ft_out, (uint32_t)sizeof(ft_out)) > 16u);
+    CHECK(strstr(ft_out, "egui_init()") != NULL);
+    egui_ft_destroy(ft);
+#endif
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2855,6 +3011,7 @@ int main(void)
     test_textarea_undo_redo_and_mono_desktop();
     test_richtext_code_selection_desktop();
     test_docview_desktop();
+    test_docview_inline_md_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

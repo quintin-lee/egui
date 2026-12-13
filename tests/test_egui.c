@@ -4028,6 +4028,30 @@ static void on_mcu_dv_toggle(GuiIdx node, uint32_t block_idx, bool collapsed, vo
     g_mcu_dv_toggle_state = collapsed;
 }
 
+static int g_mcu_dv_link_cnt = 0;
+static uint32_t g_mcu_dv_link_blk = 0u;
+static char g_mcu_dv_link_url[128];
+static char g_mcu_dv_link_lbl[64];
+
+static void on_mcu_dv_link(GuiIdx node, uint32_t block_idx, const char *url, uint32_t url_len,
+                           const char *label, uint32_t label_len, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_dv_link_cnt++;
+    g_mcu_dv_link_blk = block_idx;
+    uint32_t un = (url_len < (uint32_t)(sizeof(g_mcu_dv_link_url) - 1u))
+                      ? url_len
+                      : (uint32_t)(sizeof(g_mcu_dv_link_url) - 1u);
+    uint32_t ln = (label_len < (uint32_t)(sizeof(g_mcu_dv_link_lbl) - 1u))
+                      ? label_len
+                      : (uint32_t)(sizeof(g_mcu_dv_link_lbl) - 1u);
+    if (url && un > 0u) memcpy(g_mcu_dv_link_url, url, un);
+    g_mcu_dv_link_url[un] = '\0';
+    if (label && ln > 0u) memcpy(g_mcu_dv_link_lbl, label, ln);
+    g_mcu_dv_link_lbl[ln] = '\0';
+}
+
 static void test_docview_and_markdown_mcu(void)
 {
     static const GuiDocBlock k_blocks[7] = {
@@ -4230,6 +4254,97 @@ static void test_docview_and_markdown_mcu(void)
           strncmp(md_blocks[8].text, "streaming_half_line", 19u) == 0);
 }
 
+static void test_docview_inline_markdown_mcu(void)
+{
+    static const char k_rich[] =
+        "**bold** *italic* ***both*** `code_pill` ~~strike~~ "
+        "[eGUI](https://egui.dev/a_(b)) \\*escaped\\* snake_case_var";
+    static const GuiDocBlock k_blocks[6] = {
+        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
+          k_rich, (uint32_t)(sizeof(k_rich) - 1u), 1u },
+        { EGUI_DOC_PARAGRAPH, 0u, EGUI_DOC_PLAIN_TEXT, (const char *)0, 0u, 0u,
+          "**raw**", 0u, 2u },
+        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
+          "Streaming **open and `code", 0u, 3u },
+        { EGUI_DOC_HEADING, 0u, 2u, (const char *)0, 0u, 0u,
+          "Title `fn()` **now**", 0u, 4u },
+        { EGUI_DOC_QUOTE, 0u, 0u, (const char *)0, 0u, 0u,
+          "Quoted ~~old~~ *new*", 0u, 5u },
+        { EGUI_DOC_LIST_ITEM, 0u, 0u, (const char *)0, 0u, 0u,
+          "Item [doc](https://egui.dev)", 0u, 6u }
+    };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 320, 240);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, CLS_CARD);
+    egui_set_size(&ctx, dv, 300, 210);
+
+    CHECK(egui_docview_set_blocks(&ctx, dv, k_blocks, 1u));
+    g_mcu_dv_link_cnt = 0;
+    egui_docview_set_on_link_click(&ctx, dv, on_mcu_dv_link);
+    egui_layout(&ctx);
+    egui_docview_set_scroll(&ctx, dv, 0);
+
+    /* Ctrl+A + copy strips Markdown syntax and unescapes backslash punctuation */
+    egui_input_focus_next(&ctx);
+    egui_input_key(&ctx, EGUI_KEY_SELECT_ALL, true);
+    char out[256];
+    uint32_t copied = egui_docview_copy_selection(&ctx, dv, out, (uint32_t)sizeof(out));
+    CHECK(copied > 0u);
+    CHECK(strcmp(out, "bold italic both code_pill strike eGUI *escaped* snake_case_var") == 0);
+    egui_docview_clear_selection(&ctx, dv);
+
+    /* Find and click link across block 0; drag across same point must select without link click */
+    GuiRect r0 = { 0, 0, 0, 0 };
+    CHECK(egui_docview_block_rect(&ctx, dv, 0u, &r0));
+    bool clicked_link = false;
+    int16_t lx = 0, ly = 0;
+    for (int16_t y = (int16_t)(r0.y1 + 2); y <= r0.y2 && !clicked_link; y = (int16_t)(y + 6)) {
+        for (int16_t x = r0.x1; x <= r0.x2 && !clicked_link; x = (int16_t)(x + 4)) {
+            g_mcu_dv_link_cnt = 0;
+            egui_input_touch(&ctx, x, y, true);
+            egui_input_touch(&ctx, x, y, false);
+            if (g_mcu_dv_link_cnt == 1) {
+                clicked_link = true;
+                lx = x;
+                ly = y;
+            }
+        }
+    }
+    CHECK(clicked_link);
+    CHECK(g_mcu_dv_link_blk == 0u);
+    CHECK(strcmp(g_mcu_dv_link_url, "https://egui.dev/a_(b)") == 0);
+    CHECK(strcmp(g_mcu_dv_link_lbl, "eGUI") == 0);
+
+    g_mcu_dv_link_cnt = 0;
+    egui_input_touch(&ctx, lx, ly, true);
+    egui_input_touch(&ctx, (int16_t)(lx + 24), ly, true);
+    egui_input_touch(&ctx, (int16_t)(lx + 24), ly, false);
+    CHECK(g_mcu_dv_link_cnt == 0);
+    uint32_t sb = 0u, so = 0u, eb = 0u, eo = 0u;
+    CHECK(egui_docview_get_selection(&ctx, dv, &sb, &so, &eb, &eo));
+
+    /* All 6 blocks (plain override, unclosed streaming, heading, quote, list) render & copy */
+    CHECK(egui_docview_set_blocks(&ctx, dv, k_blocks, 6u));
+    egui_layout(&ctx);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    egui_docview_set_selection(&ctx, dv, 1u, 0u, 1u, 7u);
+    CHECK(egui_docview_copy_selection(&ctx, dv, out, (uint32_t)sizeof(out)) == 7u);
+    CHECK(strcmp(out, "**raw**") == 0);
+
+    egui_docview_set_selection(&ctx, dv, 2u, 0u, 2u, 26u);
+    CHECK(egui_docview_copy_selection(&ctx, dv, out, (uint32_t)sizeof(out)) == 26u);
+    CHECK(strcmp(out, "Streaming **open and `code") == 0);
+
+    egui_docview_set_selection(&ctx, dv, 3u, 0u, 5u, 28u);
+    CHECK(egui_docview_copy_selection(&ctx, dv, out, (uint32_t)sizeof(out)) > 0u);
+    CHECK(strcmp(out, "Title fn() now\nQuoted old new\nItem doc") == 0);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -4282,6 +4397,7 @@ int main(void)
     test_textarea_undo_redo();
     test_richtext_code_and_selection();
     test_docview_and_markdown_mcu();
+    test_docview_inline_markdown_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

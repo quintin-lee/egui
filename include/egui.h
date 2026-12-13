@@ -408,9 +408,11 @@ extern "C" {
 #define EGUI_DOC_STATUS_RUNNING 0x0040u /* tool-call status: running */
 #define EGUI_DOC_STATUS_OK      0x0080u /* tool-call status: ok */
 #define EGUI_DOC_STATUS_ERR     0x0100u /* tool-call status: error */
+#define EGUI_DOC_PLAIN_TEXT     0x0200u /* render prose block literally without inline Markdown */
 
 #define EGUI_DOCVIEW_SELECTABLE    0x01u /* GuiDocViewSlot.flags: cross-block selection & Ctrl+A */
 #define EGUI_DOCVIEW_FOLLOW_BOTTOM 0x02u /* GuiDocViewSlot.flags: auto-stick to bottom on stream updates */
+#define EGUI_DOCVIEW_PLAIN_TEXT    0x04u /* GuiDocViewSlot.flags: disable inline Markdown parsing */
 
 #define EGUI_MSGBOX_OK     0x01u /* button mask: OK button */
 #define EGUI_MSGBOX_CANCEL 0x02u /* button mask: Cancel button */
@@ -1452,6 +1454,8 @@ typedef struct {
     uint32_t toggle_xor[EGUI_DOCVIEW_TOGGLE_WORDS];
     int32_t hover_copy_block;
     int32_t hover_tool_block;
+    int32_t hover_link_block;
+    uint32_t hover_link_s;
     bool dragging_sel;
     uint32_t sel_anchor_block;
     uint32_t sel_anchor_off;
@@ -1460,6 +1464,8 @@ typedef struct {
     void (*on_copy_code)(GuiIdx node, uint32_t block_idx, const char *code, uint32_t len,
                          void *user);
     void (*on_toggle_block)(GuiIdx node, uint32_t block_idx, bool collapsed, void *user);
+    void (*on_link_click)(GuiIdx node, uint32_t block_idx, const char *url, uint32_t url_len,
+                          const char *label, uint32_t label_len, void *user);
 } GuiDocViewSlot;
 
 /* MessageBox overlay state (stored in GuiCtx.msgbox). `buttons` is the
@@ -2715,6 +2721,11 @@ void egui_docview_set_on_copy_code(GuiCtx *ctx, GuiIdx idx,
 void egui_docview_set_on_toggle_block(GuiCtx *ctx, GuiIdx idx,
                                       void (*on_toggle_block)(GuiIdx node, uint32_t block_idx,
                                                               bool collapsed, void *user));
+void egui_docview_set_on_link_click(GuiCtx *ctx, GuiIdx idx,
+                                    void (*on_link_click)(GuiIdx node, uint32_t block_idx,
+                                                          const char *url, uint32_t url_len,
+                                                          const char *label, uint32_t label_len,
+                                                          void *user));
 void egui_docview_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
 int32_t egui_docview_get_scroll(const GuiCtx *ctx, GuiIdx idx);
 void egui_docview_scroll_to_bottom(GuiCtx *ctx, GuiIdx idx);
