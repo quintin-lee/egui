@@ -36,6 +36,7 @@ esp_lcd_panel_handle_t g_panel;
 
 static void panel_flush_tile(const GuiRect *area, const GuiColor *pixels)
 {
+    if (!g_panel || !area || !pixels) return;
     (void)esp_lcd_panel_draw_bitmap(g_panel, area->x1, area->y1, area->x2 + 1, area->y2 + 1, pixels);
 }
 

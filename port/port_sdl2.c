@@ -7,6 +7,7 @@
  * is what the UI regression check uses (deterministic, no window).
  */
 #include "egui.h"
+#include "sim_port.h"
 
 #include <SDL.h>
 
@@ -31,13 +32,6 @@ static Sim g_sim;
 /* demo hooks: the application overrides egui_demo_toggle_theme() */
 __attribute__((weak)) void egui_demo_toggle_theme(void);
 void egui_demo_toggle_theme(void) { }
-
-int sim_init(int headless, int frames);
-void sim_present(void);
-void sim_shutdown(void);
-void sim_dump(const char *path);
-GuiHal sim_hal(void);
-int sim_poll(GuiCtx *ctx, int *redraw);
 
 static void rgb565_to_rgb(uint16_t c, uint8_t *r, uint8_t *g, uint8_t *b)
 {
@@ -148,6 +142,11 @@ GuiHal sim_hal(void)
     return hal;
 }
 
+void sim_delay(uint32_t ms)
+{
+    SDL_Delay(ms);
+}
+
 /* non-blocking event pump; returns 0 to keep running */
 int sim_poll(GuiCtx *ctx, int *redraw)
 {
@@ -183,9 +182,32 @@ int sim_poll(GuiCtx *ctx, int *redraw)
             }
             break;
         case SDL_KEYDOWN:
-            if (e.key.keysym.sym == SDLK_TAB) { egui_input_focus_next(ctx); *redraw = 1; }
-            if (e.key.keysym.sym == SDLK_d)   { egui_demo_toggle_theme(); *redraw = 1; }
-            if (e.key.keysym.sym == SDLK_ESCAPE) return 0;
+            if (e.key.keysym.sym == SDLK_TAB) {
+                if (e.key.keysym.mod & KMOD_SHIFT) egui_input_focus_prev(ctx);
+                else egui_input_focus_next(ctx);
+                *redraw = 1;
+            } else if ((e.key.keysym.sym == SDLK_RETURN || e.key.keysym.sym == SDLK_KP_ENTER) &&
+                       !e.key.repeat) {
+                egui_input_key(ctx, EGUI_KEY_ENTER, true);
+                *redraw = 1;
+            } else if (e.key.keysym.sym == SDLK_SPACE && !e.key.repeat) {
+                egui_input_key(ctx, EGUI_KEY_SPACE, true);
+                *redraw = 1;
+            } else if (e.key.keysym.sym == SDLK_d && !e.key.repeat) {
+                egui_demo_toggle_theme();
+                *redraw = 1;
+            } else if (e.key.keysym.sym == SDLK_ESCAPE) {
+                return 0;
+            }
+            break;
+        case SDL_KEYUP:
+            if (e.key.keysym.sym == SDLK_RETURN || e.key.keysym.sym == SDLK_KP_ENTER) {
+                egui_input_key(ctx, EGUI_KEY_ENTER, false);
+                *redraw = 1;
+            } else if (e.key.keysym.sym == SDLK_SPACE) {
+                egui_input_key(ctx, EGUI_KEY_SPACE, false);
+                *redraw = 1;
+            }
             break;
         default: break;
         }

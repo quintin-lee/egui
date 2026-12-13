@@ -52,21 +52,34 @@ static void lcd_set_window(int16_t x1, int16_t y1, int16_t x2, int16_t y2)
 
 static void dma2d_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor c)
 {
-    DMA2D_HandleTypeDef hdma2d;
+    if (!buf || !r || r->x1 > r->x2 || r->y1 > r->y2) return;
+    uint32_t w = (uint32_t)(r->x2 - r->x1 + 1);
+    uint32_t h = (uint32_t)(r->y2 - r->y1 + 1);
+    DMA2D_HandleTypeDef hdma2d = { 0 };
+    hdma2d.Instance = DMA2D;
     hdma2d.Init.Mode = DMA2D_R2M;
-    hdma2d.Init.Color = (uint32_t)c;
+    hdma2d.Init.ColorMode = DMA2D_OUTPUT_RGB565;
+    hdma2d.Init.OutputOffset = (uint32_t)stride - w;
     (void)HAL_DMA2D_Init(&hdma2d);
-    (void)HAL_DMA2D_Start(&hdma2d, 0, (uint32_t)(buf + (int32_t)r->y1 * stride + r->x1),
-                          (uint32_t)(r->x2 - r->x1 + 1), (uint32_t)(r->y2 - r->y1 + 1));
-    (void)HAL_DMA2D_PollForTransfer(&hdma2d, 0);
+    (void)HAL_DMA2D_Start(&hdma2d, (uint32_t)c,
+                          (uint32_t)(uintptr_t)(buf + (int32_t)r->y1 * stride + r->x1), w, h);
+    (void)HAL_DMA2D_PollForTransfer(&hdma2d, 100);
 }
 
 static void spi_flush_tile(const GuiRect *area, const GuiColor *pixels)
 {
+    if (!area || !pixels || area->x1 > area->x2 || area->y1 > area->y2) return;
     lcd_set_window(area->x1, area->y1, area->x2, area->y2);
-    uint32_t len = (uint32_t)(area->x2 - area->x1 + 1) * (uint32_t)(area->y2 - area->y1 + 1);
-    /* DMA + DC/wait sequence is board specific; kept as the single seam. */
-    (void)HAL_SPI_Transmit_DMA(&hspi1, (uint8_t *)pixels, len * 2u);
+    uint32_t rem = (uint32_t)(area->x2 - area->x1 + 1) *
+                   (uint32_t)(area->y2 - area->y1 + 1) * 2u;
+    const uint8_t *p = (const uint8_t *)pixels;
+    /* DMA + DC/wait sequence is board specific; chunked for 16-bit HAL length */
+    while (rem > 0u) {
+        uint16_t chunk = (rem > 0xFFFFu) ? 0xFFFFu : (uint16_t)rem;
+        (void)HAL_SPI_Transmit_DMA(&hspi1, (uint8_t *)p, chunk);
+        p += chunk;
+        rem -= chunk;
+    }
 }
 
 GuiHal egui_port_hal(void)

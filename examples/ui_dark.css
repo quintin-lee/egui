@@ -64,6 +64,22 @@ btn.chip:focused {
     border-width: 2px;
 }
 
+btn.chip:checked {
+    background-color: var(--ok);
+    border-color: var(--ok);
+    color: #000000;
+}
+
+btn.chip:disabled {
+    background-color: #0f172a;
+    border-color: var(--edge);
+    color: var(--dim);
+}
+
+box.grow {
+    flex-grow: 1;
+}
+
 btn.primary {
     width: 84px;
     height: 30px;
