@@ -109,7 +109,8 @@ add_library(egui_core STATIC
   src/egui_gridview.c
   src/egui_richtext.c
   src/egui_docview.c
-  src/egui_palette.c)
+  src/egui_palette.c
+  src/egui_async.c)
 target_include_directories(egui_core PUBLIC include ${GEN_DIR})
 target_compile_options(egui_core PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
 target_link_options(egui_core PUBLIC ${EGUI_SAN_FLAGS})
@@ -139,7 +140,8 @@ if(EGUI_BUILD_DESKTOP)
     src/egui_gridview.c
     src/egui_richtext.c
     src/egui_docview.c
-    src/egui_palette.c)
+    src/egui_palette.c
+    src/egui_async.c)
   set(EGUI_DESKTOP_LIBS "")
   set(EGUI_DESKTOP_INCS include)
   set(EGUI_DESKTOP_DEFS EGUI_DESKTOP=1)
@@ -291,16 +293,17 @@ endif()
 # ---- PC desktop tests & native demo ---------------------------------------
 if(EGUI_BUILD_DESKTOP)
   if(EGUI_BUILD_TESTS)
+    find_package(Threads REQUIRED)
     add_executable(egui_desktop_tests tests/test_desktop.c)
     target_include_directories(egui_desktop_tests PRIVATE ${GEN_DIR})
-    target_link_libraries(egui_desktop_tests PRIVATE egui_desktop)
+    target_link_libraries(egui_desktop_tests PRIVATE egui_desktop Threads::Threads)
     target_compile_options(egui_desktop_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
     add_dependencies(egui_desktop_tests egui_pc_gen egui_gen)
     add_test(NAME egui_desktop_tests COMMAND egui_desktop_tests)
   endif()
 
   if(TARGET SDL2::SDL2)
-    add_executable(egui_pc_demo port/port_pc_sdl2.c examples/pc_main.c)
+    add_executable(egui_pc_demo port/port_pc_sdl2.c examples/pc_main.c examples/pc_worker.c)
     target_include_directories(egui_pc_demo PRIVATE ${GEN_DIR} port)
     target_link_libraries(egui_pc_demo PRIVATE egui_desktop SDL2::SDL2)
     target_compile_options(egui_pc_demo PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})

@@ -1,5 +1,6 @@
 /* tests/test_egui.c - correctness suite for the core. */
 #include "egui.h"
+#include "egui_async.h"
 #include "font_ui.h"
 #include "ui_style.h"
 #include "ui_style_dark.h"
@@ -4734,6 +4735,167 @@ static void test_palette_and_autocomplete_mcu(void)
     CHECK(g_mcu_outside_clicked);
 }
 
+typedef struct {
+    int32_t codes[16];
+    uint32_t count;
+} McuAsyncAccum;
+
+static void mcu_async_wake_cb(void *user)
+{
+    uint32_t *cnt = (uint32_t *)user;
+    if (cnt) (*cnt)++;
+}
+
+static void mcu_async_poll_cb(const GuiWorkerEvent *ev, void *user)
+{
+    McuAsyncAccum *acc = (McuAsyncAccum *)user;
+    if (acc && acc->count < 16u) {
+        acc->codes[acc->count++] = ev->code;
+    }
+}
+
+static void test_worker_queue_mcu(void)
+{
+    GuiWorkerEvent slots[4];
+    GuiWorkerQueue q;
+    uint32_t wakes = 0u;
+
+    /* Invalid capacities and pointers rejected */
+    CHECK(!egui_worker_queue_init(NULL, slots, 4u, NULL, NULL));
+    CHECK(!egui_worker_queue_init(&q, NULL, 4u, NULL, NULL));
+    CHECK(!egui_worker_queue_init(&q, slots, 0u, NULL, NULL));
+    CHECK(!egui_worker_queue_init(&q, slots, 1u, NULL, NULL));
+    CHECK(!egui_worker_queue_init(&q, slots, 3u, NULL, NULL));
+    CHECK(!egui_worker_queue_init(&q, slots, 6u, NULL, NULL));
+
+    CHECK(egui_worker_queue_init(&q, slots, 4u, mcu_async_wake_cb, &wakes));
+    CHECK(egui_worker_queue_is_empty(&q));
+    CHECK(!egui_worker_queue_is_full(&q));
+    CHECK(egui_worker_queue_count(&q) == 0u);
+    CHECK(egui_worker_queue_free(&q) == 4u);
+
+    GuiWorkerEvent out;
+    CHECK(!egui_worker_queue_pop(&q, &out));
+
+    /* Fill 4 slots and verify backpressure on 5th push */
+    for (int32_t i = 0; i < 4; i++) {
+        GuiWorkerEvent ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.job_id = 1u;
+        ev.kind = EGUI_WORKER_EV_TEXT_DELTA;
+        ev.code = 10 + i;
+        ev.len = 2u;
+        ev.text[0] = (char)('a' + i);
+        ev.text[1] = '!';
+        CHECK(egui_worker_queue_push(&q, &ev));
+    }
+    CHECK(egui_worker_queue_is_full(&q));
+    CHECK(egui_worker_queue_count(&q) == 4u);
+    CHECK(egui_worker_queue_free(&q) == 0u);
+    CHECK(wakes == 4u);
+    CHECK(egui_worker_queue_wake_count(&q) == 4u);
+
+    GuiWorkerEvent overflow;
+    memset(&overflow, 0, sizeof(overflow));
+    overflow.job_id = 1u;
+    overflow.kind = EGUI_WORKER_EV_STATUS;
+    overflow.code = 99;
+    CHECK(!egui_worker_queue_push(&q, &overflow));
+    CHECK(egui_worker_queue_dropped(&q) == 1u);
+    CHECK(wakes == 4u);
+
+    /* Bounded poll drains 2 events cleanly */
+    McuAsyncAccum acc;
+    memset(&acc, 0, sizeof(acc));
+    CHECK(egui_worker_queue_poll(&q, 2u, mcu_async_poll_cb, &acc) == 2u);
+    CHECK(acc.count == 2u && acc.codes[0] == 10 && acc.codes[1] == 11);
+    CHECK(egui_worker_queue_count(&q) == 2u);
+    CHECK(egui_worker_queue_free(&q) == 2u);
+
+    /* Push 2 more across wrap boundary and drain remainder */
+    for (int32_t i = 4; i < 6; i++) {
+        GuiWorkerEvent ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.job_id = 1u;
+        ev.kind = EGUI_WORKER_EV_TEXT_DELTA;
+        ev.code = 10 + i;
+        CHECK(egui_worker_queue_push(&q, &ev));
+    }
+    for (int32_t expected = 12; expected <= 15; expected++) {
+        CHECK(egui_worker_queue_pop(&q, &out));
+        CHECK(out.code == expected);
+    }
+    CHECK(egui_worker_queue_is_empty(&q));
+
+    /* 100 wrap-around push/pop iterations */
+    for (int32_t k = 0; k < 100; k++) {
+        GuiWorkerEvent ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.job_id = 7u;
+        ev.kind = EGUI_WORKER_EV_TEXT_DELTA;
+        ev.code = k;
+        CHECK(egui_worker_queue_push(&q, &ev));
+        CHECK(egui_worker_queue_pop(&q, &out));
+        CHECK(out.code == k && out.job_id == 7u);
+    }
+
+    egui_worker_queue_reset(&q);
+    CHECK(egui_worker_queue_dropped(&q) == 0u);
+    CHECK(egui_worker_queue_wake_count(&q) == 0u);
+
+    /* UTF-8-aware chunked push test straddling EGUI_WORKER_CHUNK_CAP boundary */
+    GuiWorkerEvent chunk_slots[32];
+    GuiWorkerQueue cq;
+    CHECK(egui_worker_queue_init(&cq, chunk_slots, 32u, NULL, NULL));
+
+    char utf8_src[400];
+    uint32_t pos = 0u;
+    for (int i = 0; i < 117; i++) utf8_src[pos++] = (char)('A' + (i % 26));
+    /* Place 4-byte emoji right across byte 117..120 so boundary 119 would cut it */
+    utf8_src[pos++] = (char)0xF0u;
+    utf8_src[pos++] = (char)0x9Fu;
+    utf8_src[pos++] = (char)0x9Au;
+    utf8_src[pos++] = (char)0x80u;
+    /* Followed by 3-byte CJK repeats */
+    for (int i = 0; i < 60; i++) {
+        utf8_src[pos++] = (char)0xE4u;
+        utf8_src[pos++] = (char)0xB8u;
+        utf8_src[pos++] = (char)0xADu;
+    }
+    utf8_src[pos] = '\0';
+
+    uint32_t enq = egui_worker_queue_push_chunked(&cq, 9u, EGUI_WORKER_EV_TEXT_DELTA,
+                                                  0u, 0, utf8_src, pos);
+    CHECK(enq == pos);
+
+    char reassembled[400];
+    uint32_t rlen = 0u;
+    uint32_t chunks = 0u;
+    while (egui_worker_queue_pop(&cq, &out)) {
+        chunks++;
+        CHECK(out.len > 0u && out.len < EGUI_WORKER_CHUNK_CAP);
+        /* First byte of every chunk must not be a UTF-8 continuation byte */
+        CHECK(((uint8_t)out.text[0] & 0xC0u) != 0x80u);
+        if (rlen + out.len < sizeof(reassembled)) {
+            memcpy(reassembled + rlen, out.text, out.len);
+            rlen += out.len;
+        }
+    }
+    reassembled[rlen] = '\0';
+    CHECK(chunks >= 3u);
+    CHECK(rlen == pos);
+    CHECK(memcmp(reassembled, utf8_src, pos) == 0);
+
+    /* Cancellation token state machine */
+    GuiCancelToken tok;
+    egui_cancel_init(&tok);
+    CHECK(!egui_cancel_is_requested(&tok));
+    egui_cancel_request(&tok);
+    CHECK(egui_cancel_is_requested(&tok));
+    egui_cancel_reset(&tok);
+    CHECK(!egui_cancel_is_requested(&tok));
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -4789,6 +4951,7 @@ int main(void)
     test_docview_inline_markdown_mcu();
     test_docview_diff_and_table_mcu();
     test_palette_and_autocomplete_mcu();
+    test_worker_queue_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

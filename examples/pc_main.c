@@ -14,12 +14,14 @@
  *     PageView, Roller, Virtual Keyboard, RichText, Tooltip, Toast, Context Menu.
  */
 #include "egui.h"
+#include "egui_async.h"
 #include "egui_ft.h"
 #include "font_ui.h"
 #include "pc_logo.h"
 #include "pc_port.h"
 #include "pc_style_dark.h"
 #include "pc_style_light.h"
+#include "pc_worker.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -61,8 +63,6 @@ static WorkItem g_items[] = {
 #define NAV_COUNT   5u
 #define AI_MAX_TURNS 8u
 #define AI_MAX_BLOCKS 128u
-#define AI_ANIM_TAG 4201u
-#define AI_TOOL_PHASE_STEPS 24
 
 static const char *const g_view_opts[] = {
     "All · 全部模块",
@@ -175,7 +175,7 @@ typedef struct {
     char reply_md[2048];
     uint32_t reply_full_len;
     uint32_t reply_visible_len;
-    uint8_t tool_status;
+    uint16_t tool_status;
     bool tool_collapsed_default;
 } AiTurn;
 
@@ -186,6 +186,8 @@ static uint32_t g_ai_block_count;
 static bool g_ai_blocks_bound;
 static bool g_ai_streaming;
 static uint32_t g_ai_demo_seq;
+static PcWorker g_ai_worker;
+static uint32_t g_ai_active_job_id;
 static char g_ai_prompt_buf[1024];
 static char g_ai_attach_path[256];
 static char g_ai_attach_label[64];
@@ -1074,13 +1076,6 @@ static const char *ai_basename(const char *path)
     return base[0] ? base : path;
 }
 
-static uint32_t ai_utf8_snap(const char *s, uint32_t len, uint32_t pos)
-{
-    if (pos >= len) return len;
-    while (pos > 0u && (((uint8_t)s[pos] & 0xC0u) == 0x80u)) pos--;
-    return pos;
-}
-
 static void ai_set_status(const char *msg)
 {
     snprintf(g_ai_status_buf, sizeof(g_ai_status_buf), "%s", msg ? msg : "");
@@ -1120,8 +1115,8 @@ static void ai_rebuild_blocks(bool follow_bottom)
             GuiDocBlock *b = &g_ai_blocks[n++];
             memset(b, 0, sizeof(*b));
             b->kind = EGUI_DOC_TOOL_CALL;
-            b->flags = (uint8_t)(turn->tool_status |
-                                 (turn->tool_collapsed_default ? EGUI_DOC_COLLAPSED : 0u));
+            b->flags = (uint16_t)(turn->tool_status |
+                                  (turn->tool_collapsed_default ? EGUI_DOC_COLLAPSED : 0u));
             b->title = turn->tool_title;
             b->title_len = (uint16_t)strlen(turn->tool_title);
             b->text = turn->tool_output;
@@ -1144,9 +1139,8 @@ static void ai_rebuild_blocks(bool follow_bottom)
 
 static void ai_seed_welcome(void)
 {
-    if (g_ai_docview != EGUI_NULL_IDX) {
-        egui_anim_stop(&g_ctx, g_ai_docview, AI_ANIM_TAG);
-    }
+    pc_worker_cancel(&g_ai_worker);
+    g_ai_active_job_id = 0u;
     ai_set_streaming_ui(false);
     g_ai_turn_count = 1u;
     g_ai_blocks_bound = false;
@@ -1194,38 +1188,106 @@ static void ai_seed_welcome(void)
     ai_set_status("Ready · Enter 发送 · Shift+Enter 换行 · 拖拽文件可直接附加");
 }
 
-static void on_ai_stream_step(GuiCtx *ctx, GuiIdx node, int32_t value, void *user)
+typedef struct {
+    bool changed;
+} AiDrainCtx;
+
+static void on_worker_wake(void *user)
 {
-    (void)ctx;
-    (void)node;
     (void)user;
-    if (g_ai_turn_count == 0u) return;
-    AiTurn *t = &g_ai_turns[g_ai_turn_count - 1u];
-    if (value < AI_TOOL_PHASE_STEPS) {
-        t->tool_status = EGUI_DOC_STATUS_RUNNING;
-        t->reply_visible_len = 0u;
-    } else {
-        t->tool_status = EGUI_DOC_STATUS_OK;
-        uint32_t raw = (uint32_t)(value - AI_TOOL_PHASE_STEPS);
-        if (raw > t->reply_full_len) raw = t->reply_full_len;
-        t->reply_visible_len = ai_utf8_snap(t->reply_md, t->reply_full_len, raw);
-    }
-    ai_rebuild_blocks(true);
+    pc_wake();
 }
 
-static void on_ai_stream_done(GuiCtx *ctx, GuiIdx node, void *user)
+static void ai_append_bounded(char *dst, uint32_t cap, uint32_t *io_len,
+                              const char *src, uint16_t src_len)
 {
-    (void)ctx;
-    (void)node;
-    (void)user;
-    if (g_ai_turn_count > 0u) {
-        AiTurn *t = &g_ai_turns[g_ai_turn_count - 1u];
-        t->tool_status = EGUI_DOC_STATUS_OK;
-        t->reply_visible_len = t->reply_full_len;
-        ai_rebuild_blocks(true);
+    if (!dst || !io_len || !src || src_len == 0u || cap <= 1u) return;
+    uint32_t cur = *io_len;
+    if (cur >= cap - 1u) return;
+    uint32_t avail = (cap - 1u) - cur;
+    uint32_t copy = (src_len < avail) ? (uint32_t)src_len : avail;
+    memcpy(dst + cur, src, copy);
+    cur += copy;
+    dst[cur] = '\0';
+    *io_len = cur;
+}
+
+static void on_ai_worker_event(const GuiWorkerEvent *ev, void *user)
+{
+    AiDrainCtx *dc = (AiDrainCtx *)user;
+    if (!ev || ev->job_id == 0u || ev->job_id != g_ai_active_job_id) return;
+    if (g_ai_turn_count == 0u) return;
+    AiTurn *t = &g_ai_turns[g_ai_turn_count - 1u];
+
+    switch (ev->kind) {
+    case EGUI_WORKER_EV_TOOL_START:
+        snprintf(t->tool_title, sizeof(t->tool_title), "%.*s", (int)ev->len, ev->text);
+        t->tool_output[0] = '\0';
+        t->tool_status = (ev->flags != 0u) ? ev->flags : (uint8_t)EGUI_DOC_STATUS_RUNNING;
+        if (dc) dc->changed = true;
+        break;
+    case EGUI_WORKER_EV_TOOL_OUTPUT: {
+        uint32_t cur = (uint32_t)strlen(t->tool_output);
+        ai_append_bounded(t->tool_output, (uint32_t)sizeof(t->tool_output), &cur,
+                          ev->text, ev->len);
+        if (ev->flags != 0u) t->tool_status = ev->flags;
+        if (dc) dc->changed = true;
+        break;
     }
-    ai_set_streaming_ui(false);
-    ai_set_status("Ready · Reply complete · 可拖拽选择文本 Ctrl+C 复制");
+    case EGUI_WORKER_EV_TEXT_DELTA: {
+        uint32_t cur = t->reply_visible_len;
+        ai_append_bounded(t->reply_md, (uint32_t)sizeof(t->reply_md), &cur,
+                          ev->text, ev->len);
+        t->reply_visible_len = cur;
+        t->reply_full_len = cur;
+        if (dc) dc->changed = true;
+        break;
+    }
+    case EGUI_WORKER_EV_STATUS:
+        if (ev->len > 0u) ai_set_status(ev->text);
+        break;
+    case EGUI_WORKER_EV_DONE:
+        t->tool_status = EGUI_DOC_STATUS_OK;
+        g_ai_active_job_id = 0u;
+        ai_set_streaming_ui(false);
+        ai_set_status("Ready · Reply complete · 可拖拽选择文本 Ctrl+C 复制");
+        if (dc) dc->changed = true;
+        break;
+    case EGUI_WORKER_EV_CANCELLED:
+        if (t->tool_status == EGUI_DOC_STATUS_RUNNING) {
+            t->tool_status = EGUI_DOC_STATUS_OK;
+        }
+        g_ai_active_job_id = 0u;
+        ai_set_streaming_ui(false);
+        ai_set_status("Stopped · 已中止流式生成");
+        if (dc) dc->changed = true;
+        break;
+    case EGUI_WORKER_EV_ERROR:
+        t->tool_status = EGUI_DOC_STATUS_ERR;
+        if (ev->len > 0u) {
+            uint32_t cur = (uint32_t)strlen(t->tool_output);
+            ai_append_bounded(t->tool_output, (uint32_t)sizeof(t->tool_output), &cur,
+                              ev->text, ev->len);
+        }
+        g_ai_active_job_id = 0u;
+        ai_set_streaming_ui(false);
+        ai_set_status("Worker error · 后台任务出错");
+        if (dc) dc->changed = true;
+        break;
+    default:
+        break;
+    }
+}
+
+static bool ai_drain_worker_events(void)
+{
+    AiDrainCtx dc = { false };
+    uint32_t n = egui_worker_queue_poll(&g_ai_worker.queue, 32u, on_ai_worker_event, &dc);
+    if (dc.changed) {
+        ai_rebuild_blocks(true);
+        return true;
+    }
+    return n > 0u;
 }
 
 static void ai_submit_prompt(const char *raw_prompt)
@@ -1266,8 +1328,9 @@ static void ai_submit_prompt(const char *raw_prompt)
         snprintf(trimmed, sizeof(trimmed), "Inspect attached file and summarize key points.");
     }
 
-    if (g_ai_docview != EGUI_NULL_IDX && g_ai_streaming) {
-        egui_anim_stop(&g_ctx, g_ai_docview, AI_ANIM_TAG);
+    if (g_ai_streaming) {
+        pc_worker_cancel(&g_ai_worker);
+        g_ai_active_job_id = 0u;
         if (g_ai_turn_count > 0u) {
             g_ai_turns[g_ai_turn_count - 1u].tool_status = EGUI_DOC_STATUS_OK;
         }
@@ -1281,7 +1344,9 @@ static void ai_submit_prompt(const char *raw_prompt)
     AiTurn *nt = &g_ai_turns[g_ai_turn_count++];
     memset(nt, 0, sizeof(*nt));
 
-    const char *att_base = g_ai_attach_path[0] ? ai_basename(g_ai_attach_path) : NULL;
+    char att_copy[256];
+    snprintf(att_copy, sizeof(att_copy), "%s", g_ai_attach_path);
+    const char *att_base = att_copy[0] ? ai_basename(att_copy) : NULL;
     if (att_base) {
         snprintf(nt->user_prompt, sizeof(nt->user_prompt),
                  "%.380s\n[Attached: %.96s]", trimmed, att_base);
@@ -1289,94 +1354,15 @@ static void ai_submit_prompt(const char *raw_prompt)
         snprintf(nt->user_prompt, sizeof(nt->user_prompt), "%s", trimmed);
     }
 
-    bool is_help = (strncmp(trimmed, "/help", 5) == 0);
     bool is_diff = (strncmp(trimmed, "/diff", 5) == 0);
     bool is_table = (strncmp(trimmed, "/table", 6) == 0 || strncmp(trimmed, "/verify", 7) == 0);
     uint32_t variant = is_diff ? 0u : (is_table ? 1u : (g_ai_demo_seq % 3u));
     g_ai_demo_seq++;
-    if (is_help && !att_base) {
-        snprintf(nt->tool_title, sizeof(nt->tool_title), "list_commands(\"/\")");
-        snprintf(nt->tool_output, sizeof(nt->tool_output),
-                 "Command Palette: Ctrl+K | Slash commands: /help /diff /table /verify /theme /clear\n"
-                 "File mentions: @src/egui_docview.c @src/egui_palette.c @include/egui.h");
-        snprintf(nt->reply_md, sizeof(nt->reply_md),
-                 "## AI Worker Shortcuts & Commands\n"
-                 "Press **`Ctrl+K`** anywhere to launch the Command Palette.\n\n"
-                 "| Trigger | Behavior | Example |\n"
-                 "| :--- | :--- | :--- |\n"
-                 "| `Ctrl+K` | Global Command Palette | Toggle Theme / Switch Tab |\n"
-                 "| `/` | Slash Command Autocomplete | `/diff`, `/table`, `/clear` |\n"
-                 "| `@` | File Context Mentions | `@src/egui_palette.c` |\n");
-    } else if (att_base) {
-        snprintf(nt->tool_title, sizeof(nt->tool_title), "read_file(\"%.72s\")", att_base);
-        snprintf(nt->tool_output, sizeof(nt->tool_output),
-                 "Attached path: %.256s\nValidated UTF-8 stream context; zero dynamic allocations.",
-                 g_ai_attach_path);
-        snprintf(nt->reply_md, sizeof(nt->reply_md),
-                 "## File Analysis: %s\n"
-                 "Prompt received: **%s**\n\n"
-                 "> Streaming through `egui_md_parse_blocks()` renders *partial* code fences "
-                 "and inline ~~drafts~~ without flicker.\n\n"
-                 "- Routed via `SDL_DROPFILE` -> [drop hook](egui://drop) (`pc_set_drop_file_cb()`)\n"
-                 "- Cross-block copy & `[Copy]` button active on code cards\n\n"
-                 "```c\n"
-                 "/* Zero-copy slice inspection */\n"
-                 "egui_docview_notify_changed(&g_ctx, g_ai_docview, true);\n"
-                 "```",
-                 att_base, trimmed);
-    } else if (variant == 0u) {
-        snprintf(nt->tool_title, sizeof(nt->tool_title), "search_code(\"egui_md_parse_blocks\")");
-        snprintf(nt->tool_output, sizeof(nt->tool_output),
-                 "Matched include/egui.h:2736, src/egui_docview.c, tests/test_egui.c\n"
-                 "Supports headings, quotes, lists, dividers & unclosed streaming fences.");
-        snprintf(nt->reply_md, sizeof(nt->reply_md),
-                 "## Streaming Markdown & Diff Report\n"
-                 "Processing: **%s**\n\n"
-                 "> Incremental parsing closes unfinished ``` fences and highlights "
-                 "`inline code`, *italic*, and `+`/`-` diff hunks.\n\n"
-                 "- Bounded UTF-8 measurement never overreads slices\n"
-                 "- Inspect [src/egui_docview.c](egui://src/egui_docview.c) for zero-malloc spans\n\n"
-                 "```diff src/egui_docview.c\n"
-                 "@@ -1798,3 +1798,4 @@\n"
-                 "     if (follow_bottom && sticky_bottom) {\n"
-                 "-        egui_docview_set_scroll(ctx, dv, max_s);\n"
-                 "+        egui_docview_scroll_to_bottom(ctx, dv);\n"
-                 "+        egui_invalidate_node(ctx, dv);\n"
-                 "     }\n"
-                 "```",
-                 trimmed);
-    } else if (variant == 1u) {
-        snprintf(nt->tool_title, sizeof(nt->tool_title), "run_checks(\"ctest --test-dir build-san\")");
-        snprintf(nt->tool_output, sizeof(nt->tool_output),
-                 "Checking MCU & Desktop targets with AddressSanitizer + UBSan...\n"
-                 "All widget struct size budgets verified (GuiNode <= 40B, CssComputed <= 32B).");
-        snprintf(nt->reply_md, sizeof(nt->reply_md),
-                 "## Verification Plan\n"
-                 "Task: %s\n\n"
-                 "| Check Target | Sanitizer | Status |\n"
-                 "| :--- | :---: | ---: |\n"
-                 "| `egui_tests` (MCU) | ASan+UBSan | 100%% Pass |\n"
-                 "| `egui_desktop_tests` | FreeType2 | 100%% Pass |\n"
-                 "| `egui_pc_ai_headless` | Headless | Verified |\n\n"
-                 "```sh\n"
-                 "cmake --build build-san -j && ctest --test-dir build-san --output-on-failure\n"
-                 "```",
-                 trimmed);
-    } else {
-        snprintf(nt->tool_title, sizeof(nt->tool_title), "inspect_input(\"TAG_TEXTAREA\")");
-        snprintf(nt->tool_output, sizeof(nt->tool_output),
-                 "Undo/Redo ring active (0 malloc), Mono font loaded=%s.",
-                 (g_ft && egui_ft_has_mono(g_ft)) ? "true" : "fallback");
-        snprintf(nt->reply_md, sizeof(nt->reply_md),
-                 "## Worker Notes\n"
-                 "Request: %s\n\n"
-                 "> Press Enter to send, Shift+Enter for newline, or Ctrl+Z / Ctrl+Y in the composer.\n\n"
-                 "- Cross-thread workers can wake SDL via pc_wake()\n"
-                 "- Code pills copy directly via SDL_SetClipboardText()",
-                 trimmed);
-    }
 
-    nt->reply_full_len = (uint32_t)strlen(nt->reply_md);
+    snprintf(nt->tool_title, sizeof(nt->tool_title), "dispatch_worker()");
+    nt->tool_output[0] = '\0';
+    nt->reply_md[0] = '\0';
+    nt->reply_full_len = 0u;
     nt->reply_visible_len = 0u;
     nt->tool_status = EGUI_DOC_STATUS_RUNNING;
     nt->tool_collapsed_default = false;
@@ -1390,14 +1376,14 @@ static void ai_submit_prompt(const char *raw_prompt)
         egui_textarea_clear_history(&g_ctx, g_ai_prompt);
     }
 
+    bool mono_loaded = (g_ft && egui_ft_has_mono(g_ft));
     ai_rebuild_blocks(true);
     if (g_ai_docview != EGUI_NULL_IDX) {
         egui_docview_scroll_to_bottom(&g_ctx, g_ai_docview);
         ai_set_streaming_ui(true);
-        ai_set_status("Streaming... 正在执行工具并流式输出 Markdown");
-        egui_anim_start(&g_ctx, g_ai_docview, AI_ANIM_TAG, 0,
-                        (int32_t)nt->reply_full_len + AI_TOOL_PHASE_STEPS,
-                        1500u, EGUI_EASE_LINEAR, on_ai_stream_step, on_ai_stream_done);
+        ai_set_status("Streaming... 后台线程运行中 (pc_wake 驱动)");
+        g_ai_active_job_id = pc_worker_submit(&g_ai_worker, trimmed, att_copy,
+                                              variant, mono_loaded);
     }
 }
 
@@ -1419,7 +1405,8 @@ static void on_ai_stop_click(GuiIdx node, void *user)
     (void)node;
     (void)user;
     if (!g_ai_streaming) return;
-    egui_anim_stop(&g_ctx, g_ai_docview, AI_ANIM_TAG);
+    pc_worker_cancel(&g_ai_worker);
+    g_ai_active_job_id = 0u;
     if (g_ai_turn_count > 0u) {
         g_ai_turns[g_ai_turn_count - 1u].tool_status = EGUI_DOC_STATUS_OK;
     }
@@ -2381,6 +2368,19 @@ static void run_headless_script(int argc, char **argv, const char *dump)
         } else if (!strcmp(argv[i], "--tick") && i + 1 < argc) {
             v = atoi(argv[++i]);
             if (v > 0) (void)egui_tick(&g_ctx, (uint32_t)v);
+            if (g_ai_streaming || pc_worker_is_busy(&g_ai_worker)) SDL_Delay(8u);
+            (void)ai_drain_worker_events();
+        } else if (!strcmp(argv[i], "--wait-ai")) {
+            for (int k = 0; k < 500; k++) {
+                (void)ai_drain_worker_events();
+                if (!g_ai_streaming && !pc_worker_is_busy(&g_ai_worker)) {
+                    (void)ai_drain_worker_events();
+                    break;
+                }
+                SDL_Delay(2u);
+            }
+        } else if (!strcmp(argv[i], "--stop-ai")) {
+            on_ai_stop_click(EGUI_NULL_IDX, NULL);
         } else if (!strcmp(argv[i], "--menu")) {
             egui_menu_open(&g_ctx, 420, 260, g_ctx_menu_items, 6u, on_menu_pick);
         } else if (!strcmp(argv[i], "--modal")) {
@@ -2443,6 +2443,7 @@ static void run_headless_script(int argc, char **argv, const char *dump)
             else if (!strcmp(k, "page-up")) egui_input_key(&g_ctx, EGUI_KEY_PAGE_UP, true);
             else if (!strcmp(k, "cmd-palette")) egui_input_key_mod(&g_ctx, EGUI_KEY_CMD_PALETTE, EGUI_MOD_CTRL, true);
         }
+        (void)ai_drain_worker_events();
         egui_render_frame(&g_ctx, pc_tile_bufs());
     }
     pc_dump_ppm(dump);
@@ -2472,6 +2473,10 @@ int main(int argc, char **argv)
     }
     if (cfg.headless && !dump) dump = "egui_pc_frame.ppm";
     if (pc_init(&cfg) != 0) return 1;
+    if (!pc_worker_init(&g_ai_worker, on_worker_wake, NULL, cfg.headless ? 1u : 20u)) {
+        pc_shutdown();
+        return 1;
+    }
 
     build_desktop_ui();
 
@@ -2481,6 +2486,7 @@ int main(int argc, char **argv)
         int redraw = 1;
         for (;;) {
             if (!pc_poll(&g_ctx, &redraw, 100)) break;
+            if (ai_drain_worker_events()) redraw = 1;
             if (redraw || g_ctx.has_dirty) {
                 egui_render_frame(&g_ctx, pc_tile_bufs());
                 pc_present();
@@ -2489,6 +2495,7 @@ int main(int argc, char **argv)
         }
     }
 
+    pc_worker_shutdown(&g_ai_worker);
     if (g_ft) egui_ft_destroy(g_ft);
     pc_shutdown();
     return 0;

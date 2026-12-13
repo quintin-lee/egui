@@ -1,12 +1,18 @@
 /* tests/test_desktop.c - unit & pixel tests for PC desktop mode (EGUI_DESKTOP=1). */
+#if !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "egui.h"
+#include "egui_async.h"
 #include "egui_ft.h"
 #include "font_ui.h"
 #include "pc_style_dark.h"
 #include "pc_style_light.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 static int g_fail;
 static int g_checks;
@@ -3337,6 +3343,398 @@ static void test_palette_and_autocomplete_desktop(void)
 #endif
 }
 
+static void dt_sleep_us(long usec)
+{
+    struct timespec ts;
+    ts.tv_sec = 0;
+    ts.tv_nsec = usec * 1000L;
+    nanosleep(&ts, NULL);
+}
+
+typedef struct {
+    GuiWorkerQueue *q;
+    GuiCancelToken *cancel;
+    const char *src_md;
+    uint32_t src_len;
+    uint32_t job_id;
+    uint32_t pushed_events;
+} DtStreamProdArgs;
+
+static void dt_wake_inc_cb(void *user)
+{
+    egui_atomic_u32 *cnt = (egui_atomic_u32 *)user;
+    if (cnt) atomic_fetch_add_explicit(cnt, 1u, memory_order_relaxed);
+}
+
+static void dt_push_wait(GuiWorkerQueue *q, const GuiWorkerEvent *ev, uint32_t *pushed)
+{
+    while (!egui_worker_queue_push(q, ev)) {
+        dt_sleep_us(500L);
+    }
+    if (pushed) (*pushed)++;
+}
+
+static void *dt_stream_producer_thread(void *arg)
+{
+    DtStreamProdArgs *pa = (DtStreamProdArgs *)arg;
+    GuiWorkerEvent ev;
+
+    memset(&ev, 0, sizeof(ev));
+    ev.job_id = pa->job_id;
+    ev.kind = EGUI_WORKER_EV_TOOL_START;
+    ev.flags = EGUI_DOC_STATUS_RUNNING;
+    snprintf(ev.text, sizeof(ev.text), "inspect_worker(\"src/egui_async.c\")");
+    ev.len = (uint16_t)strlen(ev.text);
+    dt_push_wait(pa->q, &ev, &pa->pushed_events);
+    dt_sleep_us(1000L);
+
+    memset(&ev, 0, sizeof(ev));
+    ev.job_id = pa->job_id;
+    ev.kind = EGUI_WORKER_EV_TOOL_OUTPUT;
+    ev.flags = EGUI_DOC_STATUS_OK;
+    snprintf(ev.text, sizeof(ev.text), "Verified SPSC lock-free ring (0 malloc, UTF-8 safe).");
+    ev.len = (uint16_t)strlen(ev.text);
+    dt_push_wait(pa->q, &ev, &pa->pushed_events);
+
+    /* Stream Markdown in 48-byte UTF-8-aligned slices so GUI thread interleaves cleanly */
+    uint32_t off = 0u;
+    while (off < pa->src_len) {
+        uint32_t orig_end = off + 48u;
+        if (orig_end > pa->src_len) orig_end = pa->src_len;
+        uint32_t end = orig_end;
+        if (end < pa->src_len) {
+            uint32_t steps = 0u;
+            while (end > off && (((uint8_t)pa->src_md[end] & 0xC0u) == 0x80u) && steps < 4u) {
+                end--;
+                steps++;
+            }
+            if (end == off || (((uint8_t)pa->src_md[end] & 0xC0u) == 0x80u)) end = orig_end;
+        }
+        uint16_t slice = (uint16_t)(end - off);
+        memset(&ev, 0, sizeof(ev));
+        ev.job_id = pa->job_id;
+        ev.kind = EGUI_WORKER_EV_TEXT_DELTA;
+        ev.len = slice;
+        memcpy(ev.text, pa->src_md + off, slice);
+        ev.text[slice] = '\0';
+        dt_push_wait(pa->q, &ev, &pa->pushed_events);
+        off = end;
+        dt_sleep_us(500L);
+    }
+
+    memset(&ev, 0, sizeof(ev));
+    ev.job_id = pa->job_id;
+    ev.kind = EGUI_WORKER_EV_DONE;
+    dt_push_wait(pa->q, &ev, &pa->pushed_events);
+    return NULL;
+}
+
+typedef struct {
+    uint32_t active_job_id;
+    char tool_title[96];
+    char tool_output[256];
+    uint8_t tool_status;
+    char md_buf[2048];
+    uint32_t md_len;
+    uint32_t ignored_stale;
+    uint32_t delta_events;
+    bool changed;
+    bool done;
+    bool cancelled;
+} DtStreamConsState;
+
+static void dt_stream_consume_cb(const GuiWorkerEvent *ev, void *user)
+{
+    DtStreamConsState *st = (DtStreamConsState *)user;
+    if (!ev || !st) return;
+    if (ev->job_id != st->active_job_id) {
+        st->ignored_stale++;
+        return;
+    }
+    switch (ev->kind) {
+    case EGUI_WORKER_EV_TOOL_START:
+        snprintf(st->tool_title, sizeof(st->tool_title), "%.*s", (int)ev->len, ev->text);
+        st->tool_status = ev->flags;
+        st->changed = true;
+        break;
+    case EGUI_WORKER_EV_TOOL_OUTPUT:
+        snprintf(st->tool_output, sizeof(st->tool_output), "%.*s", (int)ev->len, ev->text);
+        st->tool_status = ev->flags;
+        st->changed = true;
+        break;
+    case EGUI_WORKER_EV_TEXT_DELTA: {
+        st->delta_events++;
+        uint32_t avail = (uint32_t)(sizeof(st->md_buf) - 1u - st->md_len);
+        uint32_t copy = (ev->len < avail) ? (uint32_t)ev->len : avail;
+        if (copy > 0u) {
+            memcpy(st->md_buf + st->md_len, ev->text, copy);
+            st->md_len += copy;
+            st->md_buf[st->md_len] = '\0';
+            st->changed = true;
+        }
+        break;
+    }
+    case EGUI_WORKER_EV_DONE:
+        st->done = true;
+        st->changed = true;
+        break;
+    case EGUI_WORKER_EV_CANCELLED:
+        st->cancelled = true;
+        break;
+    default:
+        break;
+    }
+}
+
+typedef struct {
+    GuiWorkerQueue *q;
+    GuiCancelToken *cancel;
+    uint32_t job_id;
+    uint32_t sent_chunks;
+} DtCancelProdArgs;
+
+static void *dt_cancel_producer_thread(void *arg)
+{
+    DtCancelProdArgs *ca = (DtCancelProdArgs *)arg;
+    GuiWorkerEvent ev;
+    for (uint32_t i = 0u; i < 200u; i++) {
+        if (egui_cancel_is_requested(ca->cancel)) {
+            memset(&ev, 0, sizeof(ev));
+            ev.job_id = ca->job_id;
+            ev.kind = EGUI_WORKER_EV_CANCELLED;
+            while (!egui_worker_queue_push(ca->q, &ev)) dt_sleep_us(200L);
+            return NULL;
+        }
+        memset(&ev, 0, sizeof(ev));
+        ev.job_id = ca->job_id;
+        ev.kind = EGUI_WORKER_EV_TEXT_DELTA;
+        ev.code = (int32_t)i;
+        snprintf(ev.text, sizeof(ev.text), "delta-%03u ", (unsigned)i);
+        ev.len = (uint16_t)strlen(ev.text);
+        while (!egui_worker_queue_push(ca->q, &ev)) {
+            if (egui_cancel_is_requested(ca->cancel)) break;
+            dt_sleep_us(200L);
+        }
+        ca->sent_chunks++;
+        dt_sleep_us(1500L);
+    }
+    memset(&ev, 0, sizeof(ev));
+    ev.job_id = ca->job_id;
+    ev.kind = EGUI_WORKER_EV_DONE;
+    (void)egui_worker_queue_push(ca->q, &ev);
+    return NULL;
+}
+
+typedef struct {
+    GuiWorkerQueue *q;
+    uint32_t total;
+} DtStressProdArgs;
+
+static void *dt_stress_producer_thread(void *arg)
+{
+    DtStressProdArgs *sa = (DtStressProdArgs *)arg;
+    for (uint32_t i = 0u; i < sa->total; i++) {
+        GuiWorkerEvent ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.job_id = 42u;
+        ev.kind = EGUI_WORKER_EV_TEXT_DELTA;
+        ev.code = (int32_t)i;
+        while (egui_worker_queue_is_full(sa->q)) dt_sleep_us(10L);
+        while (!egui_worker_queue_push(sa->q, &ev)) dt_sleep_us(10L);
+    }
+    return NULL;
+}
+
+static void test_async_worker_stream_desktop(void)
+{
+    static const char *const k_stream_md =
+        "# Async Worker Report · 异步线程流式报告\n"
+        "Lock-free SPSC stream with **bold**, *italic*, `code()`, and [docs](egui://async).\n\n"
+        "| Layer | Sync Primitive | Allocation |\n"
+        "| :--- | :---: | ---: |\n"
+        "| Core Ring | C11 Acquire/Release | zero-malloc |\n"
+        "| Desktop Port | SDL Thread + `pc_wake()` | static pool |\n\n"
+        "```diff src/egui_async.c\n"
+        "@@ -1,2 +1,3 @@\n"
+        " egui_worker_queue_push(q, &ev);\n"
+        "+if (q->wake_cb) q->wake_cb(q->wake_user);\n"
+        "```";
+
+    /* Subtest A: Real pthread producer -> GuiWorkerQueue -> DocView render */
+    GuiWorkerEvent slots[32];
+    GuiWorkerQueue q;
+    egui_atomic_u32 wakes;
+    atomic_init(&wakes, 0u);
+    CHECK(egui_worker_queue_init(&q, slots, 32u, dt_wake_inc_cb, &wakes));
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, 0u);
+    egui_set_size(&ctx, dv, 620, 460);
+
+    GuiDocBlock blocks[32];
+    uint32_t block_cap = 0u;
+    bool bound = false;
+
+    DtStreamConsState st;
+    memset(&st, 0, sizeof(st));
+    st.active_job_id = 1u;
+
+    DtStreamProdArgs pa;
+    pa.q = &q;
+    pa.cancel = NULL;
+    pa.src_md = k_stream_md;
+    pa.src_len = (uint32_t)strlen(k_stream_md);
+    pa.job_id = 1u;
+    pa.pushed_events = 0u;
+
+    pthread_t prod_thr;
+    CHECK(pthread_create(&prod_thr, NULL, dt_stream_producer_thread, &pa) == 0);
+
+    for (int iter = 0; iter < 4000 && !st.done; iter++) {
+        st.changed = false;
+        (void)egui_worker_queue_poll(&q, 8u, dt_stream_consume_cb, &st);
+        if (st.changed) {
+            uint32_t n = 0u;
+            if (st.tool_title[0]) {
+                memset(&blocks[n], 0, sizeof(blocks[n]));
+                blocks[n].kind = EGUI_DOC_TOOL_CALL;
+                blocks[n].flags = st.tool_status;
+                blocks[n].title = st.tool_title;
+                blocks[n].title_len = (uint16_t)strlen(st.tool_title);
+                blocks[n].text = st.tool_output;
+                blocks[n].text_len = (uint32_t)strlen(st.tool_output);
+                n++;
+            }
+            if (st.md_len > 0u && n < 32u) {
+                n += egui_md_parse_blocks(st.md_buf, st.md_len, &blocks[n], 32u - n);
+            }
+            if (!bound || n != block_cap) {
+                block_cap = n;
+                bound = true;
+                egui_docview_set_blocks(&ctx, dv, blocks, block_cap);
+            } else {
+                egui_docview_notify_changed(&ctx, dv, true);
+            }
+            egui_render_frame(&ctx, g_tile_ptrs);
+        } else {
+            dt_sleep_us(500L);
+        }
+    }
+    CHECK(pthread_join(prod_thr, NULL) == 0);
+
+    CHECK(st.done);
+    CHECK(egui_worker_queue_dropped(&q) == 0u);
+    CHECK(atomic_load_explicit(&wakes, memory_order_acquire) == pa.pushed_events);
+    CHECK(st.md_len == pa.src_len);
+    CHECK(memcmp(st.md_buf, k_stream_md, pa.src_len) == 0);
+    CHECK(strcmp(st.tool_title, "inspect_worker(\"src/egui_async.c\")") == 0);
+    CHECK(st.tool_status == EGUI_DOC_STATUS_OK);
+
+    bool saw_heading = false, saw_table = false, saw_diff = false;
+    for (uint32_t i = 0u; i < block_cap; i++) {
+        if (blocks[i].kind == EGUI_DOC_HEADING) saw_heading = true;
+        if (blocks[i].kind == EGUI_DOC_TABLE) saw_table = true;
+        if (blocks[i].kind == EGUI_DOC_DIFF) saw_diff = true;
+    }
+    CHECK(saw_heading && saw_table && saw_diff);
+
+    /* Render Light + Dark frames and verify visible pixels */
+    cap_clear(0x00000000u);
+    egui_invalidate(&ctx, (GuiRect){ 0, 0, 639, 479 });
+    egui_render_frame(&ctx, g_tile_ptrs);
+    bool light_diff = false;
+    GuiColor base_light = px_at(620, 10);
+    for (int y = 20; y < 380 && !light_diff; y += 8) {
+        for (int x = 20; x < 500; x += 8) {
+            if (px_at(x, y) != base_light) { light_diff = true; break; }
+        }
+    }
+    CHECK(light_diff);
+
+    egui_set_theme(&ctx, &g_pc_dark_sheet);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    bool dark_diff = false;
+    GuiColor base_dark = px_at(620, 10);
+    for (int y = 20; y < 380 && !dark_diff; y += 8) {
+        for (int x = 20; x < 500; x += 8) {
+            if (px_at(x, y) != base_dark) { dark_diff = true; break; }
+        }
+    }
+    CHECK(dark_diff);
+    CHECK(base_dark != base_light);
+
+    /* Subtest B: Mid-stream cancellation + stale job_id filtering */
+    egui_worker_queue_reset(&q);
+    GuiCancelToken cancel;
+    egui_cancel_init(&cancel);
+
+    GuiWorkerEvent stale_ev;
+    memset(&stale_ev, 0, sizeof(stale_ev));
+    stale_ev.job_id = 1u;
+    stale_ev.kind = EGUI_WORKER_EV_TEXT_DELTA;
+    snprintf(stale_ev.text, sizeof(stale_ev.text), "STALE");
+    stale_ev.len = 5u;
+    CHECK(egui_worker_queue_push(&q, &stale_ev));
+
+    DtStreamConsState cst;
+    memset(&cst, 0, sizeof(cst));
+    cst.active_job_id = 2u;
+
+    DtCancelProdArgs ca;
+    ca.q = &q;
+    ca.cancel = &cancel;
+    ca.job_id = 2u;
+    ca.sent_chunks = 0u;
+
+    pthread_t cthr;
+    CHECK(pthread_create(&cthr, NULL, dt_cancel_producer_thread, &ca) == 0);
+    for (int iter = 0; iter < 4000 && !cst.cancelled && !cst.done; iter++) {
+        (void)egui_worker_queue_poll(&q, 16u, dt_stream_consume_cb, &cst);
+        if (cst.delta_events >= 3u && !egui_cancel_is_requested(&cancel)) {
+            egui_cancel_request(&cancel);
+        }
+        dt_sleep_us(500L);
+    }
+    CHECK(pthread_join(cthr, NULL) == 0);
+    CHECK(cst.ignored_stale == 1u);
+    CHECK(cst.cancelled);
+    CHECK(!cst.done);
+    CHECK(ca.sent_chunks >= 3u && ca.sent_chunks < 200u);
+    CHECK(strncmp(cst.md_buf, "delta-000", 9) == 0);
+
+    /* Subtest C: 10,000-event lock-free concurrent SPSC stress test */
+    GuiWorkerEvent stress_slots[16];
+    GuiWorkerQueue sq;
+    CHECK(egui_worker_queue_init(&sq, stress_slots, 16u, NULL, NULL));
+
+    DtStressProdArgs sa;
+    sa.q = &sq;
+    sa.total = 10000u;
+    pthread_t sthr;
+    CHECK(pthread_create(&sthr, NULL, dt_stress_producer_thread, &sa) == 0);
+
+    uint32_t recvd = 0u;
+    int32_t expected_code = 0;
+    bool seq_ok = true;
+    for (int spin = 0; spin < 2000000 && recvd < sa.total; spin++) {
+        GuiWorkerEvent ev;
+        if (egui_worker_queue_pop(&sq, &ev)) {
+            if (ev.code != expected_code || ev.job_id != 42u) seq_ok = false;
+            expected_code++;
+            recvd++;
+        } else {
+            dt_sleep_us(5L);
+        }
+    }
+    CHECK(pthread_join(sthr, NULL) == 0);
+    CHECK(recvd == 10000u);
+    CHECK(seq_ok);
+    CHECK(egui_worker_queue_dropped(&sq) == 0u);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -3387,6 +3785,7 @@ int main(void)
     test_docview_inline_md_desktop();
     test_docview_diff_and_table_desktop();
     test_palette_and_autocomplete_desktop();
+    test_async_worker_stream_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);
