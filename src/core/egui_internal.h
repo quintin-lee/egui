@@ -47,6 +47,13 @@ static inline bool egui__rect_intersect(GuiRect a, GuiRect b, GuiRect *out)
     return true;
 }
 
+static inline GuiRect egui__to_local(GuiRect r, const GuiRect *tile)
+{
+    GuiRect o = { (int16_t)(r.x1 - tile->x1), (int16_t)(r.y1 - tile->y1),
+                  (int16_t)(r.x2 - tile->x1), (int16_t)(r.y2 - tile->y1) };
+    return o;
+}
+
 /* Generic node / tree helpers.
  *
  * egui__ancestor_hidden walks up from `idx` and returns true if any
@@ -520,5 +527,24 @@ void egui__menu_open_sub(GuiCtx *ctx, uint8_t parent_lv, uint16_t item_idx);
 void egui__menu_dispatch_pick(GuiCtx *ctx, uint8_t lv, uint16_t item_idx);
 int16_t egui__menubar_hit_item(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__menu_open_bar_item(GuiCtx *ctx, GuiIdx bar_idx, uint16_t item_idx);
+
+/* 2D drawing primitives shared with widget/overlay painters */
+#if EGUI_COLOR_DEPTH == 32
+void egui__blend_fill_rect(GuiColor *buf, int16_t stride, GuiRect r, GuiColor c);
+#endif
+void egui__fill_rounded_rect(GuiColor *buf, int16_t stride, GuiRect clip, GuiRect box,
+                             int16_t radius, GuiColor c);
+void egui__paint_background(GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *clip,
+                            const GuiRect *box, const CssComputed *st, const GuiRect *tile);
+void egui__paint_border(GuiColor *buf, int16_t stride, const GuiRect *clip,
+                        const GuiRect *box, const CssComputed *st, const GuiRect *tile);
+void egui__draw_box_with_border(GuiColor *buf, int16_t stride, const GuiRect *tile,
+                                const GuiRect *clip, GuiRect box, int16_t radius,
+                                GuiColor fill_c, bool draw_fill, int16_t bw, GuiColor border_c);
+void egui__put_px_clipped(GuiColor *buf, int16_t stride, const GuiRect *tile,
+                          const GuiRect *clip, int16_t x, int16_t y, GuiColor c);
+void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
+                        const GuiRect *clip, int16_t x0, int16_t y0,
+                        int16_t x1, int16_t y1, GuiColor c);
 
 #endif /* EGUI_INTERNAL_H */

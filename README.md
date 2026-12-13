@@ -65,7 +65,8 @@ src/
     egui_anim.c       Tooltips, toasts, easing animations & tick loop
     egui_style.c      Stack-only CSS rule cascade with specificity early-exit
     egui_layout.c     Single-axis integer flexbox, wrapping, absolute overlays, scroll offsets
-    egui_draw.c       Tile rasterizer, 16/32-bit rounded-rect AA, overflow clipping & scrollbars
+    egui_primitives.c 2D raster primitives, 16/32-bit rounded-rect AA & image blit
+    egui_draw.c       Tile rasterizer, widget/overlay painters & render loops
   font/
     egui_font.c       1bpp bitmap text, single-line input rendering, font backend dispatch
     egui_font_ft.c    FreeType2 + Fontconfig UTF-8 / CJK / Mono glyph cache (EGUI_DESKTOP)
@@ -93,7 +94,10 @@ src/
     egui_nav_widgets.c TAG_SEGMENTED, TAG_CHIP, TAG_BREADCRUMB & TAG_PAGINATION
     egui_gridview.c   TAG_GRIDVIEW virtualized 2D tile grid
     egui_richtext.c   TAG_RICHTEXT selectable inline rich-text spans
-    egui_docview.c    TAG_DOCVIEW streaming Markdown/diff/table document view & block parser
+    egui_docview_internal.h Shared internal types, inline helpers & cross-TU hooks for DocView
+    egui_docview.c    TAG_DOCVIEW layout cache, scrolling, hit-testing & public API
+    egui_docview_md.c TAG_DOCVIEW inline Markdown rich-text renderer & block parser
+    egui_docview_blocks.c TAG_DOCVIEW unified diff & GFM table renderers
 port/
   mcu/
     port_stm32.c      STM32 SPI DMA + DMA2D HAL integration template (stub-checkable)
