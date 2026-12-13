@@ -227,6 +227,17 @@ extern "C" {
 #define EGUI_CHART_SHOW_AXES   0x04u
 #define EGUI_CHART_AUTO_RANGE  0x08u
 
+#ifndef EGUI_MAX_GAUGES
+#if EGUI_DESKTOP
+#define EGUI_MAX_GAUGES 12
+#else
+#define EGUI_MAX_GAUGES 4
+#endif
+#endif
+#define EGUI_GAUGE_MAX_ZONES   3
+#define EGUI_GAUGE_SHOW_VALUE  0x01u
+#define EGUI_GAUGE_SHOW_TICKS  0x02u
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -298,7 +309,8 @@ enum {
     TAG_PAGEVIEW = 26,
     TAG_ARC = 27,
     TAG_LED = 28,
-    TAG_CHART = 29
+    TAG_CHART = 29,
+    TAG_GAUGE = 30
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -842,6 +854,29 @@ typedef struct {
     void (*on_select)(GuiIdx node, uint16_t point_idx, void *user);
 } GuiChartSlot;
 
+typedef struct {
+    int16_t from_val;
+    int16_t to_val;
+    GuiColor color;
+    uint8_t active;
+} GuiGaugeZone;
+
+typedef struct {
+    GuiIdx node;
+    int16_t min_val;
+    int16_t max_val;
+    int16_t value;
+    int16_t start_deg;
+    int16_t sweep_deg;
+    uint8_t major_ticks;
+    uint8_t minor_ticks;
+    uint8_t arc_width;
+    uint8_t flags;
+    const char *unit;
+    GuiColor needle_color;
+    GuiGaugeZone zones[EGUI_GAUGE_MAX_ZONES];
+} GuiGaugeSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -904,6 +939,7 @@ typedef struct GuiCtx {
     GuiArcSlot arcs[EGUI_MAX_ARCS];
     GuiLedSlot leds[EGUI_MAX_LEDS];
     GuiChartSlot charts[EGUI_MAX_CHARTS];
+    GuiGaugeSlot gauges[EGUI_MAX_GAUGES];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -1292,6 +1328,25 @@ bool egui_chart_plot_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_plot,
                           int16_t *out_eff_min, int16_t *out_eff_max);
 bool egui_chart_point_pos(const GuiCtx *ctx, GuiIdx idx, uint8_t series_idx,
                           uint16_t point_idx, int16_t *out_x, int16_t *out_y);
+
+/* instrument dial / gauge widget (TAG_GAUGE) */
+bool egui_gauge_configure(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_val,
+                          int16_t value);
+void egui_gauge_set_value(GuiCtx *ctx, GuiIdx idx, int16_t value);
+int16_t egui_gauge_get_value(const GuiCtx *ctx, GuiIdx idx);
+bool egui_gauge_animate_to(GuiCtx *ctx, GuiIdx idx, int16_t target_value,
+                           uint32_t duration_ms, GuiEase ease);
+void egui_gauge_set_angles(GuiCtx *ctx, GuiIdx idx, int16_t start_deg, int16_t sweep_deg);
+void egui_gauge_set_ticks(GuiCtx *ctx, GuiIdx idx, uint8_t major_ticks, uint8_t minor_ticks);
+bool egui_gauge_set_zone(GuiCtx *ctx, GuiIdx idx, uint8_t zone_idx,
+                         int16_t from_val, int16_t to_val, GuiColor color);
+void egui_gauge_clear_zones(GuiCtx *ctx, GuiIdx idx);
+void egui_gauge_set_unit(GuiCtx *ctx, GuiIdx idx, const char *unit);
+void egui_gauge_set_needle_color(GuiCtx *ctx, GuiIdx idx, GuiColor color);
+void egui_gauge_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+uint8_t egui_gauge_get_flags(const GuiCtx *ctx, GuiIdx idx);
+bool egui_gauge_geometry(const GuiCtx *ctx, GuiIdx idx, int16_t *out_cx, int16_t *out_cy,
+                         int16_t *out_radius, int16_t *out_tip_x, int16_t *out_tip_y);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

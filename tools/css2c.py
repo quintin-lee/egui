@@ -52,6 +52,7 @@ TAGS = {
     "arc": 27,
     "led": 28,
     "chart": 29,
+    "gauge": 30,
 }
 TAG_ANY = 0
 STATES = {

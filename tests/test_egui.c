@@ -2823,6 +2823,56 @@ static void test_chart_mcu(void)
     CHECK(egui_chart_get_selected(&ctx, chart) == -1);
 }
 
+static void test_gauge_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx g = egui_add_node(&ctx, root, TAG_GAUGE, 0);
+    GuiIdx btn = egui_add_node(&ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_set_size(&ctx, g, 120, 120);
+    CHECK(egui_gauge_configure(&ctx, g, 0, 100, 0));
+    egui_gauge_set_ticks(&ctx, g, 6u, 3u);
+    CHECK(egui_gauge_set_zone(&ctx, g, 0u, 0, 60, 0x07E0u));
+    CHECK(egui_gauge_set_zone(&ctx, g, 1u, 60, 85, 0xFFE0u));
+    CHECK(egui_gauge_set_zone(&ctx, g, 2u, 85, 100, 0xF800u));
+    egui_gauge_set_unit(&ctx, g, "%");
+    egui_layout(&ctx);
+
+    /* Non-interactive display widget: skipped by Tab focus traversal */
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == btn);
+
+    int16_t cx = 0, cy = 0, rad = 0, tx0 = 0, ty0 = 0, tx50 = 0, ty50 = 0, tx100 = 0, ty100 = 0;
+    CHECK(egui_gauge_geometry(&ctx, g, &cx, &cy, &rad, &tx0, &ty0));
+    egui_gauge_set_value(&ctx, g, 50);
+    CHECK(egui_gauge_get_value(&ctx, g) == 50);
+    CHECK(egui_gauge_geometry(&ctx, g, &cx, &cy, &rad, &tx50, &ty50));
+    CHECK(ty50 < cy && tx50 == cx);
+
+    egui_gauge_set_value(&ctx, g, 100);
+    CHECK(egui_gauge_geometry(&ctx, g, &cx, &cy, &rad, &tx100, &ty100));
+    CHECK(tx100 > cx && tx0 < cx);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    /* Top arc pixel at 270 deg (halfway) lies in zone 0 (green) */
+    CHECK(px(cx, (int16_t)(cy - rad)) == 0x07E0u);
+    /* Needle tip pixel is drawn in default red needle color */
+    CHECK(px(tx100, ty100) == 0xF800u);
+
+    /* Smooth needle animation progresses via egui_tick and stops cleanly */
+    egui_gauge_set_value(&ctx, g, 10);
+    CHECK(egui_gauge_animate_to(&ctx, g, 90, 200u, EGUI_EASE_OUT_QUAD));
+    CHECK(egui_tick(&ctx, 100u));
+    int16_t mid = egui_gauge_get_value(&ctx, g);
+    CHECK(mid > 10 && mid < 90);
+    CHECK(!egui_tick(&ctx, 100u));
+    CHECK(egui_gauge_get_value(&ctx, g) == 90);
+    CHECK(!egui_tick(&ctx, 20u));
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2864,6 +2914,7 @@ int main(void)
     test_pageview_mcu();
     test_arc_led_mcu();
     test_chart_mcu();
+    test_gauge_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

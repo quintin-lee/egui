@@ -181,4 +181,11 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
                        const GuiRect *tile, const GuiRect *clip,
                        const GuiNode *n, const CssComputed *st);
 
+/* T4.2: instrument dial / gauge internal hooks */
+void egui__gauge_init(GuiCtx *ctx);
+void egui__gauge_free(GuiCtx *ctx, GuiIdx idx);
+void egui__gauge_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                       const GuiRect *tile, const GuiRect *clip,
+                       const GuiNode *n, const CssComputed *st);
+
 #endif /* EGUI_INTERNAL_H */

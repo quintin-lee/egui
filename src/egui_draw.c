@@ -1863,6 +1863,8 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             egui__led_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else if (n->tag == TAG_CHART) {
             egui__chart_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_GAUGE) {
+            egui__gauge_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else {
             if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
             if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);

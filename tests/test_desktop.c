@@ -1938,6 +1938,37 @@ static void test_chart_desktop(void)
     egui_render_frame(&ctx, g_tile_ptrs);
 }
 
+static void test_gauge_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx g = egui_add_node(&ctx, root, TAG_GAUGE, CLS_CARD);
+    egui_set_size(&ctx, g, 160, 160);
+    CHECK(egui_gauge_configure(&ctx, g, 0, 120, 30));
+    egui_gauge_set_angles(&ctx, g, 150, 240);
+    egui_gauge_set_unit(&ctx, g, "km/h");
+    egui_gauge_set_needle_color(&ctx, g, 0xFFDC2626u);
+    CHECK(egui_gauge_set_zone(&ctx, g, 0u, 80, 120, 0xFFEF4444u));
+    egui_layout(&ctx);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    int16_t cx = 0, cy = 0, rad = 0, tx = 0, ty = 0;
+    CHECK(egui_gauge_geometry(&ctx, g, &cx, &cy, &rad, &tx, &ty));
+    CHECK(px_at(tx, ty) == 0xFFDC2626u);
+
+    egui_gauge_clear_zones(&ctx, g);
+    egui_gauge_set_flags(&ctx, g, EGUI_GAUGE_SHOW_TICKS);
+    CHECK(egui_gauge_get_flags(&ctx, g) == EGUI_GAUGE_SHOW_TICKS);
+    CHECK(egui_gauge_animate_to(&ctx, g, 90, 100u, EGUI_EASE_LINEAR));
+    egui_tick(&ctx, 100u);
+    CHECK(egui_gauge_get_value(&ctx, g) == 90);
+    CHECK(!egui_tick(&ctx, 20u));
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1974,6 +2005,7 @@ int main(void)
     test_pageview_desktop();
     test_arc_led_desktop();
     test_chart_desktop();
+    test_gauge_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

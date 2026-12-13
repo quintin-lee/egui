@@ -100,7 +100,8 @@ add_library(egui_core STATIC
   src/egui_roller.c
   src/egui_pageview.c
   src/egui_arc_led.c
-  src/egui_chart.c)
+  src/egui_chart.c
+  src/egui_gauge.c)
 target_include_directories(egui_core PUBLIC include ${GEN_DIR})
 target_compile_options(egui_core PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
 target_link_options(egui_core PUBLIC ${EGUI_SAN_FLAGS})
@@ -121,7 +122,8 @@ if(EGUI_BUILD_DESKTOP)
     src/egui_roller.c
     src/egui_pageview.c
     src/egui_arc_led.c
-    src/egui_chart.c)
+    src/egui_chart.c
+    src/egui_gauge.c)
   set(EGUI_DESKTOP_LIBS "")
   set(EGUI_DESKTOP_INCS include)
   set(EGUI_DESKTOP_DEFS EGUI_DESKTOP=1)

@@ -220,6 +220,10 @@ class Css2cTests(unittest.TestCase):
         out = css2c.compile_css("chart { padding: 4px; }", prefix="g_ch")
         self.assertRegex(out, r"\{\s*\d+u,\s*29u,\s*0u,")
 
+    def test_gauge_tag(self) -> None:
+        out = css2c.compile_css("gauge { padding: 4px; }", prefix="g_gg")
+        self.assertRegex(out, r"\{\s*\d+u,\s*30u,\s*0u,")
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

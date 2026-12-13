@@ -164,6 +164,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     egui__pageview_init(ctx);
     egui__arc_led_init(ctx);
     egui__chart_init(ctx);
+    egui__gauge_init(ctx);
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -427,6 +428,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     egui__pageview_free(ctx, idx);
     egui__arc_led_free(ctx, idx);
     egui__chart_free(ctx, idx);
+    egui__gauge_free(ctx, idx);
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
