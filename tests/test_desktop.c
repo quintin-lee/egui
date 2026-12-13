@@ -1089,6 +1089,50 @@ static void test_anim_and_flex_wrap_desktop(void)
     CHECK(anim_val == 36);
 }
 
+static bool desk_digits_only(uint32_t cp, void *user)
+{
+    (void)user;
+    return cp >= '0' && cp <= '9';
+}
+
+static void test_input_password_readonly_filter_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 200), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx inp = egui_add_node(&ctx, root, TAG_INPUT, CLS_SEARCH);
+    char buf[32] = { 0 };
+    CHECK(egui_input_bind(&ctx, inp, buf, sizeof(buf), "Code"));
+    egui_input_set_flags(&ctx, inp, EGUI_INPUT_PASSWORD);
+    egui_input_set_filter(&ctx, inp, desk_digits_only);
+    egui_layout(&ctx);
+
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == inp);
+    egui_input_text(&ctx, "a1b2c3");
+    CHECK(strcmp(buf, "123") == 0);
+
+    /* capture masked framebuffer, then unmask and verify rendered glyphs change */
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    int mid_y = ctx.nodes[inp].y + ctx.nodes[inp].h / 2;
+    GuiColor masked_row[40];
+    for (int i = 0; i < 40; i++) masked_row[i] = px_at(ctx.nodes[inp].x + 6 + i, mid_y);
+
+    egui_input_set_flags(&ctx, inp, EGUI_INPUT_READONLY);
+    egui_input_text(&ctx, "9");
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    CHECK(strcmp(buf, "123") == 0);
+
+    egui_render_frame(&ctx, g_tile_ptrs);
+    int diffs = 0;
+    for (int i = 0; i < 40; i++) {
+        if (px_at(ctx.nodes[inp].x + 6 + i, mid_y) != masked_row[i]) diffs++;
+    }
+    CHECK(diffs > 0);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1112,6 +1156,7 @@ int main(void)
     test_scrollbar_menu_and_drag_select_desktop();
     test_extended_cursors_and_h_scrollbar();
     test_anim_and_flex_wrap_desktop();
+    test_input_password_readonly_filter_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

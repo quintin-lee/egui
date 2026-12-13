@@ -52,8 +52,12 @@ extern "C" {
 #endif
 #endif
 
-#if EGUI_DESKTOP && !defined(EGUI_MAX_INPUTS)
+#ifndef EGUI_MAX_INPUTS
+#if EGUI_DESKTOP
 #define EGUI_MAX_INPUTS 64
+#else
+#define EGUI_MAX_INPUTS 8
+#endif
 #endif
 
 #ifndef EGUI_MAX_RANGES
@@ -326,6 +330,12 @@ typedef struct {
                   const GuiRect *clip, int16_t pen_x, int16_t pen_y,
                   const char *utf8, uint8_t font_size, GuiColor color);
 } GuiFontBackend;
+#endif
+
+#define EGUI_INPUT_PASSWORD 0x01u
+#define EGUI_INPUT_READONLY 0x02u
+
+typedef bool (*GuiInputFilterFn)(uint32_t codepoint, void *user);
 
 typedef struct {
     GuiIdx node;
@@ -335,11 +345,12 @@ typedef struct {
     uint16_t caret;
     uint16_t sel_anchor;
     int16_t scroll_x;
+    uint8_t flags;
     const char *placeholder;
+    GuiInputFilterFn filter;
     void (*on_change)(GuiIdx node, const char *text, void *user);
     void (*on_submit)(GuiIdx node, const char *text, void *user);
 } GuiInputSlot;
-#endif
 
 typedef struct {
     GuiIdx node;
@@ -524,9 +535,9 @@ typedef struct GuiCtx {
     const GuiFont *font;
 #if EGUI_DESKTOP
     const GuiFontBackend *font_backend;
-    GuiInputSlot inputs[EGUI_MAX_INPUTS];
     char ime_comp[128];
 #endif
+    GuiInputSlot inputs[EGUI_MAX_INPUTS];
     GuiRangeSlot ranges[EGUI_MAX_RANGES];
     GuiSelectSlot selects[EGUI_MAX_SELECTS];
     GuiImageSlot images[EGUI_MAX_IMAGES];
@@ -605,15 +616,19 @@ GuiIdx egui_focus_next_from(const GuiCtx *ctx, GuiIdx from);
 GuiIdx egui_focus_prev_from(const GuiCtx *ctx, GuiIdx from);
 GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y);
 
-#if EGUI_DESKTOP
-void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy);
 bool egui_input_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap, const char *placeholder);
 void egui_input_set_callbacks(GuiCtx *ctx, GuiIdx idx,
                               void (*on_change)(GuiIdx node, const char *text, void *user),
                               void (*on_submit)(GuiIdx node, const char *text, void *user));
+void egui_input_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+uint8_t egui_input_get_flags(const GuiCtx *ctx, GuiIdx idx);
+void egui_input_set_filter(GuiCtx *ctx, GuiIdx idx, GuiInputFilterFn filter);
 void egui_input_text(GuiCtx *ctx, const char *utf8);
-void egui_input_set_composition(GuiCtx *ctx, const char *utf8);
 bool egui_input_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, uint16_t *end);
+
+#if EGUI_DESKTOP
+void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy);
+void egui_input_set_composition(GuiCtx *ctx, const char *utf8);
 bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out);
 #endif
 
@@ -747,10 +762,8 @@ void egui_paint_str_in_rect(const GuiCtx *ctx, GuiColor *buf, int16_t stride, co
 void egui_paint_str_wrapped(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                             const GuiRect *clip, GuiRect box, const char *text, uint8_t font_size,
                             GuiColor color, uint8_t text_align);
-#if EGUI_DESKTOP
 void egui_paint_input(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                       const GuiRect *clip, const GuiNode *n, const CssComputed *st);
-#endif
 /* intrinsic content size of a node: text box or sum of its children + padding */
 void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h);
 

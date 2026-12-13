@@ -1498,6 +1498,151 @@ static void test_flex_wrap_mcu(void)
     CHECK(ctx.nodes[kids[4]].x == 4 && ctx.nodes[kids[4]].y == 52);
 }
 
+static bool mcu_str_eq(const char *a, const char *b)
+{
+    if (!a || !b) return a == b;
+    while (*a && *b) {
+        if (*a != *b) return false;
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+static int g_mcu_inp_changes;
+static int g_mcu_inp_submits;
+static char g_mcu_inp_last[32];
+
+static void on_mcu_inp_change(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_inp_changes++;
+    uint16_t i = 0u;
+    while (text && text[i] && i + 1u < sizeof(g_mcu_inp_last)) {
+        g_mcu_inp_last[i] = text[i];
+        i++;
+    }
+    g_mcu_inp_last[i] = '\0';
+}
+
+static void on_mcu_inp_submit(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)text;
+    (void)user;
+    g_mcu_inp_submits++;
+}
+
+static bool filter_digits_only(uint32_t cp, void *user)
+{
+    (void)user;
+    return cp >= '0' && cp <= '9';
+}
+
+static void test_input_mcu(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0xFFFFu} },
+        { PROP_PAD, UNIT_PX, {.i16 = 8} },
+        { PROP_GAP, UNIT_PX, {.i16 = 6} },
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 160} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 28} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0xFFFFu} },
+        { PROP_TEXT_COLOR, UNIT_RAW, {.u16 = 0x0000u} },
+        { PROP_BORDER_COLOR, UNIT_RAW, {.u16 = 0x8410u} },
+        { PROP_BORDER_W, UNIT_PX, {.i16 = 1} },
+        { PROP_PAD, UNIT_PX, {.i16 = 4} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x0001u, 0, 5 },
+        { 0x0101u, TAG_INPUT, 0u, 0x0002u, 5, 7 },
+    };
+    static const GuiStylesheet sheet = { rules, 2, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x0001u);
+    GuiIdx inp_plain = egui_add_node(&ctx, root, TAG_INPUT, 0x0002u);
+    GuiIdx inp_pw = egui_add_node(&ctx, root, TAG_INPUT, 0x0002u);
+    char buf1[32] = { 0 };
+    char buf2[32] = "abc";
+    CHECK(egui_input_bind(&ctx, inp_plain, buf1, sizeof(buf1), "PIN"));
+    CHECK(egui_input_bind(&ctx, inp_pw, buf2, sizeof(buf2), "Pass"));
+    egui_input_set_callbacks(&ctx, inp_plain, on_mcu_inp_change, on_mcu_inp_submit);
+    egui_input_set_flags(&ctx, inp_pw, EGUI_INPUT_PASSWORD);
+    CHECK(egui_input_get_flags(&ctx, inp_pw) == EGUI_INPUT_PASSWORD);
+    egui_layout(&ctx);
+
+    /* focus via touch and insert filtered digits */
+    g_mcu_inp_changes = 0;
+    g_mcu_inp_submits = 0;
+    egui_input_set_filter(&ctx, inp_plain, filter_digits_only);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp_plain].x + 6),
+                     (int16_t)(ctx.nodes[inp_plain].y + 10), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp_plain].x + 6),
+                     (int16_t)(ctx.nodes[inp_plain].y + 10), false);
+    CHECK(ctx.focused_node == inp_plain);
+
+    egui_input_text(&ctx, "12a34b");
+    CHECK(mcu_str_eq(buf1, "1234"));
+    CHECK(g_mcu_inp_changes == 1);
+
+    /* select all, then send completely rejected input -> selection must remain intact! */
+    egui_input_key(&ctx, EGUI_KEY_SELECT_ALL, true);
+    uint16_t s = 0, e = 0;
+    CHECK(egui_input_get_selection(&ctx, inp_plain, &s, &e));
+    CHECK(s == 0 && e == 4);
+    egui_input_text(&ctx, "xyz");
+    CHECK(mcu_str_eq(buf1, "1234"));
+    CHECK(egui_input_get_selection(&ctx, inp_plain, &s, &e));
+    CHECK(s == 0 && e == 4);
+
+    /* readonly mode blocks edits/backspace/delete, allows nav & Enter submit */
+    egui_input_set_flags(&ctx, inp_plain, EGUI_INPUT_READONLY);
+    egui_input_text(&ctx, "9");
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    egui_input_key(&ctx, EGUI_KEY_DELETE, true);
+    CHECK(mcu_str_eq(buf1, "1234"));
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    CHECK(!egui_input_get_selection(&ctx, inp_plain, &s, &e));
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(g_mcu_inp_submits == 1);
+
+    /* password rendering: inp_pw holds "abc" masked as "***", should differ from plain render */
+    cap_clear(0xFFFFu);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    int black_masked = 0;
+    for (int y = ctx.nodes[inp_pw].y + 5; y < ctx.nodes[inp_pw].y + ctx.nodes[inp_pw].h - 5; y++) {
+        for (int x = ctx.nodes[inp_pw].x + 5; x < ctx.nodes[inp_pw].x + 40; x++) {
+            if (px(x, y) != 0xFFFFu) black_masked++;
+        }
+    }
+    CHECK(black_masked > 0);
+    GuiColor row_snap[32];
+    int mid_y = ctx.nodes[inp_pw].y + ctx.nodes[inp_pw].h / 2;
+    for (int i = 0; i < 32; i++) row_snap[i] = px(ctx.nodes[inp_pw].x + 5 + i, mid_y);
+    egui_input_set_flags(&ctx, inp_pw, 0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    int diffs = 0;
+    for (int i = 0; i < 32; i++) {
+        if (px(ctx.nodes[inp_pw].x + 5 + i, mid_y) != row_snap[i]) diffs++;
+    }
+    CHECK(diffs > 0);
+
+    /* removing node frees MCU input slot cleanly */
+    egui_remove_node(&ctx, inp_plain);
+    bool still_bound = false;
+    for (uint16_t i = 0; i < EGUI_MAX_INPUTS; i++) {
+        if (ctx.inputs[i].node == inp_plain) still_bound = true;
+    }
+    CHECK(!still_bound);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1526,6 +1671,7 @@ int main(void)
     test_scrollbar_and_menu_mcu();
     test_anim_engine();
     test_flex_wrap_mcu();
+    test_input_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

@@ -71,13 +71,12 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         cw = tw;
         ch = th;
     }
-#if EGUI_DESKTOP
     if (n->tag == TAG_INPUT) {
         int16_t lh = egui_font_line_height(ctx, st.font_size);
+        int32_t min_w = EGUI_DESKTOP ? 120 : 96;
         if (ch < lh) ch = lh;
-        if (cw < 120) cw = 120;
+        if (cw < min_w) cw = min_w;
     }
-#endif
     if (n->tag == TAG_CHECKBOX || n->tag == TAG_RADIO) {
         int16_t lh = egui_font_line_height(ctx, st.font_size);
         int16_t ind = (lh >= 16) ? 18 : 14;

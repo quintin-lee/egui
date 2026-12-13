@@ -1208,6 +1208,21 @@ static void paint_toast(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t 
                            EGUI_COLOR_WHITE, TEXT_ALIGN_LEFT);
 }
 
+static bool has_bound_input(const GuiCtx *ctx, GuiIdx idx, const GuiNode *n)
+{
+#if EGUI_DESKTOP
+    (void)ctx;
+    (void)idx;
+    return n->input_slot < EGUI_MAX_INPUTS;
+#else
+    (void)n;
+    for (uint16_t i = 0; i < EGUI_MAX_INPUTS; i++) {
+        if (ctx->inputs[i].node == idx && ctx->inputs[i].buf) return true;
+    }
+    return false;
+#endif
+}
+
 static const GuiTabsSlot *find_draw_tabs(const GuiCtx *ctx, GuiIdx idx)
 {
     for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
@@ -1649,12 +1664,11 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
         } else {
             if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
             if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);
-#if EGUI_DESKTOP
-            if (n->tag == TAG_INPUT && n->input_slot < EGUI_MAX_INPUTS) {
+            if (n->tag == TAG_INPUT && has_bound_input(ctx, idx, n)) {
                 egui_paint_input(ctx, buf, stride, &tile, &clip, n, &st);
-            } else
-#endif
-            if (n->text) egui_paint_text_ex(ctx, buf, stride, &tile, &clip, n, &st);
+            } else if (n->text) {
+                egui_paint_text_ex(ctx, buf, stride, &tile, &clip, n, &st);
+            }
         }
     }
 
