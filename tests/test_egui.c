@@ -1935,6 +1935,78 @@ static void test_menu_and_menubar_mcu(void)
     CHECK(g_mcu_mb_path[0] == 1u && g_mcu_mb_path[1] == 1u);
 }
 
+static int g_mcu_split_changes;
+static int16_t g_mcu_split_ratio;
+
+static void on_mcu_split_change(GuiIdx node, int16_t ratio, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_split_changes++;
+    g_mcu_split_ratio = ratio;
+}
+
+static void test_splitter_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+
+    /* horizontal splitter: 206px wide -> 6px sash -> 200px available */
+    GuiIdx sp = egui_add_node(&ctx, root, TAG_SPLITTER, 0);
+    egui_set_size(&ctx, sp, 206, 100);
+    CHECK(egui_splitter_configure(&ctx, sp, EGUI_SPLIT_HORIZONTAL, 500));
+    egui_splitter_set_sash_size(&ctx, sp, 6);
+    egui_splitter_set_min_sizes(&ctx, sp, 40, 50);
+    egui_splitter_set_on_change(&ctx, sp, on_mcu_split_change);
+
+    GuiIdx left = egui_add_node(&ctx, sp, TAG_BOX, 0);
+    GuiIdx right = egui_add_node(&ctx, sp, TAG_BOX, 0);
+    egui_layout(&ctx);
+
+    CHECK(ctx.nodes[left].w == 100 && ctx.nodes[left].h == 100);
+    CHECK(ctx.nodes[right].w == 100 && ctx.nodes[right].h == 100);
+    CHECK(ctx.nodes[right].x == ctx.nodes[left].x + 106);
+
+    GuiRect sash;
+    CHECK(egui_splitter_sash_rect(&ctx, sp, &sash));
+    CHECK(sash.x1 == ctx.nodes[left].x + 100 && sash.x2 == sash.x1 + 5);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    /* idle sash bar color is 0xDEFBu on 16-bit */
+    CHECK(px(sash.x1 + 1, sash.y1 + 2) == 0xDEFBu);
+
+    /* drag sash right by 100px -> clamped by min_b=50 (max left = 150px -> ratio 750) */
+    g_mcu_split_changes = 0;
+    int16_t drag_y = (int16_t)((sash.y1 + sash.y2) / 2);
+    int16_t drag_x0 = (int16_t)(sash.x1 + 2);
+    egui_input_touch(&ctx, drag_x0, drag_y, true);
+    egui_input_touch(&ctx, (int16_t)(drag_x0 + 100), drag_y, true);
+    egui_input_touch(&ctx, (int16_t)(drag_x0 + 100), drag_y, false);
+    CHECK(ctx.nodes[left].w == 150 && ctx.nodes[right].w == 50);
+    CHECK(egui_splitter_get_ratio(&ctx, sp) == 750);
+    CHECK(g_mcu_split_changes >= 1 && g_mcu_split_ratio == 750);
+
+    /* reset restores default 500 */
+    g_mcu_split_changes = 0;
+    egui_splitter_reset(&ctx, sp);
+    CHECK(egui_splitter_get_ratio(&ctx, sp) == 500);
+    CHECK(ctx.nodes[left].w == 100 && ctx.nodes[right].w == 100);
+    CHECK(g_mcu_split_changes == 1 && g_mcu_split_ratio == 500);
+
+    /* switch to vertical orientation */
+    CHECK(egui_splitter_configure(&ctx, sp, EGUI_SPLIT_VERTICAL, 250));
+    egui_set_size(&ctx, sp, 180, 106);
+    egui_splitter_set_min_sizes(&ctx, sp, 10, 10);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[left].h == 25 && ctx.nodes[right].h == 75);
+    CHECK(ctx.nodes[right].y == ctx.nodes[left].y + 31);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1967,6 +2039,7 @@ int main(void)
     test_list_enhancements_mcu();
     test_tabs_enhancements_mcu();
     test_menu_and_menubar_mcu();
+    test_splitter_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

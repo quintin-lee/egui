@@ -8,7 +8,7 @@
  * Both write into caller-supplied tile buffers and hand finished tiles to
  * hal.flush_cb, so nothing is ever buffered for the whole screen.
  */
-#include "egui.h"
+#include "egui_internal.h"
 
 /* ----------------------------------------------------------- HAL helpers */
 
@@ -1838,6 +1838,8 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             paint_list(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else if (n->tag == TAG_MENUBAR) {
             paint_menubar(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_SPLITTER) {
+            egui__splitter_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else {
             if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
             if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);

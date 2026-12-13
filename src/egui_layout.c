@@ -11,7 +11,7 @@
  *   - `position: absolute` children leave the flow and sit at left/top inside
  *     the parent's box, painted after (on top of) their in-flow siblings.
  */
-#include "egui.h"
+#include "egui_internal.h"
 
 static int16_t clamp16(int32_t v)
 {
@@ -200,6 +200,11 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         int32_t min_h = EGUI_DESKTOP ? 28 : 22;
         if (want_h < min_h) want_h = min_h;
         if (ch < want_h) ch = want_h;
+    } else if (n->tag == TAG_SPLITTER) {
+        int32_t min_w = EGUI_DESKTOP ? 200 : 140;
+        int32_t min_h = EGUI_DESKTOP ? 120 : 80;
+        if (cw < min_w) cw = min_w;
+        if (ch < min_h) ch = min_h;
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages
@@ -502,7 +507,43 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
     if (inner_h < 0) inner_h = 0;
     bool is_row = (st.flex_dir == FLEX_ROW);
 
-    if (st.flex_wrap == FLEX_WRAP) {
+    if (n->tag == TAG_SPLITTER) {
+        GuiRect ra, rs, rb;
+        bool ok = egui__splitter_compute_rects(ctx, idx, &ra, &rs, &rb);
+        (void)rs;
+        GuiIdx panes[2] = { EGUI_NULL_IDX, EGUI_NULL_IDX };
+        uint8_t pcnt = 0u;
+        for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+            if (ctx->nodes[c].tag == TAG_MODAL) {
+                if (!(egui_modal_is_open(ctx) && ctx->modal.node == c)) hide_subtree(ctx, c);
+                continue;
+            }
+            CssComputed cst;
+            egui_resolve_style(ctx, &ctx->nodes[c], &cst);
+            if (cst.display == 1) { hide_subtree(ctx, c); continue; }
+            if (cst.position == POS_ABSOLUTE) continue;
+            if (pcnt < 2u && ok) panes[pcnt++] = c;
+            else hide_subtree(ctx, c);
+        }
+        if (ok) {
+            if (panes[0] != EGUI_NULL_IDX) {
+                int16_t pw = (ra.x2 >= ra.x1) ? (int16_t)(ra.x2 - ra.x1 + 1) : 0;
+                int16_t ph = (ra.y2 >= ra.y1) ? (int16_t)(ra.y2 - ra.y1 + 1) : 0;
+                layout_node(ctx, panes[0], ra.x1, ra.y1, pw, ph);
+            }
+            if (panes[1] != EGUI_NULL_IDX) {
+                int16_t pw = (rb.x2 >= rb.x1) ? (int16_t)(rb.x2 - rb.x1 + 1) : 0;
+                int16_t ph = (rb.y2 >= rb.y1) ? (int16_t)(rb.y2 - rb.y1 + 1) : 0;
+                layout_node(ctx, panes[1], rb.x1, rb.y1, pw, ph);
+            }
+        }
+#if EGUI_DESKTOP
+        n->content_w = inner_w;
+        n->content_h = inner_h;
+        n->scroll_x = 0;
+        n->scroll_y = 0;
+#endif
+    } else if (st.flex_wrap == FLEX_WRAP) {
         layout_wrapped_children(ctx, idx, &st, inset, inner_w, inner_h);
     } else {
 

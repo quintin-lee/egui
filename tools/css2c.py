@@ -42,6 +42,7 @@ TAGS = {
     "spinner": 17,
     "list": 18,
     "menubar": 19,
+    "splitter": 20,
 }
 TAG_ANY = 0
 STATES = {

@@ -128,6 +128,14 @@ extern "C" {
 #endif
 #endif
 
+#ifndef EGUI_MAX_SPLITTERS
+#if EGUI_DESKTOP
+#define EGUI_MAX_SPLITTERS 16
+#else
+#define EGUI_MAX_SPLITTERS 4
+#endif
+#endif
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -189,7 +197,8 @@ enum {
     TAG_CANVAS = 16,
     TAG_SPINNER = 17,
     TAG_LIST = 18,
-    TAG_MENUBAR = 19
+    TAG_MENUBAR = 19,
+    TAG_SPLITTER = 20
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -575,6 +584,20 @@ typedef struct {
     void (*on_header_click)(GuiIdx node, uint8_t col, void *user);
 } GuiListSlot;
 
+#define EGUI_SPLIT_HORIZONTAL 0u
+#define EGUI_SPLIT_VERTICAL   1u
+
+typedef struct {
+    GuiIdx node;
+    uint8_t orientation;
+    int16_t ratio;         /* 0..1000 permille (default 500) */
+    int16_t default_ratio; /* default 500 */
+    int16_t sash_size;     /* px thickness (default 6) */
+    int16_t min_a;         /* default 24 */
+    int16_t min_b;         /* default 24 */
+    void (*on_change)(GuiIdx node, int16_t ratio, void *user);
+} GuiSplitterSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -627,6 +650,7 @@ typedef struct GuiCtx {
     GuiCanvasSlot canvases[EGUI_MAX_CANVASES];
     GuiListSlot lists[EGUI_MAX_LISTS];
     GuiMenubarSlot menubars[EGUI_MAX_MENUBARS];
+    GuiSplitterSlot splitters[EGUI_MAX_SPLITTERS];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -642,6 +666,9 @@ typedef struct GuiCtx {
     int8_t list_hover_div;
     int16_t list_resize_start_x;
     uint16_t list_resize_start_w;
+    GuiIdx split_drag_node;
+    GuiIdx split_hover_node;
+    int16_t split_drag_offset;
     GuiModalState modal;
     GuiMenuState menu;
     void (*on_context_menu)(GuiIdx hit_node, int16_t x, int16_t y, void *user);
@@ -859,6 +886,17 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
                           GuiRect *out_thumb, int32_t *out_max_scroll);
 bool egui_scrollbar_h_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
                             GuiRect *out_thumb, int32_t *out_max_scroll);
+
+/* splitter container (TAG_SPLITTER) */
+bool egui_splitter_configure(GuiCtx *ctx, GuiIdx idx, uint8_t orientation, int16_t ratio);
+void egui_splitter_set_ratio(GuiCtx *ctx, GuiIdx idx, int16_t ratio);
+int16_t egui_splitter_get_ratio(const GuiCtx *ctx, GuiIdx idx);
+void egui_splitter_set_min_sizes(GuiCtx *ctx, GuiIdx idx, int16_t min_a, int16_t min_b);
+void egui_splitter_set_sash_size(GuiCtx *ctx, GuiIdx idx, int16_t sash_size);
+void egui_splitter_set_on_change(GuiCtx *ctx, GuiIdx idx,
+                                 void (*on_change)(GuiIdx node, int16_t ratio, void *user));
+void egui_splitter_reset(GuiCtx *ctx, GuiIdx idx);
+bool egui_splitter_sash_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_sash);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

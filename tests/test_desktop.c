@@ -1374,6 +1374,76 @@ static void test_menubar_and_cascading_desktop(void)
     egui_menu_close(&ctx);
 }
 
+static int g_desk_split_changes;
+
+static void on_desk_split_change(GuiIdx node, int16_t ratio, void *user)
+{
+    (void)node;
+    (void)ratio;
+    (void)user;
+    g_desk_split_changes++;
+}
+
+static void test_splitter_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+
+    /* Horizontal outer splitter (406 x 300) containing left pane and right vertical splitter */
+    GuiIdx hsp = egui_add_node(&ctx, root, TAG_SPLITTER, 0);
+    egui_set_size(&ctx, hsp, 406, 300);
+    CHECK(egui_splitter_configure(&ctx, hsp, EGUI_SPLIT_HORIZONTAL, 500));
+    egui_splitter_set_sash_size(&ctx, hsp, 6);
+    egui_splitter_set_min_sizes(&ctx, hsp, 60, 60);
+
+    GuiIdx left_pane = egui_add_node(&ctx, hsp, TAG_BOX, 0);
+    GuiIdx vsp = egui_add_node(&ctx, hsp, TAG_SPLITTER, 0);
+    CHECK(egui_splitter_configure(&ctx, vsp, EGUI_SPLIT_VERTICAL, 500));
+    egui_splitter_set_sash_size(&ctx, vsp, 6);
+    egui_splitter_set_min_sizes(&ctx, vsp, 40, 40);
+    egui_splitter_set_on_change(&ctx, vsp, on_desk_split_change);
+
+    GuiIdx top_pane = egui_add_node(&ctx, vsp, TAG_BOX, 0);
+    GuiIdx bot_pane = egui_add_node(&ctx, vsp, TAG_BOX, 0);
+    egui_layout(&ctx);
+
+    CHECK(ctx.nodes[left_pane].w == 200);
+    CHECK(ctx.nodes[vsp].w == 200 && ctx.nodes[vsp].h == 300);
+    /* 300 - 6 = 294 -> 147 / 147 */
+    CHECK(ctx.nodes[top_pane].h == 147 && ctx.nodes[bot_pane].h == 147);
+
+    GuiRect hsash, vsash;
+    CHECK(egui_splitter_sash_rect(&ctx, hsp, &hsash));
+    CHECK(egui_splitter_sash_rect(&ctx, vsp, &vsash));
+
+    /* Hovering horizontal sash yields EGUI_CURSOR_RESIZE_H */
+    egui_input_pointer_move(&ctx, (int16_t)(hsash.x1 + 2), (int16_t)(hsash.y1 + 20));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_RESIZE_H);
+
+    /* Hovering nested vertical sash yields EGUI_CURSOR_RESIZE_V */
+    egui_input_pointer_move(&ctx, (int16_t)(vsash.x1 + 20), (int16_t)(vsash.y1 + 2));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_RESIZE_V);
+
+    /* Drag vertical sash up by 50px -> top_pane shrinks */
+    g_desk_split_changes = 0;
+    int16_t vx = (int16_t)(vsash.x1 + 20);
+    int16_t vy0 = (int16_t)(vsash.y1 + 2);
+    egui_input_touch(&ctx, vx, vy0, true);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_RESIZE_V);
+    egui_input_touch(&ctx, vx, (int16_t)(vy0 - 50), true);
+    egui_input_touch(&ctx, vx, (int16_t)(vy0 - 50), false);
+    CHECK(g_desk_split_changes >= 1);
+    CHECK(ctx.nodes[top_pane].h == 97 && ctx.nodes[bot_pane].h == 197);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(vsash.x1 + 4, (int16_t)(ctx.nodes[top_pane].y + ctx.nodes[top_pane].h + 1)) != 0u);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1401,6 +1471,7 @@ int main(void)
     test_list_enhancements_desktop();
     test_tabs_enhancements_desktop();
     test_menubar_and_cascading_desktop();
+    test_splitter_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

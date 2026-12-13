@@ -1,0 +1,50 @@
+/*
+ * egui_internal.h - internal helpers shared across modular eGUI translation units.
+ */
+#ifndef EGUI_INTERNAL_H
+#define EGUI_INTERNAL_H
+
+#include "egui.h"
+
+static inline bool egui__node_alive(const GuiCtx *ctx, GuiIdx idx)
+{
+    return ctx && idx < ctx->node_count && !(ctx->nodes[idx].reserved & EGUI_NODE_FREE);
+}
+
+static inline bool egui__pt_in_rect(GuiRect r, int16_t x, int16_t y)
+{
+    return x >= r.x1 && x <= r.x2 && y >= r.y1 && y <= r.y2;
+}
+
+static inline bool egui__rect_intersect(GuiRect a, GuiRect b, GuiRect *out)
+{
+    int16_t x1 = a.x1 > b.x1 ? a.x1 : b.x1;
+    int16_t y1 = a.y1 > b.y1 ? a.y1 : b.y1;
+    int16_t x2 = a.x2 < b.x2 ? a.x2 : b.x2;
+    int16_t y2 = a.y2 < b.y2 ? a.y2 : b.y2;
+    if (x1 > x2 || y1 > y2) return false;
+    out->x1 = x1;
+    out->y1 = y1;
+    out->x2 = x2;
+    out->y2 = y2;
+    return true;
+}
+
+bool egui__ancestor_hidden(const GuiCtx *ctx, GuiIdx idx);
+
+/* T2.1: splitter internal hooks */
+void egui__splitter_init(GuiCtx *ctx);
+void egui__splitter_free(GuiCtx *ctx, GuiIdx idx);
+void egui__splitter_defaults(const GuiCtx *ctx, GuiIdx idx, uint8_t *out_orient,
+                             int16_t *out_ratio, int16_t *out_sash,
+                             int16_t *out_min_a, int16_t *out_min_b);
+bool egui__splitter_compute_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_a,
+                                  GuiRect *out_sash, GuiRect *out_b);
+GuiIdx egui__splitter_hit_sash(const GuiCtx *ctx, GuiIdx hit_leaf, int16_t x, int16_t y);
+void egui__splitter_drag_start(GuiCtx *ctx, GuiIdx sp, int16_t x, int16_t y);
+void egui__splitter_drag_move(GuiCtx *ctx, int16_t x, int16_t y);
+void egui__splitter_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                          const GuiRect *tile, const GuiRect *clip,
+                          const GuiNode *n, const CssComputed *st);
+
+#endif /* EGUI_INTERNAL_H */
