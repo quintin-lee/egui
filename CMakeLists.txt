@@ -199,10 +199,10 @@ endif()
 
 # ---- SDL2 simulator -------------------------------------------------------
 if(EGUI_BUILD_SIM)
-  find_package(SDL2 REQUIRED CONFIG)
+  find_package(SDL2 REQUIRED)
   add_executable(egui_sim port/port_sdl2.c examples/main.c)
-  target_include_directories(egui_sim PRIVATE ${SDL2_INCLUDE_DIRS} ${GEN_DIR} port)
-  target_link_libraries(egui_sim PRIVATE egui_core ${SDL2_LIBRARIES})
+  target_include_directories(egui_sim PRIVATE ${GEN_DIR} port)
+  target_link_libraries(egui_sim PRIVATE egui_core SDL2::SDL2)
   target_compile_options(egui_sim PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
   if(EGUI_BUILD_TESTS)
     add_test(NAME egui_sim_headless
@@ -224,11 +224,11 @@ if(EGUI_BUILD_DESKTOP)
     add_test(NAME egui_desktop_tests COMMAND egui_desktop_tests)
   endif()
 
-  find_package(SDL2 QUIET CONFIG)
+  find_package(SDL2 QUIET)
   if(SDL2_FOUND)
     add_executable(egui_pc_demo port/port_pc_sdl2.c examples/pc_main.c)
-    target_include_directories(egui_pc_demo PRIVATE ${SDL2_INCLUDE_DIRS} ${GEN_DIR} port)
-    target_link_libraries(egui_pc_demo PRIVATE egui_desktop ${SDL2_LIBRARIES})
+    target_include_directories(egui_pc_demo PRIVATE ${GEN_DIR} port)
+    target_link_libraries(egui_pc_demo PRIVATE egui_desktop SDL2::SDL2)
     target_compile_options(egui_pc_demo PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
     add_dependencies(egui_pc_demo egui_pc_gen egui_gen)
 
