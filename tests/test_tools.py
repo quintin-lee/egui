@@ -216,6 +216,10 @@ class Css2cTests(unittest.TestCase):
         self.assertRegex(out, r"\{\s*\d+u,\s*27u,\s*0u,")
         self.assertRegex(out, r"\{\s*\d+u,\s*28u,\s*0u,")
 
+    def test_chart_tag(self) -> None:
+        out = css2c.compile_css("chart { padding: 4px; }", prefix="g_ch")
+        self.assertRegex(out, r"\{\s*\d+u,\s*29u,\s*0u,")
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

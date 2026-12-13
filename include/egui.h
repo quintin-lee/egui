@@ -214,6 +214,19 @@ extern "C" {
 #endif
 #endif
 
+#ifndef EGUI_MAX_CHARTS
+#if EGUI_DESKTOP
+#define EGUI_MAX_CHARTS 8
+#else
+#define EGUI_MAX_CHARTS 4
+#endif
+#endif
+#define EGUI_CHART_MAX_SERIES  4
+#define EGUI_CHART_SHOW_GRID   0x01u
+#define EGUI_CHART_SHOW_POINTS 0x02u
+#define EGUI_CHART_SHOW_AXES   0x04u
+#define EGUI_CHART_AUTO_RANGE  0x08u
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -284,7 +297,8 @@ enum {
     TAG_ROLLER = 25,
     TAG_PAGEVIEW = 26,
     TAG_ARC = 27,
-    TAG_LED = 28
+    TAG_LED = 28,
+    TAG_CHART = 29
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -800,6 +814,34 @@ typedef struct {
     uint16_t blink_ms;
 } GuiLedSlot;
 
+typedef enum {
+    EGUI_CHART_LINE = 0,
+    EGUI_CHART_BAR = 1,
+    EGUI_CHART_AREA = 2,
+    EGUI_CHART_SCATTER = 3
+} GuiChartType;
+
+typedef struct {
+    const int16_t *values;
+    uint16_t count;
+    GuiColor color;
+    uint8_t active;
+} GuiChartSeries;
+
+typedef struct {
+    GuiIdx node;
+    uint8_t type;
+    uint8_t flags;
+    uint8_t grid_h;
+    uint8_t grid_v;
+    int16_t min_y;
+    int16_t max_y;
+    int32_t selected_idx;
+    int32_t hover_idx;
+    GuiChartSeries series[EGUI_CHART_MAX_SERIES];
+    void (*on_select)(GuiIdx node, uint16_t point_idx, void *user);
+} GuiChartSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -861,6 +903,7 @@ typedef struct GuiCtx {
     GuiPageViewSlot pageviews[EGUI_MAX_PAGEVIEWS];
     GuiArcSlot arcs[EGUI_MAX_ARCS];
     GuiLedSlot leds[EGUI_MAX_LEDS];
+    GuiChartSlot charts[EGUI_MAX_CHARTS];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -1228,6 +1271,27 @@ GuiColor egui_led_get_color(const GuiCtx *ctx, GuiIdx idx);
 void egui_led_set_brightness(GuiCtx *ctx, GuiIdx idx, uint8_t brightness);
 uint8_t egui_led_get_brightness(const GuiCtx *ctx, GuiIdx idx);
 void egui_led_set_blink(GuiCtx *ctx, GuiIdx idx, uint16_t period_ms);
+
+/* multi-series integer chart widget (TAG_CHART) */
+bool egui_chart_configure(GuiCtx *ctx, GuiIdx idx, GuiChartType type,
+                          int16_t min_y, int16_t max_y, uint8_t flags);
+bool egui_chart_set_series(GuiCtx *ctx, GuiIdx idx, uint8_t series_idx,
+                           const int16_t *values, uint16_t count, GuiColor color);
+void egui_chart_clear_series(GuiCtx *ctx, GuiIdx idx, uint8_t series_idx);
+void egui_chart_set_type(GuiCtx *ctx, GuiIdx idx, GuiChartType type);
+GuiChartType egui_chart_get_type(const GuiCtx *ctx, GuiIdx idx);
+void egui_chart_set_range(GuiCtx *ctx, GuiIdx idx, int16_t min_y, int16_t max_y);
+void egui_chart_set_grid(GuiCtx *ctx, GuiIdx idx, uint8_t grid_h, uint8_t grid_v);
+void egui_chart_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+uint8_t egui_chart_get_flags(const GuiCtx *ctx, GuiIdx idx);
+void egui_chart_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t point_idx);
+int32_t egui_chart_get_selected(const GuiCtx *ctx, GuiIdx idx);
+void egui_chart_set_on_select(GuiCtx *ctx, GuiIdx idx,
+                              void (*on_select)(GuiIdx node, uint16_t point_idx, void *user));
+bool egui_chart_plot_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_plot,
+                          int16_t *out_eff_min, int16_t *out_eff_max);
+bool egui_chart_point_pos(const GuiCtx *ctx, GuiIdx idx, uint8_t series_idx,
+                          uint16_t point_idx, int16_t *out_x, int16_t *out_y);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

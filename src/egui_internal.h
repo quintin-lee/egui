@@ -170,4 +170,15 @@ void egui__led_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t strid
                      const GuiRect *tile, const GuiRect *clip,
                      const GuiNode *n, const CssComputed *st);
 
+/* T4.1: multi-series chart internal hooks */
+void egui__chart_init(GuiCtx *ctx);
+void egui__chart_free(GuiCtx *ctx, GuiIdx idx);
+void egui__chart_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__chart_clear_hover(GuiCtx *ctx, GuiIdx idx);
+void egui__chart_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__chart_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                       const GuiRect *tile, const GuiRect *clip,
+                       const GuiNode *n, const CssComputed *st);
+
 #endif /* EGUI_INTERNAL_H */

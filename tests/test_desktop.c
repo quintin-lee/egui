@@ -1883,6 +1883,61 @@ static void test_arc_led_desktop(void)
     CHECK(c_lit != c_dark);
 }
 
+static int g_desk_chart_sel;
+static void on_desk_chart_sel(GuiIdx node, uint16_t pt, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_chart_sel = (int)pt;
+}
+
+static void test_chart_desktop(void)
+{
+    static const int16_t s0[4] = { -20, 30, 10, 60 };
+    static const int16_t s1[4] = { 15, 45, 25, 50 };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx ch = egui_add_node(&ctx, root, TAG_CHART, CLS_CARD);
+    egui_set_size(&ctx, ch, 320, 180);
+    CHECK(egui_chart_configure(&ctx, ch, EGUI_CHART_AREA, 0, 0,
+                               EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_POINTS |
+                               EGUI_CHART_SHOW_AXES | EGUI_CHART_AUTO_RANGE));
+    CHECK(egui_chart_set_series(&ctx, ch, 0u, s0, 4u, 0xFF2563EBu));
+    CHECK(egui_chart_set_series(&ctx, ch, 1u, s1, 4u, 0xFF16A34Au));
+    g_desk_chart_sel = -1;
+    egui_chart_set_on_select(&ctx, ch, on_desk_chart_sel);
+    egui_layout(&ctx);
+
+    GuiRect plot;
+    int16_t emin = 0, emax = 0;
+    CHECK(egui_chart_plot_rect(&ctx, ch, &plot, &emin, &emax));
+    CHECK(emin == -20 && emax == 60);
+
+    int16_t px2 = 0, py2 = 0;
+    CHECK(egui_chart_point_pos(&ctx, ch, 0u, 2u, &px2, &py2));
+    egui_input_pointer_move(&ctx, px2, py2);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    egui_input_touch(&ctx, px2, py2, true);
+    egui_input_touch(&ctx, px2, py2, false);
+    CHECK(g_desk_chart_sel == 2 && egui_chart_get_selected(&ctx, ch) == 2);
+
+    egui_chart_clear_series(&ctx, ch, 1u);
+    egui_chart_set_type(&ctx, ch, EGUI_CHART_BAR);
+    egui_chart_set_range(&ctx, ch, -30, 80);
+    egui_chart_set_flags(&ctx, ch, EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES);
+    CHECK(egui_chart_plot_rect(&ctx, ch, &plot, &emin, &emax));
+    CHECK(emin == -30 && emax == 80);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1918,6 +1973,7 @@ int main(void)
     test_roller_desktop();
     test_pageview_desktop();
     test_arc_led_desktop();
+    test_chart_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

@@ -51,6 +51,7 @@ TAGS = {
     "pageview": 26,
     "arc": 27,
     "led": 28,
+    "chart": 29,
 }
 TAG_ANY = 0
 STATES = {

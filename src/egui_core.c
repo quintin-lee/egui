@@ -163,6 +163,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     egui__roller_init(ctx);
     egui__pageview_init(ctx);
     egui__arc_led_init(ctx);
+    egui__chart_init(ctx);
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -425,6 +426,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     egui__roller_free(ctx, idx);
     egui__pageview_free(ctx, idx);
     egui__arc_led_free(ctx, idx);
+    egui__chart_free(ctx, idx);
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
@@ -741,7 +743,8 @@ static bool is_interactive_tag(uint8_t tag)
            tag == TAG_SELECT || tag == TAG_TABS || tag == TAG_SPINBOX ||
            tag == TAG_LIST || tag == TAG_MENUBAR || tag == TAG_ACCORDION ||
            tag == TAG_TREE || tag == TAG_TEXTAREA || tag == TAG_KEYBOARD ||
-           tag == TAG_ROLLER || tag == TAG_PAGEVIEW || tag == TAG_ARC;
+           tag == TAG_ROLLER || tag == TAG_PAGEVIEW || tag == TAG_ARC ||
+           tag == TAG_CHART;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -1012,6 +1015,9 @@ static void set_hover(GuiCtx *ctx, GuiIdx idx)
         }
         if (ctx->nodes[ctx->hovered_node].tag == TAG_KEYBOARD) {
             egui__keyboard_clear_hover(ctx, ctx->hovered_node);
+        }
+        if (ctx->nodes[ctx->hovered_node].tag == TAG_CHART) {
+            egui__chart_clear_hover(ctx, ctx->hovered_node);
         }
         ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
         egui_invalidate_node(ctx, ctx->hovered_node);
@@ -1808,6 +1814,8 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
         egui__tree_hover(ctx, hit, x, y);
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_KEYBOARD) {
         egui__keyboard_hover(ctx, hit, x, y);
+    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_CHART) {
+        egui__chart_hover(ctx, hit, x, y);
     }
 }
 
@@ -2728,6 +2736,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         } else if (ctx->nodes[target].tag == TAG_PAGEVIEW) {
             egui__pageview_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        } else if (ctx->nodes[target].tag == TAG_CHART) {
+            egui__chart_click(ctx, target, x, y);
+            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
         } else {
             activate_toggle_or_radio(ctx, target);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
@@ -2958,6 +2969,11 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_ARC) {
         if (!pressed) return;
         egui__arc_key(ctx, f, key);
+        return;
+    }
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_CHART) {
+        if (!pressed) return;
+        egui__chart_key(ctx, f, key);
         return;
     }
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_LIST) {

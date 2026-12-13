@@ -2729,6 +2729,100 @@ static void test_arc_led_mcu(void)
     CHECK(!egui_tick(&ctx, 20u));
 }
 
+static int g_chart_sel_count;
+static uint16_t g_chart_sel_idx;
+static void on_mcu_chart_sel(GuiIdx node, uint16_t pt, void *user)
+{
+    (void)node;
+    (void)user;
+    g_chart_sel_count++;
+    g_chart_sel_idx = pt;
+}
+
+static void test_chart_mcu(void)
+{
+    static const int16_t s0[5] = { 10, 40, 20, 80, 60 };
+    static const int16_t s1[5] = { 25, 15, 50, 35, 90 };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx chart = egui_add_node(&ctx, root, TAG_CHART, 0);
+    egui_set_size(&ctx, chart, 220, 130);
+    CHECK(egui_chart_configure(&ctx, chart, EGUI_CHART_LINE, 0, 100,
+                               EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_POINTS | EGUI_CHART_SHOW_AXES));
+    CHECK(egui_chart_set_series(&ctx, chart, 0u, s0, 5u, 0xF800u));
+    CHECK(egui_chart_set_series(&ctx, chart, 1u, s1, 5u, 0x07E0u));
+    egui_chart_set_grid(&ctx, chart, 4u, 4u);
+    egui_chart_set_on_select(&ctx, chart, on_mcu_chart_sel);
+    egui_layout(&ctx);
+
+    GuiRect plot;
+    int16_t emin = -1, emax = -1;
+    CHECK(egui_chart_plot_rect(&ctx, chart, &plot, &emin, &emax));
+    CHECK(emin == 0 && emax == 100);
+
+    int16_t p0x = 0, p0y = 0, p3x = 0, p3y = 0;
+    CHECK(egui_chart_point_pos(&ctx, chart, 0u, 0u, &p0x, &p0y));
+    CHECK(egui_chart_point_pos(&ctx, chart, 0u, 3u, &p3x, &p3y));
+    CHECK(p3x > p0x && p3y < p0y);
+
+    /* Render line + scatter + bar + area modes without faults and verify plotted pixels */
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px(p0x, p0y) == 0xF800u);
+
+    egui_chart_set_type(&ctx, chart, EGUI_CHART_SCATTER);
+    CHECK(egui_chart_get_type(&ctx, chart) == EGUI_CHART_SCATTER);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px(p3x, p3y) == 0xF800u);
+
+    egui_chart_set_type(&ctx, chart, EGUI_CHART_BAR);
+    int16_t bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
+    CHECK(egui_chart_point_pos(&ctx, chart, 0u, 3u, &bx0, &by0));
+    CHECK(egui_chart_point_pos(&ctx, chart, 1u, 3u, &bx1, &by1));
+    CHECK(bx1 > bx0);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px(bx0, (int16_t)((by0 + plot.y2) / 2)) == 0xF800u);
+
+    egui_chart_set_type(&ctx, chart, EGUI_CHART_AREA);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px(p3x, (int16_t)(plot.y2 - 2)) != 0xFFFFu);
+
+    /* Auto-range recalculates from series extrema */
+    egui_chart_set_flags(&ctx, chart,
+                           EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES | EGUI_CHART_AUTO_RANGE);
+    CHECK(egui_chart_plot_rect(&ctx, chart, &plot, &emin, &emax));
+    CHECK(emin == 0 && emax == 90);
+
+    /* Click selects nearest bucket and fires on_select */
+    g_chart_sel_count = 0;
+    g_chart_sel_idx = 0u;
+    egui_chart_set_type(&ctx, chart, EGUI_CHART_LINE);
+    egui_chart_point_pos(&ctx, chart, 0u, 2u, &p0x, &p0y);
+    egui_input_touch(&ctx, p0x, p0y, true);
+    egui_input_touch(&ctx, p0x, p0y, false);
+    CHECK(g_chart_sel_count == 1 && g_chart_sel_idx == 2u);
+    CHECK(egui_chart_get_selected(&ctx, chart) == 2);
+
+    /* Keyboard navigation updates selected point and invokes callback */
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(egui_chart_get_selected(&ctx, chart) == 3);
+    CHECK(g_chart_sel_count == 2 && g_chart_sel_idx == 3u);
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+    CHECK(egui_chart_get_selected(&ctx, chart) == 4);
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    CHECK(egui_chart_get_selected(&ctx, chart) == 0);
+
+    /* Removing node frees its chart slot */
+    egui_remove_node(&ctx, chart);
+    CHECK(egui_chart_get_selected(&ctx, chart) == -1);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2769,6 +2863,7 @@ int main(void)
     test_roller_mcu();
     test_pageview_mcu();
     test_arc_led_mcu();
+    test_chart_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }
