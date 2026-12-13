@@ -72,6 +72,14 @@ extern "C" {
 #endif
 #endif
 
+#ifndef EGUI_MAX_IMAGES
+#if EGUI_DESKTOP
+#define EGUI_MAX_IMAGES 128
+#else
+#define EGUI_MAX_IMAGES 16
+#endif
+#endif
+
 #define EGUI_NULL_IDX 0xFFFFu
 
 typedef uint16_t GuiIdx; /* pool index, never a pointer */
@@ -105,7 +113,8 @@ enum {
     TAG_PROGRESS = 8,
     TAG_SLIDER = 9,
     TAG_SELECT = 10,
-    TAG_DIVIDER = 11
+    TAG_DIVIDER = 11,
+    TAG_IMAGE = 12
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -282,6 +291,25 @@ typedef struct {
     void (*on_change)(GuiIdx node, uint16_t index, void *user);
 } GuiSelectSlot;
 
+typedef enum {
+    EGUI_IMG_RGB565 = 0,
+    EGUI_IMG_ARGB8888 = 1,
+    EGUI_IMG_A8 = 2
+} GuiImgFormat;
+
+typedef struct {
+    uint16_t w;
+    uint16_t h;
+    uint8_t format;
+    uint8_t reserved;
+    const void *pixels;
+} GuiImage;
+
+typedef struct {
+    GuiIdx node;
+    const GuiImage *img;
+} GuiImageSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -327,6 +355,7 @@ typedef struct {
 #endif
     GuiRangeSlot ranges[EGUI_MAX_RANGES];
     GuiSelectSlot selects[EGUI_MAX_SELECTS];
+    GuiImageSlot images[EGUI_MAX_IMAGES];
     GuiIdx open_select;
     int16_t select_hover_item;
     GuiHal hal;
@@ -409,6 +438,12 @@ void egui_select_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                void (*on_change)(GuiIdx node, uint16_t index, void *user));
 bool egui_has_open_popup(const GuiCtx *ctx);
 bool egui_select_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect, int16_t *out_item_h);
+
+/* image widget (TAG_IMAGE) & bitmap blitter */
+bool egui_image_set(GuiCtx *ctx, GuiIdx idx, const GuiImage *img);
+const GuiImage *egui_image_get(const GuiCtx *ctx, GuiIdx idx);
+void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                     int16_t dst_x, int16_t dst_y, const GuiImage *img, GuiColor tint);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

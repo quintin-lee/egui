@@ -89,6 +89,12 @@ void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h)
         if (cw < 72) cw = 72;
         cw += 24;
         if (ch < lh) ch = lh;
+    } else if (n->tag == TAG_IMAGE) {
+        const GuiImage *img = egui_image_get(ctx, idx);
+        if (img) {
+            cw = (int32_t)img->w;
+            ch = (int32_t)img->h;
+        }
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages

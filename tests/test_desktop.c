@@ -459,6 +459,49 @@ static void test_widgets_desktop(void)
     CHECK(egui_select_get_index(&ctx, sel) == 0);
 }
 
+static void test_image_widget_desktop(void)
+{
+    static const uint32_t px8888[4] = { 0xFF2563EBu, 0x80FF0000u, 0x00000000u, 0xFF16A34Au };
+    static const uint16_t px565[2] = { 0xF800u, 0x07E0u };
+    static const uint8_t pxa8[2] = { 255u, 0u };
+    const GuiImage im_argb = { 2u, 2u, EGUI_IMG_ARGB8888, 0u, px8888 };
+    const GuiImage im_565 = { 2u, 1u, EGUI_IMG_RGB565, 0u, px565 };
+    const GuiImage im_a8 = { 2u, 1u, EGUI_IMG_A8, 0u, pxa8 };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(320, 240), &g_pc_light_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx n1 = egui_add_node(&ctx, root, TAG_IMAGE, 0);
+    GuiIdx n2 = egui_add_node(&ctx, root, TAG_IMAGE, 0);
+    GuiIdx n3 = egui_add_node(&ctx, root, TAG_IMAGE, 0);
+    CHECK(egui_image_set(&ctx, n1, &im_argb));
+    CHECK(egui_image_set(&ctx, n2, &im_565));
+    CHECK(egui_image_set(&ctx, n3, &im_a8));
+
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[n1].w == 2 && ctx.nodes[n1].h == 2);
+    CHECK(ctx.nodes[n2].w == 2 && ctx.nodes[n2].h == 1);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(ctx.nodes[n1].x, ctx.nodes[n1].y) == 0xFF2563EBu);
+    CHECK(px_at(ctx.nodes[n1].x + 1, ctx.nodes[n1].y + 1) == 0xFF16A34Au);
+    /* semi-transparent red blended over light bg has stronger R channel than G/B */
+    GuiColor half = px_at(ctx.nodes[n1].x + 1, ctx.nodes[n1].y);
+    CHECK(((half >> 16) & 0xFFu) > ((half >> 8) & 0xFFu));
+
+    /* RGB565 expands to full ARGB8888 */
+    CHECK(px_at(ctx.nodes[n2].x, ctx.nodes[n2].y) == 0xFFFF0000u);
+    CHECK(px_at(ctx.nodes[n2].x + 1, ctx.nodes[n2].y) == 0xFF00FF00u);
+
+    /* A8 alpha 255 paints tint, alpha 0 leaves bg intact */
+    CHECK(px_at(ctx.nodes[n3].x, ctx.nodes[n3].y) == 0xFFFFFFFFu);
+    CHECK(px_at(ctx.nodes[n3].x + 1, ctx.nodes[n3].y) == px_at(0, 0));
+
+    egui_remove_node(&ctx, n1);
+    CHECK(egui_image_get(&ctx, n1) == NULL);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -473,6 +516,7 @@ int main(void)
     test_freetype_utf8_and_multisize();
 #endif
     test_widgets_desktop();
+    test_image_widget_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

@@ -79,6 +79,10 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->selects[i].selected = 0;
         ctx->selects[i].on_change = (void (*)(GuiIdx, uint16_t, void *))0;
     }
+    for (uint16_t i = 0; i < EGUI_MAX_IMAGES; i++) {
+        ctx->images[i].node = EGUI_NULL_IDX;
+        ctx->images[i].img = (const GuiImage *)0;
+    }
     ctx->open_select = EGUI_NULL_IDX;
     ctx->select_hover_item = -1;
     ctx->hal = hal;
@@ -227,6 +231,12 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
             ctx->selects[i].options = (const char *const *)0;
             ctx->selects[i].count = 0;
             ctx->selects[i].on_change = (void (*)(GuiIdx, uint16_t, void *))0;
+        }
+    }
+    for (uint16_t i = 0; i < EGUI_MAX_IMAGES; i++) {
+        if (ctx->images[i].node == idx) {
+            ctx->images[i].node = EGUI_NULL_IDX;
+            ctx->images[i].img = (const GuiImage *)0;
         }
     }
 #if EGUI_DESKTOP
@@ -1592,4 +1602,32 @@ void egui_select_set_on_change(GuiCtx *ctx, GuiIdx idx,
         }
     }
     if (s) s->on_change = on_change;
+}
+
+bool egui_image_set(GuiCtx *ctx, GuiIdx idx, const GuiImage *img)
+{
+    if (!ctx || !node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_IMAGE) return false;
+    GuiImageSlot *slot = (GuiImageSlot *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_IMAGES; i++) {
+        if (ctx->images[i].node == idx) {
+            slot = &ctx->images[i];
+            break;
+        }
+        if (!slot && ctx->images[i].node == EGUI_NULL_IDX) slot = &ctx->images[i];
+    }
+    if (!slot) return false;
+    slot->node = idx;
+    slot->img = img;
+    ctx->relayout = true;
+    egui_invalidate_node(ctx, idx);
+    return true;
+}
+
+const GuiImage *egui_image_get(const GuiCtx *ctx, GuiIdx idx)
+{
+    if (!ctx || !node_alive(ctx, idx)) return (const GuiImage *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_IMAGES; i++) {
+        if (ctx->images[i].node == idx) return ctx->images[i].img;
+    }
+    return (const GuiImage *)0;
 }

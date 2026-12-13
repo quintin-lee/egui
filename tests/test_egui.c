@@ -849,6 +849,61 @@ static void test_new_widgets_mcu(void)
     egui_render_frame(&ctx, g_tile_ptrs);
 }
 
+static void test_image_widget_mcu(void)
+{
+    static const uint16_t px565[4] = { 0xF800u, 0x07E0u, 0x001Fu, 0xFFFFu };
+    static const uint32_t px8888[4] = { 0xFFFF0000u, 0x8000FF00u, 0x00000000u, 0xFF0000FFu };
+    static const uint8_t pxa8[4] = { 0u, 128u, 255u, 64u };
+    const GuiImage img565 = { 2u, 2u, EGUI_IMG_RGB565, 0u, px565 };
+    const GuiImage img8888 = { 2u, 2u, EGUI_IMG_ARGB8888, 0u, px8888 };
+    const GuiImage imga8 = { 2u, 2u, EGUI_IMG_A8, 0u, pxa8 };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx im1 = egui_add_node(&ctx, root, TAG_IMAGE, 0);
+    GuiIdx im2 = egui_add_node(&ctx, root, TAG_IMAGE, 0);
+    GuiIdx im3 = egui_add_node(&ctx, root, TAG_IMAGE, 0);
+    CHECK(egui_image_set(&ctx, im1, &img565));
+    CHECK(egui_image_set(&ctx, im2, &img8888));
+    CHECK(egui_image_set(&ctx, im3, &imga8));
+    CHECK(egui_image_get(&ctx, im1) == &img565);
+
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[im1].w == 2 && ctx.nodes[im1].h == 2);
+    CHECK(ctx.nodes[im2].w == 2 && ctx.nodes[im2].h == 2);
+
+    cap_clear(0u);
+    egui_render_rect(&ctx, R(0, 0, CAP_W - 1, CAP_H - 1), g_tile_ptrs);
+    CHECK(px(ctx.nodes[im1].x, ctx.nodes[im1].y) == 0xF800u);
+    CHECK(px(ctx.nodes[im1].x + 1, ctx.nodes[im1].y) == 0x07E0u);
+    CHECK(px(ctx.nodes[im1].x, ctx.nodes[im1].y + 1) == 0x001Fu);
+    CHECK(px(ctx.nodes[im1].x + 1, ctx.nodes[im1].y + 1) == 0xFFFFu);
+
+    /* ARGB8888 red + blue corners + transparent pixel preserves bg */
+    GuiColor bg = px(ctx.nodes[im2].x, ctx.nodes[im2].y + 1);
+    CHECK(px(ctx.nodes[im2].x, ctx.nodes[im2].y) == 0xF800u);
+    CHECK(px(ctx.nodes[im2].x + 1, ctx.nodes[im2].y + 1) == 0x001Fu);
+    CHECK(bg == px(0, 0) || bg != 0x0000u);
+
+    /* A8 alpha 255 uses default white text tint, alpha 0 keeps background */
+    CHECK(px(ctx.nodes[im3].x, ctx.nodes[im3].y + 1) == EGUI_COLOR_WHITE);
+
+    /* clipping test via direct egui_draw_image */
+    GuiColor tile_buf[16 * 4];
+    for (int i = 0; i < 64; i++) tile_buf[i] = 0u;
+    GuiRect tile = R(0, 0, 15, 3);
+    GuiRect clip = R(1, 0, 1, 1);
+    egui_draw_image(tile_buf, 16, &tile, &clip, 0, 0, &img565, EGUI_COLOR_WHITE);
+    CHECK(tile_buf[0] == 0u);
+    CHECK(tile_buf[1] == 0x07E0u);
+    CHECK(tile_buf[16 + 1] == 0xFFFFu);
+
+    /* removing node frees image slot */
+    egui_remove_node(&ctx, im1);
+    CHECK(egui_image_get(&ctx, im1) == NULL);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -868,6 +923,7 @@ int main(void)
     test_class_and_size_helpers();
     test_flex_grow_text_align_and_zorder();
     test_new_widgets_mcu();
+    test_image_widget_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

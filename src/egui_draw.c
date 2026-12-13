@@ -40,6 +40,23 @@ static bool rect_intersect(GuiRect a, GuiRect b, GuiRect *out)
 }
 
 #if EGUI_COLOR_DEPTH != 32
+static uint16_t blend_rgb565(uint16_t dst, uint16_t src, uint8_t a)
+{
+    if (a == 0u) return dst;
+    if (a == 255u) return src;
+    uint32_t dr = (uint32_t)((dst >> 11) & 0x1Fu);
+    uint32_t dg = (uint32_t)((dst >> 5) & 0x3Fu);
+    uint32_t db = (uint32_t)(dst & 0x1Fu);
+    uint32_t sr = (uint32_t)((src >> 11) & 0x1Fu);
+    uint32_t sg = (uint32_t)((src >> 5) & 0x3Fu);
+    uint32_t sb = (uint32_t)(src & 0x1Fu);
+    uint32_t inv = 255u - (uint32_t)a;
+    uint32_t r = (sr * (uint32_t)a + dr * inv + 127u) / 255u;
+    uint32_t g = (sg * (uint32_t)a + dg * inv + 127u) / 255u;
+    uint32_t b = (sb * (uint32_t)a + db * inv + 127u) / 255u;
+    return (uint16_t)((r << 11) | (g << 5) | b);
+}
+
 /*
  * How many pixels a rounded corner hides on row `dy` (0 = the box's outer
  * row) of a corner with radius `radius`. A pixel is covered when its centre
@@ -419,6 +436,105 @@ static void paint_divider(GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiR
     draw_box_with_border(buf, stride, tile, clip, nb, st->radius, c, true, 0, c);
 }
 
+void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                     int16_t dst_x, int16_t dst_y, const GuiImage *img, GuiColor tint)
+{
+    if (!buf || !tile || !clip || !img || !img->pixels || img->w == 0 || img->h == 0) return;
+    int32_t x1 = (int32_t)dst_x;
+    int32_t y1 = (int32_t)dst_y;
+    int32_t x2 = x1 + (int32_t)img->w - 1;
+    int32_t y2 = y1 + (int32_t)img->h - 1;
+    if ((int32_t)clip->x1 > x1) x1 = clip->x1;
+    if ((int32_t)clip->y1 > y1) y1 = clip->y1;
+    if ((int32_t)clip->x2 < x2) x2 = clip->x2;
+    if ((int32_t)clip->y2 < y2) y2 = clip->y2;
+    if ((int32_t)tile->x1 > x1) x1 = tile->x1;
+    if ((int32_t)tile->y1 > y1) y1 = tile->y1;
+    if ((int32_t)tile->x2 < x2) x2 = tile->x2;
+    if ((int32_t)tile->y2 < y2) y2 = tile->y2;
+    if (x1 > x2 || y1 > y2) return;
+
+    int32_t src_x0 = x1 - (int32_t)dst_x;
+    int32_t count = x2 - x1 + 1;
+    int32_t lx0 = x1 - (int32_t)tile->x1;
+
+    for (int32_t y = y1; y <= y2; y++) {
+        int32_t src_y = y - (int32_t)dst_y;
+        int32_t src_off = src_y * (int32_t)img->w + src_x0;
+        GuiColor *dst_row = buf + (y - (int32_t)tile->y1) * (int32_t)stride + lx0;
+
+        if (img->format == EGUI_IMG_ARGB8888) {
+            const uint32_t *src = (const uint32_t *)img->pixels + src_off;
+            for (int32_t i = 0; i < count; i++) {
+                uint32_t p = src[i];
+                uint32_t a = (p >> 24) & 0xFFu;
+                if (a == 0u) continue;
+#if EGUI_COLOR_DEPTH == 32
+                if (a == 255u) dst_row[i] = p;
+                else dst_row[i] = blend_argb(dst_row[i], p, 255u);
+#else
+                uint16_t c565 = (uint16_t)(((p >> 8) & 0xF800u) | ((p >> 5) & 0x07E0u) |
+                                           ((p >> 3) & 0x001Fu));
+                dst_row[i] = blend_rgb565(dst_row[i], c565, (uint8_t)a);
+#endif
+            }
+        } else if (img->format == EGUI_IMG_RGB565) {
+            const uint16_t *src = (const uint16_t *)img->pixels + src_off;
+            for (int32_t i = 0; i < count; i++) {
+                uint16_t p = src[i];
+#if EGUI_COLOR_DEPTH == 32
+                uint32_t r5 = (uint32_t)((p >> 11) & 0x1Fu);
+                uint32_t g6 = (uint32_t)((p >> 5) & 0x3Fu);
+                uint32_t b5 = (uint32_t)(p & 0x1Fu);
+                uint32_t r8 = (r5 << 3) | (r5 >> 2);
+                uint32_t g8 = (g6 << 2) | (g6 >> 4);
+                uint32_t b8 = (b5 << 3) | (b5 >> 2);
+                dst_row[i] = 0xFF000000u | (r8 << 16) | (g8 << 8) | b8;
+#else
+                dst_row[i] = p;
+#endif
+            }
+        } else if (img->format == EGUI_IMG_A8) {
+            const uint8_t *src = (const uint8_t *)img->pixels + src_off;
+            for (int32_t i = 0; i < count; i++) {
+                uint8_t a = src[i];
+                if (a == 0u) continue;
+#if EGUI_COLOR_DEPTH == 32
+                dst_row[i] = blend_argb(dst_row[i], tint, a);
+#else
+                dst_row[i] = blend_rgb565(dst_row[i], tint, a);
+#endif
+            }
+        }
+    }
+}
+
+static void paint_image(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                        const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                        const CssComputed *st)
+{
+    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    if (st->has_bg) paint_background(ctx, buf, stride, clip, &nb, st, tile);
+    if (st->border_w) paint_border(buf, stride, clip, &nb, st, tile);
+
+    const GuiImage *img = egui_image_get(ctx, idx);
+    if (!img) return;
+
+    int16_t inset = (int16_t)(st->pad + st->border_w);
+    GuiRect inner = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
+                      (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
+    GuiRect iclip;
+    if (!rect_intersect(*clip, inner, &iclip)) return;
+
+    int16_t iw = (int16_t)(inner.x2 - inner.x1 + 1);
+    int16_t ih = (int16_t)(inner.y2 - inner.y1 + 1);
+    int16_t dx = inner.x1;
+    int16_t dy = inner.y1;
+    if ((int32_t)img->w < (int32_t)iw) dx = (int16_t)(inner.x1 + (iw - (int16_t)img->w) / 2);
+    if ((int32_t)img->h < (int32_t)ih) dy = (int16_t)(inner.y1 + (ih - (int16_t)img->h) / 2);
+    egui_draw_image(buf, stride, tile, &iclip, dx, dy, img, st->text_color);
+}
+
 static void paint_checkbox(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                            const GuiRect *clip, const GuiNode *n, const CssComputed *st)
 {
@@ -785,6 +901,8 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             paint_slider(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else if (n->tag == TAG_SELECT) {
             paint_select(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_IMAGE) {
+            paint_image(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else {
             if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
             if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);

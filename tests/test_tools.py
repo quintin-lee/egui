@@ -13,6 +13,7 @@ if str(TOOLS_DIR) not in sys.path:
 
 import css2c  # noqa: E402
 import font2c  # noqa: E402
+import img2c  # noqa: E402
 
 
 class Css2cTests(unittest.TestCase):
@@ -134,6 +135,31 @@ class Css2cTests(unittest.TestCase):
         out = css2c.compile_css(css, prefix="g_w")
         for tag_id in range(5, 12):
             self.assertRegex(out, rf"\{{\s*\d+u,\s*{tag_id}u,\s*0u,")
+        img_out = css2c.compile_css("image { padding: 4px; }", prefix="g_img")
+        self.assertRegex(img_out, r"\{\s*\d+u,\s*12u,\s*0u,")
+
+
+class Img2cTests(unittest.TestCase):
+    def test_builtin_icons_all_formats(self) -> None:
+        for icon in ("logo", "info", "warn", "check"):
+            rgba = img2c.builtin_icon_rgba(icon, 16, 16)
+            self.assertEqual(len(rgba), 256)
+            for fmt, ctype, enum_name in (
+                ("argb8888", "uint32_t", "EGUI_IMG_ARGB8888"),
+                ("rgb565", "uint16_t", "EGUI_IMG_RGB565"),
+                ("a8", "uint8_t", "EGUI_IMG_A8"),
+            ):
+                hdr = img2c.generate_header("g_icon", fmt, 16, 16, rgba)
+                self.assertIn(f"static const {ctype} g_icon_pixels[256]", hdr)
+                self.assertIn(f"16u, 16u, {enum_name}, 0u, g_icon_pixels", hdr)
+
+    def test_ppm_parse_without_pillow(self) -> None:
+        ppm = b"P6\n# test comment\n2 1\n255\n\xff\x00\x00\x00\xff\x00"
+        w, h, rgba = img2c.parse_ppm(ppm)
+        self.assertEqual((w, h), (2, 1))
+        self.assertEqual(rgba, [(255, 0, 0, 255), (0, 255, 0, 255)])
+        hdr = img2c.generate_header("g_ppm", "rgb565", w, h, rgba)
+        self.assertIn("0xF800u, 0x07E0u", hdr)
 
 
 class Font2cTests(unittest.TestCase):

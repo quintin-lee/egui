@@ -34,6 +34,7 @@ TAGS = {
     "slider": 9,
     "select": 10,
     "divider": 11,
+    "image": 12,
 }
 TAG_ANY = 0
 STATES = {
