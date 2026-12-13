@@ -199,6 +199,10 @@ class Css2cTests(unittest.TestCase):
         out = css2c.compile_css("textarea { padding: 6px; }", prefix="g_ta")
         self.assertRegex(out, r"\{\s*\d+u,\s*23u,\s*0u,")
 
+    def test_keyboard_tag(self) -> None:
+        out = css2c.compile_css("keyboard { padding: 4px; }", prefix="g_kb")
+        self.assertRegex(out, r"\{\s*\d+u,\s*24u,\s*0u,")
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

@@ -1638,6 +1638,73 @@ static void test_textarea_desktop(void)
     CHECK(px_at(body.x1 + 4, body.y1 + 4) != 0u);
 }
 
+static void dt_kb_tap(GuiCtx *ctx, GuiIdx kb, uint8_t row, uint8_t col)
+{
+    GuiRect kr;
+    CHECK(egui_keyboard_key_rect(ctx, kb, row, col, &kr));
+    int16_t cx = (int16_t)((kr.x1 + kr.x2) / 2);
+    int16_t cy = (int16_t)((kr.y1 + kr.y2) / 2);
+    egui_input_touch(ctx, cx, cy, true);
+    egui_input_touch(ctx, cx, cy, false);
+}
+
+static void test_keyboard_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+
+    GuiIdx inp = egui_add_node(&ctx, root, TAG_INPUT, 0);
+    egui_set_size(&ctx, inp, 280, 32);
+    char in_buf[64] = "";
+    CHECK(egui_input_bind(&ctx, inp, in_buf, (uint16_t)sizeof(in_buf), "Search"));
+
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, 0);
+    egui_set_size(&ctx, ta, 280, 64);
+    char ta_buf[64] = "";
+    CHECK(egui_textarea_bind(&ctx, ta, ta_buf, (uint16_t)sizeof(ta_buf), "Body"));
+
+    GuiIdx kb = egui_add_node(&ctx, root, TAG_KEYBOARD, 0);
+    egui_set_size(&ctx, kb, 420, 180);
+    CHECK(egui_keyboard_configure(&ctx, kb, EGUI_KB_LOWER, inp));
+    egui_layout(&ctx);
+
+    GuiRect k0;
+    CHECK(egui_keyboard_key_rect(&ctx, kb, 0u, 0u, &k0));
+    egui_input_pointer_move(&ctx, (int16_t)(k0.x1 + 4), (int16_t)(k0.y1 + 4));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    /* Tab traversal skips virtual keyboard */
+    egui_input_key(&ctx, EGUI_KEY_TAB, true);
+    CHECK(ctx.focused_node == inp);
+    egui_input_key(&ctx, EGUI_KEY_TAB, true);
+    CHECK(ctx.focused_node == ta);
+    egui_input_key(&ctx, EGUI_KEY_TAB, true);
+    CHECK(ctx.focused_node == inp);
+
+    /* Disable auto-lower so Shift stays uppercase */
+    egui_keyboard_set_flags(&ctx, kb, 0u);
+    dt_kb_tap(&ctx, kb, 2u, 0u); /* SH -> UPPER */
+    dt_kb_tap(&ctx, kb, 0u, 0u); /* Q */
+    dt_kb_tap(&ctx, kb, 0u, 1u); /* W */
+    CHECK(strcmp(in_buf, "QW") == 0);
+    CHECK(egui_keyboard_get_mode(&ctx, kb) == EGUI_KB_UPPER);
+
+    /* Switch target to textarea and type digits from numpad */
+    egui_keyboard_set_target(&ctx, kb, ta);
+    egui_keyboard_set_mode(&ctx, kb, EGUI_KB_NUMPAD);
+    dt_kb_tap(&ctx, kb, 2u, 0u); /* 1 */
+    dt_kb_tap(&ctx, kb, 3u, 1u); /* 0 */
+    CHECK(strcmp(ta_buf, "10") == 0);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(k0.x1 + 3, k0.y1 + 3) != 0u);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1669,6 +1736,7 @@ int main(void)
     test_accordion_desktop();
     test_tree_desktop();
     test_textarea_desktop();
+    test_keyboard_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

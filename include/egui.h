@@ -167,6 +167,15 @@ extern "C" {
 #define EGUI_TEXTAREA_READONLY 0x01u
 #define EGUI_TEXTAREA_NOWRAP   0x02u
 
+#ifndef EGUI_MAX_KEYBOARDS
+#if EGUI_DESKTOP
+#define EGUI_MAX_KEYBOARDS 4
+#else
+#define EGUI_MAX_KEYBOARDS 2
+#endif
+#endif
+#define EGUI_KB_AUTO_LOWER 0x01u
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -232,7 +241,8 @@ enum {
     TAG_SPLITTER = 20,
     TAG_ACCORDION = 21,
     TAG_TREE = 22,
-    TAG_TEXTAREA = 23
+    TAG_TEXTAREA = 23,
+    TAG_KEYBOARD = 24
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -680,6 +690,26 @@ typedef struct {
     void (*on_change)(GuiIdx node, const char *text, void *user);
 } GuiTextAreaSlot;
 
+typedef enum {
+    EGUI_KB_LOWER = 0,
+    EGUI_KB_UPPER = 1,
+    EGUI_KB_SYMBOLS = 2,
+    EGUI_KB_NUMPAD = 3
+} GuiKeyboardMode;
+
+typedef struct {
+    GuiIdx node;
+    GuiIdx target;
+    uint8_t mode;
+    uint8_t flags;
+    int8_t pressed_row;
+    int8_t pressed_col;
+    int8_t hover_row;
+    int8_t hover_col;
+    void (*on_key)(GuiIdx node, const char *label, void *user);
+    void (*on_submit)(GuiIdx node, GuiIdx target, void *user);
+} GuiKeyboardSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -736,6 +766,7 @@ typedef struct GuiCtx {
     GuiAccordionSlot accordions[EGUI_MAX_ACCORDIONS];
     GuiTreeSlot trees[EGUI_MAX_TREES];
     GuiTextAreaSlot textareas[EGUI_MAX_TEXTAREAS];
+    GuiKeyboardSlot keyboards[EGUI_MAX_KEYBOARDS];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -1037,6 +1068,23 @@ void egui_textarea_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                  void (*on_change)(GuiIdx node, const char *text, void *user));
 bool egui_textarea_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                             int32_t *out_max_scroll);
+
+/* on-screen virtual keyboard widget (TAG_KEYBOARD) */
+bool egui_keyboard_configure(GuiCtx *ctx, GuiIdx idx, GuiKeyboardMode mode, GuiIdx target);
+void egui_keyboard_set_mode(GuiCtx *ctx, GuiIdx idx, GuiKeyboardMode mode);
+GuiKeyboardMode egui_keyboard_get_mode(const GuiCtx *ctx, GuiIdx idx);
+void egui_keyboard_set_target(GuiCtx *ctx, GuiIdx idx, GuiIdx target);
+GuiIdx egui_keyboard_get_target(const GuiCtx *ctx, GuiIdx idx);
+void egui_keyboard_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+uint8_t egui_keyboard_get_flags(const GuiCtx *ctx, GuiIdx idx);
+void egui_keyboard_set_callbacks(GuiCtx *ctx, GuiIdx idx,
+                                 void (*on_key)(GuiIdx node, const char *label, void *user),
+                                 void (*on_submit)(GuiIdx node, GuiIdx target, void *user));
+uint8_t egui_keyboard_row_count(GuiKeyboardMode mode);
+uint8_t egui_keyboard_col_count(GuiKeyboardMode mode, uint8_t row);
+const char *egui_keyboard_key_label(GuiKeyboardMode mode, uint8_t row, uint8_t col);
+bool egui_keyboard_key_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t row, uint8_t col,
+                            GuiRect *out_rect);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

@@ -5,6 +5,7 @@
 #include "ui_style_dark.h"
 
 #include <stdio.h>
+#include <string.h>
 
 static int g_fail;
 static int g_checks;
@@ -2312,6 +2313,112 @@ static void test_textarea_mcu(void)
     CHECK(px(body.x1 + 3, body.y1 + 3) == 0xBDFEu);
 }
 
+static int g_mcu_kb_keys;
+static int g_mcu_kb_submits;
+static GuiIdx g_mcu_kb_last_target;
+
+static void on_mcu_kb_key(GuiIdx node, const char *label, void *user)
+{
+    (void)node;
+    (void)label;
+    (void)user;
+    g_mcu_kb_keys++;
+}
+
+static void on_mcu_kb_submit(GuiIdx node, GuiIdx target, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_kb_submits++;
+    g_mcu_kb_last_target = target;
+}
+
+static void kb_tap_key(GuiCtx *ctx, GuiIdx kb, uint8_t row, uint8_t col)
+{
+    GuiRect kr;
+    CHECK(egui_keyboard_key_rect(ctx, kb, row, col, &kr));
+    int16_t cx = (int16_t)((kr.x1 + kr.x2) / 2);
+    int16_t cy = (int16_t)((kr.y1 + kr.y2) / 2);
+    egui_input_touch(ctx, cx, cy, true);
+    egui_input_touch(ctx, cx, cy, false);
+}
+
+static void test_keyboard_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+
+    GuiIdx inp = egui_add_node(&ctx, root, TAG_INPUT, 0);
+    egui_set_size(&ctx, inp, 200, 28);
+    char in_buf[64] = "";
+    CHECK(egui_input_bind(&ctx, inp, in_buf, (uint16_t)sizeof(in_buf), "Type"));
+
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, 0);
+    egui_set_size(&ctx, ta, 200, 44);
+    char ta_buf[64] = "";
+    CHECK(egui_textarea_bind(&ctx, ta, ta_buf, (uint16_t)sizeof(ta_buf), "Notes"));
+
+    GuiIdx kb = egui_add_node(&ctx, root, TAG_KEYBOARD, 0);
+    egui_set_size(&ctx, kb, 260, 120);
+    CHECK(egui_keyboard_configure(&ctx, kb, EGUI_KB_LOWER, inp));
+    g_mcu_kb_keys = 0;
+    g_mcu_kb_submits = 0;
+    g_mcu_kb_last_target = EGUI_NULL_IDX;
+    egui_keyboard_set_callbacks(&ctx, kb, on_mcu_kb_key, on_mcu_kb_submit);
+    egui_layout(&ctx);
+
+    /* Tap Shift -> auto-lower after 'H', then 'i', Space, sym '123', '1', num 'NUM', '7', OK */
+    kb_tap_key(&ctx, kb, 2u, 0u); /* SH -> UPPER */
+    CHECK(egui_keyboard_get_mode(&ctx, kb) == EGUI_KB_UPPER);
+    kb_tap_key(&ctx, kb, 1u, 5u); /* 'H' -> auto back to LOWER */
+    CHECK(egui_keyboard_get_mode(&ctx, kb) == EGUI_KB_LOWER);
+    kb_tap_key(&ctx, kb, 0u, 7u); /* 'i' */
+    kb_tap_key(&ctx, kb, 3u, 1u); /* Space */
+    kb_tap_key(&ctx, kb, 3u, 0u); /* 123 -> SYMBOLS */
+    CHECK(egui_keyboard_get_mode(&ctx, kb) == EGUI_KB_SYMBOLS);
+    kb_tap_key(&ctx, kb, 0u, 0u); /* '1' */
+    kb_tap_key(&ctx, kb, 2u, 0u); /* NUM -> NUMPAD */
+    CHECK(egui_keyboard_get_mode(&ctx, kb) == EGUI_KB_NUMPAD);
+    kb_tap_key(&ctx, kb, 0u, 0u); /* '7' */
+    kb_tap_key(&ctx, kb, 0u, 3u); /* '<-' deletes '7' */
+    kb_tap_key(&ctx, kb, 3u, 3u); /* 'OK' submit */
+    CHECK(strcmp(in_buf, "Hi 1") == 0);
+    CHECK(g_mcu_kb_submits == 1 && g_mcu_kb_last_target == inp);
+    CHECK(g_mcu_kb_keys == 10);
+
+    /* Release outside keyboard cancels key press */
+    kb_tap_key(&ctx, kb, 3u, 0u); /* ABC -> LOWER */
+    GuiRect q_rect;
+    CHECK(egui_keyboard_key_rect(&ctx, kb, 0u, 0u, &q_rect));
+    egui_input_touch(&ctx, (int16_t)((q_rect.x1 + q_rect.x2) / 2),
+                     (int16_t)((q_rect.y1 + q_rect.y2) / 2), true);
+    egui_input_touch(&ctx, 1, 1, false);
+    CHECK(strcmp(in_buf, "Hi 1") == 0);
+
+    /* Removing bound target clears target cleanly & fallback uses focused TAG_TEXTAREA */
+    egui_remove_node(&ctx, inp);
+    CHECK(egui_keyboard_get_target(&ctx, kb) == EGUI_NULL_IDX);
+    egui_layout(&ctx);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 10), (int16_t)(ctx.nodes[ta].y + 10), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 10), (int16_t)(ctx.nodes[ta].y + 10), false);
+    CHECK(ctx.focused_node == ta);
+    kb_tap_key(&ctx, kb, 0u, 0u); /* 'q' */
+    kb_tap_key(&ctx, kb, 3u, 3u); /* 'OK' -> ENTER inserts newline in textarea */
+    kb_tap_key(&ctx, kb, 0u, 1u); /* 'w' */
+    CHECK(strcmp(ta_buf, "q\nw") == 0);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiRect ok_rect;
+    CHECK(egui_keyboard_key_rect(&ctx, kb, 3u, 3u, &ok_rect));
+    CHECK(px((int16_t)((ok_rect.x1 + ok_rect.x2) / 2),
+             (int16_t)((ok_rect.y1 + ok_rect.y2) / 2)) != 0u);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2348,6 +2455,7 @@ int main(void)
     test_accordion_mcu();
     test_tree_mcu();
     test_textarea_mcu();
+    test_keyboard_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

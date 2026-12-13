@@ -159,6 +159,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     egui__accordion_init(ctx);
     egui__tree_init(ctx);
     egui__textarea_init(ctx);
+    egui__keyboard_init(ctx);
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -417,6 +418,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     egui__accordion_free(ctx, idx);
     egui__tree_free(ctx, idx);
     egui__textarea_free(ctx, idx);
+    egui__keyboard_free(ctx, idx);
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
@@ -721,7 +723,7 @@ static bool is_interactive_tag(uint8_t tag)
            tag == TAG_SWITCH || tag == TAG_RADIO || tag == TAG_SLIDER ||
            tag == TAG_SELECT || tag == TAG_TABS || tag == TAG_SPINBOX ||
            tag == TAG_LIST || tag == TAG_MENUBAR || tag == TAG_ACCORDION ||
-           tag == TAG_TREE || tag == TAG_TEXTAREA;
+           tag == TAG_TREE || tag == TAG_TEXTAREA || tag == TAG_KEYBOARD;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -989,6 +991,9 @@ static void set_hover(GuiCtx *ctx, GuiIdx idx)
         }
         if (ctx->nodes[ctx->hovered_node].tag == TAG_TREE) {
             egui__tree_clear_hover(ctx, ctx->hovered_node);
+        }
+        if (ctx->nodes[ctx->hovered_node].tag == TAG_KEYBOARD) {
+            egui__keyboard_clear_hover(ctx, ctx->hovered_node);
         }
         ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
         egui_invalidate_node(ctx, ctx->hovered_node);
@@ -1783,6 +1788,8 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
         egui__accordion_hover(ctx, hit, x, y);
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_TREE) {
         egui__tree_hover(ctx, hit, x, y);
+    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_KEYBOARD) {
+        egui__keyboard_hover(ctx, hit, x, y);
     }
 }
 
@@ -1851,6 +1858,11 @@ static void set_focus(GuiCtx *ctx, GuiIdx idx)
         ctx->nodes[idx].state |= ST_FOCUSED;
         egui_invalidate_node(ctx, idx);
     }
+}
+
+void egui__set_focus(GuiCtx *ctx, GuiIdx idx)
+{
+    set_focus(ctx, idx);
 }
 
 static void bytes_copy(char *dst, const char *src, uint16_t n)
@@ -2404,8 +2416,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                     egui_invalidate_node(ctx, hit);
                 }
             }
-            /* focus follows the finger on touch devices */
-            if (hit != EGUI_NULL_IDX && is_interactive_tag(ctx->nodes[hit].tag)) {
+            /* focus follows the finger on touch devices (virtual keyboard preserves target focus) */
+            if (hit != EGUI_NULL_IDX && is_interactive_tag(ctx->nodes[hit].tag) &&
+                ctx->nodes[hit].tag != TAG_KEYBOARD) {
                 set_focus(ctx, hit);
             }
             if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_SLIDER) {
@@ -2433,6 +2446,8 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 }
             } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_TEXTAREA) {
                 egui__textarea_touch_down(ctx, hit, x, y);
+            } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_KEYBOARD) {
+                egui__keyboard_touch_down(ctx, hit, x, y);
             }
         } else {
             if (ctx->list_resize_node != EGUI_NULL_IDX && node_alive(ctx, ctx->list_resize_node)) {
@@ -2480,6 +2495,12 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_TEXTAREA) {
                 egui__textarea_touch_drag(ctx, ctx->touch_node, x, y);
+                return;
+            }
+            if (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
+                !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
+                ctx->nodes[ctx->touch_node].tag == TAG_KEYBOARD) {
+                egui__keyboard_touch_drag(ctx, ctx->touch_node, x, y);
                 return;
             }
             GuiIdx want = (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
@@ -2542,6 +2563,13 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         }
     }
     if (target != EGUI_NULL_IDX && node_alive(ctx, target) &&
+        !(ctx->nodes[target].state & ST_DISABLED) &&
+        ctx->nodes[target].tag == TAG_KEYBOARD) {
+        egui__keyboard_touch_up(ctx, target, x, y, hit == target);
+        if (hit == target && ctx->nodes[target].on_click) {
+            ctx->nodes[target].on_click(target, ctx->user_data);
+        }
+    } else if (target != EGUI_NULL_IDX && node_alive(ctx, target) &&
         !(ctx->nodes[target].state & ST_DISABLED) && hit == target) {
         if (ctx->nodes[target].tag == TAG_SELECT) {
             open_select_popup(ctx, target);
@@ -2656,6 +2684,7 @@ static bool is_focusable(const GuiCtx *ctx, GuiIdx idx)
     if (!node_alive(ctx, idx)) return false;
     const GuiNode *n = &ctx->nodes[idx];
     if (!is_interactive_tag(n->tag)) return false;
+    if (n->tag == TAG_KEYBOARD) return false;
     if (idx != ctx->root && n->parent == EGUI_NULL_IDX) return false;
     if (n->w <= 0 || n->h <= 0) return false;
     if (n->state & ST_DISABLED) return false;

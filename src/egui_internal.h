@@ -31,6 +31,7 @@ static inline bool egui__rect_intersect(GuiRect a, GuiRect b, GuiRect *out)
 }
 
 bool egui__ancestor_hidden(const GuiCtx *ctx, GuiIdx idx);
+void egui__set_focus(GuiCtx *ctx, GuiIdx idx);
 void egui__measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
                               int16_t *w, int16_t *h);
 void egui__layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w, int16_t h);
@@ -106,6 +107,18 @@ void egui__textarea_text(GuiCtx *ctx, GuiIdx idx, const char *utf8);
 bool egui__textarea_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out);
 #endif
 void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                          const GuiRect *tile, const GuiRect *clip,
+                          const GuiNode *n, const CssComputed *st);
+
+/* T3.1: keyboard internal hooks */
+void egui__keyboard_init(GuiCtx *ctx);
+void egui__keyboard_free(GuiCtx *ctx, GuiIdx idx);
+void egui__keyboard_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__keyboard_clear_hover(GuiCtx *ctx, GuiIdx idx);
+void egui__keyboard_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__keyboard_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__keyboard_touch_up(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, bool inside);
+void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st);
 
