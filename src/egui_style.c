@@ -11,24 +11,25 @@
 
 static uint16_t upper_bound(const GuiNode *n)
 {
-    uint16_t classes = 0;
+    uint16_t count = 0;
     uint16_t m = n->class_mask;
-    while (m) { /* count bits */
-        classes += (uint16_t)(m & 1u);
+    while (m) { /* count class bits */
+        count += (uint16_t)(m & 1u);
         m >>= 1;
     }
-    /* tag match adds 1; a match can never be worth more than tag + classes */
-    return (uint16_t)(((classes + 1u) << 4) | 1u);
+    for (uint8_t s = n->state; s; s >>= 1) count += (uint16_t)(s & 1u); /* pseudo-classes */
+    /* a match is worth at most (classes + states) << 4, plus 1 for the tag */
+    return (uint16_t)((count << 4) | 1u);
 }
 
 void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
 {
     *out = (CssComputed) {
         .bg_color = 0x0000, .text_color = 0xFFFF, .border_color = 0x0000,
-        .w = 0, .h = 0, .w_unit = UNIT_AUTO, .h_unit = UNIT_AUTO,
+        .w = 0, .h = 0, .left = 0, .top = 0, .w_unit = UNIT_AUTO, .h_unit = UNIT_AUTO,
         .pad = 0, .margin = 0, .gap = 0, .radius = 0, .border_w = 0,
         .flex_dir = FLEX_COL, .justify = ALIGN_START, .align = ALIGN_START,
-        .display = 0, .has_bg = false,
+        .display = 0, .position = POS_STATIC, .has_bg = false,
     };
 
     const GuiStylesheet *s = ctx->sheet;
@@ -63,6 +64,9 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
             case PROP_JUSTIFY:      out->justify = (uint8_t)p->v.u16; break;
             case PROP_ALIGN:        out->align = (uint8_t)p->v.u16; break;
             case PROP_DISPLAY:      out->display = (uint8_t)p->v.u16; break;
+            case PROP_POSITION:     out->position = (uint8_t)p->v.u16; break;
+            case PROP_LEFT:         out->left = p->v.i16; break;
+            case PROP_TOP:          out->top = p->v.i16; break;
             default: break; /* unknown ids are ignored, never crash */
             }
         }

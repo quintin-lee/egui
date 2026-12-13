@@ -40,6 +40,7 @@ enum { UNIT_PX = 0, UNIT_PCT = 1, UNIT_AUTO = 2, UNIT_RAW = 3 };
 
 enum { FLEX_ROW = 0, FLEX_COL = 1 };
 enum { ALIGN_START = 0, ALIGN_CENTER = 1, ALIGN_END = 2, ALIGN_BETWEEN = 3, ALIGN_STRETCH = 4 };
+enum { POS_STATIC = 0, POS_ABSOLUTE = 1 };
 
 typedef enum {
     PROP_BG_COLOR,
@@ -56,6 +57,9 @@ typedef enum {
     PROP_JUSTIFY,
     PROP_ALIGN,
     PROP_DISPLAY,
+    PROP_POSITION, /* 0 = static (in flow), 1 = absolute (out of flow) */
+    PROP_LEFT,     /* px offset from the parent's box, absolute only */
+    PROP_TOP,
     PROP_ID_COUNT
 } CssPropId;
 
@@ -96,9 +100,10 @@ typedef struct {
 typedef struct {
     GuiColor bg_color, text_color, border_color;
     int16_t w, h;
+    int16_t left, top;
     uint8_t w_unit, h_unit;
     uint8_t pad, margin, gap, radius, border_w;
-    uint8_t flex_dir, justify, align, display;
+    uint8_t flex_dir, justify, align, display, position;
     bool has_bg;
 } CssComputed; /* lives on the caller's stack only */
 
@@ -182,8 +187,12 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2]);
 
 /* font */
 uint16_t egui_text_width(const GuiFont *f, const char *s);
-void egui_paint_text(GuiColor *buf, int16_t stride, const GuiRect *clip,
+/* buf holds the tile whose top-left screen pixel is `tile`->x1/y1; `clip` is a
+ * screen-space rect (already inside the tile) that bounds every write. */
+void egui_paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                      const GuiNode *n, const CssComputed *st, const GuiFont *f);
+/* intrinsic content size of a node: text box or sum of its children + padding */
+void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h);
 
 /* HAL helpers shared by real ports and the PC simulator */
 void egui_hal_fill_rect(GuiColor *buf, int16_t stride, GuiRect r, GuiColor c);

@@ -22,54 +22,71 @@ uint16_t egui_text_width(const GuiFont *f, const char *s)
     return total;
 }
 
+/* Glyphs are fixed max_width x height cells (see tools/font2c.py), so the bit
+ * address is cell base + row * stride + column byte, never past the cell. */
 static bool glyph_bit(const GuiFont *f, uint16_t code, uint8_t gx, uint8_t gy)
 {
     if (code < f->first_code || code > f->last_code) code = '?';
     if (code < f->first_code || code > f->last_code) return false;
+    if (gx >= f->max_width || gy >= f->height) return false;
     uint16_t slot = (uint16_t)(code - f->first_code);
     uint16_t off = f->rows[slot];
     uint16_t wbytes = (uint16_t)((f->max_width + 7u) / 8u);
-    uint32_t bit = (uint32_t)off + (uint32_t)gy * wbytes + (gx >> 3);
-    return (f->glyphs[bit] >> (7 - (gx & 7))) & 1u;
+    uint32_t idx = (uint32_t)off + (uint32_t)gy * wbytes + (gx >> 3);
+    if (idx >= f->rows[slot + 1]) return false; /* empty / truncated cell */
+    return (f->glyphs[idx] >> (7 - (gx & 7))) & 1u;
 }
 
-static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *clip,
+static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                        const GuiNode *n, const CssComputed *st, const GuiFont *f)
 {
-    if (!f || !n->text) return;
+    if (!f || !n->text || !n->text[0]) return;
 
-    int16_t tile_w = (int16_t)(clip->x2 - clip->x1 + 1);
-    int16_t tile_h = (int16_t)(clip->y2 - clip->y1 + 1);
+    /* content box: the node minus padding (and border); text never leaves it */
+    int16_t inset = (int16_t)(st->pad + st->border_w);
+    GuiRect cb = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
+                   (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
+    GuiRect c = *clip;
+    if (cb.x1 > c.x1) c.x1 = cb.x1;
+    if (cb.y1 > c.y1) c.y1 = cb.y1;
+    if (cb.x2 < c.x2) c.x2 = cb.x2;
+    if (cb.y2 < c.y2) c.y2 = cb.y2;
+    if (c.x1 > c.x2 || c.y1 > c.y2) return;
+
     int16_t th = (int16_t)f->height;
-    int16_t pen_x = n->x;
-    int16_t pen_y = n->y;
-    const unsigned char *p = (const unsigned char *)n->text;
+    int16_t tw = (int16_t)egui_text_width(f, n->text);
+    int16_t cw = (int16_t)(cb.x2 - cb.x1 + 1);
+    int16_t chh = (int16_t)(cb.y2 - cb.y1 + 1);
+    /* buttons center their caption; everything else is start-aligned. Both
+     * center vertically so a label lines up with the controls in its row. */
+    int16_t pen_x = cb.x1;
+    if (n->tag == TAG_BTN && tw < cw) pen_x = (int16_t)(cb.x1 + (cw - tw) / 2);
+    int16_t pen_y = (int16_t)(cb.y1 + (chh - th) / 2);
+    if (pen_y < cb.y1 && n->tag != TAG_BTN) pen_y = cb.y1;
 
-    for (; *p; p++) {
+    for (const unsigned char *p = (const unsigned char *)n->text; *p; p++) {
         uint16_t code = *p;
         if (code < f->first_code || code > f->last_code) code = '?';
-        if (code >= f->first_code && code <= f->last_code) {
-            for (int16_t gy = 0; gy < th; gy++) {
-                int16_t y = (int16_t)(pen_y + gy - clip->y1);
-                if (y < 0) continue;
-                if (y >= tile_h) break;
-                for (uint8_t gx = 0; gx < f->max_width; gx++) {
-                    if (!glyph_bit(f, code, gx, (uint8_t)gy)) continue;
-                    int16_t x = (int16_t)(pen_x + gx - clip->x1);
-                    if (x < 0) continue;
-                    if (x >= tile_w) break;
-                    buf[(int32_t)y * stride + x] = st->text_color;
-                }
+        if (pen_x > c.x2) break;
+        for (int16_t gy = 0; gy < th; gy++) {
+            int16_t sy = (int16_t)(pen_y + gy);
+            if (sy < c.y1) continue;
+            if (sy > c.y2) break;
+            GuiColor *row = buf + (int32_t)(sy - tile->y1) * stride;
+            for (uint8_t gx = 0; gx < f->max_width; gx++) {
+                int16_t sx = (int16_t)(pen_x + gx);
+                if (sx < c.x1) continue;
+                if (sx > c.x2) break;
+                if (glyph_bit(f, code, gx, (uint8_t)gy)) row[sx - tile->x1] = st->text_color;
             }
         }
         pen_x = (int16_t)(pen_x + glyph_advance(f, *p));
-        if (pen_x > clip->x2) break;
     }
 }
 
 /* called from egui_draw.c, which owns the ctx and its font pointer */
-void egui_paint_text(GuiColor *buf, int16_t stride, const GuiRect *clip,
+void egui_paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                      const GuiNode *n, const CssComputed *st, const GuiFont *f)
 {
-    paint_text(buf, stride, clip, n, st, f);
+    paint_text(buf, stride, tile, clip, n, st, f);
 }

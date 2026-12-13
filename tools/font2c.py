@@ -43,28 +43,32 @@ def bake(font, tff_path: str, size: int, first: int, last: int, name: str, thres
     if fw > 255:
         raise SystemExit(f"font2c: unusable advance width {fw}")
 
+    from PIL import Image, ImageDraw
+
     glyphs: list[int] = []
     widths: list[int] = []
     rows: list[int] = []
 
+    # Every glyph is stored as one fixed fw x fh cell, row-padded to whole
+    # bytes, rendered with its pen at (0, ascender-top). That is exactly what
+    # egui_font.c decodes: stride = ceil(max_width / 8), `height` rows, so the
+    # baseline and side bearings survive and no read ever leaves the cell.
+    wbytes = (fw + 7) // 8
     for code in codes:
         ch = chr(code)
-        adv = font.getlength(ch)
-        mask = font.getmask(ch, mode="L")
-        gw, gh = mask.size
-        widths.append(int(adv))
+        widths.append(int(round(font.getlength(ch))))
         rows.append(len(glyphs))
-        if gw == 0 or gh == 0 or not ch.strip():
-            continue
-        for y in range(gh):
-            byte = 0
-            for x in range(gw):
-                byte = (byte << 1) | (1 if mask.getpixel((x, y)) >= threshold else 0)
-                if x % 8 == 7:
-                    glyphs.append(byte & 0xFF)
-                    byte = 0
-            if gw % 8:
-                glyphs.append((byte << (8 - gw % 8)) & 0xFF)
+        cell = Image.new("L", (fw, fh), 0)
+        if ch.strip():
+            ImageDraw.Draw(cell).text((0, 0), ch, font=font, fill=255)
+        for y in range(fh):
+            for bx in range(wbytes):
+                byte = 0
+                for bit in range(8):
+                    x = bx * 8 + bit
+                    on = x < fw and cell.getpixel((x, y)) >= threshold
+                    byte = (byte << 1) | (1 if on else 0)
+                glyphs.append(byte)
     rows.append(len(glyphs))
 
     def c_array(label: str, vals: list[int], width: int = 12) -> list[str]:

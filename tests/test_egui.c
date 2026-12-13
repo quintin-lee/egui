@@ -118,10 +118,10 @@ static void test_cascade(void)
     /* partial state mask match fails (btn.chip:pressed needs pressed) */
     GuiIdx c = egui_add_node(&ctx, a, TAG_BTN, CLS_CHIP);
     egui_resolve_style(&ctx, &ctx.nodes[c], &st);
-    CHECK(st.radius == 13);
+    CHECK(st.radius == 12);
     egui_set_state(&ctx, c, ST_DISABLED, true);
     egui_resolve_style(&ctx, &ctx.nodes[c], &st);
-    CHECK(st.radius == 13); /* still chip: :pressed did not fire */
+    CHECK(st.radius == 12); /* still chip: :pressed did not fire */
 }
 
 static void test_theme_switch(void)
@@ -310,6 +310,138 @@ static void test_input(void)
     CHECK((ctx.nodes[b].state & ST_FOCUSED) != 0);
 }
 
+/* ------------------------------------------------ pixel-level painting */
+
+#define RGB_TEXT 0x08A5u  /* --text #0f172a */
+#define RGB_EDGE 0x9517u  /* --edge #94a3b8 */
+#define SENTINEL 0x0001u
+
+static void full_render(GuiCtx *ctx)
+{
+    cap_clear(SENTINEL);
+    egui_layout(ctx);
+    ctx->has_dirty = true;
+    ctx->dirty_rect = R(0, 0, (int16_t)(CAP_W - 1), (int16_t)(CAP_H - 1));
+    egui_render_frame(ctx, g_tile_ptrs);
+}
+
+static void test_text_paint(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    ctx.font = &g_font_ui;
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx bar = egui_add_node(&ctx, root, TAG_BOX, CLS_TOOLBAR);
+    GuiIdx t = egui_add_node(&ctx, bar, TAG_LABEL, CLS_TITLE);
+    ctx.nodes[t].text = "HHH";
+    full_render(&ctx);
+
+    /* auto size == text box + padding (4 on each side) */
+    CHECK(ctx.nodes[t].w == (int16_t)(egui_text_width(&g_font_ui, "HHH") + 8));
+    CHECK(ctx.nodes[t].h == (int16_t)(g_font_ui.height + 8));
+
+    /* text pixels land inside the label's content box, and nowhere else */
+    int inside = 0, outside = 0;
+    for (int y = 0; y < CAP_H; y++) {
+        for (int x = 0; x < CAP_W; x++) {
+            if (px(x, y) != RGB_TEXT) continue;
+            bool in = x >= ctx.nodes[t].x + 4 && x < ctx.nodes[t].x + ctx.nodes[t].w - 4 &&
+                      y >= ctx.nodes[t].y + 4 && y < ctx.nodes[t].y + ctx.nodes[t].h - 4;
+            if (in) inside++; else outside++;
+        }
+    }
+    CHECK(inside > 20);
+    CHECK(outside == 0);
+
+    /* 'H' = two stems + a crossbar: scanning the first glyph's rows must find
+     * rows with two separate runs and a row with one wide run. A wrong cell
+     * stride (the old bug) shears the glyph and breaks this shape. */
+    int adv = egui_text_width(&g_font_ui, "H");
+    int two = 0, bar_rows = 0;
+    for (int y = ctx.nodes[t].y + 4; y < ctx.nodes[t].y + ctx.nodes[t].h - 4; y++) {
+        int runs = 0, on_px = 0;
+        bool prev = false;
+        for (int x = ctx.nodes[t].x + 4; x < ctx.nodes[t].x + 4 + adv; x++) {
+            bool on = px(x, y) == RGB_TEXT;
+            if (on && !prev) runs++;
+            on_px += on;
+            prev = on;
+        }
+        if (runs == 2) two++;
+        if (runs == 1 && on_px >= adv / 2) bar_rows++;
+    }
+    CHECK(two >= 4);
+    CHECK(bar_rows >= 1);
+}
+
+static void test_border_and_corners(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx card = egui_add_node(&ctx, root, TAG_BOX, CLS_CARD); /* r=10, bw=1, h=120 */
+    full_render(&ctx);
+    int x1 = ctx.nodes[card].x, y1 = ctx.nodes[card].y;
+    int x2 = x1 + ctx.nodes[card].w - 1, y2 = y1 + ctx.nodes[card].h - 1;
+
+    /* the card spans several tiles: every edge must be continuous */
+    for (int y = y1 + 10; y <= y2 - 10; y++) {
+        CHECK(px(x1, y) == RGB_EDGE && px(x2, y) == RGB_EDGE);
+        if (px(x1, y) != RGB_EDGE) break;
+    }
+    CHECK(px((x1 + x2) / 2, y1) == RGB_EDGE);
+    CHECK(px((x1 + x2) / 2, y2) == RGB_EDGE);
+    CHECK(px((x1 + x2) / 2, y1 + 1) == 0xFFFFu); /* white card inside the stroke */
+    CHECK(px(x1 + 1, y1 + 30) == 0xFFFFu);
+
+    /* rounded: the extreme corner shows the screen behind it, and the inset
+     * shrinks monotonically from the top row to the straight edge */
+    CHECK(px(x1, y1) != RGB_EDGE && px(x1, y1) != 0xFFFFu);
+    CHECK(px(x2, y2) != RGB_EDGE && px(x2, y2) != 0xFFFFu);
+    int last = 99;
+    bool mono = true;
+    for (int y = y1; y < y1 + 10; y++) {
+        int x = x1;
+        while (x < x1 + 12 && px(x, y) != RGB_EDGE) x++;
+        if (x - x1 > last) mono = false;
+        last = x - x1;
+    }
+    CHECK(mono);
+    CHECK(last <= 1); /* reaches the straight edge at the end of the arc */
+}
+
+static void test_absolute_and_focus(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx track = egui_add_node(&ctx, root, TAG_LABEL, CLS_SLIDER_TRACK);
+    GuiIdx fill = egui_add_node(&ctx, track, TAG_BOX, CLS_SLIDER_FILL);
+    GuiIdx modal = egui_add_node(&ctx, root, TAG_BOX, (uint16_t)(CLS_MODAL | CLS_SHOWN));
+    GuiIdx a = egui_add_node(&ctx, root, TAG_BTN, CLS_CHIP);
+    GuiIdx b = egui_add_node(&ctx, root, TAG_BTN, CLS_CHIP);
+    egui_layout(&ctx);
+
+    /* absolute children leave the flow and sit at left/top in their parent */
+    CHECK(ctx.nodes[fill].x == ctx.nodes[track].x && ctx.nodes[fill].y == ctx.nodes[track].y);
+    CHECK(ctx.nodes[modal].x == 60 && ctx.nodes[modal].y == 72);
+    CHECK(ctx.nodes[a].y == ctx.nodes[track].y + ctx.nodes[track].h + 8); /* modal took no space */
+
+    /* touching a button focuses it, and moves the focus ring off the old one */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[a].x + 2), (int16_t)(ctx.nodes[a].y + 2), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[a].x + 2), (int16_t)(ctx.nodes[a].y + 2), false);
+    CHECK(ctx.focused_node == a && (ctx.nodes[a].state & ST_FOCUSED));
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[b].x + 2), (int16_t)(ctx.nodes[b].y + 2), true);
+    CHECK(ctx.focused_node == b && (ctx.nodes[b].state & ST_FOCUSED));
+    CHECK((ctx.nodes[a].state & ST_FOCUSED) == 0);
+
+    /* touching plain background presses nothing */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[b].x + 2), (int16_t)(ctx.nodes[b].y + 2), false);
+    egui_input_touch(&ctx, 315, 235, true);
+    CHECK(ctx.pressed_node == EGUI_NULL_IDX);
+    CHECK((ctx.nodes[root].state & ST_PRESSED) == 0);
+}
+
 static void test_no_float_deps(void)
 {
     /* GuiNode is 28 B on a 32-bit MCU; the host build pads the callback to 8 */
@@ -329,6 +461,9 @@ int main(void)
     test_layout();
     test_dirty_and_raster();
     test_input();
+    test_text_paint();
+    test_border_and_corners();
+    test_absolute_and_focus();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

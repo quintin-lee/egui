@@ -30,6 +30,7 @@ ENUMS = {
     "row": 0, "column": 1,
     "start": 0, "center": 1, "end": 2, "space-between": 3, "stretch": 4,
     "flex": 0, "none": 1,
+    "static": 0, "absolute": 1,
 }
 PROPS = {
     "background-color": ("PROP_BG_COLOR", "color"),
@@ -46,6 +47,9 @@ PROPS = {
     "justify-content": ("PROP_JUSTIFY", "enum"),
     "align-items": ("PROP_ALIGN", "enum"),
     "display": ("PROP_DISPLAY", "enum"),
+    "position": ("PROP_POSITION", "enum"),
+    "left": ("PROP_LEFT", "px"),
+    "top": ("PROP_TOP", "px"),
 }
 MAX_CLASS_BITS = 16
 SPEC_TAG_BIT = 0x0001
@@ -92,7 +96,7 @@ def _i16(value: int, what: str) -> int:
 
 def parse_length(v: str, what: str) -> tuple[int, int]:
     if v == "auto":
-        return 0, 3  # UNIT_AUTO
+        return 0, 2  # UNIT_AUTO
     if v.endswith("%"):
         return _i16(int(v[:-1].strip()), what), 1  # UNIT_PCT
     txt = v[:-2] if v.endswith("px") else v

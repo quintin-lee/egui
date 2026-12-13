@@ -70,7 +70,10 @@ GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, uint16_t class_mas
     n->tag = tag;
     n->class_mask = class_mask;
     n->state = 0;
+    n->reserved = 0;
     n->parent = parent;
+    n->first_child = EGUI_NULL_IDX;
+    n->next_sibling = EGUI_NULL_IDX;
     n->x = n->y = n->w = n->h = 0;
     n->text = (const char *)0;
     n->on_click = (void (*)(GuiIdx, void *))0;
@@ -107,8 +110,14 @@ void egui_remove_node(GuiCtx *ctx, GuiIdx idx)
 void egui_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
 {
     if (idx >= ctx->node_count) return;
-    ctx->nodes[idx].text = text;
+    GuiNode *n = &ctx->nodes[idx];
+    /* the pointer is stored, not copied: callers pass static/const strings.
+     * A width change can resize an auto-sized node, which needs a relayout. */
+    bool resize = ctx->font && egui_text_width(ctx->font, n->text) != egui_text_width(ctx->font, text);
     egui_invalidate_node(ctx, idx);
+    n->text = text;
+    if (resize) egui_request_relayout(ctx);
+    else egui_invalidate_node(ctx, idx);
 }
 
 void egui_set_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit, bool on)
@@ -194,16 +203,42 @@ GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y)
     return hit;
 }
 
+/* nearest node at or above `idx` that reacts to touch (a button or a node
+ * with a click handler); plain boxes and labels are never "pressed" */
+static GuiIdx pressable_from(const GuiCtx *ctx, GuiIdx idx)
+{
+    while (idx != EGUI_NULL_IDX) {
+        const GuiNode *n = &ctx->nodes[idx];
+        if (n->tag == TAG_BTN || n->on_click) return idx;
+        idx = n->parent;
+    }
+    return EGUI_NULL_IDX;
+}
+
+static void set_focus(GuiCtx *ctx, GuiIdx idx)
+{
+    if (ctx->focused_node == idx) return;
+    if (ctx->focused_node != EGUI_NULL_IDX) {
+        ctx->nodes[ctx->focused_node].state &= (uint8_t)~ST_FOCUSED;
+        egui_invalidate_node(ctx, ctx->focused_node);
+    }
+    ctx->focused_node = idx;
+    if (idx != EGUI_NULL_IDX) {
+        ctx->nodes[idx].state |= ST_FOCUSED;
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
 void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
-    GuiIdx hit = egui_hit_test(ctx, x, y);
+    GuiIdx hit = pressable_from(ctx, egui_hit_test(ctx, x, y));
 
     if (pressed) {
         if (ctx->pressed_node != hit) {
             if (ctx->pressed_node != EGUI_NULL_IDX) {
-                egui_invalidate_node(ctx, ctx->pressed_node);
                 ctx->nodes[ctx->pressed_node].state &= (uint8_t)~ST_PRESSED;
+                egui_invalidate_node(ctx, ctx->pressed_node);
             }
             ctx->pressed_node = hit;
             if (hit != EGUI_NULL_IDX) {
@@ -211,22 +246,17 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 egui_invalidate_node(ctx, hit);
             }
         }
-        /* focus follows the finger on touch devices */
-        if (hit != EGUI_NULL_IDX && ctx->focused_node != hit) {
-            if (ctx->focused_node != EGUI_NULL_IDX) egui_invalidate_node(ctx, ctx->focused_node);
-            ctx->focused_node = hit;
-            egui_invalidate_node(ctx, hit);
-        }
+        /* focus follows the finger on touch devices, buttons only */
+        if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_BTN) set_focus(ctx, hit);
         return;
     }
 
     if (ctx->pressed_node != EGUI_NULL_IDX) {
-        ctx->nodes[ctx->pressed_node].state &= (uint8_t)~ST_PRESSED;
-        egui_invalidate_node(ctx, ctx->pressed_node);
-        if (ctx->pressed_node == hit && ctx->nodes[hit].on_click) {
-            ctx->nodes[hit].on_click(hit, (void *)0);
-        }
+        GuiIdx p = ctx->pressed_node;
         ctx->pressed_node = EGUI_NULL_IDX;
+        ctx->nodes[p].state &= (uint8_t)~ST_PRESSED;
+        egui_invalidate_node(ctx, p);
+        if (p == hit && ctx->nodes[p].on_click) ctx->nodes[p].on_click(p, (void *)0);
     }
 }
 
@@ -247,11 +277,5 @@ void egui_input_focus_next(GuiCtx *ctx)
 {
     GuiIdx nxt = egui_focus_next_from(ctx, ctx->focused_node);
     if (nxt == EGUI_NULL_IDX || nxt == ctx->focused_node) return;
-    if (ctx->focused_node != EGUI_NULL_IDX) {
-        ctx->nodes[ctx->focused_node].state &= (uint8_t)~ST_FOCUSED;
-        egui_invalidate_node(ctx, ctx->focused_node);
-    }
-    ctx->focused_node = nxt;
-    ctx->nodes[nxt].state |= ST_FOCUSED;
-    egui_invalidate_node(ctx, nxt);
+    set_focus(ctx, nxt);
 }

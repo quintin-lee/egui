@@ -41,9 +41,11 @@ int sim_poll(GuiCtx *ctx, int *redraw);
 
 static void rgb565_to_rgb(uint16_t c, uint8_t *r, uint8_t *g, uint8_t *b)
 {
-    *r = (uint8_t)((c >> 11) << 3);
-    *g = (uint8_t)(((c >> 5) & 0x3F) << 2);
-    *b = (uint8_t)((c & 0x1F) << 3);
+    /* 5/6-bit channels replicate their top bits so 0x1F/0x3F map to 255 */
+    uint8_t r5 = (uint8_t)(c >> 11), g6 = (uint8_t)((c >> 5) & 0x3F), b5 = (uint8_t)(c & 0x1F);
+    *r = (uint8_t)((r5 << 3) | (r5 >> 2));
+    *g = (uint8_t)((g6 << 2) | (g6 >> 4));
+    *b = (uint8_t)((b5 << 3) | (b5 >> 2));
 }
 
 static void sim_flush(const GuiRect *area, const GuiColor *pixels)
@@ -82,6 +84,9 @@ int sim_init(int headless, int frames)
     if (!g_sim.win) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); return -1; }
     g_sim.ren = SDL_CreateRenderer(g_sim.win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!g_sim.ren) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); return -1; }
+    /* scale the 320x240 canvas to any window size; SDL then reports mouse
+     * coordinates in canvas pixels, so hit testing survives a resize */
+    SDL_RenderSetLogicalSize(g_sim.ren, SIM_W, SIM_H);
     g_sim.tex = SDL_CreateTexture(g_sim.ren, SDL_PIXELFORMAT_RGBX8888, SDL_TEXTUREACCESS_STREAMING,
                                   SIM_W, SIM_H);
     if (!g_sim.tex) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); return -1; }
@@ -153,22 +158,27 @@ int sim_poll(GuiCtx *ctx, int *redraw)
     while (SDL_PollEvent(&e)) {
         switch (e.type) {
         case SDL_QUIT: return 0;
+        case SDL_WINDOWEVENT:
+            /* re-present the last frame after expose / resize */
+            if (e.window.event == SDL_WINDOWEVENT_EXPOSED ||
+                e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) *redraw = 1;
+            break;
         case SDL_MOUSEMOTION:
-            mx = e.motion.x / 2;
-            my = e.motion.y / 2;
+            mx = e.motion.x;
+            my = e.motion.y;
             if (down) { egui_input_touch(ctx, (int16_t)mx, (int16_t)my, true); *redraw = 1; }
             break;
         case SDL_MOUSEBUTTONDOWN:
             if (e.button.button == SDL_BUTTON_LEFT) {
                 down = 1;
-                egui_input_touch(ctx, (int16_t)(e.button.x / 2), (int16_t)(e.button.y / 2), true);
+                egui_input_touch(ctx, (int16_t)e.button.x, (int16_t)e.button.y, true);
                 *redraw = 1;
             }
             break;
         case SDL_MOUSEBUTTONUP:
             if (e.button.button == SDL_BUTTON_LEFT) {
                 down = 0;
-                egui_input_touch(ctx, (int16_t)(e.button.x / 2), (int16_t)(e.button.y / 2), false);
+                egui_input_touch(ctx, (int16_t)e.button.x, (int16_t)e.button.y, false);
                 *redraw = 1;
             }
             break;

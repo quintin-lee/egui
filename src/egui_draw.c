@@ -40,28 +40,32 @@ static bool rect_intersect(GuiRect a, GuiRect b, GuiRect *out)
 }
 
 /*
- * Integer midpoint circle: how far the corner arc has moved inwards at row dy.
- * Returns the x offset (0..radius) of the run start relative to the box edge.
+ * How many pixels a rounded corner hides on row `dy` (0 = the box's outer
+ * row) of a corner with radius `radius`. A pixel is covered when its centre
+ * lies inside the circle centred `radius` px in from both edges; everything is
+ * done in doubled integer coordinates so pixel centres stay exact.
  */
-static int16_t corner_offset(int16_t radius, int16_t dy)
+static int16_t corner_inset(int16_t radius, int16_t dy)
 {
-    if (radius <= 0) return 0;
-    if (dy >= radius) return radius;
-    int32_t dx = (int32_t)radius - 1;
-    /* walk down from the widest point; 8 rows max for radius <= 255 */
-    for (;;) {
-        int32_t sq = dx * dx + (int32_t)dy * dy;
-        if (sq >= (int32_t)radius * radius) break;
-        if (dx == 0) break;
-        dx--;
+    if (radius <= 0 || dy < 0 || dy >= radius) return 0;
+    int32_t r2x4 = 4 * (int32_t)radius * radius;
+    int32_t v = 2 * (int32_t)(radius - dy) - 1;       /* doubled vertical distance */
+    int16_t dx = 0;
+    while (dx < radius) {
+        int32_t u = 2 * (int32_t)(radius - dx) - 1;   /* doubled horizontal distance */
+        if (u * u + v * v <= r2x4) break;
+        dx++;
     }
-    int32_t d = dx * dx + (int32_t)dy * dy;
-    int32_t r2 = (int32_t)radius * radius;
-    if (dx + 1 <= radius - 1) {
-        int32_t d2 = (dx + 1) * (dx + 1) + (int32_t)dy * dy;
-        if (d2 - r2 > r2 - d) dx++; /* snap to the nearer column */
-    }
-    return (int16_t)dx;
+    return dx;
+}
+
+/* inset of row y inside a box spanning [top, bottom] with corner radius r */
+static int16_t row_inset(int16_t y, int16_t top, int16_t bottom, int16_t r)
+{
+    int16_t dt = (int16_t)(y - top), db = (int16_t)(bottom - y);
+    if (dt < r) return corner_inset(r, dt);
+    if (db < r) return corner_inset(r, db);
+    return 0;
 }
 
 static void fill_run(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, int16_t y,
@@ -74,110 +78,103 @@ static void fill_run(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, int1
     egui_hal_draw_hline(buf, stride, x1, x2, y, c);
 }
 
-/* software rounded-rectangle fill, clipped to the tile-local rect r.  bw/bh are
- * the node's full box size; r is already expressed in tile-local pixels. */
-static void fill_rounded_rect(GuiColor *buf, int16_t stride, GuiRect r, int16_t bw, int16_t bh,
-                              int16_t radius, GuiColor c, int16_t ox, int16_t oy)
+static int16_t clamp_radius(int16_t radius, int16_t bw, int16_t bh)
 {
-    if (r.x1 > r.x2 || r.y1 > r.y2) return;
     int16_t max_r = (int16_t)((bw < bh ? bw : bh) / 2);
     if (radius > max_r) radius = max_r;
+    return radius < 0 ? 0 : radius;
+}
 
-    /* left/top/right/bottom are the node's own box expressed tile-locally */
-    int16_t left = ox, top = oy;
-    int16_t right = (int16_t)(ox + bw - 1), bottom = (int16_t)(oy + bh - 1);
+/* Software rounded-rectangle fill. Everything is tile-local: `clip` bounds the
+ * writes, `box` is the node's full border box. */
+static void fill_rounded_rect(GuiColor *buf, int16_t stride, GuiRect clip, GuiRect box,
+                              int16_t radius, GuiColor c)
+{
+    if (clip.x1 > clip.x2 || clip.y1 > clip.y2) return;
+    radius = clamp_radius(radius, (int16_t)(box.x2 - box.x1 + 1), (int16_t)(box.y2 - box.y1 + 1));
+    for (int16_t y = clip.y1; y <= clip.y2; y++) {
+        int16_t inset = row_inset(y, box.y1, box.y2, radius);
+        fill_run(buf, stride, clip.x1, clip.x2, y, (int16_t)(box.x1 + inset),
+                 (int16_t)(box.x2 - inset), c);
+    }
+}
 
-    for (int16_t y = r.y1; y <= r.y2; y++) {
-        int16_t dy_t = (int16_t)(y - top);              /* distance from top edge */
-        int16_t dy_b = (int16_t)(bottom - y);           /* distance from bottom edge */
-        int16_t inset = 0;
-        if (radius > 0 && dy_t >= 0 && dy_t < radius) {
-            inset = (int16_t)(radius - corner_offset(radius, dy_t));
-        } else if (radius > 0 && dy_b >= 0 && dy_b < radius) {
-            inset = (int16_t)(radius - corner_offset(radius, dy_b));
+/* Border ring: the outer rounded box minus the inner one (inset by bw, radius
+ * shrunk by bw), so the stroke follows the corners instead of squaring them. */
+static void fill_rounded_ring(GuiColor *buf, int16_t stride, GuiRect clip, GuiRect box,
+                              int16_t radius, int16_t bw, GuiColor c)
+{
+    if (clip.x1 > clip.x2 || clip.y1 > clip.y2 || bw <= 0) return;
+    radius = clamp_radius(radius, (int16_t)(box.x2 - box.x1 + 1), (int16_t)(box.y2 - box.y1 + 1));
+    GuiRect in = { (int16_t)(box.x1 + bw), (int16_t)(box.y1 + bw),
+                   (int16_t)(box.x2 - bw), (int16_t)(box.y2 - bw) };
+    int16_t in_r = (int16_t)(radius - bw);
+    if (in_r < 0) in_r = 0;
+    for (int16_t y = clip.y1; y <= clip.y2; y++) {
+        int16_t o = row_inset(y, box.y1, box.y2, radius);
+        int16_t ol = (int16_t)(box.x1 + o), orr = (int16_t)(box.x2 - o);
+        if (in.x1 > in.x2 || y < in.y1 || y > in.y2) { /* top/bottom band: full run */
+            fill_run(buf, stride, clip.x1, clip.x2, y, ol, orr, c);
+            continue;
         }
-        int16_t lx = (int16_t)(left + inset);
-        int16_t rx = (int16_t)(right - inset);
-        fill_run(buf, stride, r.x1, r.x2, y, lx, rx, c);
+        int16_t i = row_inset(y, in.y1, in.y2, in_r);
+        int16_t il = (int16_t)(in.x1 + i), ir = (int16_t)(in.x2 - i);
+        fill_run(buf, stride, clip.x1, clip.x2, y, ol, (int16_t)(il - 1), c);
+        fill_run(buf, stride, clip.x1, clip.x2, y, (int16_t)(ir + 1), orr, c);
     }
 }
 
 /* -------------------------------------------------------------- painting */
 
+static GuiRect to_local(GuiRect r, const GuiRect *tile)
+{
+    GuiRect o = { (int16_t)(r.x1 - tile->x1), (int16_t)(r.y1 - tile->y1),
+                  (int16_t)(r.x2 - tile->x1), (int16_t)(r.y2 - tile->y1) };
+    return o;
+}
+
 static void paint_background(GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *clip,
-                             const GuiNode *n, const CssComputed *st, const GuiRect *tile)
+                             const GuiRect *box, const CssComputed *st, const GuiRect *tile)
 {
     GuiHal *hal = &ctx->hal;
-    /* tile-local: the painters address buf + y*stride + x */
-    /* node origin expressed in tile-local pixels (the painters' space) */
-    int16_t ox = (int16_t)(n->x - tile->x1);
-    int16_t oy = (int16_t)(n->y - tile->y1);
-    GuiRect r = { (int16_t)(clip->x1 - tile->x1), (int16_t)(clip->y1 - tile->y1),
-                  (int16_t)(clip->x2 - tile->x1), (int16_t)(clip->y2 - tile->y1) };
-    if (hal->fill_rect_cb && st->radius == 0) {
+    GuiRect r = to_local(*clip, tile);
+    if (st->radius == 0 && hal->fill_rect_cb) {
         hal->fill_rect_cb(buf, stride, &r, st->bg_color);
     } else if (st->radius == 0) {
         egui_hal_fill_rect(buf, stride, r, st->bg_color);
     } else {
-        fill_rounded_rect(buf, stride, r, n->w, n->h, st->radius, st->bg_color, ox, oy);
+        fill_rounded_rect(buf, stride, r, to_local(*box, tile), st->radius, st->bg_color);
     }
 }
 
 static void paint_border(GuiColor *buf, int16_t stride, const GuiRect *clip,
-                         const GuiNode *n, const CssComputed *st, const GuiRect *tile)
+                         const GuiRect *box, const CssComputed *st, const GuiRect *tile)
 {
     if (st->border_w == 0) return;
-    int16_t w = st->border_w;
-    GuiRect edge = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
-    GuiRect c;
-    if (!rect_intersect(edge, *clip, &c)) return;
-    GuiColor col = st->border_color;
-    /* convert to tile-local once; every primitive below addresses buf directly */
-    c.x1 = (int16_t)(c.x1 - tile->x1);
-    c.y1 = (int16_t)(c.y1 - tile->y1);
-    c.x2 = (int16_t)(c.x2 - tile->x1);
-    c.y2 = (int16_t)(c.y2 - tile->y1);
-
-    /* straight segments only: rounded corners keep the diagonal un-fillable in
-     * the integer-only subset, which the spec accepts. */
-    for (int16_t y = c.y1; y <= c.y2; y++) {
-        bool top = (y >= edge.y1 && y < edge.y1 + w);
-        bool bot = (y <= edge.y2 && y > edge.y2 - w);
-        if (!top && !bot) continue;
-        /* every painter works in tile-local coordinates; clip is already the
-         * intersection, so converting both axes keeps the fill inside `buf`. */
-        int16_t inset = (y == c.y1 && st->radius > 0) ? st->radius : 0;
-        int16_t x1 = (int16_t)(c.x1 + inset);
-        int16_t x2 = (int16_t)(c.x2 - inset);
-        egui_hal_draw_hline(buf, stride, x1, x2, y, col);
-    }
-    for (int16_t x = c.x1; x <= c.x2; x++) {
-        bool lft = (x >= edge.x1 && x < edge.x1 + w);
-        bool rgt = (x <= edge.x2 && x > edge.x2 - w);
-        if (!lft && !rgt) continue;
-        for (int16_t y = c.y1; y <= c.y2; y++) {
-            if (y >= edge.y1 + w && y <= edge.y2 - w) continue;
-            GuiColor *px = buf + (int32_t)y * stride + x;
-            *px = col;
-        }
-    }
+    fill_rounded_ring(buf, stride, to_local(*clip, tile), to_local(*box, tile),
+                      st->radius, st->border_w, st->border_color);
 }
 
 static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiColor *buf, int16_t stride)
 {
     GuiNode *n = &ctx->nodes[idx];
+    if (n->w <= 0 || n->h <= 0) return; /* hidden (display:none) or unsized */
     GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
     GuiRect clip;
-    if (!rect_intersect(nb, tile, &clip)) return;
+    bool visible = rect_intersect(nb, tile, &clip);
 
     CssComputed st;
     egui_resolve_style(ctx, n, &st);
     if (st.display == 1) return;
 
-    if (st.has_bg) paint_background(ctx, buf, stride, &clip, n, &st, &tile);
-    if (st.border_w) paint_border(buf, stride, &clip, n, &st, &tile);
-    if (n->text) egui_paint_text(buf, stride, &clip, n, &st, ctx->font);
+    if (visible) {
+        if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
+        if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);
+        if (n->text) egui_paint_text(buf, stride, &tile, &clip, n, &st, ctx->font);
+    }
 
+    /* absolutely positioned or overflowing children may lie outside this
+     * node's box, so always descend */
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
         paint_node(ctx, c, tile, buf, stride);
     }
@@ -207,6 +204,13 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
 
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2])
 {
+    if (ctx->relayout && ctx->root != EGUI_NULL_IDX) {
+        /* geometry may move anywhere: the pre-layout dirty rect cannot know
+         * where nodes used to be, so repaint the whole screen once. */
+        egui_layout(ctx);
+        egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                         (int16_t)(ctx->hal.screen_h - 1) });
+    }
     if (!ctx->has_dirty) return;
     GuiRect d = ctx->dirty_rect;
     egui_render_rect(ctx, d, tile_bufs);
