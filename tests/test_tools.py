@@ -195,6 +195,10 @@ class Css2cTests(unittest.TestCase):
         out = css2c.compile_css("tree { padding: 4px; }", prefix="g_tr")
         self.assertRegex(out, r"\{\s*\d+u,\s*22u,\s*0u,")
 
+    def test_textarea_tag(self) -> None:
+        out = css2c.compile_css("textarea { padding: 6px; }", prefix="g_ta")
+        self.assertRegex(out, r"\{\s*\d+u,\s*23u,\s*0u,")
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

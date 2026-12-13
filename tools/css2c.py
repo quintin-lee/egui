@@ -45,6 +45,7 @@ TAGS = {
     "splitter": 20,
     "accordion": 21,
     "tree": 22,
+    "textarea": 23,
 }
 TAG_ANY = 0
 STATES = {

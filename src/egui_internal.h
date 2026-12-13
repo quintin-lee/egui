@@ -35,6 +35,16 @@ void egui__measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
                               int16_t *w, int16_t *h);
 void egui__layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w, int16_t h);
 void egui__hide_subtree(GuiCtx *ctx, GuiIdx idx);
+uint16_t egui__utf8_prev(const char *s, uint16_t pos);
+uint16_t egui__utf8_next(const char *s, uint16_t len, uint16_t pos);
+uint16_t egui__utf8_decode_cp(const char *s, uint16_t len, uint16_t pos, uint32_t *out_cp);
+int16_t egui__cp_width(const GuiCtx *ctx, const char *p, uint16_t *byte_len, uint8_t font_size);
+int16_t egui__caret_x(const GuiCtx *ctx, const char *s, uint16_t pos, uint8_t font_size);
+uint16_t egui__hit_byte(const GuiCtx *ctx, const char *s, uint16_t len,
+                        int16_t rel_x, uint8_t font_size);
+void egui__paint_str_at(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                        const GuiRect *clip, int16_t pen_x, int16_t pen_y,
+                        const char *s, uint8_t font_size, GuiColor color);
 
 /* T2.1: splitter internal hooks */
 void egui__splitter_init(GuiCtx *ctx);
@@ -81,5 +91,22 @@ void egui__tree_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                       const GuiRect *tile, const GuiRect *clip,
                       const GuiNode *n, const CssComputed *st);
+
+/* T2.4: textarea internal hooks */
+void egui__textarea_init(GuiCtx *ctx);
+void egui__textarea_free(GuiCtx *ctx, GuiIdx idx);
+bool egui__textarea_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
+                                   int32_t *out_max_scroll, int64_t *out_total_h,
+                                   int32_t *out_scroll_y);
+void egui__textarea_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__textarea_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__textarea_text(GuiCtx *ctx, GuiIdx idx, const char *utf8);
+#if EGUI_DESKTOP
+bool egui__textarea_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out);
+#endif
+void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                          const GuiRect *tile, const GuiRect *clip,
+                          const GuiNode *n, const CssComputed *st);
 
 #endif /* EGUI_INTERNAL_H */

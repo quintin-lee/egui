@@ -3,7 +3,7 @@
  * Glyphs live in flash; a codepoint outside the baked range falls back to '?'
  * so a stray byte can never read past the tables.
  */
-#include "egui.h"
+#include "egui_internal.h"
 
 static uint16_t glyph_advance(const GuiFont *f, uint16_t code)
 {
@@ -364,6 +364,18 @@ static void paint_str_at(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const
     }
 }
 
+int16_t egui__cp_width(const GuiCtx *ctx, const char *p, uint16_t *byte_len, uint8_t font_size)
+{
+    return measure_cp_w(ctx, p, byte_len, font_size);
+}
+
+void egui__paint_str_at(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                        const GuiRect *clip, int16_t pen_x, int16_t pen_y,
+                        const char *s, uint8_t font_size, GuiColor color)
+{
+    paint_str_at(ctx, buf, stride, tile, clip, pen_x, pen_y, s, font_size, color);
+}
+
 void egui_paint_str_in_rect(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                             const GuiRect *clip, GuiRect box, const char *text, uint8_t font_size,
                             GuiColor color, uint8_t text_align)
@@ -454,6 +466,11 @@ static int16_t input_caret_px(const GuiCtx *ctx, const char *s, uint16_t pos, ui
         return (int16_t)(total > 32767 ? 32767 : total);
     }
     return (int16_t)(pos * 8);
+}
+
+int16_t egui__caret_x(const GuiCtx *ctx, const char *s, uint16_t pos, uint8_t font_size)
+{
+    return input_caret_px(ctx, s, pos, font_size);
 }
 
 static uint16_t count_utf8_cps(const char *s, uint16_t len)

@@ -157,6 +157,16 @@ extern "C" {
 #define EGUI_TREE_EXPANDED     0x02u
 #define EGUI_TREE_DISABLED     0x04u
 
+#ifndef EGUI_MAX_TEXTAREAS
+#if EGUI_DESKTOP
+#define EGUI_MAX_TEXTAREAS 16
+#else
+#define EGUI_MAX_TEXTAREAS 4
+#endif
+#endif
+#define EGUI_TEXTAREA_READONLY 0x01u
+#define EGUI_TEXTAREA_NOWRAP   0x02u
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -221,7 +231,8 @@ enum {
     TAG_MENUBAR = 19,
     TAG_SPLITTER = 20,
     TAG_ACCORDION = 21,
-    TAG_TREE = 22
+    TAG_TREE = 22,
+    TAG_TEXTAREA = 23
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -655,6 +666,20 @@ typedef struct {
     void (*on_activate)(GuiIdx node, uint16_t item_index, void *user);
 } GuiTreeSlot;
 
+typedef struct {
+    GuiIdx node;
+    char *buf;
+    uint16_t cap;
+    uint16_t len;
+    uint16_t caret;
+    uint16_t sel_anchor;
+    int32_t scroll_y;
+    int16_t preferred_x;
+    uint8_t flags;
+    const char *placeholder;
+    void (*on_change)(GuiIdx node, const char *text, void *user);
+} GuiTextAreaSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -710,6 +735,7 @@ typedef struct GuiCtx {
     GuiSplitterSlot splitters[EGUI_MAX_SPLITTERS];
     GuiAccordionSlot accordions[EGUI_MAX_ACCORDIONS];
     GuiTreeSlot trees[EGUI_MAX_TREES];
+    GuiTextAreaSlot textareas[EGUI_MAX_TEXTAREAS];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -994,6 +1020,23 @@ bool egui_tree_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                         int32_t *out_max_scroll);
 bool egui_tree_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t item_index,
                          GuiRect *out_row, GuiRect *out_chevron);
+
+/* multi-line scrollable textarea widget (TAG_TEXTAREA) */
+bool egui_textarea_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
+                        const char *placeholder);
+void egui_textarea_set_text(GuiCtx *ctx, GuiIdx idx, const char *text);
+const char *egui_textarea_get_text(const GuiCtx *ctx, GuiIdx idx);
+void egui_textarea_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+uint8_t egui_textarea_get_flags(const GuiCtx *ctx, GuiIdx idx);
+void egui_textarea_set_caret(GuiCtx *ctx, GuiIdx idx, uint16_t byte_pos);
+uint16_t egui_textarea_get_caret(const GuiCtx *ctx, GuiIdx idx);
+bool egui_textarea_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, uint16_t *end);
+void egui_textarea_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
+int32_t egui_textarea_get_scroll(const GuiCtx *ctx, GuiIdx idx);
+void egui_textarea_set_on_change(GuiCtx *ctx, GuiIdx idx,
+                                 void (*on_change)(GuiIdx node, const char *text, void *user));
+bool egui_textarea_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
+                            int32_t *out_max_scroll);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

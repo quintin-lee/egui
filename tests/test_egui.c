@@ -2225,6 +2225,93 @@ static void test_tree_mcu(void)
     CHECK(px(r0.x1 + 3, (int16_t)((r0.y1 + r0.y2) / 2)) == 0xBDFEu);
 }
 
+static int g_mcu_ta_changes;
+
+static void on_mcu_ta_change(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)text;
+    (void)user;
+    g_mcu_ta_changes++;
+}
+
+static void test_textarea_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, 0);
+    egui_set_size(&ctx, ta, 140, 48);
+
+    char buf[256] = "";
+    CHECK(egui_textarea_bind(&ctx, ta, buf, (uint16_t)sizeof(buf), "Notes..."));
+    egui_textarea_set_on_change(&ctx, ta, on_mcu_ta_change);
+    egui_layout(&ctx);
+
+    GuiRect body;
+    int32_t max_s = 0;
+    CHECK(egui_textarea_viewport(&ctx, ta, &body, &max_s));
+    CHECK(max_s == 0);
+
+    /* Focus and insert multi-line text + ENTER + BACKSPACE + UP/DOWN/HOME/END */
+    g_mcu_ta_changes = 0;
+    egui_input_touch(&ctx, (int16_t)(body.x1 + 4), (int16_t)(body.y1 + 4), true);
+    egui_input_touch(&ctx, (int16_t)(body.x1 + 4), (int16_t)(body.y1 + 4), false);
+    egui_input_text(&ctx, "hello");
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    egui_input_text(&ctx, "world!");
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    CHECK(g_mcu_ta_changes == 4);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 11u);
+    CHECK(egui_textarea_get_text(&ctx, ta)[5] == '\n');
+    CHECK(egui_textarea_get_text(&ctx, ta)[10] == 'd');
+    CHECK(egui_textarea_get_text(&ctx, ta)[11] == '\0');
+
+    /* HOME jumps to start of line 1 ('w' at byte 6); UP goes to line 0 */
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 6u);
+    egui_input_key(&ctx, EGUI_KEY_UP, true);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 0u);
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 5u);
+
+    /* Read-only blocks edits but allows navigation & select-all */
+    egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_READONLY);
+    egui_input_text(&ctx, "X");
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 5u);
+    egui_input_key(&ctx, EGUI_KEY_SELECT_ALL, true);
+    uint16_t sa = 0u, sb = 0u;
+    CHECK(egui_textarea_get_selection(&ctx, ta, &sa, &sb));
+    CHECK(sa == 0u && sb == 11u);
+    egui_textarea_set_flags(&ctx, ta, 0u);
+
+    /* Add multiple lines -> vertical scroll & scrollbar activate; soft wrap long line */
+    egui_textarea_set_text(&ctx, ta,
+        "alpha beta gamma delta epsilon\nline two\nline three\nline four\nline five");
+    CHECK(egui_textarea_viewport(&ctx, ta, &body, &max_s) && max_s > 0);
+    GuiRect sb_tr, sb_th;
+    int32_t sb_ms = 0;
+    CHECK(egui_scrollbar_rects(&ctx, ta, &sb_tr, &sb_th, &sb_ms) && sb_ms == max_s);
+
+    /* Drag selection from line 0 to line 1 */
+    egui_textarea_set_scroll(&ctx, ta, 0);
+    egui_input_touch(&ctx, (int16_t)(body.x1 + 2), (int16_t)(body.y1 + 2), true);
+    egui_input_touch(&ctx, (int16_t)(body.x1 + 40), (int16_t)(body.y1 + 20), true);
+    egui_input_touch(&ctx, (int16_t)(body.x1 + 40), (int16_t)(body.y1 + 20), false);
+    CHECK(egui_textarea_get_selection(&ctx, ta, &sa, &sb) && sb > sa);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    /* selected highlight on 16-bit is 0xBDFEu */
+    CHECK(px(body.x1 + 3, body.y1 + 3) == 0xBDFEu);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2260,6 +2347,7 @@ int main(void)
     test_splitter_mcu();
     test_accordion_mcu();
     test_tree_mcu();
+    test_textarea_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

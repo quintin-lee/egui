@@ -158,6 +158,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     egui__splitter_init(ctx);
     egui__accordion_init(ctx);
     egui__tree_init(ctx);
+    egui__textarea_init(ctx);
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -415,6 +416,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     egui__splitter_free(ctx, idx);
     egui__accordion_free(ctx, idx);
     egui__tree_free(ctx, idx);
+    egui__textarea_free(ctx, idx);
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
@@ -719,7 +721,7 @@ static bool is_interactive_tag(uint8_t tag)
            tag == TAG_SWITCH || tag == TAG_RADIO || tag == TAG_SLIDER ||
            tag == TAG_SELECT || tag == TAG_TABS || tag == TAG_SPINBOX ||
            tag == TAG_LIST || tag == TAG_MENUBAR || tag == TAG_ACCORDION ||
-           tag == TAG_TREE;
+           tag == TAG_TREE || tag == TAG_TEXTAREA;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -1606,6 +1608,10 @@ static void scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, uint8_t axis, int16_t p
         egui_tree_set_scroll(ctx, idx, scroll);
         return;
     }
+    if (ctx->nodes[idx].tag == TAG_TEXTAREA) {
+        egui_textarea_set_scroll(ctx, idx, scroll);
+        return;
+    }
 #if EGUI_DESKTOP
     GuiNode *n = &ctx->nodes[idx];
     if (scroll > 32767) scroll = 32767;
@@ -1818,6 +1824,9 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
     if (n->tag == TAG_LIST && ctx->list_hover_div >= 0) return EGUI_CURSOR_RESIZE_H;
     if (st.cursor != EGUI_CURSOR_DEFAULT) return (GuiCursor)st.cursor;
     if (n->tag == TAG_INPUT) return EGUI_CURSOR_TEXT;
+    if (n->tag == TAG_TEXTAREA) {
+        return (ctx->sb_hover_node == ctx->hovered_node) ? EGUI_CURSOR_DEFAULT : EGUI_CURSOR_TEXT;
+    }
     if (n->tag == TAG_ACCORDION) {
         return egui__accordion_is_header_hovered(ctx, ctx->hovered_node)
                    ? EGUI_CURSOR_POINTER
@@ -1909,6 +1918,43 @@ static uint16_t utf8_decode_cp(const char *s, uint16_t len, uint16_t pos, uint32
     }
     if (out_cp) *out_cp = cp;
     return nxt;
+}
+
+uint16_t egui__utf8_prev(const char *s, uint16_t pos)
+{
+    return utf8_prev(s, pos);
+}
+
+uint16_t egui__utf8_next(const char *s, uint16_t len, uint16_t pos)
+{
+    return utf8_next(s, len, pos);
+}
+
+uint16_t egui__utf8_decode_cp(const char *s, uint16_t len, uint16_t pos, uint32_t *out_cp)
+{
+    return utf8_decode_cp(s, len, pos, out_cp);
+}
+
+uint16_t egui__hit_byte(const GuiCtx *ctx, const char *s, uint16_t len,
+                        int16_t rel_x, uint8_t font_size)
+{
+    if (!ctx || !s || len == 0u || rel_x <= 0) return 0u;
+    int32_t cur_x = 0;
+    uint16_t i = 0u;
+    while (i < len && s[i]) {
+        uint16_t nxt = utf8_next(s, len, i);
+        uint16_t clen = (uint16_t)(nxt - i);
+        if (clen > 7u) clen = 7u;
+        char tmp[8];
+        for (uint16_t k = 0u; k < clen; k++) tmp[k] = s[i + k];
+        tmp[clen] = '\0';
+        uint16_t dummy = 0u;
+        int16_t adv = egui__cp_width(ctx, tmp, &dummy, font_size);
+        if (rel_x < cur_x + (int32_t)adv / 2) return i;
+        cur_x += adv;
+        i = nxt;
+    }
+    return len;
 }
 
 static GuiInputSlot *get_input_slot(GuiCtx *ctx, GuiIdx idx)
@@ -2385,6 +2431,8 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                     input_sync_scroll(ctx, in, slot);
                     egui_invalidate_node(ctx, hit);
                 }
+            } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_TEXTAREA) {
+                egui__textarea_touch_down(ctx, hit, x, y);
             }
         } else {
             if (ctx->list_resize_node != EGUI_NULL_IDX && node_alive(ctx, ctx->list_resize_node)) {
@@ -2426,6 +2474,12 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                         egui_invalidate_node(ctx, ctx->touch_node);
                     }
                 }
+                return;
+            }
+            if (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
+                !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
+                ctx->nodes[ctx->touch_node].tag == TAG_TEXTAREA) {
+                egui__textarea_touch_drag(ctx, ctx->touch_node, x, y);
                 return;
             }
             GuiIdx want = (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
@@ -2970,6 +3024,11 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
         if (changed && slot->on_change) slot->on_change(f, slot->buf, ctx->user_data);
         return;
     }
+    if (ctx->nodes[f].tag == TAG_TEXTAREA) {
+        if (!pressed) return;
+        egui__textarea_key(ctx, f, key);
+        return;
+    }
     if (key != EGUI_KEY_ENTER && key != EGUI_KEY_SPACE) return;
     if (pressed) {
         if (!(ctx->nodes[f].state & ST_PRESSED)) {
@@ -3022,6 +3081,11 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
             int32_t prev = egui_tree_get_scroll(ctx, cur);
             egui_tree_set_scroll(ctx, cur, prev + dy);
             if (egui_tree_get_scroll(ctx, cur) != prev) return;
+        }
+        if (ctx->nodes[cur].tag == TAG_TEXTAREA && dy != 0) {
+            int32_t prev = egui_textarea_get_scroll(ctx, cur);
+            egui_textarea_set_scroll(ctx, cur, prev + dy);
+            if (egui_textarea_get_scroll(ctx, cur) != prev) return;
         }
         if (scroll_node_by(ctx, cur, dx, dy)) return;
         cur = ctx->nodes[cur].parent;
@@ -3119,7 +3183,12 @@ void egui_input_text(GuiCtx *ctx, const char *utf8)
 {
     if (!ctx || !utf8 || !utf8[0]) return;
     GuiIdx f = ctx->focused_node;
-    if (f == EGUI_NULL_IDX || !is_focusable(ctx, f) || ctx->nodes[f].tag != TAG_INPUT) return;
+    if (f == EGUI_NULL_IDX || !is_focusable(ctx, f)) return;
+    if (ctx->nodes[f].tag == TAG_TEXTAREA) {
+        egui__textarea_text(ctx, f, utf8);
+        return;
+    }
+    if (ctx->nodes[f].tag != TAG_INPUT) return;
     GuiInputSlot *slot = get_input_slot(ctx, f);
     if (!slot || (slot->flags & EGUI_INPUT_READONLY) != 0u) return;
 
@@ -3221,7 +3290,8 @@ void egui_input_set_composition(GuiCtx *ctx, const char *utf8)
     if (n > 0) bytes_copy(ctx->ime_comp, utf8, n);
     ctx->ime_comp[n] = '\0';
     if (ctx->focused_node != EGUI_NULL_IDX && node_alive(ctx, ctx->focused_node) &&
-        ctx->nodes[ctx->focused_node].tag == TAG_INPUT) {
+        (ctx->nodes[ctx->focused_node].tag == TAG_INPUT ||
+         ctx->nodes[ctx->focused_node].tag == TAG_TEXTAREA)) {
         egui_invalidate_node(ctx, ctx->focused_node);
     }
 }
@@ -3230,7 +3300,9 @@ bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out)
 {
     if (!out) return false;
     GuiIdx f = ctx->focused_node;
-    if (f == EGUI_NULL_IDX || !node_alive(ctx, f) || ctx->nodes[f].tag != TAG_INPUT) return false;
+    if (f == EGUI_NULL_IDX || !node_alive(ctx, f)) return false;
+    if (ctx->nodes[f].tag == TAG_TEXTAREA) return egui__textarea_ime_rect(ctx, f, out);
+    if (ctx->nodes[f].tag != TAG_INPUT) return false;
     const GuiInputSlot *slot = get_input_slot_c(ctx, f);
     if (!slot) return false;
 
@@ -4630,6 +4702,23 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
         thumb_h = (int32_t)((int64_t)track_h * body_h / (total_h > 0 ? total_h : 1));
         if (thumb_h < 16) thumb_h = 16;
         if (thumb_h > track_h) thumb_h = track_h;
+    } else if (n->tag == TAG_TEXTAREA) {
+        GuiRect body;
+        int64_t total_h = 0;
+        if (!egui__textarea_scrollbar_info(ctx, idx, &body, &max_s, &total_h, &cur_scroll) ||
+            max_s <= 0) {
+            return false;
+        }
+        tx2 = (int16_t)(body.x2 - 1);
+        tx1 = (int16_t)(tx2 - 4);
+        ty1 = (int16_t)(body.y1 + 2);
+        ty2 = (int16_t)(body.y2 - 2);
+        if (ty2 <= ty1 + 6) return false;
+        int32_t body_h = (int32_t)body.y2 - body.y1 + 1;
+        track_h = (int32_t)ty2 - ty1 + 1;
+        thumb_h = (int32_t)((int64_t)track_h * body_h / (total_h > 0 ? total_h : 1));
+        if (thumb_h < 16) thumb_h = 16;
+        if (thumb_h > track_h) thumb_h = track_h;
     } else {
 #if EGUI_DESKTOP
         CssComputed st;
@@ -4675,7 +4764,7 @@ bool egui_scrollbar_h_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
     if (!ctx || !node_alive(ctx, idx)) return false;
     const GuiNode *n = &ctx->nodes[idx];
     if (n->w <= 0 || n->h <= 0 || n->tag == TAG_LIST || n->tag == TAG_TREE ||
-        ancestor_hidden(ctx, idx)) {
+        n->tag == TAG_TEXTAREA || ancestor_hidden(ctx, idx)) {
         return false;
     }
 

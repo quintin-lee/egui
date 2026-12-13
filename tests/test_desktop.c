@@ -1568,6 +1568,76 @@ static void test_tree_desktop(void)
     CHECK(px_at(r4.x1 + 3, (int16_t)((r4.y1 + r4.y2) / 2)) == 0xFFDBEAFEu);
 }
 
+static void test_textarea_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, 0);
+    egui_set_size(&ctx, ta, 240, 80);
+
+    char buf[512] = "Row1\nRow2\nRow3\nRow4\nRow5\nRow6\nRow7";
+    CHECK(egui_textarea_bind(&ctx, ta, buf, (uint16_t)sizeof(buf), "Type..."));
+    egui_layout(&ctx);
+
+    GuiRect body;
+    int32_t max_s = 0;
+    CHECK(egui_textarea_viewport(&ctx, ta, &body, &max_s) && max_s > 0);
+
+    /* Hovering textarea body yields EGUI_CURSOR_TEXT */
+    egui_input_pointer_move(&ctx, (int16_t)(body.x1 + 20), (int16_t)(body.y1 + 10));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_TEXT);
+
+    /* Click to focus & verify IME rect is inside body */
+    egui_input_touch(&ctx, (int16_t)(body.x1 + 10), (int16_t)(body.y1 + 6), true);
+    egui_input_touch(&ctx, (int16_t)(body.x1 + 10), (int16_t)(body.y1 + 6), false);
+    GuiRect ime_r;
+    CHECK(egui_input_get_ime_rect(&ctx, &ime_r));
+    CHECK(ime_r.x1 >= body.x1 && ime_r.y1 >= body.y1);
+
+    /* UTF-8 multi-byte insertion & backspace */
+    egui_textarea_set_caret(&ctx, ta, 0u);
+    egui_input_text(&ctx, "\xE4\xB8\xAD\xE6\x96\x87");
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 6u);
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    CHECK(egui_textarea_get_caret(&ctx, ta) == 3u);
+
+    /* NOWRAP disables soft-wrapping for long single lines */
+    egui_textarea_set_text(&ctx, ta,
+        "this is a very long single line that would normally wrap across multiple rows in 240px width");
+    int32_t wrap_ms = 0;
+    CHECK(egui_textarea_viewport(&ctx, ta, &body, &wrap_ms));
+    egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_NOWRAP);
+    int32_t nowrap_ms = 0;
+    CHECK(egui_textarea_viewport(&ctx, ta, &body, &nowrap_ms));
+    CHECK(nowrap_ms == 0 && wrap_ms >= nowrap_ms);
+
+    /* Wheel scroll + scrollbar drag on multi-line content */
+    egui_textarea_set_flags(&ctx, ta, 0u);
+    egui_textarea_set_text(&ctx, ta, "1\n2\n3\n4\n5\n6\n7\n8\n9\n10");
+    egui_textarea_set_scroll(&ctx, ta, 0);
+    egui_input_wheel(&ctx, (int16_t)(body.x1 + 20), (int16_t)(body.y1 + 20), 0, 30);
+    CHECK(egui_textarea_get_scroll(&ctx, ta) == 30);
+
+    GuiRect sb_tr, sb_th;
+    int32_t sb_ms = 0;
+    CHECK(egui_scrollbar_rects(&ctx, ta, &sb_tr, &sb_th, &sb_ms) && sb_ms > 0);
+    egui_input_pointer_move(&ctx, sb_th.x1, sb_th.y1);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_DEFAULT);
+    egui_input_touch(&ctx, sb_th.x1, sb_th.y1, true);
+    egui_input_touch(&ctx, sb_th.x1, sb_tr.y2, true);
+    egui_input_touch(&ctx, sb_th.x1, sb_tr.y2, false);
+    CHECK(egui_textarea_get_scroll(&ctx, ta) == sb_ms);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(body.x1 + 4, body.y1 + 4) != 0u);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1598,6 +1668,7 @@ int main(void)
     test_splitter_desktop();
     test_accordion_desktop();
     test_tree_desktop();
+    test_textarea_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);
