@@ -2,6 +2,8 @@
 
 set(EGUI_CORE_SRCS
   src/core/egui_core.c
+  src/core/egui_input.c
+  src/core/egui_anim.c
   src/core/egui_style.c
   src/core/egui_layout.c
   src/core/egui_draw.c)
@@ -13,6 +15,7 @@ set(EGUI_ASYNC_SRCS
   src/async/egui_async.c)
 
 set(EGUI_OVERLAY_SRCS
+  src/overlay/egui_menu.c
   src/overlay/egui_overlays.c
   src/overlay/egui_palette.c)
 
@@ -25,12 +28,14 @@ set(EGUI_WIDGET_SRCS
   src/widgets/egui_gauge.c
   src/widgets/egui_gridview.c
   src/widgets/egui_keyboard.c
+  src/widgets/egui_list.c
   src/widgets/egui_nav_widgets.c
   src/widgets/egui_pageview.c
   src/widgets/egui_pickers.c
   src/widgets/egui_richtext.c
   src/widgets/egui_roller.c
   src/widgets/egui_splitter.c
+  src/widgets/egui_tabs.c
   src/widgets/egui_textarea.c
   src/widgets/egui_tree.c)
 

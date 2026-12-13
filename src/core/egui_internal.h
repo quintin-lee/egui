@@ -484,4 +484,41 @@ bool egui__autocomplete_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy);
 GuiCursor egui__autocomplete_cursor(const GuiCtx *ctx);
 void egui__autocomplete_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 
+/* Tree & tooltip helpers shared across core modules */
+GuiIdx egui__node_overlay_ancestor(const GuiCtx *ctx, GuiIdx idx);
+void egui__hide_active_tooltip(GuiCtx *ctx);
+
+/* Tabs widget (TAG_TABS) internal hooks */
+GuiTabsSlot *egui__tabs_find_slot(GuiCtx *ctx, GuiIdx idx);
+const GuiTabsSlot *egui__tabs_find_slot_c(const GuiCtx *ctx, GuiIdx idx);
+void egui__tabs_ensure_visible(const GuiCtx *ctx, GuiIdx idx, GuiTabsSlot *ts);
+int16_t egui__tabs_hit_at(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, bool *out_close);
+void egui__tabs_commit_active(GuiCtx *ctx, GuiIdx idx, uint16_t next);
+
+/* List widget (TAG_LIST) internal hooks */
+GuiListSlot *egui__list_find_slot(GuiCtx *ctx, GuiIdx idx);
+const GuiListSlot *egui__list_find_slot_c(const GuiCtx *ctx, GuiIdx idx);
+void egui__list_clamp_scroll(const GuiCtx *ctx, GuiIdx idx, GuiListSlot *ls);
+int32_t egui__list_row_at_y(const GuiCtx *ctx, GuiIdx idx, const GuiListSlot *ls, int16_t y);
+void egui__list_commit_select(GuiCtx *ctx, GuiIdx idx, GuiListSlot *ls, int32_t row);
+int8_t egui__list_hit_header_div(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+int8_t egui__list_hit_header_col(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__list_apply_resize(GuiCtx *ctx, int16_t x);
+void egui__list_toggle_multi(GuiListSlot *ls, uint32_t row);
+
+/* Menu & Menubar internal hooks */
+GuiMenubarSlot *egui__menubar_find_slot(GuiCtx *ctx, GuiIdx idx);
+const GuiMenubarSlot *egui__menubar_find_slot_c(const GuiCtx *ctx, GuiIdx idx);
+bool egui__menu_item_interactive(const GuiMenuItem *it);
+const GuiMenuItem *egui__menu_level_items(const GuiCtx *ctx, uint8_t lv);
+uint16_t egui__menu_level_count(const GuiCtx *ctx, uint8_t lv);
+int16_t *egui__menu_level_hover_ptr(GuiCtx *ctx, uint8_t lv);
+int16_t egui__menu_item_at_level(const GuiCtx *ctx, uint8_t lv, GuiRect mr, int16_t y);
+void egui__menu_step_hover_level(GuiCtx *ctx, uint8_t lv, int32_t dir);
+void egui__menu_close_from(GuiCtx *ctx, uint8_t from_lv);
+void egui__menu_open_sub(GuiCtx *ctx, uint8_t parent_lv, uint16_t item_idx);
+void egui__menu_dispatch_pick(GuiCtx *ctx, uint8_t lv, uint16_t item_idx);
+int16_t egui__menubar_hit_item(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__menu_open_bar_item(GuiCtx *ctx, GuiIdx bar_idx, uint16_t item_idx);
+
 #endif /* EGUI_INTERNAL_H */

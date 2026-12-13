@@ -60,7 +60,9 @@ cmake/
 src/
   core/
     egui_internal.h   Internal cross-module declarations
-    egui_core.c       Node pool, dirty rects, touch/hover/wheel/key/IME input routing & animations
+    egui_core.c       Node pool, tree topology, dirty rects & lifecycle
+    egui_input.c      Hit-testing, pointer/touch/keyboard/wheel/IME, focus & input/range/select/scrollbars
+    egui_anim.c       Tooltips, toasts, easing animations & tick loop
     egui_style.c      Stack-only CSS rule cascade with specificity early-exit
     egui_layout.c     Single-axis integer flexbox, wrapping, absolute overlays, scroll offsets
     egui_draw.c       Tile rasterizer, 16/32-bit rounded-rect AA, overflow clipping & scrollbars
@@ -70,9 +72,12 @@ src/
   async/
     egui_async.c      Lock-free SPSC GuiWorkerQueue & GuiCancelToken implementation
   overlay/
-    egui_overlays.c   Modal, popover, drawer, cascading menus, menubar, msgbox, file-dialog hooks
+    egui_menu.c       Modal dialogs, cascading menus & menubar controller
+    egui_overlays.c   Popover, drawer, msgbox & file-dialog hooks
     egui_palette.c    Command palette (Ctrl+K) & caret-anchored prompt autocomplete overlays
   widgets/
+    egui_tabs.c       TAG_TABS tabbed container widget
+    egui_list.c       TAG_CANVAS & virtualized TAG_LIST table widget
     egui_splitter.c   TAG_SPLITTER resizable split panes
     egui_accordion.c  TAG_ACCORDION collapsible sections
     egui_tree.c       TAG_TREE expandable hierarchical tree
