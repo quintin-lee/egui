@@ -2,7 +2,7 @@
  * egui.h - embedded, CSS-compatible GUI core for Cortex-M4/M7, ESP32(-S3) and
  * RISC-V MCUs. C11, no float, no malloc, styles pre-compiled by tools/css2c.py.
  *
- * See docs/superpowers/specs/2026-12-12-egui-design.md for the architecture.
+ * See README.md for the architecture.
  */
 #ifndef EGUI_H
 #define EGUI_H
@@ -66,7 +66,7 @@ typedef enum {
 /* -------------------------------------------------- AOT style table (flash) */
 
 typedef struct {
-    uint16_t escape;     /* (specificity << 4) | source order: pre-scan key */
+    uint16_t escape;     /* (specificity << 8) | source order: pre-scan key */
     uint8_t tag;         /* 0 == TAG_ANY */
     uint8_t state_mask;  /* 0 == state-agnostic rule */
     uint16_t class_mask; /* node must carry all of these classes */
@@ -124,6 +124,7 @@ typedef struct {
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
+#define EGUI_NODE_FREE   0x02u
 
 typedef struct {
     uint8_t tag, state, dirty, reserved;
@@ -146,7 +147,9 @@ typedef struct {
     GuiNode nodes[EGUI_MAX_NODES];
     uint16_t node_count;
     GuiIdx root;
+    GuiIdx free_head;
     GuiIdx pressed_node;
+    GuiIdx touch_node;
     GuiIdx focused_node;
     const GuiStylesheet *sheet;
     const GuiFont *font;
@@ -154,6 +157,7 @@ typedef struct {
     GuiRect dirty_rect;
     bool has_dirty;
     bool relayout;
+    bool touch_active;
 } GuiCtx;
 
 /* ------------------------------------------------------------------- API */

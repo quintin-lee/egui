@@ -161,7 +161,7 @@ static void test_layout(void)
     egui_layout(&ctx);
     CHECK(ctx.nodes[bar].y == 10);            /* screen padding */
     CHECK(ctx.nodes[bar].w == CAP_W - 20);    /* width: 100% */
-    CHECK(ctx.nodes[b1].x == 14);             /* bar padding 4 */
+    CHECK(ctx.nodes[b1].x == 15);             /* screen pad 10 + bar pad 4 + bar border 1 */
     CHECK(ctx.nodes[b1].w == 84);
     CHECK(ctx.nodes[b1].h == 30);
     CHECK(ctx.nodes[b2].x == ctx.nodes[b1].x + ctx.nodes[b1].w + 6); /* gap */

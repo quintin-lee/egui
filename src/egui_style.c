@@ -33,6 +33,7 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
     };
 
     const GuiStylesheet *s = ctx->sheet;
+    if (!s) return;
     const uint16_t limit = upper_bound(n);
 
     for (uint16_t i = 0; i < s->rule_count; i++) {

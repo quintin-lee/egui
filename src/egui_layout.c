@@ -126,9 +126,9 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
     n->w = w < 0 ? 0 : w;
     n->h = h < 0 ? 0 : h;
 
-    int16_t pad = st.pad;
-    int16_t inner_w = (int16_t)(n->w - pad * 2);
-    int16_t inner_h = (int16_t)(n->h - pad * 2);
+    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t inner_w = (int16_t)(n->w - inset * 2);
+    int16_t inner_h = (int16_t)(n->h - inset * 2);
     if (inner_w < 0) inner_w = 0;
     if (inner_h < 0) inner_h = 0;
     bool is_row = (st.flex_dir == FLEX_ROW);
@@ -152,7 +152,7 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
         int32_t free_space = main_avail - total_main - (int32_t)st.gap * (child_cnt - 1);
         if (free_space < 0) free_space = 0;
 
-        int16_t cursor = (int16_t)((is_row ? n->x : n->y) + pad);
+        int16_t cursor = (int16_t)((is_row ? n->x : n->y) + inset);
         int16_t step_gap = st.gap;
         if (st.justify == ALIGN_CENTER) cursor = (int16_t)(cursor + free_space / 2);
         else if (st.justify == ALIGN_END) cursor = (int16_t)(cursor + free_space);
@@ -171,7 +171,7 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
             child_size(ctx, c, &cst, inner_w, inner_h, is_row, st.align, &cw, &ch);
 
             int16_t cross_size = (int16_t)((is_row ? ch : cw) + cst.margin * 2);
-            int16_t cross_pos = (int16_t)((is_row ? n->y : n->x) + pad);
+            int16_t cross_pos = (int16_t)((is_row ? n->y : n->x) + inset);
             int16_t slack = (int16_t)(cross_avail - cross_size);
             if (st.align == ALIGN_CENTER && slack > 0) cross_pos = (int16_t)(cross_pos + slack / 2);
             else if (st.align == ALIGN_END && slack > 0) cross_pos = (int16_t)(cross_pos + slack);
@@ -214,6 +214,13 @@ void egui_layout(GuiCtx *ctx)
     if (st.display == 1) hide_subtree(ctx, ctx->root);
     else layout_node(ctx, ctx->root, 0, 0, w, h);
     for (GuiIdx i = 0; i < ctx->node_count; i++) ctx->nodes[i].dirty = 0;
+    if (ctx->focused_node != EGUI_NULL_IDX) {
+        GuiNode *fn = &ctx->nodes[ctx->focused_node];
+        if ((fn->reserved & EGUI_NODE_FREE) || fn->w <= 0 || fn->h <= 0 || (fn->state & ST_DISABLED)) {
+            fn->state &= (uint8_t)~ST_FOCUSED;
+            ctx->focused_node = EGUI_NULL_IDX;
+        }
+    }
 }
 
 /* re-run placement under one node, keeping its current box */

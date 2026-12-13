@@ -173,10 +173,16 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiColor *buf, int
         if (n->text) egui_paint_text(buf, stride, &tile, &clip, n, &st, ctx->font);
     }
 
-    /* absolutely positioned or overflowing children may lie outside this
-     * node's box, so always descend */
+    /* in-flow children first, then absolutely positioned overlays on top */
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
-        paint_node(ctx, c, tile, buf, stride);
+        CssComputed cst;
+        egui_resolve_style(ctx, &ctx->nodes[c], &cst);
+        if (cst.display != 1 && cst.position != POS_ABSOLUTE) paint_node(ctx, c, tile, buf, stride);
+    }
+    for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+        CssComputed cst;
+        egui_resolve_style(ctx, &ctx->nodes[c], &cst);
+        if (cst.display != 1 && cst.position == POS_ABSOLUTE) paint_node(ctx, c, tile, buf, stride);
     }
 }
 
@@ -190,12 +196,23 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
     if (r.y2 >= ctx->hal.screen_h) r.y2 = (int16_t)(ctx->hal.screen_h - 1);
     if (r.x1 > r.x2 || r.y1 > r.y2) return;
 
+    const GuiNode *rnode = &ctx->nodes[ctx->root];
+    CssComputed root_st;
+    egui_resolve_style(ctx, rnode, &root_st);
+    bool root_opaque_full = (root_st.display == 0 && root_st.has_bg && root_st.radius == 0 &&
+                             rnode->x <= r.x1 && rnode->y <= r.y1 &&
+                             rnode->x + rnode->w - 1 >= r.x2 && rnode->y + rnode->h - 1 >= r.y2);
+
     int16_t stride = (int16_t)(r.x2 - r.x1 + 1);
     int buf_idx = 0;
     for (int16_t ty = r.y1; ty <= r.y2; ty += EGUI_TILE_H) {
         int16_t ty2 = (int16_t)(ty + EGUI_TILE_H - 1);
         if (ty2 > r.y2) ty2 = r.y2;
         GuiRect tile = { r.x1, ty, r.x2, ty2 };
+        if (!root_opaque_full) {
+            GuiRect local_tile = { 0, 0, (int16_t)(stride - 1), (int16_t)(ty2 - ty) };
+            egui_hal_fill_rect(tile_bufs[buf_idx], stride, local_tile, 0x0000u);
+        }
         paint_node(ctx, ctx->root, tile, tile_bufs[buf_idx], stride);
         ctx->hal.flush_cb(&tile, tile_bufs[buf_idx]);
         buf_idx ^= 1;
