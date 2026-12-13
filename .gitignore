@@ -1,6 +1,22 @@
 build*/
+build*/
 *.o
 *.ppm
 egui_frame.ppm
 __pycache__/
 *.pyc
+
+# IDE / 编辑器
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 发布
+release/
+dist/

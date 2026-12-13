@@ -1,0 +1,34 @@
+# 仓库 Git 属性
+
+# 自动检测文本文件并规范行结束符
+* text=auto eol=lf
+
+# C/C++ 源文件与头文件
+*.c text diff=cpp
+*.h text diff=cpp
+
+# CMake
+CMakeLists.txt text
+*.cmake text
+
+# Python 脚本
+*.py text diff=python
+
+# CSS 样式表
+*.css text
+
+# 文档
+*.md text
+LICENSE text
+
+# 二进制资产（不做文本 diff）
+*.png binary
+*.ppm binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+
+# 构建输出忽略
+build/ linguist-generated
+build-sim/ linguist-generated

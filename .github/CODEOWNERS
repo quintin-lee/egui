@@ -1,0 +1,31 @@
+# GitHub 代码所有者（CODEOWNERS）
+# 文件匹配规则：https://docs.github.com/en/repositories/managing-your-repositorys-features/managing-your-repositorys-settings/about-code-owners
+
+# 默认所有者（仓库维护者）
+*       @quintin
+
+# 核心库
+/include/*.h          @quintin
+/src/*.c              @quintin
+/src/*.h              @quintin
+
+# 移植层
+/port/*.c             @quintin
+/port/*.h             @quintin
+
+# 构建系统
+CMakeLists.txt        @quintin
+.gitignore            @quintin
+.gitattributes        @quintin
+
+# 工具脚本
+/tools/*.py           @quintin
+
+# 测试
+/tests/*              @quintin
+
+# 示例
+/examples/*           @quintin
+
+# GitHub 配置
+.github/*             @quintin
