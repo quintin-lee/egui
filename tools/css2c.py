@@ -62,6 +62,7 @@ TAGS = {
     "chip": 37,
     "breadcrumb": 38,
     "pagination": 39,
+    "gridview": 40,
 }
 TAG_ANY = 0
 STATES = {

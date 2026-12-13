@@ -3415,6 +3415,98 @@ static void test_nav_widgets_mcu(void)
     egui_remove_node(&ctx, root);
 }
 
+static int g_mcu_gv_draws;
+static int g_mcu_gv_sel_cnt;
+static uint32_t g_mcu_gv_sel_idx;
+static int g_mcu_gv_act_cnt;
+static uint32_t g_mcu_gv_act_idx;
+
+static bool on_mcu_gv_draw(const GuiCtx *ctx, GuiIdx node, uint32_t item_idx, GuiRect cell_rect,
+                           const GuiRect *tile, const GuiRect *clip, GuiColor *buf,
+                           int16_t stride, bool selected, bool hovered, void *user)
+{
+    (void)ctx;
+    (void)node;
+    (void)item_idx;
+    (void)cell_rect;
+    (void)tile;
+    (void)clip;
+    (void)buf;
+    (void)stride;
+    (void)selected;
+    (void)hovered;
+    (void)user;
+    g_mcu_gv_draws++;
+    return false;
+}
+
+static void on_mcu_gv_sel(GuiIdx node, uint32_t idx, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_gv_sel_cnt++;
+    g_mcu_gv_sel_idx = idx;
+}
+
+static void on_mcu_gv_act(GuiIdx node, uint32_t idx, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_gv_act_cnt++;
+    g_mcu_gv_act_idx = idx;
+}
+
+static void test_gridview_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx gv = egui_add_node(&ctx, root, TAG_GRIDVIEW, 0);
+    egui_set_size(&ctx, gv, 220, 140);
+    CHECK(egui_gridview_set_model(&ctx, gv, 10000u, (GuiGridLabelFn)0));
+    egui_gridview_set_cell_size(&ctx, gv, 64, 48, 4);
+    egui_gridview_set_cols(&ctx, gv, 0u);
+    egui_gridview_set_draw_cell(&ctx, gv, on_mcu_gv_draw);
+    g_mcu_gv_sel_cnt = 0;
+    g_mcu_gv_act_cnt = 0;
+    egui_gridview_set_on_select(&ctx, gv, on_mcu_gv_sel);
+    egui_gridview_set_on_activate(&ctx, gv, on_mcu_gv_act);
+    egui_layout(&ctx);
+
+    uint16_t cols = egui_gridview_effective_cols(&ctx, gv);
+    CHECK(cols == 3u);
+
+    /* Virtualization: rendering 10,000 items visits only visible rows */
+    g_mcu_gv_draws = 0;
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(g_mcu_gv_draws > 0 && g_mcu_gv_draws < 120);
+
+    /* Touch item 4 selects it; touching again activates it */
+    GuiRect r4;
+    CHECK(egui_gridview_item_rect(&ctx, gv, 4u, &r4));
+    egui_input_touch(&ctx, (int16_t)((r4.x1 + r4.x2) / 2), (int16_t)((r4.y1 + r4.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((r4.x1 + r4.x2) / 2), (int16_t)((r4.y1 + r4.y2) / 2), false);
+    CHECK(egui_gridview_get_selected(&ctx, gv) == 4 && g_mcu_gv_sel_cnt == 1 && g_mcu_gv_sel_idx == 4u);
+    egui_input_touch(&ctx, (int16_t)((r4.x1 + r4.x2) / 2), (int16_t)((r4.y1 + r4.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((r4.x1 + r4.x2) / 2), (int16_t)((r4.y1 + r4.y2) / 2), false);
+    CHECK(g_mcu_gv_act_cnt == 1 && g_mcu_gv_act_idx == 4u);
+
+    /* 2D keyboard navigation: RIGHT->5, DOWN->8, DOWN->11 triggers auto scroll */
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(egui_gridview_get_selected(&ctx, gv) == 5);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    CHECK(egui_gridview_get_selected(&ctx, gv) == 8);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    CHECK(egui_gridview_get_selected(&ctx, gv) == 11);
+    CHECK(egui_gridview_get_scroll(&ctx, gv) > 0);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(g_mcu_gv_act_cnt == 2 && g_mcu_gv_act_idx == 11u);
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    CHECK(egui_gridview_get_selected(&ctx, gv) == 0 && egui_gridview_get_scroll(&ctx, gv) == 0);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -3461,6 +3553,7 @@ int main(void)
     test_pickers_mcu();
     test_popover_drawer_mcu();
     test_nav_widgets_mcu();
+    test_gridview_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

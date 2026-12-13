@@ -308,6 +308,14 @@ extern "C" {
 #endif
 #endif
 
+#ifndef EGUI_MAX_GRIDVIEWS
+#if EGUI_DESKTOP
+#define EGUI_MAX_GRIDVIEWS 8
+#else
+#define EGUI_MAX_GRIDVIEWS 3
+#endif
+#endif
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -389,7 +397,8 @@ enum {
     TAG_SEGMENTED = 36,
     TAG_CHIP = 37,
     TAG_BREADCRUMB = 38,
-    TAG_PAGINATION = 39
+    TAG_PAGINATION = 39,
+    TAG_GRIDVIEW = 40
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -1077,6 +1086,28 @@ typedef struct {
     void (*on_change)(GuiIdx node, uint16_t page, void *user);
 } GuiPaginationSlot;
 
+typedef void (*GuiGridLabelFn)(uint32_t item_idx, char *buf, uint16_t cap, void *user);
+typedef bool (*GuiGridDrawCellFn)(const struct GuiCtx *ctx, GuiIdx node, uint32_t item_idx,
+                                  GuiRect cell_rect, const GuiRect *tile, const GuiRect *clip,
+                                  GuiColor *buf, int16_t stride, bool selected, bool hovered,
+                                  void *user);
+
+typedef struct {
+    GuiIdx node;
+    uint32_t item_count;
+    uint16_t cols;
+    int16_t cell_w;
+    int16_t cell_h;
+    int16_t gap;
+    int32_t scroll_y;
+    int32_t selected_idx;
+    int32_t hover_idx;
+    GuiGridLabelFn get_label;
+    GuiGridDrawCellFn draw_cell;
+    void (*on_select)(GuiIdx node, uint32_t item_idx, void *user);
+    void (*on_activate)(GuiIdx node, uint32_t item_idx, void *user);
+} GuiGridViewSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -1147,6 +1178,7 @@ typedef struct GuiCtx {
     GuiChipSlot chips[EGUI_MAX_CHIPS];
     GuiBreadcrumbSlot breadcrumbs[EGUI_MAX_BREADCRUMBS];
     GuiPaginationSlot paginations[EGUI_MAX_PAGINATIONS];
+    GuiGridViewSlot gridviews[EGUI_MAX_GRIDVIEWS];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -1670,6 +1702,25 @@ uint16_t egui_pagination_get_page(const GuiCtx *ctx, GuiIdx idx);
 void egui_pagination_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                    void (*on_change)(GuiIdx node, uint16_t page, void *user));
 bool egui_pagination_btn_rect(const GuiCtx *ctx, GuiIdx idx, int32_t btn_id, GuiRect *out_rect);
+
+/* virtualized 2D tile gridview widget (TAG_GRIDVIEW) */
+bool egui_gridview_set_model(GuiCtx *ctx, GuiIdx idx, uint32_t item_count, GuiGridLabelFn get_label);
+void egui_gridview_set_cell_size(GuiCtx *ctx, GuiIdx idx, int16_t cell_w, int16_t cell_h,
+                                 int16_t gap);
+void egui_gridview_set_cols(GuiCtx *ctx, GuiIdx idx, uint16_t cols);
+void egui_gridview_set_draw_cell(GuiCtx *ctx, GuiIdx idx, GuiGridDrawCellFn draw_cell);
+void egui_gridview_set_on_select(GuiCtx *ctx, GuiIdx idx,
+                                 void (*on_select)(GuiIdx node, uint32_t item_idx, void *user));
+void egui_gridview_set_on_activate(GuiCtx *ctx, GuiIdx idx,
+                                   void (*on_activate)(GuiIdx node, uint32_t item_idx, void *user));
+void egui_gridview_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t item_idx);
+int32_t egui_gridview_get_selected(const GuiCtx *ctx, GuiIdx idx);
+void egui_gridview_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
+int32_t egui_gridview_get_scroll(const GuiCtx *ctx, GuiIdx idx);
+void egui_gridview_scroll_to(GuiCtx *ctx, GuiIdx idx, uint32_t item_idx);
+uint16_t egui_gridview_effective_cols(const GuiCtx *ctx, GuiIdx idx);
+bool egui_gridview_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body, int32_t *out_max_scroll);
+bool egui_gridview_item_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t item_idx, GuiRect *out_rect);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

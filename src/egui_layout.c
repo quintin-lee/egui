@@ -299,6 +299,11 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         egui__pagination_measure(ctx, idx, &st, &sw, &sh);
         if (cw < sw) cw = sw;
         if (ch < sh) ch = sh;
+    } else if (n->tag == TAG_GRIDVIEW) {
+        int32_t min_w = EGUI_DESKTOP ? 260 : 180;
+        int32_t min_h = EGUI_DESKTOP ? 180 : 120;
+        if (cw < min_w) cw = min_w;
+        if (ch < min_h) ch = min_h;
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages

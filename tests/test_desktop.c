@@ -2231,6 +2231,89 @@ static void test_nav_widgets_desktop(void)
     CHECK(px_at(sr1.x1 + 4, sr1.y1 + 4) == 0xFF2563EBu);
 }
 
+static int g_desk_gv_sel_cnt;
+static uint32_t g_desk_gv_sel_idx;
+static int g_desk_gv_act_cnt;
+
+static void on_desk_gv_sel(GuiIdx node, uint32_t idx, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_gv_sel_cnt++;
+    g_desk_gv_sel_idx = idx;
+}
+
+static void on_desk_gv_act(GuiIdx node, uint32_t idx, void *user)
+{
+    (void)node;
+    (void)idx;
+    (void)user;
+    g_desk_gv_act_cnt++;
+}
+
+static bool on_desk_gv_draw(const GuiCtx *ctx, GuiIdx node, uint32_t item_idx, GuiRect cell_rect,
+                            const GuiRect *tile, const GuiRect *clip, GuiColor *buf,
+                            int16_t stride, bool selected, bool hovered, void *user)
+{
+    (void)ctx;
+    (void)node;
+    (void)hovered;
+    (void)user;
+    if (item_idx != 1u) return false;
+    GuiColor c = selected ? 0xFF10B981u : 0xFF38BDF8u;
+    egui_draw_rrect(buf, stride, tile, clip, cell_rect, 6u, c);
+    return true;
+}
+
+static void test_gridview_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx gv = egui_add_node(&ctx, root, TAG_GRIDVIEW, 0);
+    egui_set_size(&ctx, gv, 320, 220);
+    CHECK(egui_gridview_set_model(&ctx, gv, 120u, NULL));
+    egui_gridview_set_cell_size(&ctx, gv, 80, 64, 8);
+    egui_gridview_set_cols(&ctx, gv, 3u);
+    egui_gridview_set_draw_cell(&ctx, gv, on_desk_gv_draw);
+    g_desk_gv_sel_cnt = 0;
+    g_desk_gv_act_cnt = 0;
+    egui_gridview_set_on_select(&ctx, gv, on_desk_gv_sel);
+    egui_gridview_set_on_activate(&ctx, gv, on_desk_gv_act);
+    egui_layout(&ctx);
+
+    CHECK(egui_gridview_effective_cols(&ctx, gv) == 3u);
+    GuiRect r1, sb_tr, sb_th;
+    CHECK(egui_gridview_item_rect(&ctx, gv, 1u, &r1));
+    CHECK(egui_scrollbar_rects(&ctx, gv, &sb_tr, &sb_th, NULL));
+
+    egui_input_pointer_move(&ctx, (int16_t)((r1.x1 + r1.x2) / 2), (int16_t)((r1.y1 + r1.y2) / 2));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    egui_input_wheel(&ctx, (int16_t)((r1.x1 + r1.x2) / 2), (int16_t)((r1.y1 + r1.y2) / 2), 0, 80);
+    CHECK(egui_gridview_get_scroll(&ctx, gv) == 80);
+    egui_input_wheel(&ctx, (int16_t)((r1.x1 + r1.x2) / 2), (int16_t)((r1.y1 + r1.y2) / 2), 0, -80);
+    CHECK(egui_gridview_get_scroll(&ctx, gv) == 0);
+
+    egui_input_touch(&ctx, (int16_t)((r1.x1 + r1.x2) / 2), (int16_t)((r1.y1 + r1.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((r1.x1 + r1.x2) / 2), (int16_t)((r1.y1 + r1.y2) / 2), false);
+    CHECK(g_desk_gv_sel_cnt == 1 && g_desk_gv_sel_idx == 1u);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(egui_gridview_item_rect(&ctx, gv, 1u, &r1));
+    CHECK(px_at(r1.x1 + 6, r1.y1 + 6) == 0xFF10B981u);
+
+    /* Scrollbar drag scrolls grid cleanly */
+    int16_t sbx = (int16_t)((sb_th.x1 + sb_th.x2) / 2);
+    int16_t sby = (int16_t)((sb_th.y1 + sb_th.y2) / 2);
+    egui_input_touch(&ctx, sbx, sby, true);
+    egui_input_touch(&ctx, sbx, (int16_t)(sby + 50), true);
+    egui_input_touch(&ctx, sbx, (int16_t)(sby + 50), false);
+    CHECK(egui_gridview_get_scroll(&ctx, gv) > 0);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2272,6 +2355,7 @@ int main(void)
     test_pickers_desktop();
     test_popover_drawer_desktop();
     test_nav_widgets_desktop();
+    test_gridview_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

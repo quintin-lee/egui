@@ -279,4 +279,18 @@ void egui__pagination_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
                             const GuiRect *tile, const GuiRect *clip,
                             const GuiNode *n, const CssComputed *st);
 
+/* T5.3: virtualized 2D gridview internal hooks */
+void egui__gridview_init(GuiCtx *ctx);
+void egui__gridview_free(GuiCtx *ctx, GuiIdx idx);
+bool egui__gridview_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
+                                   int32_t *out_max_scroll, int64_t *out_total_h,
+                                   int32_t *out_scroll_y);
+void egui__gridview_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__gridview_clear_hover(GuiCtx *ctx, GuiIdx idx);
+void egui__gridview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__gridview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                          const GuiRect *tile, const GuiRect *clip,
+                          const GuiNode *n, const CssComputed *st);
+
 #endif /* EGUI_INTERNAL_H */
