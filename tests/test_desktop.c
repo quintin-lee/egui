@@ -704,6 +704,51 @@ static void test_tabs_and_spinbox_desktop(void)
     CHECK(px_at(t2_x, ctx.nodes[tabs].y + ctx.nodes[tabs].h - 5) == 0xFF2563EBu);
 }
 
+static void desk_canvas_draw(const GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t stride,
+                             const GuiRect *tile, const GuiRect *clip, GuiRect bounds, void *user)
+{
+    (void)ctx;
+    (void)node;
+    (void)user;
+    egui_draw_rrect(buf, stride, tile, clip, bounds, 8u, 0xFFF8FAFCu);
+    egui_draw_rrect_border(buf, stride, tile, clip, bounds, 8u, 2u, 0xFF2563EBu);
+    egui_draw_circle(buf, stride, tile, clip,
+                     (int16_t)(bounds.x1 + 36), (int16_t)(bounds.y1 + 36), 14, 0xFF16A34Au, true);
+    egui_draw_arc(buf, stride, tile, clip,
+                  (int16_t)(bounds.x1 + 90), (int16_t)(bounds.y1 + 36), 18, 3u, -90, 180,
+                  0xFFDC2626u);
+}
+
+static void test_canvas_and_spinner_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx cv = egui_add_node(&ctx, root, TAG_CANVAS, 0);
+    egui_set_size(&ctx, cv, 180, 90);
+    CHECK(egui_canvas_set_draw(&ctx, cv, desk_canvas_draw));
+    GuiIdx sp = egui_add_node(&ctx, root, TAG_SPINNER, 0);
+
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[sp].w == 28 && ctx.nodes[sp].h == 28);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    int16_t cx0 = ctx.nodes[cv].x;
+    int16_t cy0 = ctx.nodes[cv].y;
+    CHECK(px_at(cx0, cy0 + 20) == 0xFF2563EBu);
+    CHECK(px_at(cx0 + 36, cy0 + 36) == 0xFF16A34Au);
+    CHECK(px_at(cx0 + 90, cy0 + 36 - 18) == 0xFFDC2626u); /* -90 deg = top */
+    CHECK(px_at(cx0 + 90 + 18, cy0 + 36) == 0xFFDC2626u); /* 0 deg = right */
+    CHECK(px_at(cx0 + 90, cy0 + 36 + 18) == 0xFFDC2626u); /* 90 deg = bottom */
+
+    GuiColor sp_top_before = px_at(ctx.nodes[sp].x + 14, ctx.nodes[sp].y + 2);
+    CHECK(egui_tick(&ctx, 450u));
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiColor sp_top_after = px_at(ctx.nodes[sp].x + 14, ctx.nodes[sp].y + 2);
+    CHECK(sp_top_before != sp_top_after || ctx.anim_ms == 450u);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -722,6 +767,7 @@ int main(void)
     test_wrap_utf8_and_visible_desktop();
     test_overlay_modal_tooltip_toast_desktop();
     test_tabs_and_spinbox_desktop();
+    test_canvas_and_spinner_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

@@ -97,6 +97,10 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->tabs[i].panel_count = 0;
         ctx->tabs[i].on_change = (void (*)(GuiIdx, uint16_t, void *))0;
     }
+    for (uint16_t i = 0; i < EGUI_MAX_CANVASES; i++) {
+        ctx->canvases[i].node = EGUI_NULL_IDX;
+        ctx->canvases[i].on_draw = (GuiCanvasDrawFn)0;
+    }
     ctx->open_select = EGUI_NULL_IDX;
     ctx->select_hover_item = -1;
     ctx->spin_hover_part = 0;
@@ -113,6 +117,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->toast.kind = (uint8_t)EGUI_TOAST_INFO;
     ctx->toast.remaining_ms = 0;
     ctx->toast.visible = false;
+    ctx->anim_ms = 0u;
     ctx->hal = hal;
     ctx->user_data = (void *)0;
     ctx->dirty_rect = (GuiRect) { 0, 0, (int16_t)(hal.screen_w - 1), (int16_t)(hal.screen_h - 1) };
@@ -282,6 +287,12 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
             ctx->tabs[i].panels = (const GuiIdx *)0;
             ctx->tabs[i].panel_count = 0;
             ctx->tabs[i].on_change = (void (*)(GuiIdx, uint16_t, void *))0;
+        }
+    }
+    for (uint16_t i = 0; i < EGUI_MAX_CANVASES; i++) {
+        if (ctx->canvases[i].node == idx) {
+            ctx->canvases[i].node = EGUI_NULL_IDX;
+            ctx->canvases[i].on_draw = (GuiCanvasDrawFn)0;
         }
     }
     if (ctx->tooltip_node == idx) {
@@ -2105,7 +2116,23 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
             }
         }
     }
-    return (ctx->toast.visible && ctx->toast.remaining_ms > 0u) || pending_tip;
+    bool has_spinner = false;
+    bool modal_open = egui_modal_is_open(ctx);
+    for (GuiIdx i = 0; i < ctx->node_count; i++) {
+        if (!node_alive(ctx, i) || ctx->nodes[i].tag != TAG_SPINNER) continue;
+        const GuiNode *sn = &ctx->nodes[i];
+        if (sn->w <= 0 || sn->h <= 0 || ancestor_hidden(ctx, i)) continue;
+        GuiIdx modal_anc = node_modal_ancestor(ctx, i);
+        if (modal_open) {
+            if (modal_anc != ctx->modal.node) continue;
+        } else if (modal_anc != EGUI_NULL_IDX) {
+            continue;
+        }
+        has_spinner = true;
+        if (dt_ms > 0u) egui_invalidate_node(ctx, i);
+    }
+    if (has_spinner && dt_ms > 0u) ctx->anim_ms += dt_ms;
+    return (ctx->toast.visible && ctx->toast.remaining_ms > 0u) || pending_tip || has_spinner;
 }
 
 bool egui_tabs_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *labels,
@@ -2184,4 +2211,22 @@ void egui_tabs_set_on_change(GuiCtx *ctx, GuiIdx idx,
         }
     }
     if (ts) ts->on_change = on_change;
+}
+
+bool egui_canvas_set_draw(GuiCtx *ctx, GuiIdx idx, GuiCanvasDrawFn on_draw)
+{
+    if (!ctx || !node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_CANVAS) return false;
+    GuiCanvasSlot *slot = (GuiCanvasSlot *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_CANVASES; i++) {
+        if (ctx->canvases[i].node == idx) {
+            slot = &ctx->canvases[i];
+            break;
+        }
+        if (!slot && ctx->canvases[i].node == EGUI_NULL_IDX) slot = &ctx->canvases[i];
+    }
+    if (!slot) return false;
+    slot->node = idx;
+    slot->on_draw = on_draw;
+    egui_invalidate_node(ctx, idx);
+    return true;
 }

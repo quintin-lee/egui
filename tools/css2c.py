@@ -38,6 +38,8 @@ TAGS = {
     "modal": 13,
     "tabs": 14,
     "spinbox": 15,
+    "canvas": 16,
+    "spinner": 17,
 }
 TAG_ANY = 0
 STATES = {

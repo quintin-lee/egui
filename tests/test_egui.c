@@ -1133,6 +1133,83 @@ static void test_tabs_and_spinbox_mcu(void)
     CHECK(egui_get_value(&ctx, spin) == 0);
 }
 
+static int g_mcu_canvas_calls;
+
+static void mcu_canvas_draw(const GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t stride,
+                            const GuiRect *tile, const GuiRect *clip, GuiRect bounds, void *user)
+{
+    (void)ctx;
+    (void)node;
+    (void)user;
+    g_mcu_canvas_calls++;
+    /* fill background white so arcs/lines have high-contrast measurable pixels */
+    egui_draw_rect(buf, stride, tile, clip, bounds, EGUI_COLOR_WHITE);
+    egui_draw_line(buf, stride, tile, clip, bounds.x1, bounds.y1,
+                   (int16_t)(bounds.x1 + 20), (int16_t)(bounds.y1 + 20), 2u, 0xF800u);
+    egui_draw_circle(buf, stride, tile, clip,
+                     (int16_t)(bounds.x1 + 50), (int16_t)(bounds.y1 + 30), 10, 0x07E0u, true);
+    egui_draw_arc(buf, stride, tile, clip,
+                  (int16_t)(bounds.x1 + 85), (int16_t)(bounds.y1 + 30), 14, 2u, 0, 90, 0x001Fu);
+    /* out-of-bounds write should be safely clipped to bounds */
+    egui_draw_rect(buf, stride, tile, clip,
+                   (GuiRect){ (int16_t)(bounds.x2 + 2), bounds.y1, (int16_t)(bounds.x2 + 10), bounds.y2 },
+                   0xF800u);
+}
+
+static void test_canvas_and_spinner_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx canvas = egui_add_node(&ctx, root, TAG_CANVAS, 0);
+    GuiIdx spinner = egui_add_node(&ctx, root, TAG_SPINNER, 0);
+
+    CHECK(egui_canvas_set_draw(&ctx, canvas, mcu_canvas_draw));
+    CHECK(!egui_canvas_set_draw(&ctx, spinner, mcu_canvas_draw));
+
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[canvas].w >= 120 && ctx.nodes[canvas].h >= 80);
+    CHECK(ctx.nodes[spinner].w >= 24 && ctx.nodes[spinner].h >= 24);
+
+    g_mcu_canvas_calls = 0;
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(g_mcu_canvas_calls > 0);
+    int16_t cx0 = ctx.nodes[canvas].x;
+    int16_t cy0 = ctx.nodes[canvas].y;
+    CHECK(px(cx0 + 10, cy0 + 10) == 0xF800u); /* diagonal line */
+    CHECK(px(cx0 + 50, cy0 + 30) == 0x07E0u); /* filled circle center */
+    CHECK(px(cx0 + 85 + 14, cy0 + 30) == 0x001Fu); /* arc start at 0 deg (cx+r, cy) */
+    CHECK(px(cx0 + 85, cy0 + 30 + 14) == 0x001Fu); /* arc end at 90 deg (cx, cy+r) */
+    CHECK(px(ctx.nodes[canvas].x + ctx.nodes[canvas].w + 4, cy0 + 10) != 0xF800u);
+
+    /* snapshot spinner pixels, advance egui_tick, ensure animation rotates pixels */
+    GuiColor sp_before[32];
+    int16_t sp_x = ctx.nodes[spinner].x;
+    int16_t sp_y = ctx.nodes[spinner].y;
+    for (int i = 0; i < 24; i++) sp_before[i] = px(sp_x + i, sp_y + 2);
+
+    CHECK(egui_tick(&ctx, 225u));
+    CHECK(ctx.anim_ms == 225u);
+    CHECK(ctx.has_dirty);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    bool changed = false;
+    for (int i = 0; i < 24; i++) {
+        if (px(sp_x + i, sp_y + 2) != sp_before[i]) { changed = true; break; }
+    }
+    CHECK(changed);
+
+    /* hidden spinner stops ticking */
+    egui_set_visible(&ctx, spinner, false);
+    egui_layout(&ctx);
+    uint32_t saved_ms = ctx.anim_ms;
+    CHECK(!egui_tick(&ctx, 100u));
+    CHECK(ctx.anim_ms == saved_ms);
+
+    egui_remove_node(&ctx, canvas);
+    CHECK(ctx.canvases[0].node == EGUI_NULL_IDX);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1156,6 +1233,7 @@ int main(void)
     test_wrap_and_visible_mcu();
     test_overlay_modal_tooltip_toast_mcu();
     test_tabs_and_spinbox_mcu();
+    test_canvas_and_spinner_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

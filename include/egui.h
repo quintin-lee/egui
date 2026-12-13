@@ -100,6 +100,14 @@ extern "C" {
 #endif
 #endif
 
+#ifndef EGUI_MAX_CANVASES
+#if EGUI_DESKTOP
+#define EGUI_MAX_CANVASES 32
+#else
+#define EGUI_MAX_CANVASES 8
+#endif
+#endif
+
 #define EGUI_NULL_IDX 0xFFFFu
 
 typedef uint16_t GuiIdx; /* pool index, never a pointer */
@@ -137,7 +145,9 @@ enum {
     TAG_IMAGE = 12,
     TAG_MODAL = 13,
     TAG_TABS = 14,
-    TAG_SPINBOX = 15
+    TAG_SPINBOX = 15,
+    TAG_CANVAS = 16,
+    TAG_SPINNER = 17
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -378,6 +388,17 @@ typedef struct {
     void (*on_change)(GuiIdx node, uint16_t index, void *user);
 } GuiTabsSlot;
 
+struct GuiCtx;
+
+typedef void (*GuiCanvasDrawFn)(const struct GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t stride,
+                                const GuiRect *tile, const GuiRect *clip, GuiRect bounds,
+                                void *user);
+
+typedef struct {
+    GuiIdx node;
+    GuiCanvasDrawFn on_draw;
+} GuiCanvasSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -406,7 +427,7 @@ typedef struct {
     void (*fill_rect_cb)(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor c);
 } GuiHal;
 
-typedef struct {
+typedef struct GuiCtx {
     GuiNode nodes[EGUI_MAX_NODES];
     uint16_t node_count;
     GuiIdx root;
@@ -427,6 +448,7 @@ typedef struct {
     GuiImageSlot images[EGUI_MAX_IMAGES];
     GuiTooltipSlot tooltips[EGUI_MAX_TOOLTIPS];
     GuiTabsSlot tabs[EGUI_MAX_TABS];
+    GuiCanvasSlot canvases[EGUI_MAX_CANVASES];
     GuiIdx open_select;
     int16_t select_hover_item;
     int8_t spin_hover_part;
@@ -436,6 +458,7 @@ typedef struct {
     uint16_t tooltip_hover_ms;
     int16_t pointer_x, pointer_y;
     GuiToastState toast;
+    uint32_t anim_ms;
     GuiHal hal;
     void *user_data;
     GuiRect dirty_rect;
@@ -550,6 +573,23 @@ uint16_t egui_tabs_get_active(const GuiCtx *ctx, GuiIdx idx);
 void egui_tabs_set_active(GuiCtx *ctx, GuiIdx idx, uint16_t index);
 void egui_tabs_set_on_change(GuiCtx *ctx, GuiIdx idx,
                              void (*on_change)(GuiIdx node, uint16_t index, void *user));
+
+/* custom canvas widget (TAG_CANVAS) & 2D integer vector primitives */
+bool egui_canvas_set_draw(GuiCtx *ctx, GuiIdx idx, GuiCanvasDrawFn on_draw);
+void egui_draw_rect(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                    GuiRect r, GuiColor color);
+void egui_draw_rrect(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                     GuiRect r, uint8_t radius, GuiColor color);
+void egui_draw_rrect_border(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                            GuiRect r, uint8_t radius, uint8_t border_w, GuiColor color);
+void egui_draw_line(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                    int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t thickness,
+                    GuiColor color);
+void egui_draw_circle(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                      int16_t cx, int16_t cy, int16_t radius, GuiColor color, bool filled);
+void egui_draw_arc(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                   int16_t cx, int16_t cy, int16_t radius, uint8_t thickness,
+                   int16_t start_deg, int16_t sweep_deg, GuiColor color);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

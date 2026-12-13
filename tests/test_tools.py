@@ -143,6 +143,10 @@ class Css2cTests(unittest.TestCase):
         self.assertRegex(tabs_out, r"\{\s*\d+u,\s*14u,\s*0u,")
         spin_out = css2c.compile_css("spinbox { width: 120px; }", prefix="g_sp")
         self.assertRegex(spin_out, r"\{\s*\d+u,\s*15u,\s*0u,")
+        canvas_out = css2c.compile_css("canvas { width: 200px; }", prefix="g_cv")
+        self.assertRegex(canvas_out, r"\{\s*\d+u,\s*16u,\s*0u,")
+        spinner_out = css2c.compile_css("spinner { color: #2563eb; }", prefix="g_sr")
+        self.assertRegex(spinner_out, r"\{\s*\d+u,\s*17u,\s*0u,")
 
     def test_white_space_normal(self) -> None:
         css = "label.wrap { white-space: normal; }"

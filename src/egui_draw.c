@@ -404,6 +404,234 @@ static void put_px_clipped(GuiColor *buf, int16_t stride, const GuiRect *tile,
 #endif
 }
 
+#if EGUI_COLOR_DEPTH == 32
+static void put_px_cov(GuiColor *buf, int16_t stride, const GuiRect *tile,
+                       const GuiRect *clip, int16_t x, int16_t y, GuiColor c, uint8_t cov)
+{
+    if (cov == 0u || x < clip->x1 || x > clip->x2 || y < clip->y1 || y > clip->y2) return;
+    GuiColor *dst = buf + (int32_t)(y - tile->y1) * stride + (x - tile->x1);
+    *dst = blend_argb(*dst, c, cov);
+}
+#endif
+
+static void draw_disk(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                      int16_t cx, int16_t cy, int16_t r, GuiColor c)
+{
+    if (r <= 0) {
+        put_px_clipped(buf, stride, tile, clip, cx, cy, c);
+        return;
+    }
+    int16_t x1 = (int16_t)(cx - r);
+    int16_t y1 = (int16_t)(cy - r);
+    int16_t x2 = (int16_t)(cx + r);
+    int16_t y2 = (int16_t)(cy + r);
+    if (x1 < clip->x1) x1 = clip->x1;
+    if (y1 < clip->y1) y1 = clip->y1;
+    if (x2 > clip->x2) x2 = clip->x2;
+    if (y2 > clip->y2) y2 = clip->y2;
+    int32_t r2 = (int32_t)r * r;
+    for (int16_t y = y1; y <= y2; y++) {
+        int32_t dy = (int32_t)y - cy;
+        for (int16_t x = x1; x <= x2; x++) {
+            int32_t dx = (int32_t)x - cx;
+            if (dx * dx + dy * dy <= r2) {
+                put_px_clipped(buf, stride, tile, clip, x, y, c);
+            }
+        }
+    }
+}
+
+void egui_draw_rect(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                    GuiRect r, GuiColor color)
+{
+    if (!buf || !tile || !clip) return;
+    GuiRect c;
+    if (!rect_intersect(r, *clip, &c) || !rect_intersect(c, *tile, &c)) return;
+#if EGUI_COLOR_DEPTH == 32
+    blend_fill_rect(buf, stride, to_local(c, tile), color);
+#else
+    egui_hal_fill_rect(buf, stride, to_local(c, tile), color);
+#endif
+}
+
+void egui_draw_rrect(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                     GuiRect r, uint8_t radius, GuiColor color)
+{
+    if (!buf || !tile || !clip) return;
+    GuiRect c;
+    if (!rect_intersect(r, *clip, &c) || !rect_intersect(c, *tile, &c)) return;
+    if (radius == 0u) {
+        egui_draw_rect(buf, stride, tile, &c, r, color);
+        return;
+    }
+    fill_rounded_rect(buf, stride, to_local(c, tile), to_local(r, tile), (int16_t)radius, color);
+}
+
+void egui_draw_rrect_border(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                            GuiRect r, uint8_t radius, uint8_t border_w, GuiColor color)
+{
+    if (!buf || !tile || !clip || border_w == 0u) return;
+    GuiRect c;
+    if (!rect_intersect(r, *clip, &c) || !rect_intersect(c, *tile, &c)) return;
+    fill_rounded_ring(buf, stride, to_local(c, tile), to_local(r, tile), (int16_t)radius,
+                      (int16_t)border_w, color);
+}
+
+void egui_draw_line(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                    int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t thickness,
+                    GuiColor color)
+{
+    if (!buf || !tile || !clip || thickness == 0u) return;
+    GuiRect eff;
+    if (!rect_intersect(*clip, *tile, &eff)) return;
+
+    int16_t r_brush = (thickness > 1u) ? (int16_t)(thickness / 2u) : 0;
+    int32_t dx = (x1 >= x0) ? ((int32_t)x1 - x0) : ((int32_t)x0 - x1);
+    int32_t sx = (x0 < x1) ? 1 : -1;
+    int32_t dy = (y1 >= y0) ? -((int32_t)y1 - y0) : -((int32_t)y0 - y1);
+    int32_t sy = (y0 < y1) ? 1 : -1;
+    int32_t err = dx + dy;
+    int32_t cx = x0, cy = y0;
+
+    for (;;) {
+        if (r_brush == 0) {
+            put_px_clipped(buf, stride, tile, &eff, (int16_t)cx, (int16_t)cy, color);
+        } else {
+            draw_disk(buf, stride, tile, &eff, (int16_t)cx, (int16_t)cy, r_brush, color);
+        }
+        if (cx == x1 && cy == y1) break;
+        int32_t e2 = 2 * err;
+        if (e2 >= dy) {
+            err += dy;
+            cx += sx;
+        }
+        if (e2 <= dx) {
+            err += dx;
+            cy += sy;
+        }
+    }
+}
+
+void egui_draw_circle(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                      int16_t cx, int16_t cy, int16_t radius, GuiColor color, bool filled)
+{
+    if (!buf || !tile || !clip || radius < 0) return;
+    GuiRect eff;
+    if (!rect_intersect(*clip, *tile, &eff)) return;
+
+    int16_t x1 = (int16_t)(cx - radius);
+    int16_t y1 = (int16_t)(cy - radius);
+    int16_t x2 = (int16_t)(cx + radius);
+    int16_t y2 = (int16_t)(cy + radius);
+    if (x1 < eff.x1) x1 = eff.x1;
+    if (y1 < eff.y1) y1 = eff.y1;
+    if (x2 > eff.x2) x2 = eff.x2;
+    if (y2 > eff.y2) y2 = eff.y2;
+    if (x1 > x2 || y1 > y2) return;
+
+#if EGUI_COLOR_DEPTH == 32
+    int32_t r8 = (int32_t)radius * 8 + 4;
+    int32_t r2 = r8 * r8;
+    int32_t ir8 = (radius > 0) ? ((int32_t)(radius - 1) * 8 + 4) : 0;
+    int32_t ir2 = ir8 * ir8;
+    for (int16_t y = y1; y <= y2; y++) {
+        int32_t by8 = ((int32_t)y - cy) * 8;
+        for (int16_t x = x1; x <= x2; x++) {
+            int32_t bx8 = ((int32_t)x - cx) * 8;
+            int32_t hits = 0;
+            for (int32_t sy = 0; sy < 4; sy++) {
+                int32_t dy8 = by8 + 2 * sy - 3;
+                for (int32_t sx = 0; sx < 4; sx++) {
+                    int32_t dx8 = bx8 + 2 * sx - 3;
+                    int32_t d2 = dx8 * dx8 + dy8 * dy8;
+                    if (d2 <= r2 && (filled || radius == 0 || d2 > ir2)) hits++;
+                }
+            }
+            if (hits > 0) {
+                uint8_t cov = (uint8_t)((hits * 255 + 8) / 16);
+                put_px_cov(buf, stride, tile, &eff, x, y, color, cov);
+            }
+        }
+    }
+#else
+    int32_t r2 = (int32_t)radius * radius;
+    int32_t ir = (radius > 0) ? (int32_t)(radius - 1) : 0;
+    int32_t ir2 = ir * ir;
+    for (int16_t y = y1; y <= y2; y++) {
+        int32_t dy = (int32_t)y - cy;
+        for (int16_t x = x1; x <= x2; x++) {
+            int32_t dx = (int32_t)x - cx;
+            int32_t d2 = dx * dx + dy * dy;
+            if (d2 <= r2 && (filled || radius == 0 || d2 > ir2)) {
+                put_px_clipped(buf, stride, tile, &eff, x, y, color);
+            }
+        }
+    }
+#endif
+}
+
+static int32_t sin_q12(int32_t deg)
+{
+    static const int16_t k_sin_q12[91] = {
+           0,   71,  143,  214,  286,  357,  428,  499,  570,  641,
+         711,  782,  852,  921,  991, 1060, 1129, 1198, 1266, 1334,
+        1401, 1468, 1534, 1600, 1666, 1731, 1796, 1860, 1923, 1986,
+        2048, 2110, 2171, 2231, 2290, 2349, 2408, 2465, 2522, 2578,
+        2633, 2687, 2741, 2793, 2845, 2896, 2946, 2996, 3044, 3091,
+        3138, 3183, 3228, 3271, 3314, 3355, 3396, 3435, 3474, 3511,
+        3547, 3582, 3617, 3650, 3681, 3712, 3742, 3770, 3798, 3824,
+        3849, 3873, 3896, 3917, 3937, 3956, 3974, 3991, 4006, 4021,
+        4034, 4046, 4056, 4065, 4074, 4080, 4086, 4090, 4094, 4095,
+        4096
+    };
+    deg %= 360;
+    if (deg < 0) deg += 360;
+    if (deg <= 90) return k_sin_q12[deg];
+    if (deg <= 180) return k_sin_q12[180 - deg];
+    if (deg <= 270) return -k_sin_q12[deg - 180];
+    return -k_sin_q12[360 - deg];
+}
+
+static int32_t cos_q12(int32_t deg)
+{
+    return sin_q12(deg + 90);
+}
+
+static void arc_pt(int16_t cx, int16_t cy, int16_t r, int32_t deg, int16_t *ox, int16_t *oy)
+{
+    int32_t cv = cos_q12(deg);
+    int32_t sv = sin_q12(deg);
+    int32_t dx = ((int32_t)r * cv + (cv >= 0 ? 2048 : -2048)) / 4096;
+    int32_t dy = ((int32_t)r * sv + (sv >= 0 ? 2048 : -2048)) / 4096;
+    *ox = (int16_t)(cx + dx);
+    *oy = (int16_t)(cy + dy);
+}
+
+void egui_draw_arc(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                   int16_t cx, int16_t cy, int16_t radius, uint8_t thickness,
+                   int16_t start_deg, int16_t sweep_deg, GuiColor color)
+{
+    if (!buf || !tile || !clip || radius <= 0 || thickness == 0u || sweep_deg == 0) return;
+    int32_t sw = sweep_deg;
+    if (sw > 360) sw = 360;
+    if (sw < -360) sw = -360;
+    int32_t dir = (sw > 0) ? 3 : -3;
+    int32_t end_deg = (int32_t)start_deg + sw;
+    int32_t cur = start_deg;
+    int16_t px, py;
+    arc_pt(cx, cy, radius, cur, &px, &py);
+    while (cur != end_deg) {
+        int32_t next = cur + dir;
+        if ((dir > 0 && next > end_deg) || (dir < 0 && next < end_deg)) next = end_deg;
+        int16_t nx, ny;
+        arc_pt(cx, cy, radius, next, &nx, &ny);
+        egui_draw_line(buf, stride, tile, clip, px, py, nx, ny, thickness, color);
+        px = nx;
+        py = ny;
+        cur = next;
+    }
+}
+
 static void draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
                          const GuiRect *clip, int16_t x0, int16_t y0,
                          int16_t x1, int16_t y1, GuiColor c)
@@ -1123,6 +1351,56 @@ static void paint_spinbox(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride
     }
 }
 
+static void paint_canvas(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                         const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                         const CssComputed *st)
+{
+    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    if (st->has_bg) paint_background(ctx, buf, stride, clip, &nb, st, tile);
+    if (st->border_w) paint_border(buf, stride, clip, &nb, st, tile);
+
+    GuiCanvasDrawFn fn = (GuiCanvasDrawFn)0;
+    for (uint16_t i = 0; i < EGUI_MAX_CANVASES; i++) {
+        if (ctx->canvases[i].node == idx) {
+            fn = ctx->canvases[i].on_draw;
+            break;
+        }
+    }
+    if (!fn) return;
+    int16_t inset = (int16_t)(st->pad + st->border_w);
+    GuiRect inner = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
+                      (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
+    GuiRect iclip;
+    if (!rect_intersect(*clip, inner, &iclip)) return;
+    fn(ctx, idx, buf, stride, tile, &iclip, inner, ctx->user_data);
+}
+
+static void paint_spinner(GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                          const GuiRect *clip, const GuiNode *n, const CssComputed *st)
+{
+    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    if (st->has_bg) paint_background(ctx, buf, stride, clip, &nb, st, tile);
+    if (st->border_w) paint_border(buf, stride, clip, &nb, st, tile);
+
+    int16_t inset = (int16_t)(st->pad + st->border_w);
+    int16_t iw = (int16_t)(n->w - inset * 2);
+    int16_t ih = (int16_t)(n->h - inset * 2);
+    int16_t size = iw < ih ? iw : ih;
+    int16_t rad = (int16_t)(size / 2 - 2);
+    if (rad < 4) rad = 4;
+    uint8_t thick = (uint8_t)(rad >= 14 ? 3u : 2u);
+    int16_t cx = (int16_t)(n->x + n->w / 2);
+    int16_t cy = (int16_t)(n->y + n->h / 2);
+
+    GuiColor track_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFE2E8F0u : 0xDEFB);
+    GuiColor def_fg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF2563EBu : 0x1A7Bu);
+    GuiColor fg_c = (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : def_fg;
+    int16_t start_deg = (int16_t)((ctx->anim_ms * 360u / 900u) % 360u);
+
+    egui_draw_arc(buf, stride, tile, clip, cx, cy, rad, thick, 0, 360, track_c);
+    egui_draw_arc(buf, stride, tile, clip, cx, cy, rad, thick, start_deg, 250, fg_c);
+}
+
 static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
                        GuiColor *buf, int16_t stride)
 {
@@ -1157,6 +1435,10 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             paint_tabs(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else if (n->tag == TAG_SPINBOX) {
             paint_spinbox(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_CANVAS) {
+            paint_canvas(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_SPINNER) {
+            paint_spinner(ctx, buf, stride, &tile, &clip, n, &st);
         } else {
             if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
             if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);
