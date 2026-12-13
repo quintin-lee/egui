@@ -162,6 +162,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     egui__keyboard_init(ctx);
     egui__roller_init(ctx);
     egui__pageview_init(ctx);
+    egui__arc_led_init(ctx);
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -423,6 +424,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     egui__keyboard_free(ctx, idx);
     egui__roller_free(ctx, idx);
     egui__pageview_free(ctx, idx);
+    egui__arc_led_free(ctx, idx);
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
@@ -739,7 +741,7 @@ static bool is_interactive_tag(uint8_t tag)
            tag == TAG_SELECT || tag == TAG_TABS || tag == TAG_SPINBOX ||
            tag == TAG_LIST || tag == TAG_MENUBAR || tag == TAG_ACCORDION ||
            tag == TAG_TREE || tag == TAG_TEXTAREA || tag == TAG_KEYBOARD ||
-           tag == TAG_ROLLER || tag == TAG_PAGEVIEW;
+           tag == TAG_ROLLER || tag == TAG_PAGEVIEW || tag == TAG_ARC;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -1855,6 +1857,11 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
                    ? EGUI_CURSOR_POINTER
                    : EGUI_CURSOR_DEFAULT;
     }
+    if (n->tag == TAG_ARC) {
+        return egui__arc_is_readonly(ctx, ctx->hovered_node)
+                   ? EGUI_CURSOR_DEFAULT
+                   : EGUI_CURSOR_POINTER;
+    }
     if (is_interactive_tag(n->tag) || n->on_click) return EGUI_CURSOR_POINTER;
     return EGUI_CURSOR_DEFAULT;
 }
@@ -2447,6 +2454,8 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             }
             if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_SLIDER) {
                 slider_update_from_x(ctx, hit, x);
+            } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_ARC) {
+                egui__arc_touch_at(ctx, hit, x, y);
             } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_SPINBOX) {
                 ctx->spin_press_part = spinbox_hit_part(ctx, hit, x);
                 egui_invalidate_node(ctx, hit);
@@ -2504,6 +2513,12 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_SLIDER) {
                 slider_update_from_x(ctx, ctx->touch_node, x);
+                return;
+            }
+            if (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
+                !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
+                ctx->nodes[ctx->touch_node].tag == TAG_ARC) {
+                egui__arc_touch_at(ctx, ctx->touch_node, x, y);
                 return;
             }
             if (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
@@ -2752,6 +2767,7 @@ static bool is_focusable(const GuiCtx *ctx, GuiIdx idx)
     const GuiNode *n = &ctx->nodes[idx];
     if (!is_interactive_tag(n->tag)) return false;
     if (n->tag == TAG_KEYBOARD) return false;
+    if (n->tag == TAG_ARC && egui__arc_is_readonly(ctx, idx)) return false;
     if (idx != ctx->root && n->parent == EGUI_NULL_IDX) return false;
     if (n->w <= 0 || n->h <= 0) return false;
     if (n->state & ST_DISABLED) return false;
@@ -2937,6 +2953,11 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_PAGEVIEW) {
         if (!pressed) return;
         egui__pageview_key(ctx, f, key);
+        return;
+    }
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_ARC) {
+        if (!pressed) return;
+        egui__arc_key(ctx, f, key);
         return;
     }
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_LIST) {
@@ -3195,6 +3216,9 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
         }
         if (ctx->nodes[cur].tag == TAG_ROLLER && dy != 0) {
             if (egui__roller_wheel(ctx, cur, dy)) return;
+        }
+        if (ctx->nodes[cur].tag == TAG_ARC && dy != 0) {
+            if (egui__arc_wheel(ctx, cur, dy)) return;
         }
         if (scroll_node_by(ctx, cur, dx, dy)) return;
         cur = ctx->nodes[cur].parent;
@@ -4110,7 +4134,9 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
     bool has_spinner = false;
     bool modal_open = egui_modal_is_open(ctx);
     for (GuiIdx i = 0; i < ctx->node_count; i++) {
-        if (!node_alive(ctx, i) || ctx->nodes[i].tag != TAG_SPINNER) continue;
+        if (!node_alive(ctx, i)) continue;
+        uint8_t t = ctx->nodes[i].tag;
+        if (t != TAG_SPINNER && !(t == TAG_LED && egui__led_is_blinking(ctx, i))) continue;
         const GuiNode *sn = &ctx->nodes[i];
         if (sn->w <= 0 || sn->h <= 0 || ancestor_hidden(ctx, i)) continue;
         GuiIdx modal_anc = node_modal_ancestor(ctx, i);

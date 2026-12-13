@@ -1831,6 +1831,58 @@ static void test_pageview_desktop(void)
     CHECK(px_at((int16_t)((d2.x1 + d2.x2) / 2), (int16_t)((d2.y1 + d2.y2) / 2)) == 0xFF2563EBu);
 }
 
+static void test_arc_led_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+
+    GuiIdx arc = egui_add_node(&ctx, root, TAG_ARC, 0);
+    egui_set_size(&ctx, arc, 96, 96);
+    CHECK(egui_arc_configure(&ctx, arc, 0, 100, 30, 5));
+
+    GuiIdx led = egui_add_node(&ctx, root, TAG_LED, 0);
+    egui_set_size(&ctx, led, 32, 14); /* pill aspect ratio */
+    CHECK(egui_led_configure(&ctx, led, 0xFFEF4444u, true, 255u));
+
+    egui_layout(&ctx);
+
+    int16_t cx = 0, cy = 0, rad = 0;
+    CHECK(egui_arc_geometry(&ctx, arc, &cx, &cy, &rad, (int16_t *)0, (int16_t *)0));
+    egui_input_pointer_move(&ctx, cx, cy);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    /* Mouse wheel adjusts arc value by step */
+    egui_input_wheel(&ctx, cx, cy, 0, -12);
+    CHECK(egui_arc_get_value(&ctx, arc) == 35);
+    egui_input_wheel(&ctx, cx, cy, 0, 12);
+    CHECK(egui_arc_get_value(&ctx, arc) == 30);
+
+    /* Readonly switches cursor back to default & ignores wheel */
+    egui_arc_set_flags(&ctx, arc, EGUI_ARC_READONLY | EGUI_ARC_SHOW_VALUE);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_DEFAULT);
+    egui_input_wheel(&ctx, cx, cy, 0, -12);
+    CHECK(egui_arc_get_value(&ctx, arc) == 30);
+
+    /* Blinking pill LED renders and cycles across egui_tick */
+    egui_led_set_blink(&ctx, led, 160u);
+    CHECK(egui_tick(&ctx, 10u));
+    int16_t lx = (int16_t)(ctx.nodes[led].x + ctx.nodes[led].w / 2);
+    int16_t ly = (int16_t)(ctx.nodes[led].y + ctx.nodes[led].h / 2);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiColor c_lit = px_at(lx, ly);
+
+    CHECK(egui_tick(&ctx, 80u));
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiColor c_dark = px_at(lx, ly);
+    CHECK(c_lit != c_dark);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1865,6 +1917,7 @@ int main(void)
     test_keyboard_desktop();
     test_roller_desktop();
     test_pageview_desktop();
+    test_arc_led_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

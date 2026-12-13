@@ -211,6 +211,11 @@ class Css2cTests(unittest.TestCase):
         out = css2c.compile_css("pageview { padding: 4px; }", prefix="g_pv")
         self.assertRegex(out, r"\{\s*\d+u,\s*26u,\s*0u,")
 
+    def test_arc_led_tags(self) -> None:
+        out = css2c.compile_css("arc { padding: 4px; }\nled { padding: 2px; }", prefix="g_al")
+        self.assertRegex(out, r"\{\s*\d+u,\s*27u,\s*0u,")
+        self.assertRegex(out, r"\{\s*\d+u,\s*28u,\s*0u,")
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

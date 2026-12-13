@@ -154,4 +154,20 @@ void egui__pageview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st);
 
+/* T3.4: arc knob & status LED internal hooks */
+void egui__arc_pt(int16_t cx, int16_t cy, int16_t r, int32_t deg, int16_t *ox, int16_t *oy);
+void egui__arc_led_init(GuiCtx *ctx);
+void egui__arc_led_free(GuiCtx *ctx, GuiIdx idx);
+bool egui__arc_is_readonly(const GuiCtx *ctx, GuiIdx idx);
+void egui__arc_touch_at(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+bool egui__arc_wheel(GuiCtx *ctx, GuiIdx idx, int16_t dy);
+void egui__arc_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__arc_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                     const GuiRect *tile, const GuiRect *clip,
+                     const GuiNode *n, const CssComputed *st);
+bool egui__led_is_blinking(const GuiCtx *ctx, GuiIdx idx);
+void egui__led_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                     const GuiRect *tile, const GuiRect *clip,
+                     const GuiNode *n, const CssComputed *st);
+
 #endif /* EGUI_INTERNAL_H */

@@ -235,6 +235,14 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         *w = clamp16(cw + frame);
         *h = clamp16(ch + frame);
         return;
+    } else if (n->tag == TAG_ARC) {
+        int32_t sz = EGUI_DESKTOP ? 88 : 68;
+        if (cw < sz) cw = sz;
+        if (ch < sz) ch = sz;
+    } else if (n->tag == TAG_LED) {
+        int32_t sz = EGUI_DESKTOP ? 18 : 14;
+        if (cw < sz) cw = sz;
+        if (ch < sz) ch = sz;
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages

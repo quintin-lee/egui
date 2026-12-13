@@ -607,6 +607,11 @@ static void arc_pt(int16_t cx, int16_t cy, int16_t r, int32_t deg, int16_t *ox, 
     *oy = (int16_t)(cy + dy);
 }
 
+void egui__arc_pt(int16_t cx, int16_t cy, int16_t r, int32_t deg, int16_t *ox, int16_t *oy)
+{
+    arc_pt(cx, cy, r, deg, ox, oy);
+}
+
 void egui_draw_arc(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                    int16_t cx, int16_t cy, int16_t radius, uint8_t thickness,
                    int16_t start_deg, int16_t sweep_deg, GuiColor color)
@@ -1852,6 +1857,10 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             egui__roller_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else if (n->tag == TAG_PAGEVIEW) {
             egui__pageview_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_ARC) {
+            egui__arc_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_LED) {
+            egui__led_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else {
             if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
             if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);

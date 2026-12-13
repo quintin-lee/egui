@@ -49,6 +49,8 @@ TAGS = {
     "keyboard": 24,
     "roller": 25,
     "pageview": 26,
+    "arc": 27,
+    "led": 28,
 }
 TAG_ANY = 0
 STATES = {

@@ -196,6 +196,24 @@ extern "C" {
 #define EGUI_PAGEVIEW_LOOP       0x02u
 #define EGUI_PAGEVIEW_NO_SWIPE   0x04u
 
+#ifndef EGUI_MAX_ARCS
+#if EGUI_DESKTOP
+#define EGUI_MAX_ARCS 16
+#else
+#define EGUI_MAX_ARCS 6
+#endif
+#endif
+#define EGUI_ARC_READONLY   0x01u
+#define EGUI_ARC_SHOW_VALUE 0x02u
+
+#ifndef EGUI_MAX_LEDS
+#if EGUI_DESKTOP
+#define EGUI_MAX_LEDS 32
+#else
+#define EGUI_MAX_LEDS 12
+#endif
+#endif
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -264,7 +282,9 @@ enum {
     TAG_TEXTAREA = 23,
     TAG_KEYBOARD = 24,
     TAG_ROLLER = 25,
-    TAG_PAGEVIEW = 26
+    TAG_PAGEVIEW = 26,
+    TAG_ARC = 27,
+    TAG_LED = 28
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -759,6 +779,27 @@ typedef struct {
     void (*on_change)(GuiIdx node, uint16_t page, void *user);
 } GuiPageViewSlot;
 
+typedef struct {
+    GuiIdx node;
+    int16_t min_val;
+    int16_t max_val;
+    int16_t value;
+    int16_t step;
+    int16_t start_deg;
+    int16_t sweep_deg;
+    uint8_t thickness;
+    uint8_t flags;
+    void (*on_change)(GuiIdx node, int16_t value, void *user);
+} GuiArcSlot;
+
+typedef struct {
+    GuiIdx node;
+    GuiColor color;
+    uint8_t brightness;
+    bool on;
+    uint16_t blink_ms;
+} GuiLedSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -818,6 +859,8 @@ typedef struct GuiCtx {
     GuiKeyboardSlot keyboards[EGUI_MAX_KEYBOARDS];
     GuiRollerSlot rollers[EGUI_MAX_ROLLERS];
     GuiPageViewSlot pageviews[EGUI_MAX_PAGEVIEWS];
+    GuiArcSlot arcs[EGUI_MAX_ARCS];
+    GuiLedSlot leds[EGUI_MAX_LEDS];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -1161,6 +1204,30 @@ uint8_t egui_pageview_get_flags(const GuiCtx *ctx, GuiIdx idx);
 void egui_pageview_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                  void (*on_change)(GuiIdx node, uint16_t page, void *user));
 bool egui_pageview_dot_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t page, GuiRect *out_rect);
+
+/* circular arc dial/knob widget (TAG_ARC) */
+bool egui_arc_configure(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_val,
+                        int16_t value, int16_t step);
+void egui_arc_set_value(GuiCtx *ctx, GuiIdx idx, int16_t value);
+int16_t egui_arc_get_value(const GuiCtx *ctx, GuiIdx idx);
+void egui_arc_set_angles(GuiCtx *ctx, GuiIdx idx, int16_t start_deg, int16_t sweep_deg);
+void egui_arc_set_thickness(GuiCtx *ctx, GuiIdx idx, uint8_t thickness);
+void egui_arc_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+uint8_t egui_arc_get_flags(const GuiCtx *ctx, GuiIdx idx);
+void egui_arc_set_on_change(GuiCtx *ctx, GuiIdx idx,
+                            void (*on_change)(GuiIdx node, int16_t value, void *user));
+bool egui_arc_geometry(const GuiCtx *ctx, GuiIdx idx, int16_t *out_cx, int16_t *out_cy,
+                       int16_t *out_radius, int16_t *out_thumb_x, int16_t *out_thumb_y);
+
+/* status indicator LED widget (TAG_LED) */
+bool egui_led_configure(GuiCtx *ctx, GuiIdx idx, GuiColor color, bool on, uint8_t brightness);
+void egui_led_set_on(GuiCtx *ctx, GuiIdx idx, bool on);
+bool egui_led_is_on(const GuiCtx *ctx, GuiIdx idx);
+void egui_led_set_color(GuiCtx *ctx, GuiIdx idx, GuiColor color);
+GuiColor egui_led_get_color(const GuiCtx *ctx, GuiIdx idx);
+void egui_led_set_brightness(GuiCtx *ctx, GuiIdx idx, uint8_t brightness);
+uint8_t egui_led_get_brightness(const GuiCtx *ctx, GuiIdx idx);
+void egui_led_set_blink(GuiCtx *ctx, GuiIdx idx, uint16_t period_ms);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

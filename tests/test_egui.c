@@ -2622,6 +2622,113 @@ static void test_pageview_mcu(void)
     CHECK(px((int16_t)(ctx.nodes[b2].x + 12), (int16_t)(ctx.nodes[b2].y + 6)) != scr_bg);
 }
 
+static int g_mcu_arc_changes;
+static int16_t g_mcu_arc_last;
+
+static void on_mcu_arc_change(GuiIdx node, int16_t value, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_arc_changes++;
+    g_mcu_arc_last = value;
+}
+
+static void test_arc_led_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+
+    GuiIdx arc = egui_add_node(&ctx, root, TAG_ARC, 0);
+    egui_set_size(&ctx, arc, 80, 80);
+    CHECK(egui_arc_configure(&ctx, arc, 0, 100, 20, 5));
+    g_mcu_arc_changes = 0;
+    g_mcu_arc_last = 0;
+    egui_arc_set_on_change(&ctx, arc, on_mcu_arc_change);
+
+    GuiIdx led = egui_add_node(&ctx, root, TAG_LED, 0);
+    egui_set_size(&ctx, led, 16, 16);
+    CHECK(egui_led_configure(&ctx, led, 0x07E0u, true, 255u));
+
+    egui_layout(&ctx);
+
+    int16_t cx = 0, cy = 0, rad = 0, tx = 0, ty = 0;
+    CHECK(egui_arc_geometry(&ctx, arc, &cx, &cy, &rad, &tx, &ty));
+    CHECK(rad > 10 && tx != cx && ty != cy);
+
+    /* Touch top (12 o'clock = 270 deg = midpoint of 135..405) -> 50 */
+    egui_input_touch(&ctx, cx, (int16_t)(cy - rad), true);
+    CHECK(egui_arc_get_value(&ctx, arc) == 50);
+    CHECK(g_mcu_arc_changes == 1 && g_mcu_arc_last == 50);
+
+    /* Drag right (3 o'clock = 0/360 deg -> ~83, step 5 -> 85), left (9 o'clock -> 15), deadzone clamp */
+    egui_input_touch(&ctx, (int16_t)(cx + rad), cy, true);
+    CHECK(egui_arc_get_value(&ctx, arc) == 85);
+    egui_input_touch(&ctx, (int16_t)(cx - rad), cy, true);
+    CHECK(egui_arc_get_value(&ctx, arc) == 15);
+    egui_input_touch(&ctx, (int16_t)(cx + 5), (int16_t)(cy + rad), true);
+    CHECK(egui_arc_get_value(&ctx, arc) == 100);
+    egui_input_touch(&ctx, (int16_t)(cx - 5), (int16_t)(cy + rad), true);
+    egui_input_touch(&ctx, (int16_t)(cx - 5), (int16_t)(cy + rad), false);
+    CHECK(egui_arc_get_value(&ctx, arc) == 0);
+
+    /* Keyboard stepping */
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(egui_arc_get_value(&ctx, arc) == 5);
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+    CHECK(egui_arc_get_value(&ctx, arc) == 100);
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    CHECK(egui_arc_get_value(&ctx, arc) == 0);
+
+    /* Readonly ignores touch and key */
+    egui_arc_set_flags(&ctx, arc, EGUI_ARC_READONLY | EGUI_ARC_SHOW_VALUE);
+    egui_input_touch(&ctx, cx, (int16_t)(cy - rad), true);
+    egui_input_touch(&ctx, cx, (int16_t)(cy - rad), false);
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(egui_arc_get_value(&ctx, arc) == 0);
+    egui_arc_set_flags(&ctx, arc, EGUI_ARC_SHOW_VALUE);
+
+    /* Steady LED does NOT trigger active egui_tick; on vs off vs dim brightness change pixels */
+    CHECK(!egui_tick(&ctx, 50u));
+    int16_t lx = (int16_t)(ctx.nodes[led].x + ctx.nodes[led].w / 2);
+    int16_t ly = (int16_t)(ctx.nodes[led].y + ctx.nodes[led].h / 2);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiColor c_on = px(lx, ly);
+
+    egui_led_set_brightness(&ctx, led, 100u);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiColor c_dim = px(lx, ly);
+
+    egui_led_set_on(&ctx, led, false);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiColor c_off = px(lx, ly);
+    CHECK(c_on != c_dim && c_dim != c_off);
+
+    /* Blinking LED drives egui_tick and alternates lit/unlit states */
+    egui_led_set_brightness(&ctx, led, 255u);
+    egui_led_set_on(&ctx, led, true);
+    egui_led_set_blink(&ctx, led, 200u);
+    CHECK(egui_tick(&ctx, 20u));
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiColor blink_hi = px(lx, ly);
+
+    CHECK(egui_tick(&ctx, 100u));
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiColor blink_lo = px(lx, ly);
+    CHECK(blink_hi != blink_lo);
+
+    egui_led_set_blink(&ctx, led, 0u);
+    CHECK(!egui_tick(&ctx, 20u));
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2661,6 +2768,7 @@ int main(void)
     test_keyboard_mcu();
     test_roller_mcu();
     test_pageview_mcu();
+    test_arc_led_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }
