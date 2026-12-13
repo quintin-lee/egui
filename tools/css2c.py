@@ -35,6 +35,7 @@ TAGS = {
     "select": 10,
     "divider": 11,
     "image": 12,
+    "modal": 13,
 }
 TAG_ANY = 0
 STATES = {

@@ -137,6 +137,8 @@ class Css2cTests(unittest.TestCase):
             self.assertRegex(out, rf"\{{\s*\d+u,\s*{tag_id}u,\s*0u,")
         img_out = css2c.compile_css("image { padding: 4px; }", prefix="g_img")
         self.assertRegex(img_out, r"\{\s*\d+u,\s*12u,\s*0u,")
+        modal_out = css2c.compile_css("modal { padding: 12px; }", prefix="g_m")
+        self.assertRegex(modal_out, r"\{\s*\d+u,\s*13u,\s*0u,")
 
     def test_white_space_normal(self) -> None:
         css = "label.wrap { white-space: normal; }"

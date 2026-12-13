@@ -129,6 +129,7 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
     int cnt = 0;
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
         const GuiNode *cn = &ctx->nodes[c];
+        if (cn->tag == TAG_MODAL) continue;
         CssComputed cst;
         egui_resolve_style(ctx, cn, &cst);
         if (!in_flow(&cst)) continue;
@@ -209,7 +210,9 @@ static void child_size(const GuiCtx *ctx, GuiIdx c, const CssComputed *cst, int1
 static void hide_subtree(GuiCtx *ctx, GuiIdx idx)
 {
     GuiNode *n = &ctx->nodes[idx];
-    n->w = 0; n->h = 0;
+    if (!(n->reserved & EGUI_SIZE_PINNED)) {
+        n->w = 0; n->h = 0;
+    }
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
         hide_subtree(ctx, c);
     }
@@ -240,6 +243,10 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
     GuiIdx last_grow = EGUI_NULL_IDX;
     int16_t child_cnt = 0;
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+        if (ctx->nodes[c].tag == TAG_MODAL) {
+            if (!(egui_modal_is_open(ctx) && ctx->modal.node == c)) hide_subtree(ctx, c);
+            continue;
+        }
         CssComputed cst;
         egui_resolve_style(ctx, &ctx->nodes[c], &cst);
         if (cst.display == 1) { hide_subtree(ctx, c); continue; }
@@ -296,6 +303,7 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
          * content origin and overflows instead of being centred backwards. */
         int16_t cross_avail = is_row ? inner_h : inner_w;
         for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+            if (ctx->nodes[c].tag == TAG_MODAL) continue;
             CssComputed cst;
             egui_resolve_style(ctx, &ctx->nodes[c], &cst);
             if (!in_flow(&cst)) continue;
@@ -331,6 +339,7 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
 
     /* out-of-flow children: sized against the parent's box, offset by left/top */
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+        if (ctx->nodes[c].tag == TAG_MODAL) continue;
         CssComputed cst;
         egui_resolve_style(ctx, &ctx->nodes[c], &cst);
         if (cst.display == 1 || cst.position != POS_ABSOLUTE) continue;
@@ -357,6 +366,47 @@ void egui_layout(GuiCtx *ctx)
     }
     if (st.display == 1) hide_subtree(ctx, ctx->root);
     else layout_node(ctx, ctx->root, 0, 0, w, h);
+
+    if (egui_modal_is_open(ctx)) {
+        GuiIdx m = ctx->modal.node;
+        const GuiNode *mn = &ctx->nodes[m];
+        CssComputed mst;
+        egui_resolve_style(ctx, mn, &mst);
+        if (mst.display == 1) {
+            hide_subtree(ctx, m);
+        } else {
+            int16_t mw = 0, mh = 0, mmw = 0, mmh = 0;
+            if (mn->reserved & EGUI_SIZE_PINNED) {
+                mw = mn->w;
+                mh = mn->h;
+            } else {
+                if (mst.w_unit == UNIT_PX) mw = mst.w;
+                else if (mst.w_unit == UNIT_PCT) mw = pct_of(sw, mst.w);
+                else {
+                    measure_with_width(ctx, m, -1, &mmw, &mmh);
+                    mw = mmw;
+                    if (mw < 220 && sw >= 260) mw = 220;
+                }
+                if (sw > 16 && mw > sw - 16) mw = (int16_t)(sw - 16);
+                if (mw < 0) mw = 0;
+
+                if (mst.h_unit == UNIT_PX) mh = mst.h;
+                else if (mst.h_unit == UNIT_PCT) mh = pct_of(sh, mst.h);
+                else {
+                    measure_with_width(ctx, m, mw, &mmw, &mmh);
+                    mh = mmh;
+                }
+                if (sh > 16 && mh > sh - 16) mh = (int16_t)(sh - 16);
+                if (mh < 0) mh = 0;
+            }
+            int16_t mx = (int16_t)((sw - mw) / 2);
+            int16_t my = (int16_t)((sh - mh) / 2);
+            if (mx < 0) mx = 0;
+            if (my < 0) my = 0;
+            layout_node(ctx, m, mx, my, mw, mh);
+        }
+    }
+
     for (GuiIdx i = 0; i < ctx->node_count; i++) ctx->nodes[i].dirty = 0;
     if (ctx->focused_node != EGUI_NULL_IDX) {
         GuiNode *fn = &ctx->nodes[ctx->focused_node];

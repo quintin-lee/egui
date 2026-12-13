@@ -874,6 +874,74 @@ static void paint_scrollbar(GuiColor *buf, int16_t stride, const GuiRect *tile,
 #endif
 
 static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
+                       GuiColor *buf, int16_t stride);
+
+static void paint_modal_overlay(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
+{
+    if (!egui_modal_is_open(ctx)) return;
+#if EGUI_COLOR_DEPTH == 32
+    GuiRect local = { 0, 0, (int16_t)(tile.x2 - tile.x1), (int16_t)(tile.y2 - tile.y1) };
+    blend_fill_rect(buf, stride, local, 0x780F172Au);
+#else
+    int16_t tw = (int16_t)(tile.x2 - tile.x1 + 1);
+    int16_t th = (int16_t)(tile.y2 - tile.y1 + 1);
+    for (int16_t y = 0; y < th; y++) {
+        GuiColor *row = buf + (int32_t)y * stride;
+        for (int16_t x = 0; x < tw; x++) row[x] = (uint16_t)((row[x] >> 1) & 0x7BEFu);
+    }
+#endif
+    paint_node(ctx, ctx->modal.node, tile, tile, buf, stride);
+}
+
+static void paint_tooltip(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
+{
+    GuiRect tr;
+    if (!egui_tooltip_rect(ctx, &tr)) return;
+    GuiRect tclip;
+    if (!rect_intersect(tr, tile, &tclip)) return;
+    const char *txt = egui_get_tooltip(ctx, ctx->tooltip_node);
+    if (!txt || !txt[0]) return;
+
+    GuiColor bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xF20F172Au : 0x1082u);
+    GuiColor edge = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF334155u : 0x4228u);
+    draw_box_with_border(buf, stride, &tile, &tclip, tr, 6, bg, true, 1, edge);
+    GuiRect tb = { (int16_t)(tr.x1 + 8), (int16_t)(tr.y1 + 5),
+                   (int16_t)(tr.x2 - 8), (int16_t)(tr.y2 - 5) };
+    egui_paint_str_wrapped(ctx, buf, stride, &tile, &tclip, tb, txt, 12,
+                           EGUI_COLOR_WHITE, TEXT_ALIGN_LEFT);
+}
+
+static void paint_toast(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
+{
+    GuiRect tr;
+    if (!egui_toast_rect(ctx, &tr)) return;
+    GuiRect tclip;
+    if (!rect_intersect(tr, tile, &tclip)) return;
+
+    GuiColor bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xF21E293Bu : 0x18E4u);
+    GuiColor accent;
+    switch ((GuiToastKind)ctx->toast.kind) {
+    case EGUI_TOAST_SUCCESS: accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF16A34Au : 0x1509u); break;
+    case EGUI_TOAST_WARN:    accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFD97706u : 0xDBAAu); break;
+    case EGUI_TOAST_ERROR:   accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFDC2626u : 0xD924u); break;
+    case EGUI_TOAST_INFO:
+    default:                 accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF38BDF8u : 0x3DFEu); break;
+    }
+    draw_box_with_border(buf, stride, &tile, &tclip, tr, 8, bg, true, 1, accent);
+
+    GuiRect bar = { (int16_t)(tr.x1 + 5), (int16_t)(tr.y1 + 6),
+                    (int16_t)(tr.x1 + 8), (int16_t)(tr.y2 - 6) };
+    GuiRect bclip;
+    if (rect_intersect(bar, tclip, &bclip)) {
+        draw_box_with_border(buf, stride, &tile, &bclip, bar, 2, accent, true, 0, accent);
+    }
+    GuiRect tb = { (int16_t)(tr.x1 + 16), (int16_t)(tr.y1 + 8),
+                   (int16_t)(tr.x2 - 12), (int16_t)(tr.y2 - 8) };
+    egui_paint_str_wrapped(ctx, buf, stride, &tile, &tclip, tb, ctx->toast.text, 13,
+                           EGUI_COLOR_WHITE, TEXT_ALIGN_LEFT);
+}
+
+static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
                        GuiColor *buf, int16_t stride)
 {
     GuiNode *n = &ctx->nodes[idx];
@@ -927,6 +995,7 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
     if (!children_clipped) {
         /* in-flow children first, then absolutely positioned overlays on top */
         for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+            if (ctx->nodes[c].tag == TAG_MODAL) continue;
             CssComputed cst;
             egui_resolve_style(ctx, &ctx->nodes[c], &cst);
             if (cst.display != 1 && cst.position != POS_ABSOLUTE) {
@@ -934,6 +1003,7 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             }
         }
         for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+            if (ctx->nodes[c].tag == TAG_MODAL) continue;
             CssComputed cst;
             egui_resolve_style(ctx, &ctx->nodes[c], &cst);
             if (cst.display != 1 && cst.position == POS_ABSOLUTE) {
@@ -981,8 +1051,17 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
             egui_hal_fill_rect(tile_bufs[buf_idx], stride, local_tile, EGUI_COLOR_BLACK);
         }
         paint_node(ctx, ctx->root, tile, tile, tile_bufs[buf_idx], stride);
+        if (egui_modal_is_open(ctx)) {
+            paint_modal_overlay(ctx, tile, tile_bufs[buf_idx], stride);
+        }
         if (egui_has_open_popup(ctx)) {
             paint_select_popup(ctx, ctx->open_select, tile, tile_bufs[buf_idx], stride);
+        }
+        if (ctx->tooltip_node != EGUI_NULL_IDX) {
+            paint_tooltip(ctx, tile, tile_bufs[buf_idx], stride);
+        }
+        if (egui_toast_is_visible(ctx)) {
+            paint_toast(ctx, tile, tile_bufs[buf_idx], stride);
         }
         ctx->hal.flush_cb(&tile, tile_bufs[buf_idx]);
         buf_idx ^= 1;

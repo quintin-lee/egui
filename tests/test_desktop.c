@@ -566,6 +566,71 @@ static void test_wrap_utf8_and_visible_desktop(void)
 #endif
 }
 
+static GuiIdx g_desk_closed_modal = EGUI_NULL_IDX;
+static void on_desk_modal_close(GuiIdx m, void *user)
+{
+    (void)user;
+    g_desk_closed_modal = m;
+}
+
+static void test_overlay_modal_tooltip_toast_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx btn = egui_add_node(&ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, btn, "Trigger");
+    CHECK(egui_set_tooltip(&ctx, btn, "Helpful hint"));
+
+    GuiIdx modal = egui_add_node(&ctx, root, TAG_MODAL, CLS_CARD);
+    egui_set_size(&ctx, modal, 240, 120);
+    GuiIdx m_ok = egui_add_node(&ctx, modal, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, m_ok, "Confirm");
+
+    egui_layout(&ctx);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiColor base_bg = px_at(4, 4);
+
+    /* hover -> tick 400ms -> tooltip paints non-bg pixels */
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[btn].x + 8),
+                            (int16_t)(ctx.nodes[btn].y + 8));
+    (void)egui_tick(&ctx, EGUI_TOOLTIP_DELAY_MS);
+    CHECK(ctx.tooltip_node == btn);
+    GuiRect tip_r;
+    CHECK(egui_tooltip_rect(&ctx, &tip_r));
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(tip_r.x1 + 8, tip_r.y1 + 6) != base_bg);
+
+    /* open modal -> backdrop dims top-left pixel, focus inside modal */
+    g_desk_closed_modal = EGUI_NULL_IDX;
+    egui_modal_open(&ctx, modal, true, on_desk_modal_close);
+    CHECK(egui_modal_is_open(&ctx));
+    CHECK(ctx.nodes[modal].x == (480 - 240) / 2 && ctx.nodes[modal].y == (320 - 120) / 2);
+    CHECK(ctx.tooltip_node == EGUI_NULL_IDX);
+    CHECK(ctx.focused_node == m_ok);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(4, 4) != base_bg);
+
+    /* click outside modal closes & restores focus */
+    egui_input_touch(&ctx, 10, 10, true);
+    egui_input_touch(&ctx, 10, 10, false);
+    CHECK(!egui_modal_is_open(&ctx) && g_desk_closed_modal == modal);
+
+    /* persistent toast (duration_ms=0) stays after tick, then hides explicitly */
+    egui_toast_show(&ctx, "Notice message", EGUI_TOAST_INFO, 0u);
+    CHECK(!egui_tick(&ctx, 5000u));
+    CHECK(egui_toast_is_visible(&ctx));
+    GuiRect tr;
+    CHECK(egui_toast_rect(&ctx, &tr));
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(tr.x1 + 10, tr.y1 + 10) != base_bg);
+    egui_toast_hide(&ctx);
+    CHECK(!egui_toast_is_visible(&ctx));
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -582,6 +647,7 @@ int main(void)
     test_widgets_desktop();
     test_image_widget_desktop();
     test_wrap_utf8_and_visible_desktop();
+    test_overlay_modal_tooltip_toast_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

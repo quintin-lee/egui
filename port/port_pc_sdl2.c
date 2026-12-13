@@ -26,6 +26,7 @@ typedef struct {
     int width;
     int height;
     int headless;
+    uint32_t last_tick_ms;
 } PcPort;
 
 static PcPort g_pc;
@@ -394,6 +395,13 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
 
 int pc_poll(GuiCtx *ctx, int *redraw, int wait_ms)
 {
+    uint32_t now = SDL_GetTicks();
+    if (g_pc.last_tick_ms == 0u) g_pc.last_tick_ms = now;
+    uint32_t dt = now - g_pc.last_tick_ms;
+    g_pc.last_tick_ms = now;
+    bool timer_active = egui_tick(ctx, dt);
+    if (timer_active && (wait_ms <= 0 || wait_ms > 30)) wait_ms = 30;
+
     if (ctx->has_dirty) *redraw = 1;
     if (g_pc.headless) return 1;
 

@@ -961,6 +961,92 @@ static void test_wrap_and_visible_mcu(void)
     CHECK(ctx.nodes[lbl].w == 72 && ctx.nodes[nl].y > 0);
 }
 
+static GuiIdx g_mcu_closed_modal = EGUI_NULL_IDX;
+static void on_mcu_modal_close(GuiIdx modal_node, void *user)
+{
+    (void)user;
+    g_mcu_closed_modal = modal_node;
+}
+
+static void test_overlay_modal_tooltip_toast_mcu(void)
+{
+    static const char *const m_opts[] = { "One", "Two" };
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx bg_btn = egui_add_node(&ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, bg_btn, "Open");
+    CHECK(egui_set_tooltip(&ctx, bg_btn, "Open modal dialog"));
+
+    GuiIdx modal = egui_add_node(&ctx, root, TAG_MODAL, CLS_CARD);
+    egui_set_size(&ctx, modal, 180, 100);
+    GuiIdx m_sel = egui_add_node(&ctx, modal, TAG_SELECT, 0);
+    CHECK(egui_select_set_options(&ctx, m_sel, m_opts, 2, 0));
+    GuiIdx m_ok = egui_add_node(&ctx, modal, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, m_ok, "OK");
+
+    egui_layout(&ctx);
+    CHECK(!egui_modal_is_open(&ctx));
+    CHECK(ctx.nodes[m_sel].w == 0 && ctx.nodes[m_ok].w == 0);
+
+    /* focus starts outside modal; Tab cannot enter closed modal */
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == bg_btn);
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == bg_btn);
+
+    /* tooltip hover delay + clear on leave */
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[bg_btn].x + 5),
+                            (int16_t)(ctx.nodes[bg_btn].y + 5));
+    CHECK(ctx.hovered_node == bg_btn && ctx.tooltip_node == EGUI_NULL_IDX);
+    CHECK(egui_tick(&ctx, 200u));
+    CHECK(ctx.tooltip_node == EGUI_NULL_IDX);
+    (void)egui_tick(&ctx, 200u);
+    CHECK(ctx.tooltip_node == bg_btn);
+    GuiRect tip_r;
+    CHECK(egui_tooltip_rect(&ctx, &tip_r));
+    egui_input_pointer_leave(&ctx);
+    CHECK(ctx.tooltip_node == EGUI_NULL_IDX);
+
+    /* open modal: centers on screen, traps focus inside modal */
+    g_mcu_closed_modal = EGUI_NULL_IDX;
+    egui_modal_open(&ctx, modal, true, on_mcu_modal_close);
+    CHECK(egui_modal_is_open(&ctx));
+    CHECK(ctx.nodes[modal].x == (CAP_W - 180) / 2);
+    CHECK(ctx.nodes[modal].y == (CAP_H - 100) / 2);
+    CHECK(ctx.focused_node == m_sel);
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == m_ok);
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == m_sel);
+
+    /* Esc priority: open select popup inside modal -> 1st Esc closes select, 2nd closes modal */
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(egui_has_open_popup(&ctx));
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_has_open_popup(&ctx) && egui_modal_is_open(&ctx));
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_modal_is_open(&ctx));
+    CHECK(g_mcu_closed_modal == modal && ctx.focused_node == bg_btn);
+
+    /* backdrop click closes when dismiss_backdrop=true */
+    egui_modal_open(&ctx, modal, true, NULL);
+    egui_input_touch(&ctx, 2, 2, true);
+    egui_input_touch(&ctx, 2, 2, false);
+    CHECK(!egui_modal_is_open(&ctx));
+
+    /* toast countdown & render */
+    egui_toast_show(&ctx, "Saved", EGUI_TOAST_SUCCESS, 1000u);
+    CHECK(egui_toast_is_visible(&ctx));
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(egui_tick(&ctx, 600u));
+    CHECK(egui_toast_is_visible(&ctx));
+    (void)egui_tick(&ctx, 400u);
+    CHECK(!egui_toast_is_visible(&ctx));
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -982,6 +1068,7 @@ int main(void)
     test_new_widgets_mcu();
     test_image_widget_mcu();
     test_wrap_and_visible_mcu();
+    test_overlay_modal_tooltip_toast_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

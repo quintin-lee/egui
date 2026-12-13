@@ -83,8 +83,24 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->images[i].node = EGUI_NULL_IDX;
         ctx->images[i].img = (const GuiImage *)0;
     }
+    for (uint16_t i = 0; i < EGUI_MAX_TOOLTIPS; i++) {
+        ctx->tooltips[i].node = EGUI_NULL_IDX;
+        ctx->tooltips[i].text = (const char *)0;
+    }
     ctx->open_select = EGUI_NULL_IDX;
     ctx->select_hover_item = -1;
+    ctx->modal.node = EGUI_NULL_IDX;
+    ctx->modal.prev_focus = EGUI_NULL_IDX;
+    ctx->modal.dismiss_backdrop = true;
+    ctx->modal.on_close = (void (*)(GuiIdx, void *))0;
+    ctx->tooltip_node = EGUI_NULL_IDX;
+    ctx->tooltip_hover_ms = 0;
+    ctx->pointer_x = 0;
+    ctx->pointer_y = 0;
+    ctx->toast.text[0] = '\0';
+    ctx->toast.kind = (uint8_t)EGUI_TOAST_INFO;
+    ctx->toast.remaining_ms = 0;
+    ctx->toast.visible = false;
     ctx->hal = hal;
     ctx->user_data = (void *)0;
     ctx->dirty_rect = (GuiRect) { 0, 0, (int16_t)(hal.screen_w - 1), (int16_t)(hal.screen_h - 1) };
@@ -239,6 +255,22 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
             ctx->images[i].img = (const GuiImage *)0;
         }
     }
+    for (uint16_t i = 0; i < EGUI_MAX_TOOLTIPS; i++) {
+        if (ctx->tooltips[i].node == idx) {
+            ctx->tooltips[i].node = EGUI_NULL_IDX;
+            ctx->tooltips[i].text = (const char *)0;
+        }
+    }
+    if (ctx->tooltip_node == idx) {
+        ctx->tooltip_node = EGUI_NULL_IDX;
+        ctx->tooltip_hover_ms = 0;
+    }
+    if (ctx->modal.node == idx) {
+        ctx->modal.node = EGUI_NULL_IDX;
+        ctx->modal.prev_focus = EGUI_NULL_IDX;
+        ctx->modal.on_close = (void (*)(GuiIdx, void *))0;
+    }
+    if (ctx->modal.prev_focus == idx) ctx->modal.prev_focus = EGUI_NULL_IDX;
 #if EGUI_DESKTOP
     if (n->input_slot < EGUI_MAX_INPUTS) {
         ctx->inputs[n->input_slot].node = EGUI_NULL_IDX;
@@ -443,6 +475,7 @@ static GuiIdx hit_test_children(const GuiCtx *ctx, GuiIdx parent, int16_t x, int
         last = c;
     }
     for (GuiIdx c = last; c != EGUI_NULL_IDX; c = prev_sibling(ctx, parent, c)) {
+        if (ctx->nodes[c].tag == TAG_MODAL) continue;
         CssComputed cst;
         egui_resolve_style(ctx, &ctx->nodes[c], &cst);
         if (cst.display == 1) continue;
@@ -496,6 +529,7 @@ GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y)
         return EGUI_NULL_IDX;
     }
     GuiRect screen = { 0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1) };
+    if (egui_modal_is_open(ctx)) return hit_test_node(ctx, ctx->modal.node, x, y, screen);
     return hit_test_node(ctx, ctx->root, x, y, screen);
 }
 
@@ -519,9 +553,20 @@ static GuiIdx pressable_from(const GuiCtx *ctx, GuiIdx idx)
     return EGUI_NULL_IDX;
 }
 
+static void hide_active_tooltip(GuiCtx *ctx)
+{
+    if (ctx->tooltip_node != EGUI_NULL_IDX) {
+        GuiRect tr;
+        if (egui_tooltip_rect(ctx, &tr)) egui_invalidate(ctx, tr);
+        ctx->tooltip_node = EGUI_NULL_IDX;
+    }
+    ctx->tooltip_hover_ms = 0;
+}
+
 static void set_hover(GuiCtx *ctx, GuiIdx idx)
 {
     if (ctx->hovered_node == idx) return;
+    hide_active_tooltip(ctx);
     if (ctx->hovered_node != EGUI_NULL_IDX && node_alive(ctx, ctx->hovered_node)) {
         ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
         egui_invalidate_node(ctx, ctx->hovered_node);
@@ -735,6 +780,8 @@ static int16_t popup_item_at(const GuiCtx *ctx, GuiIdx sel_idx, GuiRect pr, int1
 void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
+    ctx->pointer_x = x;
+    ctx->pointer_y = y;
     if (egui_has_open_popup(ctx)) {
         GuiRect pr;
         int16_t ih = 0;
@@ -759,6 +806,7 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
 
 void egui_input_pointer_leave(GuiCtx *ctx)
 {
+    hide_active_tooltip(ctx);
     set_hover(ctx, EGUI_NULL_IDX);
 }
 
@@ -1049,6 +1097,17 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
     GuiIdx hit = pressable_from(ctx, egui_hit_test(ctx, x, y));
 
     if (pressed) {
+        hide_active_tooltip(ctx);
+        if (!ctx->touch_active && egui_modal_is_open(ctx)) {
+            const GuiNode *mn = &ctx->nodes[ctx->modal.node];
+            GuiRect mrect = { mn->x, mn->y, (int16_t)(mn->x + mn->w - 1), (int16_t)(mn->y + mn->h - 1) };
+            if (!pt_in_rect(mrect, x, y)) {
+                if (ctx->modal.dismiss_backdrop) egui_modal_close(ctx);
+                ctx->touch_active = true;
+                ctx->touch_node = EGUI_NULL_IDX;
+                return;
+            }
+        }
         if (!ctx->touch_active) {
             ctx->touch_active = true;
             ctx->touch_node = hit;
@@ -1137,6 +1196,26 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
     }
 }
 
+static GuiIdx node_modal_ancestor(const GuiCtx *ctx, GuiIdx idx)
+{
+    for (GuiIdx cur = idx; cur != EGUI_NULL_IDX && node_alive(ctx, cur); cur = ctx->nodes[cur].parent) {
+        if (ctx->nodes[cur].tag == TAG_MODAL) return cur;
+    }
+    return EGUI_NULL_IDX;
+}
+
+static bool ancestor_hidden(const GuiCtx *ctx, GuiIdx idx)
+{
+    for (GuiIdx cur = idx; cur != EGUI_NULL_IDX && node_alive(ctx, cur); cur = ctx->nodes[cur].parent) {
+        const GuiNode *cn = &ctx->nodes[cur];
+        if (cn->reserved & EGUI_NODE_HIDDEN) return true;
+        CssComputed cst;
+        egui_resolve_style(ctx, cn, &cst);
+        if (cst.display == 1) return true;
+    }
+    return false;
+}
+
 static bool is_focusable(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!node_alive(ctx, idx)) return false;
@@ -1145,7 +1224,10 @@ static bool is_focusable(const GuiCtx *ctx, GuiIdx idx)
     if (idx != ctx->root && n->parent == EGUI_NULL_IDX) return false;
     if (n->w <= 0 || n->h <= 0) return false;
     if (n->state & ST_DISABLED) return false;
-    return true;
+    if (ancestor_hidden(ctx, idx)) return false;
+    GuiIdx modal_anc = node_modal_ancestor(ctx, idx);
+    if (egui_modal_is_open(ctx)) return modal_anc == ctx->modal.node;
+    return modal_anc == EGUI_NULL_IDX;
 }
 
 GuiIdx egui_focus_next_from(const GuiCtx *ctx, GuiIdx from)
@@ -1190,7 +1272,10 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
     if (key == EGUI_KEY_ESCAPE) {
-        if (pressed && egui_has_open_popup(ctx)) close_select_popup(ctx);
+        if (pressed) {
+            if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+            else if (egui_modal_is_open(ctx)) egui_modal_close(ctx);
+        }
         return;
     }
     if (key == EGUI_KEY_TAB) {
@@ -1651,4 +1736,215 @@ const GuiImage *egui_image_get(const GuiCtx *ctx, GuiIdx idx)
         if (ctx->images[i].node == idx) return ctx->images[i].img;
     }
     return (const GuiImage *)0;
+}
+
+bool egui_modal_is_open(const GuiCtx *ctx)
+{
+    if (!ctx || ctx->modal.node == EGUI_NULL_IDX) return false;
+    if (!node_alive(ctx, ctx->modal.node)) return false;
+    return ctx->nodes[ctx->modal.node].tag == TAG_MODAL;
+}
+
+void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
+                     void (*on_close)(GuiIdx modal_node, void *user))
+{
+    if (!ctx || !node_alive(ctx, modal_node) || ctx->nodes[modal_node].tag != TAG_MODAL) return;
+    if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+    hide_active_tooltip(ctx);
+    set_hover(ctx, EGUI_NULL_IDX);
+    if (ctx->modal.node != modal_node) {
+        ctx->modal.prev_focus = ctx->focused_node;
+    }
+    ctx->modal.node = modal_node;
+    ctx->modal.dismiss_backdrop = dismiss_backdrop;
+    ctx->modal.on_close = on_close;
+    ctx->pressed_node = EGUI_NULL_IDX;
+    ctx->touch_node = EGUI_NULL_IDX;
+    ctx->touch_active = false;
+    if (ctx->root != EGUI_NULL_IDX) egui_layout(ctx);
+    GuiIdx first = egui_focus_next_from(ctx, EGUI_NULL_IDX);
+    set_focus(ctx, first);
+    egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                     (int16_t)(ctx->hal.screen_h - 1) });
+}
+
+void egui_modal_close(GuiCtx *ctx)
+{
+    if (!egui_modal_is_open(ctx)) return;
+    if (egui_has_open_popup(ctx)) close_select_popup(ctx);
+    hide_active_tooltip(ctx);
+    set_hover(ctx, EGUI_NULL_IDX);
+    GuiIdx closed = ctx->modal.node;
+    GuiIdx prev_f = ctx->modal.prev_focus;
+    void (*cb)(GuiIdx, void *) = ctx->modal.on_close;
+    ctx->modal.node = EGUI_NULL_IDX;
+    ctx->modal.prev_focus = EGUI_NULL_IDX;
+    ctx->modal.on_close = (void (*)(GuiIdx, void *))0;
+    ctx->pressed_node = EGUI_NULL_IDX;
+    ctx->touch_node = EGUI_NULL_IDX;
+    ctx->touch_active = false;
+    if (ctx->root != EGUI_NULL_IDX) egui_layout(ctx);
+    set_focus(ctx, is_focusable(ctx, prev_f) ? prev_f : EGUI_NULL_IDX);
+    egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                     (int16_t)(ctx->hal.screen_h - 1) });
+    if (cb) cb(closed, ctx->user_data);
+}
+
+bool egui_set_tooltip(GuiCtx *ctx, GuiIdx idx, const char *text)
+{
+    if (!ctx || !node_alive(ctx, idx)) return false;
+    GuiTooltipSlot *slot = (GuiTooltipSlot *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_TOOLTIPS; i++) {
+        if (ctx->tooltips[i].node == idx) {
+            slot = &ctx->tooltips[i];
+            break;
+        }
+        if (!slot && ctx->tooltips[i].node == EGUI_NULL_IDX) slot = &ctx->tooltips[i];
+    }
+    if (!slot) return false;
+    if (!text || !text[0]) {
+        if (ctx->tooltip_node == idx) hide_active_tooltip(ctx);
+        slot->node = EGUI_NULL_IDX;
+        slot->text = (const char *)0;
+        return true;
+    }
+    slot->node = idx;
+    slot->text = text;
+    if (ctx->tooltip_node == idx) {
+        GuiRect tr;
+        if (egui_tooltip_rect(ctx, &tr)) egui_invalidate(ctx, tr);
+    }
+    return true;
+}
+
+const char *egui_get_tooltip(const GuiCtx *ctx, GuiIdx idx)
+{
+    if (!ctx || !node_alive(ctx, idx)) return (const char *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_TOOLTIPS; i++) {
+        if (ctx->tooltips[i].node == idx) return ctx->tooltips[i].text;
+    }
+    return (const char *)0;
+}
+
+bool egui_tooltip_rect(const GuiCtx *ctx, GuiRect *out_rect)
+{
+    if (!ctx || !out_rect || !node_alive(ctx, ctx->tooltip_node)) return false;
+    const char *txt = egui_get_tooltip(ctx, ctx->tooltip_node);
+    if (!txt || !txt[0]) return false;
+    int16_t sw = ctx->hal.screen_w;
+    int16_t sh = ctx->hal.screen_h;
+    if (sw <= 16 || sh <= 16) return false;
+
+    int16_t max_text_w = (sw - 24 < 240) ? (int16_t)(sw - 24) : 240;
+    if (max_text_w < 60) max_text_w = 60;
+    int16_t tw = 0, th = 0;
+    egui_measure_text_wrapped(ctx, txt, 12, max_text_w, &tw, &th);
+    int16_t w = (int16_t)(tw + 16);
+    int16_t h = (int16_t)(th + 10);
+
+    const GuiNode *anchor = &ctx->nodes[ctx->tooltip_node];
+    int16_t x = anchor->x;
+    int16_t y = (int16_t)(anchor->y + anchor->h + 6);
+    if (y + h > sh - 4 && anchor->y - 6 - h >= 4) {
+        y = (int16_t)(anchor->y - 6 - h);
+    }
+    if (x + w > sw - 4) x = (int16_t)(sw - 4 - w);
+    if (x < 4) x = 4;
+    if (y + h > sh - 4) y = (int16_t)(sh - 4 - h);
+    if (y < 4) y = 4;
+    *out_rect = (GuiRect) { x, y, (int16_t)(x + w - 1), (int16_t)(y + h - 1) };
+    return true;
+}
+
+void egui_toast_show(GuiCtx *ctx, const char *msg, GuiToastKind kind, uint32_t duration_ms)
+{
+    if (!ctx) return;
+    if (ctx->toast.visible) {
+        GuiRect old_r;
+        if (egui_toast_rect(ctx, &old_r)) egui_invalidate(ctx, old_r);
+    }
+    if (!msg || !msg[0]) {
+        ctx->toast.visible = false;
+        ctx->toast.remaining_ms = 0;
+        ctx->toast.text[0] = '\0';
+        return;
+    }
+    uint16_t i = 0;
+    while (msg[i] && i < sizeof(ctx->toast.text) - 1u) {
+        ctx->toast.text[i] = msg[i];
+        i++;
+    }
+    ctx->toast.text[i] = '\0';
+    ctx->toast.kind = (uint8_t)kind;
+    ctx->toast.remaining_ms = duration_ms;
+    ctx->toast.visible = true;
+    GuiRect new_r;
+    if (egui_toast_rect(ctx, &new_r)) egui_invalidate(ctx, new_r);
+}
+
+void egui_toast_hide(GuiCtx *ctx)
+{
+    if (!ctx || !ctx->toast.visible) return;
+    GuiRect r;
+    if (egui_toast_rect(ctx, &r)) egui_invalidate(ctx, r);
+    ctx->toast.visible = false;
+    ctx->toast.remaining_ms = 0;
+}
+
+bool egui_toast_is_visible(const GuiCtx *ctx)
+{
+    return ctx && ctx->toast.visible && ctx->toast.text[0] != '\0';
+}
+
+bool egui_toast_rect(const GuiCtx *ctx, GuiRect *out_rect)
+{
+    if (!ctx || !out_rect || !egui_toast_is_visible(ctx)) return false;
+    int16_t sw = ctx->hal.screen_w;
+    int16_t sh = ctx->hal.screen_h;
+    if (sw <= 20 || sh <= 20) return false;
+
+    int16_t max_tw = (sw - 48 < 320) ? (int16_t)(sw - 48) : 320;
+    if (max_tw < 80) max_tw = 80;
+    int16_t tw = 0, th = 0;
+    egui_measure_text_wrapped(ctx, ctx->toast.text, 13, max_tw, &tw, &th);
+    int16_t w = (int16_t)(tw + 32);
+    int16_t h = (int16_t)(th + 16);
+    if (w > sw - 16) w = (int16_t)(sw - 16);
+    if (h > sh - 16) h = (int16_t)(sh - 16);
+
+    int16_t x = (int16_t)((sw - w) / 2);
+    int16_t y = (int16_t)(sh - 16 - h);
+    if (x < 4) x = 4;
+    if (y < 4) y = 4;
+    *out_rect = (GuiRect) { x, y, (int16_t)(x + w - 1), (int16_t)(y + h - 1) };
+    return true;
+}
+
+bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
+{
+    if (!ctx) return false;
+    if (ctx->toast.visible && ctx->toast.remaining_ms > 0u) {
+        if (dt_ms >= ctx->toast.remaining_ms) {
+            egui_toast_hide(ctx);
+        } else {
+            ctx->toast.remaining_ms -= dt_ms;
+        }
+    }
+    bool pending_tip = false;
+    if (ctx->hovered_node != EGUI_NULL_IDX && node_alive(ctx, ctx->hovered_node)) {
+        const char *tip = egui_get_tooltip(ctx, ctx->hovered_node);
+        if (tip && tip[0] && ctx->tooltip_node != ctx->hovered_node) {
+            uint32_t acc = (uint32_t)ctx->tooltip_hover_ms + dt_ms;
+            if (acc >= EGUI_TOOLTIP_DELAY_MS) {
+                ctx->tooltip_hover_ms = (uint16_t)EGUI_TOOLTIP_DELAY_MS;
+                ctx->tooltip_node = ctx->hovered_node;
+                GuiRect tr;
+                if (egui_tooltip_rect(ctx, &tr)) egui_invalidate(ctx, tr);
+            } else {
+                ctx->tooltip_hover_ms = (uint16_t)acc;
+                pending_tip = true;
+            }
+        }
+    }
+    return (ctx->toast.visible && ctx->toast.remaining_ms > 0u) || pending_tip;
 }

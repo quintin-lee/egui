@@ -80,6 +80,18 @@ extern "C" {
 #endif
 #endif
 
+#ifndef EGUI_MAX_TOOLTIPS
+#if EGUI_DESKTOP
+#define EGUI_MAX_TOOLTIPS 64
+#else
+#define EGUI_MAX_TOOLTIPS 8
+#endif
+#endif
+
+#ifndef EGUI_TOOLTIP_DELAY_MS
+#define EGUI_TOOLTIP_DELAY_MS 400u
+#endif
+
 #define EGUI_NULL_IDX 0xFFFFu
 
 typedef uint16_t GuiIdx; /* pool index, never a pointer */
@@ -114,7 +126,8 @@ enum {
     TAG_SLIDER = 9,
     TAG_SELECT = 10,
     TAG_DIVIDER = 11,
-    TAG_IMAGE = 12
+    TAG_IMAGE = 12,
+    TAG_MODAL = 13
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -318,6 +331,32 @@ typedef struct {
     const GuiImage *img;
 } GuiImageSlot;
 
+typedef struct {
+    GuiIdx node;
+    const char *text;
+} GuiTooltipSlot;
+
+typedef enum {
+    EGUI_TOAST_INFO = 0,
+    EGUI_TOAST_SUCCESS = 1,
+    EGUI_TOAST_WARN = 2,
+    EGUI_TOAST_ERROR = 3
+} GuiToastKind;
+
+typedef struct {
+    GuiIdx node;
+    GuiIdx prev_focus;
+    bool dismiss_backdrop;
+    void (*on_close)(GuiIdx modal_node, void *user);
+} GuiModalState;
+
+typedef struct {
+    char text[96];
+    uint8_t kind;
+    uint32_t remaining_ms;
+    bool visible;
+} GuiToastState;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -365,8 +404,14 @@ typedef struct {
     GuiRangeSlot ranges[EGUI_MAX_RANGES];
     GuiSelectSlot selects[EGUI_MAX_SELECTS];
     GuiImageSlot images[EGUI_MAX_IMAGES];
+    GuiTooltipSlot tooltips[EGUI_MAX_TOOLTIPS];
     GuiIdx open_select;
     int16_t select_hover_item;
+    GuiModalState modal;
+    GuiIdx tooltip_node;
+    uint16_t tooltip_hover_ms;
+    int16_t pointer_x, pointer_y;
+    GuiToastState toast;
     GuiHal hal;
     void *user_data;
     GuiRect dirty_rect;
@@ -455,6 +500,23 @@ bool egui_image_set(GuiCtx *ctx, GuiIdx idx, const GuiImage *img);
 const GuiImage *egui_image_get(const GuiCtx *ctx, GuiIdx idx);
 void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                      int16_t dst_x, int16_t dst_y, const GuiImage *img, GuiColor tint);
+
+/* unified overlay layer: modal, tooltip, toast & timer tick */
+void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
+                     void (*on_close)(GuiIdx modal_node, void *user));
+void egui_modal_close(GuiCtx *ctx);
+bool egui_modal_is_open(const GuiCtx *ctx);
+
+bool egui_set_tooltip(GuiCtx *ctx, GuiIdx idx, const char *text);
+const char *egui_get_tooltip(const GuiCtx *ctx, GuiIdx idx);
+bool egui_tooltip_rect(const GuiCtx *ctx, GuiRect *out_rect);
+
+void egui_toast_show(GuiCtx *ctx, const char *msg, GuiToastKind kind, uint32_t duration_ms);
+void egui_toast_hide(GuiCtx *ctx);
+bool egui_toast_is_visible(const GuiCtx *ctx);
+bool egui_toast_rect(const GuiCtx *ctx, GuiRect *out_rect);
+
+bool egui_tick(GuiCtx *ctx, uint32_t dt_ms);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);
