@@ -179,6 +179,10 @@ class Css2cTests(unittest.TestCase):
         self.assertIn("PROP_FLEX_WRAP, 3, {.u16 = 0x0001}", out)
         self.assertIn("PROP_FLEX_WRAP, 3, {.u16 = 0x0000}", out)
 
+    def test_menubar_tag(self) -> None:
+        out = css2c.compile_css("menubar { height: 28px; }", prefix="g_mb")
+        self.assertRegex(out, r"\{\s*\d+u,\s*19u,\s*0u,")
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

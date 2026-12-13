@@ -314,11 +314,11 @@ static void on_toggle_chip(GuiIdx node, void *user)
 }
 
 static const GuiMenuItem g_ctx_menu_items[5] = {
-    { "Toggle Theme · 切换主题", 0u },
-    { "Open Modal · 打开模态框", 0u },
-    { "Show Toast · 发送通知", 0u },
-    { "", EGUI_MENU_SEPARATOR },
-    { "Reset Level (65%) · 重置负载", 0u },
+    { .label = "Toggle Theme · 切换主题", .flags = 0u },
+    { .label = "Open Modal · 打开模态框", .flags = 0u },
+    { .label = "Show Toast · 发送通知", .flags = 0u },
+    { .label = "", .flags = EGUI_MENU_SEPARATOR },
+    { .label = "Reset Level (65%) · 重置负载", .flags = 0u },
 };
 
 static void on_menu_pick(uint16_t index, void *user)

@@ -159,6 +159,14 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
     ctx->modal.on_close = (void (*)(GuiIdx, void *))0;
+    for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
+        ctx->menubars[i].node = EGUI_NULL_IDX;
+        ctx->menubars[i].menus = (const GuiMenubarMenu *)0;
+        ctx->menubars[i].count = 0u;
+        ctx->menubars[i].hover_idx = -1;
+        ctx->menubars[i].open_idx = -1;
+        ctx->menubars[i].on_select = (GuiMenubarSelectFn)0;
+    }
     ctx->menu.items = (const GuiMenuItem *)0;
     ctx->menu.count = 0u;
     ctx->menu.x = 0;
@@ -166,6 +174,18 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->menu.hover_item = -1;
     ctx->menu.open = false;
     ctx->menu.on_select = (void (*)(uint16_t, void *))0;
+    ctx->menu.depth = 0u;
+    for (uint8_t lv = 0u; lv < (uint8_t)(EGUI_MENU_MAX_DEPTH - 1u); lv++) {
+        ctx->menu.sub[lv].items = (const GuiMenuItem *)0;
+        ctx->menu.sub[lv].count = 0u;
+        ctx->menu.sub[lv].x = 0;
+        ctx->menu.sub[lv].y = 0;
+        ctx->menu.sub[lv].hover_item = -1;
+        ctx->menu.sub[lv].parent_item = 0u;
+    }
+    ctx->menu.owner_menubar = EGUI_NULL_IDX;
+    ctx->menu.owner_bar_idx = -1;
+    ctx->menu.on_select_path = (void (*)(const uint16_t *, uint8_t, void *))0;
     ctx->on_context_menu = (void (*)(GuiIdx, int16_t, int16_t, void *))0;
     ctx->tooltip_node = EGUI_NULL_IDX;
     ctx->tooltip_hover_ms = 0;
@@ -388,6 +408,17 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
         ctx->list_resize_node = EGUI_NULL_IDX;
         ctx->list_resize_col = -1;
         ctx->list_hover_div = -1;
+    }
+    if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
+    for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
+        if (ctx->menubars[i].node == idx) {
+            ctx->menubars[i].node = EGUI_NULL_IDX;
+            ctx->menubars[i].menus = (const GuiMenubarMenu *)0;
+            ctx->menubars[i].count = 0u;
+            ctx->menubars[i].hover_idx = -1;
+            ctx->menubars[i].open_idx = -1;
+            ctx->menubars[i].on_select = (GuiMenubarSelectFn)0;
+        }
     }
     if (ctx->tooltip_node == idx) {
         ctx->tooltip_node = EGUI_NULL_IDX;
@@ -681,7 +712,7 @@ static bool is_interactive_tag(uint8_t tag)
     return tag == TAG_BTN || tag == TAG_INPUT || tag == TAG_CHECKBOX ||
            tag == TAG_SWITCH || tag == TAG_RADIO || tag == TAG_SLIDER ||
            tag == TAG_SELECT || tag == TAG_TABS || tag == TAG_SPINBOX ||
-           tag == TAG_LIST;
+           tag == TAG_LIST || tag == TAG_MENUBAR;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -910,6 +941,24 @@ static void list_toggle_multi_internal(GuiListSlot *ls, uint32_t row)
     if (ls->multi_count < EGUI_LIST_MAX_MULTI) ls->multi_rows[ls->multi_count++] = row;
 }
 
+static GuiMenubarSlot *find_menubar_slot(GuiCtx *ctx, GuiIdx idx)
+{
+    if (!node_alive(ctx, idx)) return (GuiMenubarSlot *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
+        if (ctx->menubars[i].node == idx) return &ctx->menubars[i];
+    }
+    return (GuiMenubarSlot *)0;
+}
+
+static const GuiMenubarSlot *find_menubar_slot_c(const GuiCtx *ctx, GuiIdx idx)
+{
+    if (!node_alive(ctx, idx)) return (const GuiMenubarSlot *)0;
+    for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
+        if (ctx->menubars[i].node == idx) return &ctx->menubars[i];
+    }
+    return (const GuiMenubarSlot *)0;
+}
+
 static void set_hover(GuiCtx *ctx, GuiIdx idx)
 {
     if (ctx->hovered_node == idx) return;
@@ -924,6 +973,8 @@ static void set_hover(GuiCtx *ctx, GuiIdx idx)
         }
         GuiListSlot *old_ls = find_list_slot(ctx, ctx->hovered_node);
         if (old_ls) old_ls->hover_row = -1;
+        GuiMenubarSlot *old_mb = find_menubar_slot(ctx, ctx->hovered_node);
+        if (old_mb) old_mb->hover_idx = -1;
         ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
         egui_invalidate_node(ctx, ctx->hovered_node);
     }
@@ -1266,36 +1317,189 @@ static bool menu_item_interactive(const GuiMenuItem *it)
     return (it->flags & (EGUI_MENU_DISABLED | EGUI_MENU_SEPARATOR)) == 0u;
 }
 
-static int16_t menu_item_at(const GuiCtx *ctx, GuiRect mr, int16_t y)
+static const GuiMenuItem *menu_level_items(const GuiCtx *ctx, uint8_t lv)
 {
-    if (!egui_menu_is_open(ctx)) return -1;
+    if (!ctx || !ctx->menu.open || lv >= ctx->menu.depth) return (const GuiMenuItem *)0;
+    return (lv == 0u) ? ctx->menu.items : ctx->menu.sub[lv - 1u].items;
+}
+
+static uint16_t menu_level_count(const GuiCtx *ctx, uint8_t lv)
+{
+    if (!ctx || !ctx->menu.open || lv >= ctx->menu.depth) return 0u;
+    return (lv == 0u) ? ctx->menu.count : ctx->menu.sub[lv - 1u].count;
+}
+
+static int16_t *menu_level_hover_ptr(GuiCtx *ctx, uint8_t lv)
+{
+    if (!ctx || !ctx->menu.open || lv >= ctx->menu.depth) return (int16_t *)0;
+    return (lv == 0u) ? &ctx->menu.hover_item : &ctx->menu.sub[lv - 1u].hover_item;
+}
+
+static int16_t menu_item_at_level(const GuiCtx *ctx, uint8_t lv, GuiRect mr, int16_t y)
+{
+    const GuiMenuItem *items = menu_level_items(ctx, lv);
+    uint16_t cnt = menu_level_count(ctx, lv);
+    if (!items || cnt == 0u) return -1;
     int16_t cy = (int16_t)(mr.y1 + 4);
-    for (uint16_t i = 0u; i < ctx->menu.count; i++) {
-        int16_t ih = menu_item_h(&ctx->menu.items[i]);
+    for (uint16_t i = 0u; i < cnt; i++) {
+        int16_t ih = menu_item_h(&items[i]);
         if (y >= cy && y < cy + ih) {
-            return menu_item_interactive(&ctx->menu.items[i]) ? (int16_t)i : -1;
+            return menu_item_interactive(&items[i]) ? (int16_t)i : -1;
         }
         cy = (int16_t)(cy + ih);
     }
     return -1;
 }
 
-static void menu_step_hover(GuiCtx *ctx, int32_t dir)
+static int16_t menu_item_y_offset(const GuiMenuItem *items, uint16_t count, uint16_t idx)
 {
-    if (!egui_menu_is_open(ctx)) return;
-    uint16_t cnt = ctx->menu.count;
-    int32_t cur = ctx->menu.hover_item;
+    int32_t off = 4;
+    for (uint16_t i = 0u; i < idx && i < count; i++) {
+        off += menu_item_h(&items[i]);
+    }
+    return (int16_t)off;
+}
+
+static void menu_step_hover_level(GuiCtx *ctx, uint8_t lv, int32_t dir)
+{
+    const GuiMenuItem *items = menu_level_items(ctx, lv);
+    uint16_t cnt = menu_level_count(ctx, lv);
+    int16_t *hp = menu_level_hover_ptr(ctx, lv);
+    if (!items || cnt == 0u || !hp) return;
+    int32_t cur = *hp;
     if (cur < 0 || cur >= (int32_t)cnt) cur = (dir > 0) ? -1 : (int32_t)cnt;
     for (uint16_t tries = 0u; tries < cnt; tries++) {
         cur = (cur + dir + (int32_t)cnt) % (int32_t)cnt;
-        if (menu_item_interactive(&ctx->menu.items[cur])) {
-            if (ctx->menu.hover_item != (int16_t)cur) {
-                ctx->menu.hover_item = (int16_t)cur;
+        if (menu_item_interactive(&items[cur])) {
+            if (*hp != (int16_t)cur) {
+                *hp = (int16_t)cur;
                 GuiRect mr;
-                if (egui_menu_rect(ctx, &mr)) egui_invalidate(ctx, mr);
+                if (egui_menu_level_rect(ctx, lv, &mr)) egui_invalidate(ctx, mr);
             }
             return;
         }
+    }
+}
+
+static void menu_close_from(GuiCtx *ctx, uint8_t from_lv)
+{
+    if (!egui_menu_is_open(ctx) || from_lv >= ctx->menu.depth) return;
+    if (from_lv == 0u) {
+        egui_menu_close(ctx);
+        return;
+    }
+    for (uint8_t lv = (uint8_t)(ctx->menu.depth - 1u); lv >= from_lv; lv--) {
+        GuiRect mr;
+        if (egui_menu_level_rect(ctx, lv, &mr)) egui_invalidate(ctx, mr);
+        ctx->menu.sub[lv - 1u].items = (const GuiMenuItem *)0;
+        ctx->menu.sub[lv - 1u].count = 0u;
+        ctx->menu.sub[lv - 1u].x = 0;
+        ctx->menu.sub[lv - 1u].y = 0;
+        ctx->menu.sub[lv - 1u].hover_item = -1;
+        ctx->menu.sub[lv - 1u].parent_item = 0u;
+    }
+    ctx->menu.depth = from_lv;
+}
+
+static void menu_open_sub(GuiCtx *ctx, uint8_t parent_lv, uint16_t item_idx)
+{
+    if (!egui_menu_is_open(ctx) || (uint8_t)(parent_lv + 1u) >= EGUI_MENU_MAX_DEPTH) return;
+    const GuiMenuItem *items = menu_level_items(ctx, parent_lv);
+    uint16_t cnt = menu_level_count(ctx, parent_lv);
+    if (!items || item_idx >= cnt) return;
+    const GuiMenuItem *it = &items[item_idx];
+    if (!menu_item_interactive(it) || !it->submenu || it->submenu_count == 0u) return;
+
+    if (ctx->menu.depth > (uint8_t)(parent_lv + 1u) &&
+        ctx->menu.sub[parent_lv].parent_item == item_idx &&
+        ctx->menu.sub[parent_lv].items == it->submenu) {
+        return;
+    }
+    if (ctx->menu.depth > (uint8_t)(parent_lv + 1u)) {
+        menu_close_from(ctx, (uint8_t)(parent_lv + 1u));
+    }
+    GuiRect pr;
+    if (!egui_menu_level_rect(ctx, parent_lv, &pr)) return;
+    int16_t sy = (int16_t)(pr.y1 + menu_item_y_offset(items, cnt, item_idx) - 4);
+    GuiMenuLevel *sub = &ctx->menu.sub[parent_lv];
+    sub->items = it->submenu;
+    sub->count = it->submenu_count;
+    sub->x = (int16_t)(pr.x2 - 2);
+    sub->y = sy;
+    sub->hover_item = -1;
+    sub->parent_item = item_idx;
+    ctx->menu.depth = (uint8_t)(parent_lv + 2u);
+    GuiRect sr;
+    if (egui_menu_level_rect(ctx, (uint8_t)(parent_lv + 1u), &sr)) egui_invalidate(ctx, sr);
+}
+
+static void menu_dispatch_pick(GuiCtx *ctx, uint8_t lv, uint16_t item_idx)
+{
+    const GuiMenuItem *items = menu_level_items(ctx, lv);
+    uint16_t cnt = menu_level_count(ctx, lv);
+    if (!items || item_idx >= cnt || !menu_item_interactive(&items[item_idx])) return;
+    const GuiMenuItem *it = &items[item_idx];
+    if (it->submenu && it->submenu_count > 0u && (uint8_t)(lv + 1u) < EGUI_MENU_MAX_DEPTH) {
+        menu_open_sub(ctx, lv, item_idx);
+        return;
+    }
+
+    uint16_t path[EGUI_MENU_MAX_DEPTH];
+    uint8_t depth = (uint8_t)(lv + 1u);
+    for (uint8_t k = 0u; k < lv; k++) path[k] = ctx->menu.sub[k].parent_item;
+    path[lv] = item_idx;
+
+    GuiIdx owner_bar = ctx->menu.owner_menubar;
+    int16_t owner_idx = ctx->menu.owner_bar_idx;
+    GuiMenubarSelectFn mb_cb = (GuiMenubarSelectFn)0;
+    if (owner_bar != EGUI_NULL_IDX) {
+        const GuiMenubarSlot *mb = find_menubar_slot_c(ctx, owner_bar);
+        if (mb) mb_cb = mb->on_select;
+    }
+    void (*on_sel)(uint16_t, void *) = ctx->menu.on_select;
+    void (*on_path)(const uint16_t *, uint8_t, void *) = ctx->menu.on_select_path;
+
+    egui_menu_close(ctx);
+
+    if (mb_cb && owner_idx >= 0) {
+        mb_cb(owner_bar, (uint16_t)owner_idx, path, depth, ctx->user_data);
+    } else {
+        if (on_path) on_path(path, depth, ctx->user_data);
+        if (on_sel && depth == 1u) on_sel(path[0], ctx->user_data);
+    }
+}
+
+static int16_t menubar_hit_item(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    const GuiMenubarSlot *mb = find_menubar_slot_c(ctx, idx);
+    if (!mb || !mb->menus || mb->count == 0u) return -1;
+    for (uint16_t i = 0u; i < mb->count; i++) {
+        GuiRect ir;
+        if (egui_menubar_item_rect(ctx, idx, i, &ir) && pt_in_rect(ir, x, y)) {
+            return (int16_t)i;
+        }
+    }
+    return -1;
+}
+
+static void menu_open_bar_item(GuiCtx *ctx, GuiIdx bar_idx, uint16_t item_idx)
+{
+    GuiMenubarSlot *mb = find_menubar_slot(ctx, bar_idx);
+    if (!mb || !mb->menus || item_idx >= mb->count) return;
+    GuiRect ir;
+    if (!egui_menubar_item_rect(ctx, bar_idx, item_idx, &ir)) return;
+    const GuiMenubarMenu *m = &mb->menus[item_idx];
+    if (!m->items || m->count == 0u) {
+        egui_menu_close(ctx);
+        return;
+    }
+    egui_menu_open(ctx, ir.x1, (int16_t)(ir.y2 + 2), m->items, m->count,
+                   (void (*)(uint16_t, void *))0);
+    if (egui_menu_is_open(ctx)) {
+        ctx->menu.owner_menubar = bar_idx;
+        ctx->menu.owner_bar_idx = (int16_t)item_idx;
+        mb->open_idx = (int16_t)item_idx;
+        egui_invalidate_node(ctx, bar_idx);
     }
 }
 
@@ -1415,12 +1619,46 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
     ctx->pointer_x = x;
     ctx->pointer_y = y;
     if (egui_menu_is_open(ctx)) {
-        GuiRect mr;
-        if (egui_menu_rect(ctx, &mr)) {
-            int16_t item = pt_in_rect(mr, x, y) ? menu_item_at(ctx, mr, y) : -1;
-            if (item != ctx->menu.hover_item) {
-                ctx->menu.hover_item = item;
+        uint8_t depth = egui_menu_depth(ctx);
+        bool in_any = false;
+        for (int16_t lv = (int16_t)depth - 1; lv >= 0; lv--) {
+            GuiRect mr;
+            if (!egui_menu_level_rect(ctx, (uint8_t)lv, &mr) || !pt_in_rect(mr, x, y)) continue;
+            in_any = true;
+            int16_t item = menu_item_at_level(ctx, (uint8_t)lv, mr, y);
+            int16_t *hp = menu_level_hover_ptr(ctx, (uint8_t)lv);
+            if (hp && *hp != item) {
+                *hp = item;
                 egui_invalidate(ctx, mr);
+            }
+            const GuiMenuItem *items = menu_level_items(ctx, (uint8_t)lv);
+            uint16_t cnt = menu_level_count(ctx, (uint8_t)lv);
+            if (item >= 0 && (uint16_t)item < cnt && items[item].submenu &&
+                items[item].submenu_count > 0u && (uint8_t)(lv + 1) < EGUI_MENU_MAX_DEPTH) {
+                menu_open_sub(ctx, (uint8_t)lv, (uint16_t)item);
+            } else if ((uint8_t)(lv + 1) < ctx->menu.depth) {
+                menu_close_from(ctx, (uint8_t)(lv + 1));
+            }
+            break;
+        }
+        if (!in_any) {
+            if (ctx->menu.owner_menubar != EGUI_NULL_IDX) {
+                int16_t bi = menubar_hit_item(ctx, ctx->menu.owner_menubar, x, y);
+                if (bi >= 0 && bi != ctx->menu.owner_bar_idx) {
+                    menu_open_bar_item(ctx, ctx->menu.owner_menubar, (uint16_t)bi);
+                    set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
+                    set_hover(ctx, ctx->menu.owner_menubar);
+                    return;
+                }
+            }
+            if (depth > 0u) {
+                uint8_t top = (uint8_t)(depth - 1u);
+                int16_t *hp = menu_level_hover_ptr(ctx, top);
+                GuiRect mr;
+                if (hp && *hp != -1 && egui_menu_level_rect(ctx, top, &mr)) {
+                    *hp = -1;
+                    egui_invalidate(ctx, mr);
+                }
             }
         }
         set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
@@ -1488,6 +1726,13 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
         }
         if (ls && ls->hover_row != hr) {
             ls->hover_row = hr;
+            egui_invalidate_node(ctx, hit);
+        }
+    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_MENUBAR) {
+        GuiMenubarSlot *mb = find_menubar_slot(ctx, hit);
+        int16_t bi = mb ? menubar_hit_item(ctx, hit, x, y) : -1;
+        if (mb && mb->hover_idx != bi) {
+            mb->hover_idx = bi;
             egui_invalidate_node(ctx, hit);
         }
     }
@@ -1853,41 +2098,71 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
     if (egui_menu_is_open(ctx)) {
-        GuiRect mr;
-        if (egui_menu_rect(ctx, &mr)) {
-            bool in_menu = pt_in_rect(mr, x, y);
-            if (pressed) {
-                if (!ctx->touch_active) {
-                    if (in_menu) {
-                        ctx->touch_active = true;
-                        ctx->touch_node = EGUI_NULL_IDX;
-                        ctx->menu.hover_item = menu_item_at(ctx, mr, y);
-                        egui_invalidate(ctx, mr);
-                        return;
-                    }
-                    egui_menu_close(ctx);
+        uint8_t depth = egui_menu_depth(ctx);
+        int16_t hit_lv = -1;
+        GuiRect hit_mr = { 0, 0, -1, -1 };
+        for (int16_t lv = (int16_t)depth - 1; lv >= 0; lv--) {
+            GuiRect mr;
+            if (egui_menu_level_rect(ctx, (uint8_t)lv, &mr) && pt_in_rect(mr, x, y)) {
+                hit_lv = lv;
+                hit_mr = mr;
+                break;
+            }
+        }
+        if (pressed) {
+            if (!ctx->touch_active) {
+                if (hit_lv >= 0) {
                     ctx->touch_active = true;
                     ctx->touch_node = EGUI_NULL_IDX;
+                    int16_t item = menu_item_at_level(ctx, (uint8_t)hit_lv, hit_mr, y);
+                    int16_t *hp = menu_level_hover_ptr(ctx, (uint8_t)hit_lv);
+                    if (hp) *hp = item;
+                    egui_invalidate(ctx, hit_mr);
                     return;
                 }
-                if (in_menu) {
-                    int16_t item = menu_item_at(ctx, mr, y);
-                    if (item != ctx->menu.hover_item) {
-                        ctx->menu.hover_item = item;
-                        egui_invalidate(ctx, mr);
+                if (ctx->menu.owner_menubar != EGUI_NULL_IDX) {
+                    int16_t bi = menubar_hit_item(ctx, ctx->menu.owner_menubar, x, y);
+                    if (bi == ctx->menu.owner_bar_idx) {
+                        egui_menu_close(ctx);
+                        ctx->touch_active = true;
+                        ctx->touch_node = EGUI_NULL_IDX;
+                        return;
+                    }
+                    if (bi >= 0) {
+                        menu_open_bar_item(ctx, ctx->menu.owner_menubar, (uint16_t)bi);
+                        ctx->touch_active = true;
+                        ctx->touch_node = EGUI_NULL_IDX;
+                        return;
                     }
                 }
+                egui_menu_close(ctx);
+                ctx->touch_active = true;
+                ctx->touch_node = EGUI_NULL_IDX;
                 return;
             }
-            int16_t pick = in_menu ? menu_item_at(ctx, mr, y) : -1;
-            void (*cb)(uint16_t, void *) = ctx->menu.on_select;
-            ctx->touch_active = false;
-            ctx->touch_node = EGUI_NULL_IDX;
-            egui_menu_close(ctx);
-            if (pick >= 0 && cb) cb((uint16_t)pick, ctx->user_data);
+            if (hit_lv >= 0) {
+                int16_t item = menu_item_at_level(ctx, (uint8_t)hit_lv, hit_mr, y);
+                int16_t *hp = menu_level_hover_ptr(ctx, (uint8_t)hit_lv);
+                if (hp && *hp != item) {
+                    *hp = item;
+                    egui_invalidate(ctx, hit_mr);
+                }
+            }
+            return;
+        }
+        ctx->touch_active = false;
+        ctx->touch_node = EGUI_NULL_IDX;
+        if (hit_lv >= 0) {
+            int16_t pick = menu_item_at_level(ctx, (uint8_t)hit_lv, hit_mr, y);
+            if (pick >= 0) menu_dispatch_pick(ctx, (uint8_t)hit_lv, (uint16_t)pick);
+            return;
+        }
+        if (ctx->menu.owner_menubar != EGUI_NULL_IDX &&
+            menubar_hit_item(ctx, ctx->menu.owner_menubar, x, y) >= 0) {
             return;
         }
         egui_menu_close(ctx);
+        return;
     }
     if (egui_has_open_popup(ctx)) {
         GuiRect pr;
@@ -2195,6 +2470,10 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 }
             }
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        } else if (ctx->nodes[target].tag == TAG_MENUBAR) {
+            int16_t bi = menubar_hit_item(ctx, target, x, y);
+            if (bi >= 0) menu_open_bar_item(ctx, target, (uint16_t)bi);
+            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
         } else {
             activate_toggle_or_radio(ctx, target);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
@@ -2287,23 +2566,54 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
     }
     if (egui_menu_is_open(ctx)) {
         if (!pressed) return;
+        uint8_t top = (uint8_t)(egui_menu_depth(ctx) - 1u);
+        const GuiMenuItem *items = menu_level_items(ctx, top);
+        uint16_t cnt = menu_level_count(ctx, top);
+        int16_t *hp = menu_level_hover_ptr(ctx, top);
         if (key == EGUI_KEY_DOWN) {
-            menu_step_hover(ctx, 1);
+            menu_step_hover_level(ctx, top, 1);
         } else if (key == EGUI_KEY_UP) {
-            menu_step_hover(ctx, -1);
+            menu_step_hover_level(ctx, top, -1);
         } else if (key == EGUI_KEY_HOME) {
-            ctx->menu.hover_item = -1;
-            menu_step_hover(ctx, 1);
+            if (hp) *hp = -1;
+            menu_step_hover_level(ctx, top, 1);
         } else if (key == EGUI_KEY_END) {
-            ctx->menu.hover_item = (int16_t)ctx->menu.count;
-            menu_step_hover(ctx, -1);
+            if (hp) *hp = (int16_t)cnt;
+            menu_step_hover_level(ctx, top, -1);
+        } else if (key == EGUI_KEY_RIGHT) {
+            int16_t hi = hp ? *hp : -1;
+            if (items && hi >= 0 && (uint16_t)hi < cnt && items[hi].submenu &&
+                items[hi].submenu_count > 0u && (uint8_t)(top + 1u) < EGUI_MENU_MAX_DEPTH) {
+                menu_open_sub(ctx, top, (uint16_t)hi);
+                menu_step_hover_level(ctx, (uint8_t)(top + 1u), 1);
+            } else if (ctx->menu.owner_menubar != EGUI_NULL_IDX) {
+                const GuiMenubarSlot *mb = find_menubar_slot_c(ctx, ctx->menu.owner_menubar);
+                if (mb && mb->count > 1u && ctx->menu.owner_bar_idx >= 0) {
+                    uint16_t nxt = (uint16_t)((ctx->menu.owner_bar_idx + 1) % (int16_t)mb->count);
+                    menu_open_bar_item(ctx, ctx->menu.owner_menubar, nxt);
+                }
+            }
+        } else if (key == EGUI_KEY_LEFT) {
+            if (top > 0u) {
+                menu_close_from(ctx, top);
+            } else if (ctx->menu.owner_menubar != EGUI_NULL_IDX) {
+                const GuiMenubarSlot *mb = find_menubar_slot_c(ctx, ctx->menu.owner_menubar);
+                if (mb && mb->count > 1u && ctx->menu.owner_bar_idx >= 0) {
+                    uint16_t prv = (uint16_t)((ctx->menu.owner_bar_idx + (int16_t)mb->count - 1) %
+                                              (int16_t)mb->count);
+                    menu_open_bar_item(ctx, ctx->menu.owner_menubar, prv);
+                }
+            }
         } else if (key == EGUI_KEY_ENTER || key == EGUI_KEY_SPACE) {
-            int16_t hi = ctx->menu.hover_item;
-            if (hi >= 0 && (uint16_t)hi < ctx->menu.count &&
-                menu_item_interactive(&ctx->menu.items[hi])) {
-                void (*cb)(uint16_t, void *) = ctx->menu.on_select;
-                egui_menu_close(ctx);
-                if (cb) cb((uint16_t)hi, ctx->user_data);
+            int16_t hi = hp ? *hp : -1;
+            if (items && hi >= 0 && (uint16_t)hi < cnt && menu_item_interactive(&items[hi])) {
+                if (items[hi].submenu && items[hi].submenu_count > 0u &&
+                    (uint8_t)(top + 1u) < EGUI_MENU_MAX_DEPTH) {
+                    menu_open_sub(ctx, top, (uint16_t)hi);
+                    menu_step_hover_level(ctx, (uint8_t)(top + 1u), 1);
+                } else {
+                    menu_dispatch_pick(ctx, top, (uint16_t)hi);
+                }
             }
         } else if (key == EGUI_KEY_TAB || key == EGUI_KEY_ESCAPE) {
             egui_menu_close(ctx);
@@ -3013,40 +3323,94 @@ bool egui_menu_is_open(const GuiCtx *ctx)
     return ctx && ctx->menu.open && ctx->menu.items && ctx->menu.count > 0u;
 }
 
-bool egui_menu_rect(const GuiCtx *ctx, GuiRect *out_rect)
+uint8_t egui_menu_depth(const GuiCtx *ctx)
 {
-    if (!out_rect || !egui_menu_is_open(ctx)) return false;
+    if (!egui_menu_is_open(ctx)) return 0u;
+    uint8_t d = ctx->menu.depth;
+    if (d == 0u) d = 1u;
+    if (d > EGUI_MENU_MAX_DEPTH) d = EGUI_MENU_MAX_DEPTH;
+    return d;
+}
+
+static bool menu_compute_level_rect(const GuiCtx *ctx, const GuiMenuItem *items, uint16_t count,
+                                    int16_t raw_x, int16_t raw_y, bool has_parent,
+                                    GuiRect parent_r, GuiRect *out_rect)
+{
+    if (!ctx || !items || count == 0u || !out_rect) return false;
     int16_t sw = ctx->hal.screen_w;
     int16_t sh = ctx->hal.screen_h;
     if (sw <= 16 || sh <= 16) return false;
 
     int16_t max_w = 0;
+    int16_t max_sc = 0;
     int32_t total_h = 8;
-    for (uint16_t i = 0u; i < ctx->menu.count; i++) {
-        const GuiMenuItem *it = &ctx->menu.items[i];
+    bool any_check = false;
+    bool any_sub = false;
+    for (uint16_t i = 0u; i < count; i++) {
+        const GuiMenuItem *it = &items[i];
         total_h += menu_item_h(it);
-        if (!(it->flags & EGUI_MENU_SEPARATOR) && it->label) {
-            int16_t tw = 0, th = 0;
-            egui_measure_text(ctx, it->label, 13, &tw, &th);
-            if (tw > max_w) max_w = tw;
+        if (!(it->flags & EGUI_MENU_SEPARATOR)) {
+            if (it->label && it->label[0]) {
+                int16_t tw = 0, th = 0;
+                egui_measure_text(ctx, it->label, 13, &tw, &th);
+                if (tw > max_w) max_w = tw;
+            }
+            if (it->shortcut && it->shortcut[0]) {
+                int16_t sw_px = 0, sh_px = 0;
+                egui_measure_text(ctx, it->shortcut, 12, &sw_px, &sh_px);
+                if (sw_px > max_sc) max_sc = sw_px;
+            }
+            if (it->flags & EGUI_MENU_CHECKED) any_check = true;
+            if (it->submenu && it->submenu_count > 0u) any_sub = true;
         }
     }
     int16_t min_w = EGUI_DESKTOP ? 120 : 96;
-    int16_t cap_w = EGUI_DESKTOP ? 260 : 200;
-    int16_t w = (int16_t)(max_w + 28);
+    int16_t cap_w = EGUI_DESKTOP ? 300 : 220;
+    int16_t gutter_l = any_check ? 22 : 10;
+    int16_t gutter_r = any_sub ? 18 : 10;
+    int16_t mid_sc = (max_sc > 0) ? (int16_t)(16 + max_sc) : 0;
+    int16_t w = (int16_t)(8 + gutter_l + max_w + mid_sc + gutter_r);
     if (w < min_w) w = min_w;
     if (w > cap_w) w = cap_w;
     if (w > sw - 8) w = (int16_t)(sw - 8);
     int16_t h = (total_h > sh - 8) ? (int16_t)(sh - 8) : (int16_t)total_h;
 
-    int16_t x = ctx->menu.x;
-    int16_t y = ctx->menu.y;
+    int16_t x = raw_x;
+    int16_t y = raw_y;
+    if (has_parent) {
+        if (x + w > sw - 4 && (int32_t)parent_r.x1 - w + 2 >= 4) {
+            x = (int16_t)(parent_r.x1 - w + 2);
+        }
+    }
     if (x + w > sw - 4) x = (int16_t)(sw - 4 - w);
     if (x < 4) x = 4;
     if (y + h > sh - 4) y = (int16_t)(sh - 4 - h);
     if (y < 4) y = 4;
     *out_rect = (GuiRect) { x, y, (int16_t)(x + w - 1), (int16_t)(y + h - 1) };
     return true;
+}
+
+bool egui_menu_level_rect(const GuiCtx *ctx, uint8_t level, GuiRect *out_rect)
+{
+    if (!out_rect || !egui_menu_is_open(ctx) || level >= egui_menu_depth(ctx)) return false;
+    GuiRect cur = { 0, 0, -1, -1 };
+    if (!menu_compute_level_rect(ctx, ctx->menu.items, ctx->menu.count, ctx->menu.x, ctx->menu.y,
+                                 false, cur, &cur)) {
+        return false;
+    }
+    for (uint8_t lv = 1u; lv <= level; lv++) {
+        const GuiMenuLevel *sub = &ctx->menu.sub[lv - 1u];
+        if (!menu_compute_level_rect(ctx, sub->items, sub->count, sub->x, sub->y, true, cur, &cur)) {
+            return false;
+        }
+    }
+    *out_rect = cur;
+    return true;
+}
+
+bool egui_menu_rect(const GuiCtx *ctx, GuiRect *out_rect)
+{
+    return egui_menu_level_rect(ctx, 0u, out_rect);
 }
 
 void egui_menu_open(GuiCtx *ctx, int16_t x, int16_t y, const GuiMenuItem *items, uint16_t count,
@@ -3064,6 +3428,15 @@ void egui_menu_open(GuiCtx *ctx, int16_t x, int16_t y, const GuiMenuItem *items,
     ctx->menu.hover_item = -1;
     ctx->menu.open = true;
     ctx->menu.on_select = on_select;
+    ctx->menu.depth = 1u;
+    ctx->menu.owner_menubar = EGUI_NULL_IDX;
+    ctx->menu.owner_bar_idx = -1;
+    for (uint8_t lv = 0u; lv < (uint8_t)(EGUI_MENU_MAX_DEPTH - 1u); lv++) {
+        ctx->menu.sub[lv].items = (const GuiMenuItem *)0;
+        ctx->menu.sub[lv].count = 0u;
+        ctx->menu.sub[lv].hover_item = -1;
+        ctx->menu.sub[lv].parent_item = 0u;
+    }
     GuiRect mr;
     if (egui_menu_rect(ctx, &mr)) egui_invalidate(ctx, mr);
 }
@@ -3071,13 +3444,100 @@ void egui_menu_open(GuiCtx *ctx, int16_t x, int16_t y, const GuiMenuItem *items,
 void egui_menu_close(GuiCtx *ctx)
 {
     if (!egui_menu_is_open(ctx)) return;
-    GuiRect mr;
-    if (egui_menu_rect(ctx, &mr)) egui_invalidate(ctx, mr);
+    uint8_t depth = egui_menu_depth(ctx);
+    for (int16_t lv = (int16_t)depth - 1; lv >= 0; lv--) {
+        GuiRect mr;
+        if (egui_menu_level_rect(ctx, (uint8_t)lv, &mr)) egui_invalidate(ctx, mr);
+    }
+    if (ctx->menu.owner_menubar != EGUI_NULL_IDX) {
+        GuiMenubarSlot *mb = find_menubar_slot(ctx, ctx->menu.owner_menubar);
+        if (mb) mb->open_idx = -1;
+        if (node_alive(ctx, ctx->menu.owner_menubar)) {
+            egui_invalidate_node(ctx, ctx->menu.owner_menubar);
+        }
+    }
     ctx->menu.open = false;
     ctx->menu.items = (const GuiMenuItem *)0;
     ctx->menu.count = 0u;
     ctx->menu.hover_item = -1;
     ctx->menu.on_select = (void (*)(uint16_t, void *))0;
+    ctx->menu.depth = 0u;
+    ctx->menu.owner_menubar = EGUI_NULL_IDX;
+    ctx->menu.owner_bar_idx = -1;
+    for (uint8_t lv = 0u; lv < (uint8_t)(EGUI_MENU_MAX_DEPTH - 1u); lv++) {
+        ctx->menu.sub[lv].items = (const GuiMenuItem *)0;
+        ctx->menu.sub[lv].count = 0u;
+        ctx->menu.sub[lv].x = 0;
+        ctx->menu.sub[lv].y = 0;
+        ctx->menu.sub[lv].hover_item = -1;
+        ctx->menu.sub[lv].parent_item = 0u;
+    }
+}
+
+void egui_menu_set_on_select_path(GuiCtx *ctx,
+                                  void (*cb)(const uint16_t *path, uint8_t depth, void *user))
+{
+    if (ctx) ctx->menu.on_select_path = cb;
+}
+
+bool egui_menubar_set_menus(GuiCtx *ctx, GuiIdx idx, const GuiMenubarMenu *menus,
+                            uint16_t count, GuiMenubarSelectFn on_select)
+{
+    if (!ctx || !node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_MENUBAR) return false;
+    GuiMenubarSlot *mb = find_menubar_slot(ctx, idx);
+    if (!mb) {
+        for (uint16_t i = 0u; i < EGUI_MAX_MENUBARS; i++) {
+            if (ctx->menubars[i].node == EGUI_NULL_IDX) {
+                mb = &ctx->menubars[i];
+                mb->node = idx;
+                break;
+            }
+        }
+    }
+    if (!mb) return false;
+    if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
+    mb->menus = menus;
+    mb->count = count;
+    mb->hover_idx = -1;
+    mb->open_idx = -1;
+    mb->on_select = on_select;
+    ctx->relayout = true;
+    egui_invalidate_node(ctx, idx);
+    return true;
+}
+
+bool egui_menubar_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t menu_idx,
+                            GuiRect *out_rect)
+{
+    const GuiMenubarSlot *mb = find_menubar_slot_c(ctx, idx);
+    if (!mb || !mb->menus || menu_idx >= mb->count || !out_rect) return false;
+    const GuiNode *n = &ctx->nodes[idx];
+    if (n->w <= 0 || n->h <= 0) return false;
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t cx = (int16_t)(n->x + inset);
+    int16_t y1 = (int16_t)(n->y + inset);
+    int16_t y2 = (int16_t)(n->y + n->h - 1 - inset);
+    int16_t x_lim = (int16_t)(n->x + n->w - 1 - inset);
+    if (cx > x_lim || y1 > y2) return false;
+    int16_t pad_item = EGUI_DESKTOP ? 20 : 14;
+    for (uint16_t i = 0u; i <= menu_idx; i++) {
+        int16_t tw = 0, th = 0;
+        if (mb->menus[i].label) {
+            egui_measure_text(ctx, mb->menus[i].label, st.font_size, &tw, &th);
+        }
+        int16_t iw = (int16_t)(tw + pad_item);
+        if (i == menu_idx) {
+            int16_t x2 = (int16_t)(cx + iw - 1);
+            if (x2 > x_lim) x2 = x_lim;
+            if (cx > x2) return false;
+            *out_rect = (GuiRect) { cx, y1, x2, y2 };
+            return true;
+        }
+        cx = (int16_t)(cx + iw + 2);
+    }
+    return false;
 }
 
 void egui_set_on_context_menu(GuiCtx *ctx,

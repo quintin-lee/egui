@@ -1099,43 +1099,152 @@ static void paint_scrollbar(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
 
 static void paint_menu(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
 {
-    GuiRect mr;
-    if (!egui_menu_rect(ctx, &mr)) return;
-    GuiRect mclip;
-    if (!rect_intersect(mr, tile, &mclip)) return;
+    uint8_t depth = egui_menu_depth(ctx);
+    if (depth == 0u) return;
 
     GuiColor bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFAFFFFFFu : EGUI_COLOR_WHITE);
     GuiColor edge = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFCBD5E1u : 0x8C71u);
     GuiColor fg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF0F172Au : EGUI_COLOR_BLACK);
     GuiColor muted = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF94A3B8u : 0x8410u);
+    GuiColor accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF2563EBu : 0x1A7Bu);
     GuiColor hi_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x262563EBu : 0xD6BFu);
     GuiColor sep_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFE2E8F0u : 0xDEFBu);
-    draw_box_with_border(buf, stride, &tile, &mclip, mr, 8, bg, true, 1, edge);
 
-    int16_t cy = (int16_t)(mr.y1 + 4);
-    for (uint16_t i = 0u; i < ctx->menu.count; i++) {
-        const GuiMenuItem *it = &ctx->menu.items[i];
-        bool is_sep = (it->flags & EGUI_MENU_SEPARATOR) != 0u;
-        int16_t ih = is_sep ? 9 : (EGUI_DESKTOP ? 26 : 20);
-        GuiRect row = { (int16_t)(mr.x1 + 4), cy, (int16_t)(mr.x2 - 4), (int16_t)(cy + ih - 1) };
-        cy = (int16_t)(cy + ih);
-        GuiRect rclip;
-        if (!rect_intersect(row, mclip, &rclip)) continue;
+    for (uint8_t lv = 0u; lv < depth; lv++) {
+        GuiRect mr;
+        if (!egui_menu_level_rect(ctx, lv, &mr)) continue;
+        GuiRect mclip;
+        if (!rect_intersect(mr, tile, &mclip)) continue;
 
-        if (is_sep) {
-            int16_t sy = (int16_t)((row.y1 + row.y2) / 2);
-            GuiRect line = { (int16_t)(row.x1 + 6), sy, (int16_t)(row.x2 - 6), sy };
-            egui_draw_rect(buf, stride, &tile, &rclip, line, sep_c);
-            continue;
+        const GuiMenuItem *items = (lv == 0u) ? ctx->menu.items : ctx->menu.sub[lv - 1u].items;
+        uint16_t count = (lv == 0u) ? ctx->menu.count : ctx->menu.sub[lv - 1u].count;
+        int16_t hover_item = (lv == 0u) ? ctx->menu.hover_item : ctx->menu.sub[lv - 1u].hover_item;
+        if (!items || count == 0u) continue;
+
+        bool any_check = false;
+        bool any_sub = false;
+        for (uint16_t i = 0u; i < count; i++) {
+            if (items[i].flags & EGUI_MENU_CHECKED) any_check = true;
+            if (items[i].submenu && items[i].submenu_count > 0u) any_sub = true;
         }
-        bool disabled = (it->flags & EGUI_MENU_DISABLED) != 0u;
-        if (!disabled && (int16_t)i == ctx->menu.hover_item) {
-            draw_box_with_border(buf, stride, &tile, &rclip, row, 4, hi_c, true, 0, hi_c);
+        int16_t gutter_l = any_check ? 22 : 10;
+        int16_t gutter_r = any_sub ? 18 : 10;
+
+        draw_box_with_border(buf, stride, &tile, &mclip, mr, 8, bg, true, 1, edge);
+
+        int16_t cy = (int16_t)(mr.y1 + 4);
+        for (uint16_t i = 0u; i < count; i++) {
+            const GuiMenuItem *it = &items[i];
+            bool is_sep = (it->flags & EGUI_MENU_SEPARATOR) != 0u;
+            int16_t ih = is_sep ? 9 : (EGUI_DESKTOP ? 26 : 20);
+            GuiRect row = { (int16_t)(mr.x1 + 4), cy, (int16_t)(mr.x2 - 4), (int16_t)(cy + ih - 1) };
+            cy = (int16_t)(cy + ih);
+            GuiRect rclip;
+            if (!rect_intersect(row, mclip, &rclip)) continue;
+
+            if (is_sep) {
+                int16_t sy = (int16_t)((row.y1 + row.y2) / 2);
+                GuiRect line = { (int16_t)(row.x1 + 6), sy, (int16_t)(row.x2 - 6), sy };
+                egui_draw_rect(buf, stride, &tile, &rclip, line, sep_c);
+                continue;
+            }
+            bool disabled = (it->flags & EGUI_MENU_DISABLED) != 0u;
+            bool sub_parent = ((uint8_t)(lv + 1u) < depth && ctx->menu.sub[lv].parent_item == i);
+            if (!disabled && ((int16_t)i == hover_item || sub_parent)) {
+                draw_box_with_border(buf, stride, &tile, &rclip, row, 4, hi_c, true, 0, hi_c);
+            }
+            if ((it->flags & EGUI_MENU_CHECKED) != 0u) {
+                int16_t mid_y = (int16_t)((row.y1 + row.y2) / 2);
+                int16_t cx0 = (int16_t)(row.x1 + 6);
+                GuiColor cc = disabled ? muted : accent;
+                egui_draw_line(buf, stride, &tile, &rclip, cx0, mid_y,
+                               (int16_t)(cx0 + 3), (int16_t)(mid_y + 3), 1, cc);
+                egui_draw_line(buf, stride, &tile, &rclip, (int16_t)(cx0 + 3),
+                               (int16_t)(mid_y + 3), (int16_t)(cx0 + 8), (int16_t)(mid_y - 3), 1,
+                               cc);
+            }
+            int16_t sc_w = 0;
+            if (it->shortcut && it->shortcut[0]) {
+                int16_t dummy_h = 0;
+                egui_measure_text(ctx, it->shortcut, 12, &sc_w, &dummy_h);
+                GuiRect sb = { (int16_t)(row.x2 - gutter_r - sc_w), row.y1,
+                               (int16_t)(row.x2 - gutter_r), row.y2 };
+                if (sb.x1 > row.x1 + gutter_l && sb.x1 <= sb.x2) {
+                    egui_paint_str_in_rect(ctx, buf, stride, &tile, &rclip, sb, it->shortcut,
+                                           12, muted, TEXT_ALIGN_RIGHT);
+                }
+            }
+            if (it->label && it->label[0]) {
+                int16_t lx2 = (int16_t)(row.x2 - gutter_r - (sc_w > 0 ? sc_w + 8 : 0));
+                GuiRect tb = { (int16_t)(row.x1 + gutter_l), row.y1, lx2, row.y2 };
+                if (tb.x1 <= tb.x2) {
+                    egui_paint_str_in_rect(ctx, buf, stride, &tile, &rclip, tb, it->label,
+                                           13, disabled ? muted : fg, TEXT_ALIGN_LEFT);
+                }
+            }
+            if (it->submenu && it->submenu_count > 0u) {
+                int16_t mid_y = (int16_t)((row.y1 + row.y2) / 2);
+                int16_t ax = (int16_t)(row.x2 - 11);
+                GuiColor ac = disabled ? muted : fg;
+                egui_draw_line(buf, stride, &tile, &rclip, ax, (int16_t)(mid_y - 3),
+                               (int16_t)(ax + 3), mid_y, 1, ac);
+                egui_draw_line(buf, stride, &tile, &rclip, (int16_t)(ax + 3), mid_y,
+                               ax, (int16_t)(mid_y + 3), 1, ac);
+            }
         }
-        if (it->label && it->label[0]) {
-            GuiRect tb = { (int16_t)(row.x1 + 10), row.y1, (int16_t)(row.x2 - 10), row.y2 };
-            egui_paint_str_in_rect(ctx, buf, stride, &tile, &rclip, tb, it->label,
-                                   13, disabled ? muted : fg, TEXT_ALIGN_LEFT);
+    }
+}
+
+static void paint_menubar(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st)
+{
+    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiColor bg = st->has_bg ? st->bg_color
+                             : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFF8FAFCu : 0xF7BEu);
+    GuiColor edge = st->border_w ? st->border_color
+                                 : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFE2E8F0u : 0xDEFBu);
+    draw_box_with_border(buf, stride, tile, clip, nb, st->radius, bg, true, st->border_w, edge);
+    if (st->border_w == 0) {
+        GuiRect line_r = { nb.x1, nb.y2, nb.x2, nb.y2 };
+        GuiRect lclip;
+        if (rect_intersect(line_r, *clip, &lclip)) {
+            egui_draw_rect(buf, stride, tile, &lclip, line_r, edge);
+        }
+    }
+
+    const GuiMenubarSlot *mb = (const GuiMenubarSlot *)0;
+    for (uint16_t i = 0u; i < EGUI_MAX_MENUBARS; i++) {
+        if (ctx->menubars[i].node == idx) {
+            mb = &ctx->menubars[i];
+            break;
+        }
+    }
+    if (!mb || !mb->menus || mb->count == 0u) return;
+
+    GuiColor accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF2563EBu : 0x1A7Bu);
+    GuiColor act_bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x262563EBu : 0xD6BFu);
+    GuiColor hov_bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFE2E8F0u : 0xDEFBu);
+    GuiColor def_fg = (st->text_color != EGUI_COLOR_WHITE)
+                          ? st->text_color
+                          : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF0F172Au : 0x0000u);
+
+    for (uint16_t i = 0u; i < mb->count; i++) {
+        GuiRect ir;
+        if (!egui_menubar_item_rect(ctx, idx, i, &ir)) continue;
+        GuiRect iclip;
+        if (!rect_intersect(ir, *clip, &iclip)) continue;
+        bool is_open = ((int16_t)i == mb->open_idx && egui_menu_is_open(ctx) &&
+                        ctx->menu.owner_menubar == idx);
+        bool is_hov = ((int16_t)i == mb->hover_idx && (n->state & ST_HOVERED) != 0);
+        if (is_open) {
+            draw_box_with_border(buf, stride, tile, &iclip, ir, 4, act_bg, true, 0, act_bg);
+        } else if (is_hov) {
+            draw_box_with_border(buf, stride, tile, &iclip, ir, 4, hov_bg, true, 0, hov_bg);
+        }
+        if (mb->menus[i].label && mb->menus[i].label[0]) {
+            egui_paint_str_in_rect(ctx, buf, stride, tile, &iclip, ir, mb->menus[i].label,
+                                   st->font_size, is_open ? accent : def_fg, TEXT_ALIGN_CENTER);
         }
     }
 }
@@ -1727,6 +1836,8 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             paint_spinner(ctx, buf, stride, &tile, &clip, n, &st);
         } else if (n->tag == TAG_LIST) {
             paint_list(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_MENUBAR) {
+            paint_menubar(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else {
             if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
             if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);

@@ -874,9 +874,9 @@ static void test_scrollbar_menu_and_drag_select_desktop(void)
 
     /* context menu open, clamp, pixel render, click select */
     static const GuiMenuItem mitems[3] = {
-        { "Refresh", 0u },
-        { "", EGUI_MENU_SEPARATOR },
-        { "Reset", 0u },
+        { .label = "Refresh", .flags = 0u },
+        { .label = "", .flags = EGUI_MENU_SEPARATOR },
+        { .label = "Reset", .flags = 0u },
     };
     g_desk_ctx_hit = EGUI_NULL_IDX;
     egui_set_on_context_menu(&ctx, on_desk_ctx_menu);
@@ -1287,6 +1287,93 @@ static void test_tabs_enhancements_desktop(void)
     CHECK(px_at((int)(vt2.x1 + 3), (int)((vt2.y1 + vt2.y2) / 2)) == 0xFF2563EBu);
 }
 
+static int g_desk_mb_picks;
+static uint16_t g_desk_mb_menu;
+static uint8_t g_desk_mb_depth;
+static uint16_t g_desk_mb_path[EGUI_MENU_MAX_DEPTH];
+
+static void on_desk_menubar_pick(GuiIdx node, uint16_t menu_idx,
+                                 const uint16_t *path, uint8_t depth, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_mb_picks++;
+    g_desk_mb_menu = menu_idx;
+    g_desk_mb_depth = depth;
+    for (uint8_t i = 0u; i < depth && i < EGUI_MENU_MAX_DEPTH; i++) g_desk_mb_path[i] = path[i];
+}
+
+static void test_menubar_and_cascading_desktop(void)
+{
+    static const GuiMenuItem depth2[2] = {
+        { .label = "UTF-8", .flags = EGUI_MENU_CHECKED, .shortcut = "U" },
+        { .label = "ASCII", .flags = 0u },
+    };
+    static const GuiMenuItem depth1[2] = {
+        { .label = "Encoding", .flags = 0u, .submenu = depth2, .submenu_count = 2u },
+        { .label = "Close", .flags = 0u, .shortcut = "Ctrl+W" },
+    };
+    static const GuiMenuItem file_items[2] = {
+        { .label = "Open", .flags = 0u, .shortcut = "Ctrl+O" },
+        { .label = "Prefs", .flags = 0u, .submenu = depth1, .submenu_count = 2u },
+    };
+    static const GuiMenuItem edit_items[2] = {
+        { .label = "Undo", .flags = 0u, .shortcut = "Ctrl+Z" },
+        { .label = "Redo", .flags = EGUI_MENU_DISABLED, .shortcut = "Ctrl+Y" },
+    };
+    static const GuiMenubarMenu bar[2] = {
+        { "File", file_items, 2u },
+        { "Edit", edit_items, 2u },
+    };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 280), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx mb = egui_add_node(&ctx, root, TAG_MENUBAR, 0);
+    CHECK(egui_menubar_set_menus(&ctx, mb, bar, 2u, on_desk_menubar_pick));
+    egui_layout(&ctx);
+
+    GuiRect r0, r1;
+    CHECK(egui_menubar_item_rect(&ctx, mb, 0u, &r0));
+    CHECK(egui_menubar_item_rect(&ctx, mb, 1u, &r1));
+    egui_input_touch(&ctx, (int16_t)((r0.x1 + r0.x2) / 2), (int16_t)((r0.y1 + r0.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((r0.x1 + r0.x2) / 2), (int16_t)((r0.y1 + r0.y2) / 2), false);
+    CHECK(egui_menu_is_open(&ctx));
+
+    /* hover over "Prefs" -> opens depth 1 submenu */
+    GuiRect m0, m1, m2;
+    CHECK(egui_menu_level_rect(&ctx, 0u, &m0));
+    egui_input_pointer_move(&ctx, (int16_t)(m0.x1 + 20), (int16_t)(m0.y1 + 4 + 26 + 10));
+    CHECK(egui_menu_depth(&ctx) == 2u);
+    CHECK(egui_menu_level_rect(&ctx, 1u, &m1));
+
+    /* hover over "Encoding" in depth 1 -> opens depth 2 submenu */
+    egui_input_pointer_move(&ctx, (int16_t)(m1.x1 + 20), (int16_t)(m1.y1 + 14));
+    CHECK(egui_menu_depth(&ctx) == 3u);
+    CHECK(egui_menu_level_rect(&ctx, 2u, &m2));
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    /* click "UTF-8" in level 2 -> closes menu & fires path [1, 0, 0] */
+    g_desk_mb_picks = 0;
+    egui_input_touch(&ctx, (int16_t)(m2.x1 + 20), (int16_t)(m2.y1 + 14), true);
+    egui_input_touch(&ctx, (int16_t)(m2.x1 + 20), (int16_t)(m2.y1 + 14), false);
+    CHECK(!egui_menu_is_open(&ctx));
+    CHECK(g_desk_mb_picks == 1 && g_desk_mb_menu == 0u && g_desk_mb_depth == 3u);
+    CHECK(g_desk_mb_path[0] == 1u && g_desk_mb_path[1] == 0u && g_desk_mb_path[2] == 0u);
+
+    /* right-edge flip check for submenu opened near screen_w */
+    egui_menu_open(&ctx, 460, 20, file_items, 2u, NULL);
+    GuiRect rm0, rm1;
+    CHECK(egui_menu_level_rect(&ctx, 0u, &rm0));
+    egui_input_pointer_move(&ctx, (int16_t)(rm0.x1 + 20), (int16_t)(rm0.y1 + 4 + 26 + 10));
+    CHECK(egui_menu_level_rect(&ctx, 1u, &rm1));
+    CHECK(rm1.x2 <= rm0.x1 + 2);
+    egui_menu_close(&ctx);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1313,6 +1400,7 @@ int main(void)
     test_input_password_readonly_filter_desktop();
     test_list_enhancements_desktop();
     test_tabs_enhancements_desktop();
+    test_menubar_and_cascading_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

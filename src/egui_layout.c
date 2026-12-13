@@ -177,6 +177,29 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         int32_t min_h = EGUI_DESKTOP ? 160 : 100;
         if (cw < min_w) cw = min_w;
         if (ch < min_h) ch = min_h;
+    } else if (n->tag == TAG_MENUBAR) {
+        int16_t lh = egui_font_line_height(ctx, st.font_size);
+        int32_t sum_w = 0;
+        for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
+            if (ctx->menubars[i].node == idx) {
+                for (uint16_t m = 0; m < ctx->menubars[i].count; m++) {
+                    int16_t tw = 0, th = 0;
+                    if (ctx->menubars[i].menus && ctx->menubars[i].menus[m].label) {
+                        egui_measure_text(ctx, ctx->menubars[i].menus[m].label, st.font_size,
+                                          &tw, &th);
+                    }
+                    sum_w += (int32_t)tw + (EGUI_DESKTOP ? 20 : 14);
+                    if (th > ch) ch = th;
+                }
+                break;
+            }
+        }
+        int32_t min_w = EGUI_DESKTOP ? 160 : 120;
+        cw = (sum_w > min_w) ? sum_w : min_w;
+        int32_t want_h = (int32_t)lh + (EGUI_DESKTOP ? 10 : 8);
+        int32_t min_h = EGUI_DESKTOP ? 28 : 22;
+        if (want_h < min_h) want_h = min_h;
+        if (ch < want_h) ch = want_h;
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages

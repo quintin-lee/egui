@@ -120,6 +120,16 @@ extern "C" {
 #endif
 #endif
 
+#ifndef EGUI_MAX_MENUBARS
+#if EGUI_DESKTOP
+#define EGUI_MAX_MENUBARS 8
+#else
+#define EGUI_MAX_MENUBARS 2
+#endif
+#endif
+
+#define EGUI_MENU_MAX_DEPTH 3
+
 #ifndef EGUI_MAX_ANIMS
 #if EGUI_DESKTOP
 #define EGUI_MAX_ANIMS 32
@@ -178,7 +188,8 @@ enum {
     TAG_SPINBOX = 15,
     TAG_CANVAS = 16,
     TAG_SPINNER = 17,
-    TAG_LIST = 18
+    TAG_LIST = 18,
+    TAG_MENUBAR = 19
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -417,11 +428,41 @@ typedef struct {
 
 #define EGUI_MENU_DISABLED  0x01u
 #define EGUI_MENU_SEPARATOR 0x02u
+#define EGUI_MENU_CHECKED   0x04u
+
+typedef struct GuiMenuItem {
+    const char *label;
+    uint8_t flags;
+    const char *shortcut;
+    const struct GuiMenuItem *submenu;
+    uint16_t submenu_count;
+} GuiMenuItem;
+
+typedef struct {
+    const GuiMenuItem *items;
+    uint16_t count;
+    int16_t x, y;
+    int16_t hover_item;
+    uint16_t parent_item;
+} GuiMenuLevel;
 
 typedef struct {
     const char *label;
-    uint8_t flags;
-} GuiMenuItem;
+    const GuiMenuItem *items;
+    uint16_t count;
+} GuiMenubarMenu;
+
+typedef void (*GuiMenubarSelectFn)(GuiIdx node, uint16_t menu_idx,
+                                   const uint16_t *path, uint8_t depth, void *user);
+
+typedef struct {
+    GuiIdx node;
+    const GuiMenubarMenu *menus;
+    uint16_t count;
+    int16_t hover_idx;
+    int16_t open_idx;
+    GuiMenubarSelectFn on_select;
+} GuiMenubarSlot;
 
 typedef struct {
     const GuiMenuItem *items;
@@ -430,6 +471,11 @@ typedef struct {
     int16_t hover_item;
     bool open;
     void (*on_select)(uint16_t index, void *user);
+    uint8_t depth;
+    GuiMenuLevel sub[EGUI_MENU_MAX_DEPTH - 1];
+    GuiIdx owner_menubar;
+    int16_t owner_bar_idx;
+    void (*on_select_path)(const uint16_t *path, uint8_t depth, void *user);
 } GuiMenuState;
 
 typedef struct {
@@ -580,6 +626,7 @@ typedef struct GuiCtx {
     GuiTabsSlot tabs[EGUI_MAX_TABS];
     GuiCanvasSlot canvases[EGUI_MAX_CANVASES];
     GuiListSlot lists[EGUI_MAX_LISTS];
+    GuiMenubarSlot menubars[EGUI_MAX_MENUBARS];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -707,6 +754,14 @@ void egui_menu_open(GuiCtx *ctx, int16_t x, int16_t y, const GuiMenuItem *items,
 void egui_menu_close(GuiCtx *ctx);
 bool egui_menu_is_open(const GuiCtx *ctx);
 bool egui_menu_rect(const GuiCtx *ctx, GuiRect *out_rect);
+bool egui_menu_level_rect(const GuiCtx *ctx, uint8_t level, GuiRect *out_rect);
+uint8_t egui_menu_depth(const GuiCtx *ctx);
+void egui_menu_set_on_select_path(GuiCtx *ctx,
+                                  void (*cb)(const uint16_t *path, uint8_t depth, void *user));
+bool egui_menubar_set_menus(GuiCtx *ctx, GuiIdx idx, const GuiMenubarMenu *menus,
+                            uint16_t count, GuiMenubarSelectFn on_select);
+bool egui_menubar_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t menu_idx,
+                            GuiRect *out_rect);
 void egui_set_on_context_menu(GuiCtx *ctx,
                               void (*cb)(GuiIdx hit_node, int16_t x, int16_t y, void *user));
 void egui_input_context_menu(GuiCtx *ctx, int16_t x, int16_t y);

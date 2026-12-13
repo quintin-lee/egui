@@ -1312,10 +1312,10 @@ static void on_mcu_ctx_menu(GuiIdx hit, int16_t x, int16_t y, void *user)
 static void test_scrollbar_and_menu_mcu(void)
 {
     static const GuiMenuItem items[4] = {
-        { "Copy", 0u },
-        { "", EGUI_MENU_SEPARATOR },
-        { "Disabled", EGUI_MENU_DISABLED },
-        { "Paste", 0u },
+        { .label = "Copy", .flags = 0u },
+        { .label = "", .flags = EGUI_MENU_SEPARATOR },
+        { .label = "Disabled", .flags = EGUI_MENU_DISABLED },
+        { .label = "Paste", .flags = 0u },
     };
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &g_ui_sheet);
@@ -1829,6 +1829,112 @@ static void test_tabs_enhancements_mcu(void)
     CHECK(px((int)(vt1.x1 + 3), (int)((vt1.y1 + vt1.y2) / 2)) == 0x231Du);
 }
 
+static int g_mcu_mb_picks;
+static uint16_t g_mcu_mb_menu;
+static uint8_t g_mcu_mb_depth;
+static uint16_t g_mcu_mb_path[EGUI_MENU_MAX_DEPTH];
+
+static void on_mcu_menubar_pick(GuiIdx node, uint16_t menu_idx,
+                                const uint16_t *path, uint8_t depth, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_mb_picks++;
+    g_mcu_mb_menu = menu_idx;
+    g_mcu_mb_depth = depth;
+    for (uint8_t i = 0u; i < depth && i < EGUI_MENU_MAX_DEPTH; i++) g_mcu_mb_path[i] = path[i];
+}
+
+static void on_mcu_menu_path(const uint16_t *path, uint8_t depth, void *user)
+{
+    (void)user;
+    g_mcu_mb_picks++;
+    g_mcu_mb_depth = depth;
+    for (uint8_t i = 0u; i < depth && i < EGUI_MENU_MAX_DEPTH; i++) g_mcu_mb_path[i] = path[i];
+}
+
+static void test_menu_and_menubar_mcu(void)
+{
+    static const GuiMenuItem leaf_items[2] = {
+        { .label = "Dark", .flags = EGUI_MENU_CHECKED },
+        { .label = "Light", .flags = 0u },
+    };
+    static const GuiMenuItem sub_items[2] = {
+        { .label = "Theme", .flags = 0u, .submenu = leaf_items, .submenu_count = 2u },
+        { .label = "Save", .flags = 0u, .shortcut = "Ctrl+S" },
+    };
+    static const GuiMenuItem file_items[2] = {
+        { .label = "New", .flags = 0u, .shortcut = "Ctrl+N" },
+        { .label = "Export", .flags = 0u, .submenu = sub_items, .submenu_count = 2u },
+    };
+    static const GuiMenuItem view_items[2] = {
+        { .label = "Grid", .flags = EGUI_MENU_CHECKED },
+        { .label = "Ruler", .flags = 0u },
+    };
+    static const GuiMenubarMenu bar_menus[2] = {
+        { "File", file_items, 2u },
+        { "View", view_items, 2u },
+    };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx mb = egui_add_node(&ctx, root, TAG_MENUBAR, 0);
+    CHECK(egui_menubar_set_menus(&ctx, mb, bar_menus, 2u, on_mcu_menubar_pick));
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[mb].w >= 120 && ctx.nodes[mb].h >= 22);
+
+    /* click "File" on menubar -> opens dropdown */
+    GuiRect r_file, r_view;
+    CHECK(egui_menubar_item_rect(&ctx, mb, 0u, &r_file));
+    CHECK(egui_menubar_item_rect(&ctx, mb, 1u, &r_view));
+    egui_input_touch(&ctx, (int16_t)((r_file.x1 + r_file.x2) / 2),
+                     (int16_t)((r_file.y1 + r_file.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((r_file.x1 + r_file.x2) / 2),
+                     (int16_t)((r_file.y1 + r_file.y2) / 2), false);
+    CHECK(egui_menu_is_open(&ctx) && egui_menu_depth(&ctx) == 1u);
+
+    /* hover over "View" while menu open -> switches dropdown to View */
+    egui_input_pointer_move(&ctx, (int16_t)((r_view.x1 + r_view.x2) / 2),
+                            (int16_t)((r_view.y1 + r_view.y2) / 2));
+    CHECK(egui_menu_is_open(&ctx) && ctx.menu.owner_bar_idx == 1);
+
+    /* keyboard LEFT switches back to File; navigate DOWN, DOWN -> Export, RIGHT -> Theme, RIGHT -> Dark */
+    egui_input_key(&ctx, EGUI_KEY_LEFT, true);
+    CHECK(ctx.menu.owner_bar_idx == 0);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(egui_menu_depth(&ctx) == 2u);
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(egui_menu_depth(&ctx) == 3u);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiRect r_lv2;
+    CHECK(egui_menu_level_rect(&ctx, 2u, &r_lv2));
+
+    /* ENTER selects leaf [1, 0, 0] ("Export -> Theme -> Dark") and closes all menus */
+    g_mcu_mb_picks = 0;
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(!egui_menu_is_open(&ctx) && egui_menu_depth(&ctx) == 0u);
+    CHECK(g_mcu_mb_picks == 1 && g_mcu_mb_menu == 0u && g_mcu_mb_depth == 3u);
+    CHECK(g_mcu_mb_path[0] == 1u && g_mcu_mb_path[1] == 0u && g_mcu_mb_path[2] == 0u);
+
+    /* standalone context menu with path callback */
+    g_mcu_mb_picks = 0;
+    egui_menu_open(&ctx, 10, 10, file_items, 2u, NULL);
+    egui_menu_set_on_select_path(&ctx, on_mcu_menu_path);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(g_mcu_mb_picks == 1 && g_mcu_mb_depth == 2u);
+    CHECK(g_mcu_mb_path[0] == 1u && g_mcu_mb_path[1] == 1u);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1860,6 +1966,7 @@ int main(void)
     test_input_mcu();
     test_list_enhancements_mcu();
     test_tabs_enhancements_mcu();
+    test_menu_and_menubar_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }
