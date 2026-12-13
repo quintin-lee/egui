@@ -208,4 +208,22 @@ void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                           const GuiNode *n, const CssComputed *st);
 void egui__combobox_paint_popup(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 
+/* T4.4: datepicker & colorpicker internal hooks */
+void egui__pickers_init(GuiCtx *ctx);
+void egui__pickers_free(GuiCtx *ctx, GuiIdx idx);
+void egui__datepicker_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__datepicker_clear_hover(GuiCtx *ctx, GuiIdx idx);
+void egui__datepicker_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__datepicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__datepicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                            const GuiRect *tile, const GuiRect *clip,
+                            const GuiNode *n, const CssComputed *st);
+void egui__colorpicker_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__colorpicker_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__colorpicker_touch_up(GuiCtx *ctx, GuiIdx idx);
+void egui__colorpicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__colorpicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                             const GuiRect *tile, const GuiRect *clip,
+                             const GuiNode *n, const CssComputed *st);
+
 #endif /* EGUI_INTERNAL_H */

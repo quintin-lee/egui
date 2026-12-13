@@ -256,6 +256,24 @@ extern "C" {
 #define EGUI_COMBO_READONLY     0x02u
 #define EGUI_COMBO_OPEN_ON_TYPE 0x04u
 
+#ifndef EGUI_MAX_DATEPICKERS
+#if EGUI_DESKTOP
+#define EGUI_MAX_DATEPICKERS 8
+#else
+#define EGUI_MAX_DATEPICKERS 3
+#endif
+#endif
+
+#ifndef EGUI_MAX_COLORPICKERS
+#if EGUI_DESKTOP
+#define EGUI_MAX_COLORPICKERS 8
+#else
+#define EGUI_MAX_COLORPICKERS 3
+#endif
+#endif
+#define EGUI_COLORPICKER_SHOW_SWATCHES 0x01u
+#define EGUI_COLORPICKER_SHOW_PREVIEW  0x02u
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -329,7 +347,9 @@ enum {
     TAG_LED = 28,
     TAG_CHART = 29,
     TAG_GAUGE = 30,
-    TAG_COMBOBOX = 31
+    TAG_COMBOBOX = 31,
+    TAG_DATEPICKER = 32,
+    TAG_COLORPICKER = 33
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -517,7 +537,11 @@ typedef struct {
     int16_t max_val;
     int16_t value;
     int16_t step;
+    int16_t high_value;
+    uint8_t dual;
+    uint8_t active_thumb;
     void (*on_change)(GuiIdx node, int16_t value, void *user);
+    void (*on_range_change)(GuiIdx node, int16_t low, int16_t high, void *user);
 } GuiRangeSlot;
 
 typedef struct {
@@ -915,6 +939,35 @@ typedef struct {
     void (*on_change)(GuiIdx node, const char *text, void *user);
 } GuiComboboxSlot;
 
+typedef struct {
+    GuiIdx node;
+    int16_t year;
+    uint8_t month;
+    uint8_t day;
+    int16_t view_year;
+    uint8_t view_month;
+    int16_t min_year;
+    uint8_t min_month;
+    uint8_t min_day;
+    int16_t max_year;
+    uint8_t max_month;
+    uint8_t max_day;
+    int8_t hover_part;
+    void (*on_change)(GuiIdx node, int16_t year, uint8_t month, uint8_t day, void *user);
+} GuiDatePickerSlot;
+
+typedef struct {
+    GuiIdx node;
+    uint16_t hue;
+    uint8_t sat;
+    uint8_t val;
+    uint8_t flags;
+    uint8_t drag_part;
+    const GuiColor *swatches;
+    uint8_t swatch_count;
+    void (*on_change)(GuiIdx node, GuiColor color, void *user);
+} GuiColorPickerSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -979,6 +1032,8 @@ typedef struct GuiCtx {
     GuiChartSlot charts[EGUI_MAX_CHARTS];
     GuiGaugeSlot gauges[EGUI_MAX_GAUGES];
     GuiComboboxSlot comboboxes[EGUI_MAX_COMBOBOXES];
+    GuiDatePickerSlot datepickers[EGUI_MAX_DATEPICKERS];
+    GuiColorPickerSlot colorpickers[EGUI_MAX_COLORPICKERS];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -1083,6 +1138,15 @@ void egui_set_value(GuiCtx *ctx, GuiIdx idx, int16_t value);
 int16_t egui_get_value(const GuiCtx *ctx, GuiIdx idx);
 void egui_set_on_value_change(GuiCtx *ctx, GuiIdx idx,
                               void (*on_change)(GuiIdx node, int16_t value, void *user));
+
+/* dual-thumb range slider helpers (TAG_SLIDER) */
+bool egui_slider_set_dual(GuiCtx *ctx, GuiIdx idx, int16_t low, int16_t high);
+bool egui_slider_is_dual(const GuiCtx *ctx, GuiIdx idx);
+void egui_slider_set_values(GuiCtx *ctx, GuiIdx idx, int16_t low, int16_t high);
+bool egui_slider_get_values(const GuiCtx *ctx, GuiIdx idx, int16_t *out_low, int16_t *out_high);
+void egui_slider_set_on_range_change(GuiCtx *ctx, GuiIdx idx,
+                                     void (*on_change)(GuiIdx node, int16_t low, int16_t high,
+                                                       void *user));
 
 /* select dropdown widget (TAG_SELECT) */
 bool egui_select_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options,
@@ -1409,6 +1473,41 @@ void egui_combobox_set_callbacks(GuiCtx *ctx, GuiIdx idx,
                                  void (*on_select)(GuiIdx node, uint16_t item_idx,
                                                    const char *text, void *user),
                                  void (*on_change)(GuiIdx node, const char *text, void *user));
+
+/* calendar datepicker widget (TAG_DATEPICKER) */
+bool egui_datepicker_configure(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t month, uint8_t day);
+void egui_datepicker_set_date(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t month, uint8_t day);
+bool egui_datepicker_get_date(const GuiCtx *ctx, GuiIdx idx, int16_t *out_year,
+                              uint8_t *out_month, uint8_t *out_day);
+void egui_datepicker_set_view(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t month);
+bool egui_datepicker_get_view(const GuiCtx *ctx, GuiIdx idx, int16_t *out_year,
+                              uint8_t *out_month);
+void egui_datepicker_set_bounds(GuiCtx *ctx, GuiIdx idx, int16_t min_year, uint8_t min_month,
+                                uint8_t min_day, int16_t max_year, uint8_t max_month,
+                                uint8_t max_day);
+void egui_datepicker_set_on_change(GuiCtx *ctx, GuiIdx idx,
+                                   void (*on_change)(GuiIdx node, int16_t year,
+                                                     uint8_t month, uint8_t day, void *user));
+bool egui_datepicker_nav_rect(const GuiCtx *ctx, GuiIdx idx, bool next, GuiRect *out_rect);
+bool egui_datepicker_day_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t day, GuiRect *out_rect);
+
+/* integer HSV/RGB/swatch colorpicker widget (TAG_COLORPICKER) */
+bool egui_colorpicker_configure(GuiCtx *ctx, GuiIdx idx, GuiColor color, uint8_t flags);
+void egui_colorpicker_set_color(GuiCtx *ctx, GuiIdx idx, GuiColor color);
+GuiColor egui_colorpicker_get_color(const GuiCtx *ctx, GuiIdx idx);
+void egui_colorpicker_set_hsv(GuiCtx *ctx, GuiIdx idx, uint16_t hue, uint8_t sat, uint8_t val);
+bool egui_colorpicker_get_hsv(const GuiCtx *ctx, GuiIdx idx, uint16_t *out_hue,
+                              uint8_t *out_sat, uint8_t *out_val);
+void egui_colorpicker_set_swatches(GuiCtx *ctx, GuiIdx idx, const GuiColor *swatches,
+                                   uint8_t count);
+void egui_colorpicker_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+uint8_t egui_colorpicker_get_flags(const GuiCtx *ctx, GuiIdx idx);
+void egui_colorpicker_set_on_change(GuiCtx *ctx, GuiIdx idx,
+                                    void (*on_change)(GuiIdx node, GuiColor color, void *user));
+bool egui_colorpicker_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_sv,
+                            GuiRect *out_hue, GuiRect *out_preview);
+bool egui_colorpicker_swatch_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t swatch_idx,
+                                  GuiRect *out_rect);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

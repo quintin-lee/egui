@@ -2025,6 +2025,65 @@ static void test_combobox_desktop(void)
     CHECK(strcmp(egui_combobox_get_text(&ctx, cb), "Python") == 0);
 }
 
+static void test_pickers_desktop(void)
+{
+    static const GuiColor k_sw[4] = { 0xFFFF0000u, 0xFF00FF00u, 0xFF0000FFu, 0xFFFFFFFFu };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx sl = egui_add_node(&ctx, root, TAG_SLIDER, 0);
+    egui_set_size(&ctx, sl, 240, 28);
+    CHECK(egui_set_range(&ctx, sl, 0, 100, 10, 5));
+    CHECK(egui_slider_set_dual(&ctx, sl, 30, 70));
+
+    GuiIdx dp = egui_add_node(&ctx, root, TAG_DATEPICKER, CLS_CARD);
+    egui_set_size(&ctx, dp, 240, 210);
+    CHECK(egui_datepicker_configure(&ctx, dp, 2025, 12, 15));
+
+    GuiIdx cp = egui_add_node(&ctx, root, TAG_COLORPICKER, CLS_CARD);
+    egui_set_size(&ctx, cp, 220, 200);
+    CHECK(egui_colorpicker_configure(&ctx, cp, 0xFF2563EBu,
+                                     EGUI_COLORPICKER_SHOW_SWATCHES | EGUI_COLORPICKER_SHOW_PREVIEW));
+    egui_colorpicker_set_swatches(&ctx, cp, k_sw, 4u);
+    egui_layout(&ctx);
+
+    /* Dual slider wheel adjusts active thumb */
+    egui_input_wheel(&ctx, (int16_t)(ctx.nodes[sl].x + 20),
+                     (int16_t)(ctx.nodes[sl].y + ctx.nodes[sl].h / 2), 0, -2);
+    int16_t lo = 0, hi = 0;
+    CHECK(egui_slider_get_values(&ctx, sl, &lo, &hi) && lo == 35 && hi == 70);
+
+    /* DatePicker hover + next month rollover Dec 2025 -> Jan 2026 */
+    GuiRect nxt_r;
+    CHECK(egui_datepicker_nav_rect(&ctx, dp, true, &nxt_r));
+    int16_t nx = (int16_t)((nxt_r.x1 + nxt_r.x2) / 2);
+    int16_t ny = (int16_t)((nxt_r.y1 + nxt_r.y2) / 2);
+    egui_input_pointer_move(&ctx, nx, ny);
+    egui_input_touch(&ctx, nx, ny, true);
+    egui_input_touch(&ctx, nx, ny, false);
+    int16_t vy = 0;
+    uint8_t vm = 0u;
+    CHECK(egui_datepicker_get_view(&ctx, dp, &vy, &vm) && vy == 2026 && vm == 1);
+
+    /* ColorPicker focus + keyboard hue stepping + custom swatch render */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cp].x + 20), (int16_t)(ctx.nodes[cp].y + 20), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cp].x + 20), (int16_t)(ctx.nodes[cp].y + 20), false);
+    uint16_t h0 = 0u;
+    CHECK(egui_colorpicker_get_hsv(&ctx, cp, &h0, (uint8_t *)0, (uint8_t *)0));
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    uint16_t h1 = 0u;
+    CHECK(egui_colorpicker_get_hsv(&ctx, cp, &h1, (uint8_t *)0, (uint8_t *)0));
+    CHECK(h1 == (uint16_t)((h0 + 15u) % 360u));
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiRect sw2;
+    CHECK(egui_colorpicker_swatch_rect(&ctx, cp, 1u, &sw2));
+    CHECK(px_at((sw2.x1 + sw2.x2) / 2, (sw2.y1 + sw2.y2) / 2) == 0xFF00FF00u);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2063,6 +2122,7 @@ int main(void)
     test_chart_desktop();
     test_gauge_desktop();
     test_combobox_desktop();
+    test_pickers_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

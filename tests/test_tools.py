@@ -228,6 +228,13 @@ class Css2cTests(unittest.TestCase):
         out = css2c.compile_css("combobox { padding: 4px; }", prefix="g_cb")
         self.assertRegex(out, r"\{\s*\d+u,\s*31u,\s*0u,")
 
+    def test_picker_tags(self) -> None:
+        out = css2c.compile_css(
+            "datepicker { padding: 4px; }\ncolorpicker { padding: 4px; }", prefix="g_pk"
+        )
+        self.assertRegex(out, r"\{\s*\d+u,\s*32u,\s*0u,")
+        self.assertRegex(out, r"\{\s*\d+u,\s*33u,\s*0u,")
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

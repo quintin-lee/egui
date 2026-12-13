@@ -2979,6 +2979,150 @@ static void test_combobox_mcu(void)
     egui_render_frame(&ctx, g_tile_ptrs);
 }
 
+static int g_mcu_rng_cnt;
+static int16_t g_mcu_rng_lo;
+static int16_t g_mcu_rng_hi;
+static void on_mcu_range_chg(GuiIdx node, int16_t lo, int16_t hi, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_rng_cnt++;
+    g_mcu_rng_lo = lo;
+    g_mcu_rng_hi = hi;
+}
+
+static int g_mcu_dp_cnt;
+static int16_t g_mcu_dp_y;
+static uint8_t g_mcu_dp_m;
+static uint8_t g_mcu_dp_d;
+static void on_mcu_dp_chg(GuiIdx node, int16_t y, uint8_t m, uint8_t d, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_dp_cnt++;
+    g_mcu_dp_y = y;
+    g_mcu_dp_m = m;
+    g_mcu_dp_d = d;
+}
+
+static int g_mcu_cp_cnt;
+static GuiColor g_mcu_cp_col;
+static void on_mcu_cp_chg(GuiIdx node, GuiColor col, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_cp_cnt++;
+    g_mcu_cp_col = col;
+}
+
+static void test_pickers_mcu(void)
+{
+    /* 1. Dual-thumb range slider */
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx sl = egui_add_node(&ctx, root, TAG_SLIDER, 0);
+    egui_set_size(&ctx, sl, 220, 28);
+    CHECK(egui_set_range(&ctx, sl, 0, 100, 20, 5));
+    CHECK(egui_slider_set_dual(&ctx, sl, 20, 80));
+    CHECK(egui_slider_is_dual(&ctx, sl));
+    g_mcu_rng_cnt = 0;
+    egui_slider_set_on_range_change(&ctx, sl, on_mcu_range_chg);
+    egui_layout(&ctx);
+
+    /* Touch near low thumb drags low, clamped <= high (80) */
+    int16_t sy = (int16_t)(ctx.nodes[sl].y + ctx.nodes[sl].h / 2);
+    int16_t sx_lo = (int16_t)(ctx.nodes[sl].x + 24);
+    egui_input_touch(&ctx, sx_lo, sy, true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sl].x + ctx.nodes[sl].w - 10), sy, true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sl].x + ctx.nodes[sl].w - 10), sy, false);
+    int16_t lo = -1, hi = -1;
+    CHECK(egui_slider_get_values(&ctx, sl, &lo, &hi));
+    CHECK(lo == 80 && hi == 80 && g_mcu_rng_cnt > 0);
+
+    /* Reset and step active thumb via keyboard */
+    egui_slider_set_values(&ctx, sl, 25, 75);
+    egui_input_key(&ctx, EGUI_KEY_LEFT, true);
+    CHECK(egui_slider_get_values(&ctx, sl, &lo, &hi) && lo == 20 && hi == 75);
+    egui_input_key(&ctx, EGUI_KEY_SPACE, true); /* switch to high thumb */
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(egui_slider_get_values(&ctx, sl, &lo, &hi) && lo == 20 && hi == 80);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    egui_remove_node(&ctx, sl);
+
+    /* 2. Calendar DatePicker */
+    GuiIdx dp = egui_add_node(&ctx, root, TAG_DATEPICKER, 0);
+    egui_set_size(&ctx, dp, 186, 156);
+    CHECK(egui_datepicker_configure(&ctx, dp, 2024, 2, 28)); /* 2024 is leap year */
+    egui_datepicker_set_bounds(&ctx, dp, 2024, 2, 10, 2024, 3, 20);
+    g_mcu_dp_cnt = 0;
+    egui_datepicker_set_on_change(&ctx, dp, on_mcu_dp_chg);
+    egui_layout(&ctx);
+
+    GuiRect d29, d05, nxt_r;
+    CHECK(egui_datepicker_day_rect(&ctx, dp, 29u, &d29)); /* Feb 29 exists in 2024 */
+    CHECK(egui_datepicker_day_rect(&ctx, dp, 5u, &d05));  /* Feb 5 is before min_day 10 */
+    CHECK(egui_datepicker_nav_rect(&ctx, dp, true, &nxt_r));
+
+    /* Clicking out-of-bounds Feb 5 is ignored */
+    egui_input_touch(&ctx, (int16_t)((d05.x1 + d05.x2) / 2), (int16_t)((d05.y1 + d05.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((d05.x1 + d05.x2) / 2), (int16_t)((d05.y1 + d05.y2) / 2), false);
+    CHECK(g_mcu_dp_cnt == 0);
+
+    /* Clicking valid Feb 29 selects leap day */
+    egui_input_touch(&ctx, (int16_t)((d29.x1 + d29.x2) / 2), (int16_t)((d29.y1 + d29.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((d29.x1 + d29.x2) / 2), (int16_t)((d29.y1 + d29.y2) / 2), false);
+    CHECK(g_mcu_dp_cnt == 1 && g_mcu_dp_y == 2024 && g_mcu_dp_m == 2 && g_mcu_dp_d == 29);
+
+    /* Keyboard RIGHT rolls 2024-02-29 -> 2024-03-01 and syncs view month */
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    int16_t dy = 0, vy = 0;
+    uint8_t dm = 0u, dd = 0u, vm = 0u;
+    CHECK(egui_datepicker_get_date(&ctx, dp, &dy, &dm, &dd));
+    CHECK(egui_datepicker_get_view(&ctx, dp, &vy, &vm));
+    CHECK(dy == 2024 && dm == 3 && dd == 1 && vm == 3);
+
+    /* Non-leap year 2025 has only 28 days in Feb */
+    egui_datepicker_set_view(&ctx, dp, 2025, 2);
+    CHECK(!egui_datepicker_day_rect(&ctx, dp, 29u, &d29));
+
+    egui_remove_node(&ctx, dp);
+
+    /* 3. Integer ColorPicker */
+    GuiIdx cp = egui_add_node(&ctx, root, TAG_COLORPICKER, 0);
+    egui_set_size(&ctx, cp, 150, 146);
+    CHECK(egui_colorpicker_configure(&ctx, cp, 0xF800u,
+                                     EGUI_COLORPICKER_SHOW_SWATCHES | EGUI_COLORPICKER_SHOW_PREVIEW));
+    g_mcu_cp_cnt = 0;
+    egui_colorpicker_set_on_change(&ctx, cp, on_mcu_cp_chg);
+    egui_layout(&ctx);
+
+    /* ColorPicker SV/Hue drag & release outside clears drag cleanly, swatch click updates color */
+    GuiRect sv, hue_r, sw1;
+    CHECK(egui_colorpicker_rects(&ctx, cp, &sv, &hue_r, (GuiRect *)0));
+    CHECK(egui_colorpicker_swatch_rect(&ctx, cp, 3u, &sw1)); /* green swatch */
+    egui_input_touch(&ctx, (int16_t)((sw1.x1 + sw1.x2) / 2), (int16_t)((sw1.y1 + sw1.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((sw1.x1 + sw1.x2) / 2), (int16_t)((sw1.y1 + sw1.y2) / 2), false);
+    CHECK(g_mcu_cp_cnt == 1 && g_mcu_cp_col != 0xF800u);
+
+    egui_input_touch(&ctx, (int16_t)(hue_r.x1 + 2), (int16_t)((hue_r.y1 + hue_r.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((hue_r.x1 + hue_r.x2) / 2),
+                     (int16_t)((hue_r.y1 + hue_r.y2) / 2), true);
+    egui_input_touch(&ctx, 1, 1, false);
+    uint16_t ch = 0u;
+    uint8_t cs = 0u, cv = 0u;
+    CHECK(egui_colorpicker_get_hsv(&ctx, cp, &ch, &cs, &cv));
+    CHECK(ch > 150u && ch < 210u);
+
+    egui_colorpicker_set_hsv(&ctx, cp, 60u, 255u, 255u);
+    CHECK(egui_colorpicker_get_color(&ctx, cp) != 0u);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -3022,6 +3166,7 @@ int main(void)
     test_chart_mcu();
     test_gauge_mcu();
     test_combobox_mcu();
+    test_pickers_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

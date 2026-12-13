@@ -970,6 +970,35 @@ static void paint_slider(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
     if (val > max_v) val = max_v;
 
     int32_t span = (int32_t)rail_x2 - rail_x1;
+    if (rs && rs->dual) {
+        int32_t lo = rs->value;
+        int32_t hi = rs->high_value;
+        if (lo < min_v) lo = min_v;
+        if (lo > max_v) lo = max_v;
+        if (hi < lo) hi = lo;
+        if (hi > max_v) hi = max_v;
+        int16_t lo_cx = rail_x1;
+        int16_t hi_cx = rail_x1;
+        if (max_v > min_v && span > 0) {
+            lo_cx = (int16_t)(rail_x1 + span * (lo - min_v) / (max_v - min_v));
+            hi_cx = (int16_t)(rail_x1 + span * (hi - min_v) / (max_v - min_v));
+        }
+        if (hi_cx >= lo_cx) {
+            GuiRect fill_r = { lo_cx, ry1, hi_cx, ry2 };
+            draw_box_with_border(buf, stride, tile, clip, fill_r, 3, accent_c, true, 0, accent_c);
+        }
+        GuiColor foc_ring = (st->border_w) ? st->border_color
+                                           : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF1D4ED8u : 0x1A15u);
+        GuiColor r0 = ((n->state & ST_FOCUSED) && rs->active_thumb == 0u) ? foc_ring : accent_c;
+        GuiColor r1 = ((n->state & ST_FOCUSED) && rs->active_thumb == 1u) ? foc_ring : accent_c;
+        GuiRect k0 = { (int16_t)(lo_cx - tr), (int16_t)(cy - tr),
+                       (int16_t)(lo_cx - tr + tr * 2 - 1), (int16_t)(cy - tr + tr * 2 - 1) };
+        GuiRect k1 = { (int16_t)(hi_cx - tr), (int16_t)(cy - tr),
+                       (int16_t)(hi_cx - tr + tr * 2 - 1), (int16_t)(cy - tr + tr * 2 - 1) };
+        draw_box_with_border(buf, stride, tile, clip, k0, tr, EGUI_COLOR_WHITE, true, 2, r0);
+        draw_box_with_border(buf, stride, tile, clip, k1, tr, EGUI_COLOR_WHITE, true, 2, r1);
+        return;
+    }
     int16_t thumb_cx = rail_x1;
     if (max_v > min_v && span > 0) {
         thumb_cx = (int16_t)(rail_x1 + span * (val - min_v) / (max_v - min_v));
@@ -1867,6 +1896,10 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             egui__gauge_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else if (n->tag == TAG_COMBOBOX) {
             egui__combobox_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_DATEPICKER) {
+            egui__datepicker_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_COLORPICKER) {
+            egui__colorpicker_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else {
             if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
             if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);

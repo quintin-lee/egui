@@ -54,6 +54,8 @@ TAGS = {
     "chart": 29,
     "gauge": 30,
     "combobox": 31,
+    "datepicker": 32,
+    "colorpicker": 33,
 }
 TAG_ANY = 0
 STATES = {
