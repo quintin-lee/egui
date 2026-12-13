@@ -367,9 +367,10 @@ static GuiIdx prev_sibling(const GuiCtx *ctx, GuiIdx parent, GuiIdx idx)
     return EGUI_NULL_IDX;
 }
 
-static GuiIdx hit_test_node(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+static GuiIdx hit_test_node(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, GuiRect clip);
 
-static GuiIdx hit_test_children(const GuiCtx *ctx, GuiIdx parent, int16_t x, int16_t y, bool want_abs)
+static GuiIdx hit_test_children(const GuiCtx *ctx, GuiIdx parent, int16_t x, int16_t y,
+                                GuiRect clip, bool want_abs)
 {
     GuiIdx last = EGUI_NULL_IDX;
     for (GuiIdx c = ctx->nodes[parent].first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
@@ -381,30 +382,55 @@ static GuiIdx hit_test_children(const GuiCtx *ctx, GuiIdx parent, int16_t x, int
         if (cst.display == 1) continue;
         bool is_abs = (cst.position == POS_ABSOLUTE);
         if (is_abs != want_abs) continue;
-        GuiIdx hit = hit_test_node(ctx, c, x, y);
+        GuiIdx hit = hit_test_node(ctx, c, x, y, clip);
         if (hit != EGUI_NULL_IDX) return hit;
     }
     return EGUI_NULL_IDX;
 }
 
-static GuiIdx hit_test_node(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+static GuiIdx hit_test_node(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, GuiRect clip)
 {
     if (!node_alive(ctx, idx)) return EGUI_NULL_IDX;
+    if (x < clip.x1 || x > clip.x2 || y < clip.y1 || y > clip.y2) return EGUI_NULL_IDX;
     const GuiNode *n = &ctx->nodes[idx];
     if (n->w <= 0 || n->h <= 0) return EGUI_NULL_IDX;
-    /* absolute overlays paint after flow siblings and win hits first */
-    GuiIdx hit = hit_test_children(ctx, idx, x, y, true);
-    if (hit != EGUI_NULL_IDX) return hit;
-    hit = hit_test_children(ctx, idx, x, y, false);
-    if (hit != EGUI_NULL_IDX) return hit;
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    if (st.display == 1) return EGUI_NULL_IDX;
+
+    GuiRect child_clip = clip;
+    bool children_ok = true;
+    if (st.overflow != OVERFLOW_VISIBLE) {
+        int16_t inset = (int16_t)(st.pad + st.border_w);
+        int16_t ix1 = (int16_t)(n->x + inset);
+        int16_t iy1 = (int16_t)(n->y + inset);
+        int16_t ix2 = (int16_t)(n->x + n->w - 1 - inset);
+        int16_t iy2 = (int16_t)(n->y + n->h - 1 - inset);
+        if (ix1 > child_clip.x1) child_clip.x1 = ix1;
+        if (iy1 > child_clip.y1) child_clip.y1 = iy1;
+        if (ix2 < child_clip.x2) child_clip.x2 = ix2;
+        if (iy2 < child_clip.y2) child_clip.y2 = iy2;
+        children_ok = (child_clip.x1 <= child_clip.x2 && child_clip.y1 <= child_clip.y2);
+    }
+
+    if (children_ok) {
+        /* absolute overlays paint after flow siblings and win hits first */
+        GuiIdx hit = hit_test_children(ctx, idx, x, y, child_clip, true);
+        if (hit != EGUI_NULL_IDX) return hit;
+        hit = hit_test_children(ctx, idx, x, y, child_clip, false);
+        if (hit != EGUI_NULL_IDX) return hit;
+    }
     if (x >= n->x && x < n->x + n->w && y >= n->y && y < n->y + n->h) return idx;
     return EGUI_NULL_IDX;
 }
 
 GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y)
 {
-    if (ctx->root == EGUI_NULL_IDX) return EGUI_NULL_IDX;
-    return hit_test_node(ctx, ctx->root, x, y);
+    if (ctx->root == EGUI_NULL_IDX || ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) {
+        return EGUI_NULL_IDX;
+    }
+    GuiRect screen = { 0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1) };
+    return hit_test_node(ctx, ctx->root, x, y, screen);
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button or a node
