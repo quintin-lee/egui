@@ -187,6 +187,10 @@ class Css2cTests(unittest.TestCase):
         out = css2c.compile_css("splitter { padding: 2px; }", prefix="g_sp")
         self.assertRegex(out, r"\{\s*\d+u,\s*20u,\s*0u,")
 
+    def test_accordion_tag(self) -> None:
+        out = css2c.compile_css("accordion { gap: 2px; }", prefix="g_ac")
+        self.assertRegex(out, r"\{\s*\d+u,\s*21u,\s*0u,")
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

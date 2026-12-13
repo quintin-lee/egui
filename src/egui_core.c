@@ -156,6 +156,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->list_resize_start_x = 0;
     ctx->list_resize_start_w = 0u;
     egui__splitter_init(ctx);
+    egui__accordion_init(ctx);
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -411,6 +412,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
         ctx->list_hover_div = -1;
     }
     egui__splitter_free(ctx, idx);
+    egui__accordion_free(ctx, idx);
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
@@ -714,7 +716,7 @@ static bool is_interactive_tag(uint8_t tag)
     return tag == TAG_BTN || tag == TAG_INPUT || tag == TAG_CHECKBOX ||
            tag == TAG_SWITCH || tag == TAG_RADIO || tag == TAG_SLIDER ||
            tag == TAG_SELECT || tag == TAG_TABS || tag == TAG_SPINBOX ||
-           tag == TAG_LIST || tag == TAG_MENUBAR;
+           tag == TAG_LIST || tag == TAG_MENUBAR || tag == TAG_ACCORDION;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -977,6 +979,9 @@ static void set_hover(GuiCtx *ctx, GuiIdx idx)
         if (old_ls) old_ls->hover_row = -1;
         GuiMenubarSlot *old_mb = find_menubar_slot(ctx, ctx->hovered_node);
         if (old_mb) old_mb->hover_idx = -1;
+        if (ctx->nodes[ctx->hovered_node].tag == TAG_ACCORDION) {
+            egui__accordion_clear_hover(ctx, ctx->hovered_node);
+        }
         ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
         egui_invalidate_node(ctx, ctx->hovered_node);
     }
@@ -1758,6 +1763,8 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
             mb->hover_idx = bi;
             egui_invalidate_node(ctx, hit);
         }
+    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_ACCORDION) {
+        egui__accordion_hover(ctx, hit, x, y);
     }
 }
 
@@ -1799,6 +1806,11 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
     if (n->tag == TAG_LIST && ctx->list_hover_div >= 0) return EGUI_CURSOR_RESIZE_H;
     if (st.cursor != EGUI_CURSOR_DEFAULT) return (GuiCursor)st.cursor;
     if (n->tag == TAG_INPUT) return EGUI_CURSOR_TEXT;
+    if (n->tag == TAG_ACCORDION) {
+        return egui__accordion_is_header_hovered(ctx, ctx->hovered_node)
+                   ? EGUI_CURSOR_POINTER
+                   : EGUI_CURSOR_DEFAULT;
+    }
     if (is_interactive_tag(n->tag) || n->on_click) return EGUI_CURSOR_POINTER;
     return EGUI_CURSOR_DEFAULT;
 }
@@ -2534,6 +2546,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             int16_t bi = menubar_hit_item(ctx, target, x, y);
             if (bi >= 0) menu_open_bar_item(ctx, target, (uint16_t)bi);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        } else if (ctx->nodes[target].tag == TAG_ACCORDION) {
+            egui__accordion_click(ctx, target, x, y);
+            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
         } else {
             activate_toggle_or_radio(ctx, target);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
@@ -2737,6 +2752,11 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
         } else if (key == EGUI_KEY_END) {
             tabs_commit_active(ctx, f, (uint16_t)(ts->count - 1));
         }
+        return;
+    }
+    if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_ACCORDION) {
+        if (!pressed) return;
+        egui__accordion_key(ctx, f, key);
         return;
     }
     if (f != EGUI_NULL_IDX && is_focusable(ctx, f) && ctx->nodes[f].tag == TAG_LIST) {

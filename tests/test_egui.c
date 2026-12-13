@@ -2007,6 +2007,106 @@ static void test_splitter_mcu(void)
     CHECK(ctx.nodes[right].y == ctx.nodes[left].y + 31);
 }
 
+static int g_mcu_acc_toggles;
+static uint16_t g_mcu_acc_last_idx;
+static bool g_mcu_acc_last_exp;
+static int g_mcu_acc_btn_clicks;
+
+static void on_mcu_acc_toggle(GuiIdx node, uint16_t index, bool expanded, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_acc_toggles++;
+    g_mcu_acc_last_idx = index;
+    g_mcu_acc_last_exp = expanded;
+}
+
+static void on_mcu_acc_child_btn(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_acc_btn_clicks++;
+}
+
+static void test_accordion_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+
+    GuiIdx acc = egui_add_node(&ctx, root, TAG_ACCORDION, 0);
+    egui_accordion_set_header_height(&ctx, acc, 22);
+    egui_accordion_set_on_toggle(&ctx, acc, on_mcu_acc_toggle);
+
+    GuiIdx p0 = egui_add_node(&ctx, acc, TAG_BOX, CLS_CARD);
+    egui_set_size(&ctx, p0, 180, 40);
+    GuiIdx inner_btn = egui_add_node(&ctx, p0, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, inner_btn, "Go");
+    egui_set_size(&ctx, inner_btn, 60, 24);
+    egui_set_on_click(&ctx, inner_btn, on_mcu_acc_child_btn);
+
+    GuiIdx p1 = egui_add_node(&ctx, acc, TAG_BOX, CLS_CARD);
+    egui_set_size(&ctx, p1, 180, 36);
+    GuiIdx p2 = egui_add_node(&ctx, acc, TAG_BOX, CLS_CARD);
+    egui_set_size(&ctx, p2, 180, 30);
+
+    static const char *const titles[3] = { "General", "Network", "About" };
+    GuiIdx panels[3] = { p0, p1, p2 };
+    CHECK(egui_accordion_set_sections(&ctx, acc, titles, panels, 3u));
+    egui_layout(&ctx);
+
+    /* Section 0 open by default: h0=22, p0=40, h1=22, h2=22 => acc height 106 */
+    CHECK(egui_accordion_is_expanded(&ctx, acc, 0u));
+    CHECK(!egui_accordion_is_expanded(&ctx, acc, 1u));
+    CHECK(egui_is_visible(&ctx, p0) && !egui_is_visible(&ctx, p1));
+    CHECK(ctx.nodes[p0].h == 40 && !egui_is_visible(&ctx, p1));
+    CHECK(ctx.nodes[acc].h == 106);
+
+    GuiRect h0, h1, h2;
+    CHECK(egui_accordion_header_rect(&ctx, acc, 0u, &h0));
+    CHECK(egui_accordion_header_rect(&ctx, acc, 1u, &h1));
+    CHECK(egui_accordion_header_rect(&ctx, acc, 2u, &h2));
+    CHECK(h1.y1 == h0.y1 + 22 + 40);
+    CHECK(h2.y1 == h1.y1 + 22);
+
+    /* Clicking inner_btn inside expanded panel 0 fires child click without closing section 0 */
+    g_mcu_acc_btn_clicks = 0;
+    g_mcu_acc_toggles = 0;
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inner_btn].x + 10),
+                     (int16_t)(ctx.nodes[inner_btn].y + 10), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inner_btn].x + 10),
+                     (int16_t)(ctx.nodes[inner_btn].y + 10), false);
+    CHECK(g_mcu_acc_btn_clicks == 1);
+    CHECK(g_mcu_acc_toggles == 0 && egui_accordion_is_expanded(&ctx, acc, 0u));
+
+    /* Clicking header 1 in single-open mode expands section 1 & collapses section 0 */
+    egui_input_touch(&ctx, (int16_t)(h1.x1 + 20), (int16_t)((h1.y1 + h1.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)(h1.x1 + 20), (int16_t)((h1.y1 + h1.y2) / 2), false);
+    egui_layout(&ctx);
+    CHECK(!egui_accordion_is_expanded(&ctx, acc, 0u));
+    CHECK(egui_accordion_is_expanded(&ctx, acc, 1u));
+    CHECK(g_mcu_acc_toggles == 1 && g_mcu_acc_last_idx == 1u && g_mcu_acc_last_exp);
+    CHECK(!egui_is_visible(&ctx, p0) && egui_is_visible(&ctx, p1));
+    CHECK(ctx.nodes[acc].h == 102);
+
+    /* Switch to multi-open mode and expand section 0 via keyboard UP + SPACE */
+    egui_accordion_set_flags(&ctx, acc, EGUI_ACCORDION_MULTI);
+    egui_input_key(&ctx, EGUI_KEY_UP, true);
+    egui_input_key(&ctx, EGUI_KEY_SPACE, true);
+    egui_layout(&ctx);
+    CHECK(egui_accordion_is_expanded(&ctx, acc, 0u));
+    CHECK(egui_accordion_is_expanded(&ctx, acc, 1u));
+    CHECK(ctx.nodes[acc].h == 142);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(egui_accordion_header_rect(&ctx, acc, 0u, &h0));
+    CHECK(px(h0.x1 + 4, (int16_t)((h0.y1 + h0.y2) / 2)) == 0xDEFAu);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2040,6 +2140,7 @@ int main(void)
     test_tabs_enhancements_mcu();
     test_menu_and_menubar_mcu();
     test_splitter_mcu();
+    test_accordion_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

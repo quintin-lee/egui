@@ -31,6 +31,10 @@ static inline bool egui__rect_intersect(GuiRect a, GuiRect b, GuiRect *out)
 }
 
 bool egui__ancestor_hidden(const GuiCtx *ctx, GuiIdx idx);
+void egui__measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
+                              int16_t *w, int16_t *h);
+void egui__layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w, int16_t h);
+void egui__hide_subtree(GuiCtx *ctx, GuiIdx idx);
 
 /* T2.1: splitter internal hooks */
 void egui__splitter_init(GuiCtx *ctx);
@@ -46,5 +50,22 @@ void egui__splitter_drag_move(GuiCtx *ctx, int16_t x, int16_t y);
 void egui__splitter_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st);
+
+/* T2.2: accordion internal hooks */
+void egui__accordion_init(GuiCtx *ctx);
+void egui__accordion_free(GuiCtx *ctx, GuiIdx idx);
+void egui__accordion_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                             int16_t avail_w, int32_t *out_w, int32_t *out_h);
+void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                            int16_t inset, int16_t inner_w, int16_t inner_h);
+int16_t egui__accordion_hit_header(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__accordion_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__accordion_clear_hover(GuiCtx *ctx, GuiIdx idx);
+bool egui__accordion_is_header_hovered(const GuiCtx *ctx, GuiIdx idx);
+void egui__accordion_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__accordion_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
+void egui__accordion_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                           const GuiRect *tile, const GuiRect *clip,
+                           const GuiNode *n, const CssComputed *st);
 
 #endif /* EGUI_INTERNAL_H */

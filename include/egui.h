@@ -136,6 +136,16 @@ extern "C" {
 #endif
 #endif
 
+#ifndef EGUI_MAX_ACCORDIONS
+#if EGUI_DESKTOP
+#define EGUI_MAX_ACCORDIONS 16
+#else
+#define EGUI_MAX_ACCORDIONS 4
+#endif
+#endif
+#define EGUI_ACCORDION_MAX_SECTIONS 16
+#define EGUI_ACCORDION_MULTI        0x01u
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -198,7 +208,8 @@ enum {
     TAG_SPINNER = 17,
     TAG_LIST = 18,
     TAG_MENUBAR = 19,
-    TAG_SPLITTER = 20
+    TAG_SPLITTER = 20,
+    TAG_ACCORDION = 21
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -598,6 +609,20 @@ typedef struct {
     void (*on_change)(GuiIdx node, int16_t ratio, void *user);
 } GuiSplitterSlot;
 
+typedef struct {
+    GuiIdx node;
+    const char *const *titles;
+    const GuiIdx *panels;
+    uint16_t count;
+    uint16_t open_mask;
+    uint8_t flags;
+    int16_t header_height;
+    int16_t active_idx;
+    int16_t hover_idx;
+    int16_t header_off_y[EGUI_ACCORDION_MAX_SECTIONS];
+    void (*on_toggle)(GuiIdx node, uint16_t index, bool expanded, void *user);
+} GuiAccordionSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -651,6 +676,7 @@ typedef struct GuiCtx {
     GuiListSlot lists[EGUI_MAX_LISTS];
     GuiMenubarSlot menubars[EGUI_MAX_MENUBARS];
     GuiSplitterSlot splitters[EGUI_MAX_SPLITTERS];
+    GuiAccordionSlot accordions[EGUI_MAX_ACCORDIONS];
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -897,6 +923,21 @@ void egui_splitter_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                  void (*on_change)(GuiIdx node, int16_t ratio, void *user));
 void egui_splitter_reset(GuiCtx *ctx, GuiIdx idx);
 bool egui_splitter_sash_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_sash);
+
+/* accordion container (TAG_ACCORDION) */
+bool egui_accordion_set_sections(GuiCtx *ctx, GuiIdx idx, const char *const *titles,
+                                 const GuiIdx *panels, uint16_t count);
+void egui_accordion_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
+uint8_t egui_accordion_get_flags(const GuiCtx *ctx, GuiIdx idx);
+void egui_accordion_set_expanded(GuiCtx *ctx, GuiIdx idx, uint16_t index, bool expanded);
+bool egui_accordion_is_expanded(const GuiCtx *ctx, GuiIdx idx, uint16_t index);
+void egui_accordion_toggle(GuiCtx *ctx, GuiIdx idx, uint16_t index);
+void egui_accordion_set_header_height(GuiCtx *ctx, GuiIdx idx, int16_t height);
+void egui_accordion_set_on_toggle(GuiCtx *ctx, GuiIdx idx,
+                                  void (*on_toggle)(GuiIdx node, uint16_t index,
+                                                    bool expanded, void *user));
+bool egui_accordion_header_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t index,
+                                GuiRect *out_rect);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

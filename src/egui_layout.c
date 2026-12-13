@@ -205,6 +205,11 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         int32_t min_h = EGUI_DESKTOP ? 120 : 80;
         if (cw < min_w) cw = min_w;
         if (ch < min_h) ch = min_h;
+    } else if (n->tag == TAG_ACCORDION) {
+        egui__accordion_measure(ctx, idx, &st, avail_w, &cw, &ch);
+        *w = clamp16(cw + frame);
+        *h = clamp16(ch + frame);
+        return;
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages
@@ -277,6 +282,12 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
     *h = clamp16(ch + frame);
 }
 
+void egui__measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
+                              int16_t *w, int16_t *h)
+{
+    measure_with_width(ctx, idx, known_w, w, h);
+}
+
 void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h)
 {
     measure_with_width(ctx, idx, -1, w, h);
@@ -331,6 +342,16 @@ static void hide_subtree(GuiCtx *ctx, GuiIdx idx)
 
 /* forward decl for wrap helper */
 static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w, int16_t h);
+
+void egui__hide_subtree(GuiCtx *ctx, GuiIdx idx)
+{
+    hide_subtree(ctx, idx);
+}
+
+void egui__layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w, int16_t h)
+{
+    layout_node(ctx, idx, x, y, w, h);
+}
 
 static GuiIdx scan_wrap_line(const GuiCtx *ctx, GuiIdx start, int16_t inner_w, int16_t inner_h,
                              bool is_row, uint8_t gap, int16_t main_avail,
@@ -543,6 +564,8 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
         n->scroll_x = 0;
         n->scroll_y = 0;
 #endif
+    } else if (n->tag == TAG_ACCORDION) {
+        egui__accordion_layout(ctx, idx, &st, inset, inner_w, inner_h);
     } else if (st.flex_wrap == FLEX_WRAP) {
         layout_wrapped_children(ctx, idx, &st, inset, inner_w, inner_h);
     } else {

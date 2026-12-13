@@ -1444,6 +1444,65 @@ static void test_splitter_desktop(void)
     CHECK(px_at(vsash.x1 + 4, (int16_t)(ctx.nodes[top_pane].y + ctx.nodes[top_pane].h + 1)) != 0u);
 }
 
+static void test_accordion_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+
+    GuiIdx acc = egui_add_node(&ctx, root, TAG_ACCORDION, 0);
+    egui_accordion_set_header_height(&ctx, acc, 30);
+    egui_accordion_set_flags(&ctx, acc, EGUI_ACCORDION_MULTI);
+
+    GuiIdx p0 = egui_add_node(&ctx, acc, TAG_BOX, CLS_CARD);
+    egui_set_size(&ctx, p0, 240, 50);
+    GuiIdx p1 = egui_add_node(&ctx, acc, TAG_BOX, CLS_CARD);
+    egui_set_size(&ctx, p1, 240, 60);
+    GuiIdx btn = egui_add_node(&ctx, p0, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, btn, "Inspect");
+    egui_set_size(&ctx, btn, 80, 28);
+
+    static const char *const titles[2] = { "Layer A", "Layer B" };
+    GuiIdx panels[2] = { p0, p1 };
+    CHECK(egui_accordion_set_sections(&ctx, acc, titles, panels, 2u));
+    egui_accordion_set_expanded(&ctx, acc, 1u, true);
+    egui_layout(&ctx);
+
+    CHECK(egui_accordion_is_expanded(&ctx, acc, 0u));
+    CHECK(egui_accordion_is_expanded(&ctx, acc, 1u));
+    CHECK(ctx.nodes[acc].h == 170);
+
+    GuiRect h0, h1;
+    CHECK(egui_accordion_header_rect(&ctx, acc, 0u, &h0));
+    CHECK(egui_accordion_header_rect(&ctx, acc, 1u, &h1));
+    CHECK(h1.y1 == h0.y1 + 30 + 50);
+
+    /* Hovering header yields EGUI_CURSOR_POINTER; hovering empty panel yields EGUI_CURSOR_DEFAULT */
+    egui_input_pointer_move(&ctx, (int16_t)(h0.x1 + 20), (int16_t)(h0.y1 + 15));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[p0].x + 200), (int16_t)(ctx.nodes[p0].y + 40));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_DEFAULT);
+
+    /* Hovering child button inside panel yields EGUI_CURSOR_POINTER */
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[btn].x + 10), (int16_t)(ctx.nodes[btn].y + 10));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    /* Clearing MULTI flag collapses extra sections down to lowest expanded bit (0) */
+    egui_accordion_set_flags(&ctx, acc, 0u);
+    egui_layout(&ctx);
+    CHECK(egui_accordion_is_expanded(&ctx, acc, 0u));
+    CHECK(!egui_accordion_is_expanded(&ctx, acc, 1u));
+    CHECK(ctx.nodes[acc].h == 110);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(h0.x1 + 4, h0.y1 + 15) == 0xFFE2E8F0u);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1472,6 +1531,7 @@ int main(void)
     test_tabs_enhancements_desktop();
     test_menubar_and_cascading_desktop();
     test_splitter_desktop();
+    test_accordion_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);
