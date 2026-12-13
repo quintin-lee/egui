@@ -133,6 +133,7 @@ enum { ALIGN_START = 0, ALIGN_CENTER = 1, ALIGN_END = 2, ALIGN_BETWEEN = 3, ALIG
 enum { POS_STATIC = 0, POS_ABSOLUTE = 1 };
 enum { TEXT_ALIGN_AUTO = 0, TEXT_ALIGN_LEFT = 1, TEXT_ALIGN_CENTER = 2, TEXT_ALIGN_RIGHT = 3 };
 enum { OVERFLOW_VISIBLE = 0, OVERFLOW_HIDDEN = 1, OVERFLOW_SCROLL = 2, OVERFLOW_AUTO = 3 };
+enum { WHITE_SPACE_NOWRAP = 0, WHITE_SPACE_NORMAL = 1 };
 
 typedef enum {
     EGUI_CURSOR_DEFAULT = 0,
@@ -182,6 +183,7 @@ typedef enum {
     PROP_OVERFLOW,
     PROP_FONT_SIZE,
     PROP_CURSOR,
+    PROP_WHITE_SPACE,
     PROP_ID_COUNT
 } CssPropId;
 
@@ -226,13 +228,19 @@ typedef struct {
     GuiColor bg_color, text_color, border_color;
     int16_t w, h;
     int16_t left, top;
-    uint8_t w_unit, h_unit;
     uint8_t pad, margin, gap, radius, border_w;
-    uint8_t flex_dir, justify, align, display, position;
-    uint8_t text_align, flex_grow;
-    uint8_t overflow, font_size, cursor;
-    bool has_bg;
-} CssComputed; /* lives on the caller's stack only (32 bytes on MCU) */
+    uint8_t justify, align, flex_grow, font_size;
+    uint8_t w_unit : 2;
+    uint8_t h_unit : 2;
+    uint8_t flex_dir : 1;
+    uint8_t display : 1;
+    uint8_t position : 1;
+    uint8_t has_bg : 1;
+    uint8_t text_align : 2;
+    uint8_t overflow : 2;
+    uint8_t cursor : 2;
+    uint8_t white_space : 1;
+} CssComputed; /* lives on the caller's stack only (<= 32 bytes on MCU) */
 
 typedef struct {
     uint16_t byte_offset;
@@ -314,6 +322,7 @@ typedef struct {
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
 #define EGUI_NODE_FREE   0x02u
+#define EGUI_NODE_HIDDEN 0x04u
 
 typedef struct {
     uint8_t tag, state, dirty, reserved;
@@ -388,6 +397,8 @@ void egui_remove_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls);
 void egui_toggle_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls);
 void egui_set_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit, bool on);
 void egui_toggle_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit);
+void egui_set_visible(GuiCtx *ctx, GuiIdx idx, bool visible);
+bool egui_is_visible(const GuiCtx *ctx, GuiIdx idx);
 void egui_invalidate(GuiCtx *ctx, GuiRect r);
 void egui_invalidate_node(GuiCtx *ctx, GuiIdx idx);
 bool egui_request_relayout(GuiCtx *ctx);
@@ -452,6 +463,8 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2]);
 /* font */
 uint16_t egui_text_width(const GuiFont *f, const char *s);
 void egui_measure_text(const GuiCtx *ctx, const char *s, uint8_t font_size, int16_t *w, int16_t *h);
+void egui_measure_text_wrapped(const GuiCtx *ctx, const char *s, uint8_t font_size,
+                               int16_t max_w, int16_t *w, int16_t *h);
 int16_t egui_font_line_height(const GuiCtx *ctx, uint8_t font_size);
 /* buf holds the tile whose top-left screen pixel is `tile`->x1/y1; `clip` is a
  * screen-space rect (already inside the tile) that bounds every write. */
@@ -460,6 +473,9 @@ void egui_paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
 void egui_paint_text_ex(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                         const GuiRect *clip, const GuiNode *n, const CssComputed *st);
 void egui_paint_str_in_rect(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                            const GuiRect *clip, GuiRect box, const char *text, uint8_t font_size,
+                            GuiColor color, uint8_t text_align);
+void egui_paint_str_wrapped(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                             const GuiRect *clip, GuiRect box, const char *text, uint8_t font_size,
                             GuiColor color, uint8_t text_align);
 #if EGUI_DESKTOP

@@ -138,6 +138,11 @@ class Css2cTests(unittest.TestCase):
         img_out = css2c.compile_css("image { padding: 4px; }", prefix="g_img")
         self.assertRegex(img_out, r"\{\s*\d+u,\s*12u,\s*0u,")
 
+    def test_white_space_normal(self) -> None:
+        css = "label.wrap { white-space: normal; }"
+        out = css2c.compile_css(css, prefix="g_ws")
+        self.assertIn("PROP_WHITE_SPACE, 3, {.u16 = 0x0001}", out)
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

@@ -53,6 +53,7 @@ PROP_ENUMS = {
     "text-align": {"auto": 0, "left": 1, "center": 2, "right": 3},
     "overflow": {"visible": 0, "hidden": 1, "scroll": 2, "auto": 3},
     "cursor": {"default": 0, "pointer": 1, "text": 2},
+    "white-space": {"nowrap": 0, "normal": 1},
 }
 PROPS = {
     "background-color": ("PROP_BG_COLOR", "color"),
@@ -77,6 +78,7 @@ PROPS = {
     "overflow": ("PROP_OVERFLOW", "enum"),
     "font-size": ("PROP_FONT_SIZE", "u8"),
     "cursor": ("PROP_CURSOR", "enum"),
+    "white-space": ("PROP_WHITE_SPACE", "enum"),
 }
 MAX_CLASS_BITS = 16
 

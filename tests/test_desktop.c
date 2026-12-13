@@ -502,6 +502,70 @@ static void test_image_widget_desktop(void)
     CHECK(egui_image_get(&ctx, n1) == NULL);
 }
 
+static void test_wrap_utf8_and_visible_desktop(void)
+{
+    static const CssProp wrap_props[] = {
+        { PROP_WIDTH, 1, { .i16 = 100 } },
+        { PROP_HEIGHT, 2, { .i16 = 0 } },
+        { PROP_BG_COLOR, 3, { .u32 = 0xFFFFFFFFu } },
+        { PROP_PAD, 0, { .i16 = 10 } },
+        { PROP_WHITE_SPACE, 3, { .u16 = WHITE_SPACE_NORMAL } },
+        { PROP_TEXT_COLOR, 3, { .u32 = 0xFF0F172Au } },
+        { PROP_FONT_SIZE, 0, { .i16 = 14 } },
+    };
+    static const CssRule wrap_rules[] = {
+        { (1u << 8) | 0u, TAG_BOX, 0, CLS_CARD, 0, 4 },
+        { (1u << 8) | 1u, TAG_LABEL, 0, CLS_BODY, 0, 1 },
+        { (1u << 8) | 2u, TAG_LABEL, 0, CLS_BODY, 4, 3 },
+    };
+    static const GuiStylesheet wrap_sheet = { wrap_rules, 3, wrap_props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(200, 300), &g_pc_light_sheet);
+    egui_set_theme(&ctx, &wrap_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+#ifdef EGUI_USE_FREETYPE
+    EguiFtEngine *ft = egui_ft_create(NULL, NULL);
+    CHECK(ft != NULL);
+    const GuiFontBackend *fb = egui_ft_backend(ft);
+    CHECK(fb != NULL);
+    egui_set_font_backend(&ctx, fb);
+#endif
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0);
+    GuiIdx card = egui_add_node(&ctx, root, TAG_BOX, CLS_CARD);
+    GuiIdx lbl = egui_add_node(&ctx, card, TAG_LABEL, CLS_BODY);
+    egui_set_text(&ctx, lbl,
+                  "egui 支持中文自动折行以及 multi-word English wrapping inside cards.");
+
+    egui_layout(&ctx);
+    int16_t lh = egui_font_line_height(&ctx, 14);
+    CHECK(ctx.nodes[lbl].w == 180);
+    CHECK(ctx.nodes[lbl].h >= lh * 2 + 2);
+    CHECK(ctx.nodes[card].h == ctx.nodes[lbl].h + 20);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    int line2_ink = 0;
+    for (int y = ctx.nodes[lbl].y + lh + 2; y < ctx.nodes[lbl].y + ctx.nodes[lbl].h; y++) {
+        for (int x = ctx.nodes[lbl].x; x < ctx.nodes[lbl].x + ctx.nodes[lbl].w; x++) {
+            if (px_at(x, y) != 0xFFFFFFFFu && px_at(x, y) != 0u) line2_ink++;
+        }
+    }
+    CHECK(line2_ink > 0);
+
+    egui_set_visible(&ctx, card, false);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[card].h == 0 && ctx.nodes[lbl].h == 0);
+    egui_set_visible(&ctx, card, true);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[card].h > lh * 2);
+
+#ifdef EGUI_USE_FREETYPE
+    egui_ft_destroy(ft);
+#endif
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -517,6 +581,7 @@ int main(void)
 #endif
     test_widgets_desktop();
     test_image_widget_desktop();
+    test_wrap_utf8_and_visible_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

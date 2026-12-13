@@ -904,6 +904,63 @@ static void test_image_widget_mcu(void)
     CHECK(egui_image_get(&ctx, im1) == NULL);
 }
 
+static void test_wrap_and_visible_mcu(void)
+{
+    static const CssProp wrap_props[] = {
+        { PROP_WHITE_SPACE, 3, { .u16 = WHITE_SPACE_NORMAL } },
+        { PROP_WIDTH, 0, { .i16 = 72 } },
+        { PROP_TEXT_COLOR, 3, { .u16 = 0xFFFFu } },
+        { PROP_PAD, 0, { .i16 = 4 } },
+    };
+    static const CssRule wrap_rules[] = {
+        { (0u << 8) | 0u, TAG_BOX, 0, 0, 0, 0 },
+        { (1u << 8) | 1u, TAG_LABEL, 0, CLS_CARD, 0, 4 },
+    };
+    static const GuiStylesheet wrap_sheet = { wrap_rules, 2, wrap_props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &wrap_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0);
+    GuiIdx lbl = egui_add_node(&ctx, root, TAG_LABEL, CLS_CARD);
+    egui_set_text(&ctx, lbl, "Alpha Beta Gamma Delta");
+    GuiIdx nl = egui_add_node(&ctx, root, TAG_LABEL, 0);
+    egui_set_text(&ctx, nl, "Line1\nLine2");
+
+    egui_layout(&ctx);
+    int16_t lh = egui_font_line_height(&ctx, 0);
+    CHECK(ctx.nodes[lbl].w == 72);
+    CHECK(ctx.nodes[lbl].h > lh * 2);
+    CHECK(ctx.nodes[nl].h >= lh * 2 + 2);
+
+    cap_clear(0u);
+    egui_render_rect(&ctx, R(0, 0, CAP_W - 1, CAP_H - 1), g_tile_ptrs);
+    int top_lit = 0, bot_lit = 0;
+    for (int y = ctx.nodes[lbl].y + 4; y < ctx.nodes[lbl].y + 4 + lh; y++) {
+        for (int x = ctx.nodes[lbl].x + 4; x < ctx.nodes[lbl].x + 68; x++) {
+            if (px(x, y) == 0xFFFFu) top_lit++;
+        }
+    }
+    for (int y = ctx.nodes[lbl].y + 4 + lh + 2; y < ctx.nodes[lbl].y + ctx.nodes[lbl].h; y++) {
+        for (int x = ctx.nodes[lbl].x + 4; x < ctx.nodes[lbl].x + 68; x++) {
+            if (px(x, y) == 0xFFFFu) bot_lit++;
+        }
+    }
+    CHECK(top_lit > 0 && bot_lit > 0);
+
+    /* egui_set_visible hides node and collapses layout space, then restores */
+    CHECK(egui_is_visible(&ctx, lbl));
+    egui_set_visible(&ctx, lbl, false);
+    CHECK(!egui_is_visible(&ctx, lbl));
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[lbl].w == 0 && ctx.nodes[lbl].h == 0);
+    CHECK(ctx.nodes[nl].y == 0);
+    egui_set_visible(&ctx, lbl, true);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[lbl].w == 72 && ctx.nodes[nl].y > 0);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -924,6 +981,7 @@ int main(void)
     test_flex_grow_text_align_and_zorder();
     test_new_widgets_mcu();
     test_image_widget_mcu();
+    test_wrap_and_visible_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

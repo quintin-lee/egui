@@ -33,7 +33,8 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
         .display = 0, .position = POS_STATIC,
         .text_align = TEXT_ALIGN_AUTO, .flex_grow = 0,
         .overflow = OVERFLOW_VISIBLE, .font_size = 0, .cursor = EGUI_CURSOR_DEFAULT,
-        .has_bg = false,
+        .white_space = WHITE_SPACE_NOWRAP,
+        .has_bg = 0u,
     };
 
     const GuiStylesheet *s = ctx->sheet;
@@ -56,37 +57,39 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
             const CssProp *p = &s->props[r->prop_offset + j];
             switch ((CssPropId)p->id) {
 #if EGUI_COLOR_DEPTH == 32
-            case PROP_BG_COLOR:     out->bg_color = p->v.u32;   out->has_bg = true;  break;
+            case PROP_BG_COLOR:     out->bg_color = p->v.u32;   out->has_bg = 1u;  break;
             case PROP_TEXT_COLOR:   out->text_color = p->v.u32; break;
             case PROP_BORDER_COLOR: out->border_color = p->v.u32; break;
 #else
-            case PROP_BG_COLOR:     out->bg_color = p->v.u16;   out->has_bg = true;  break;
+            case PROP_BG_COLOR:     out->bg_color = p->v.u16;   out->has_bg = 1u;  break;
             case PROP_TEXT_COLOR:   out->text_color = p->v.u16; break;
             case PROP_BORDER_COLOR: out->border_color = p->v.u16; break;
 #endif
-            case PROP_WIDTH:        out->w = p->v.i16; out->w_unit = p->unit; break;
-            case PROP_HEIGHT:       out->h = p->v.i16; out->h_unit = p->unit; break;
+            case PROP_WIDTH:        out->w = p->v.i16; out->w_unit = (uint8_t)(p->unit & 3u); break;
+            case PROP_HEIGHT:       out->h = p->v.i16; out->h_unit = (uint8_t)(p->unit & 3u); break;
             case PROP_PAD:          out->pad = (uint8_t)p->v.i16; break;
             case PROP_MARGIN:       out->margin = (uint8_t)p->v.i16; break;
             case PROP_GAP:          out->gap = (uint8_t)p->v.i16; break;
             case PROP_RADIUS:       out->radius = (uint8_t)p->v.i16; break;
             case PROP_BORDER_W:     out->border_w = (uint8_t)p->v.i16; break;
-            case PROP_FLEX_DIR:     out->flex_dir = (uint8_t)p->v.u16; break;
+            case PROP_FLEX_DIR:     out->flex_dir = (uint8_t)(p->v.u16 & 1u); break;
             case PROP_JUSTIFY:      out->justify = (uint8_t)p->v.u16; break;
             case PROP_ALIGN:        out->align = (uint8_t)p->v.u16; break;
-            case PROP_DISPLAY:      out->display = (uint8_t)p->v.u16; break;
-            case PROP_POSITION:     out->position = (uint8_t)p->v.u16; break;
+            case PROP_DISPLAY:      out->display = (uint8_t)(p->v.u16 & 1u); break;
+            case PROP_POSITION:     out->position = (uint8_t)(p->v.u16 & 1u); break;
             case PROP_LEFT:         out->left = p->v.i16; break;
             case PROP_TOP:          out->top = p->v.i16; break;
-            case PROP_TEXT_ALIGN:   out->text_align = (uint8_t)p->v.u16; break;
+            case PROP_TEXT_ALIGN:   out->text_align = (uint8_t)(p->v.u16 & 3u); break;
             case PROP_FLEX_GROW:    out->flex_grow = (uint8_t)p->v.i16; break;
-            case PROP_OVERFLOW:     out->overflow = (uint8_t)p->v.u16; break;
+            case PROP_OVERFLOW:     out->overflow = (uint8_t)(p->v.u16 & 3u); break;
             case PROP_FONT_SIZE:    out->font_size = (uint8_t)p->v.i16; break;
-            case PROP_CURSOR:       out->cursor = (uint8_t)p->v.u16; break;
+            case PROP_CURSOR:       out->cursor = (uint8_t)(p->v.u16 & 3u); break;
+            case PROP_WHITE_SPACE:  out->white_space = (uint8_t)(p->v.u16 & 1u); break;
             default: break; /* unknown ids are ignored, never crash */
             }
         }
     }
+    if (n->reserved & EGUI_NODE_HIDDEN) out->display = 1u;
 }
 
 void egui_set_theme(GuiCtx *ctx, const GuiStylesheet *sheet)

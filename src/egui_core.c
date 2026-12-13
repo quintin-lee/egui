@@ -371,6 +371,27 @@ void egui_toggle_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit)
     egui_set_state(ctx, idx, state_bit, (ctx->nodes[idx].state & state_bit) == 0);
 }
 
+void egui_set_visible(GuiCtx *ctx, GuiIdx idx, bool visible)
+{
+    if (!ctx || !node_alive(ctx, idx)) return;
+    uint8_t prev = ctx->nodes[idx].reserved;
+    if (visible) ctx->nodes[idx].reserved &= (uint8_t)~EGUI_NODE_HIDDEN;
+    else ctx->nodes[idx].reserved |= EGUI_NODE_HIDDEN;
+    if (ctx->nodes[idx].reserved != prev) {
+        egui_invalidate_node(ctx, idx);
+        if (ctx->nodes[idx].parent != EGUI_NULL_IDX) {
+            egui_invalidate_node(ctx, ctx->nodes[idx].parent);
+        }
+        ctx->relayout = true;
+    }
+}
+
+bool egui_is_visible(const GuiCtx *ctx, GuiIdx idx)
+{
+    if (!ctx || !node_alive(ctx, idx)) return false;
+    return (ctx->nodes[idx].reserved & EGUI_NODE_HIDDEN) == 0;
+}
+
 void egui_invalidate(GuiCtx *ctx, GuiRect r)
 {
     if (ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) return;

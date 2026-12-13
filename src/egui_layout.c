@@ -31,18 +31,43 @@ static bool in_flow(const CssComputed *st)
     return st->display != 1 && st->position != POS_ABSOLUTE;
 }
 
+static bool text_has_nl(const char *s)
+{
+    if (!s) return false;
+    for (const char *p = s; *p; p++) {
+        if (*p == '\n') return true;
+    }
+    return false;
+}
+
 /* ------------------------------------------------------------ measuring */
 
-void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h)
+static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
+                               int16_t *w, int16_t *h)
 {
     const GuiNode *n = &ctx->nodes[idx];
     CssComputed st;
     egui_resolve_style(ctx, n, &st);
 
+    int32_t frame = 2 * ((int32_t)st.pad + st.border_w);
+    int16_t avail_w = -1;
+    if (known_w >= 0) {
+        int32_t aw = (int32_t)known_w - frame;
+        avail_w = (aw > 0) ? clamp16(aw) : 0;
+    } else if (st.w_unit == UNIT_PX) {
+        int32_t aw = (int32_t)st.w - frame;
+        avail_w = (aw > 0) ? clamp16(aw) : 0;
+    }
+
     int32_t cw = 0, ch = 0;
     if (n->text) {
         int16_t tw = 0, th = 0;
-        egui_measure_text(ctx, n->text, st.font_size, &tw, &th);
+        if (st.white_space == WHITE_SPACE_NORMAL || text_has_nl(n->text)) {
+            int16_t wrap_w = (avail_w > 0) ? avail_w : 32767;
+            egui_measure_text_wrapped(ctx, n->text, st.font_size, wrap_w, &tw, &th);
+        } else {
+            egui_measure_text(ctx, n->text, st.font_size, &tw, &th);
+        }
         cw = tw;
         ch = th;
     }
@@ -111,7 +136,16 @@ void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h)
         if (cn->reserved & EGUI_SIZE_PINNED) {
             mw = cn->w; mh = cn->h;
         } else {
-            if (cst.w_unit != UNIT_PX || cst.h_unit != UNIT_PX) egui_measure(ctx, c, &mw, &mh);
+            int16_t c_known_w = -1;
+            if (cst.w_unit == UNIT_PX) c_known_w = cst.w;
+            else if (cst.w_unit == UNIT_PCT && avail_w >= 0) c_known_w = pct_of(avail_w, cst.w);
+            else if (cst.w_unit == UNIT_AUTO && !is_row && st.align == ALIGN_STRETCH && avail_w >= 0) {
+                int32_t sw_c = (int32_t)avail_w - cst.margin * 2;
+                c_known_w = (sw_c > 0) ? clamp16(sw_c) : 0;
+            }
+            if (cst.w_unit != UNIT_PX || cst.h_unit != UNIT_PX) {
+                measure_with_width(ctx, c, c_known_w, &mw, &mh);
+            }
             if (cst.w_unit == UNIT_PX) mw = cst.w; else if (cst.w_unit == UNIT_PCT) mw = 0;
             if (cst.h_unit == UNIT_PX) mh = cst.h; else if (cst.h_unit == UNIT_PCT) mh = 0;
         }
@@ -127,9 +161,13 @@ void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h)
     if (kids_w > cw) cw = kids_w;
     if (kids_h > ch) ch = kids_h;
 
-    int32_t frame = 2 * ((int32_t)st.pad + st.border_w);
     *w = clamp16(cw + frame);
     *h = clamp16(ch + frame);
+}
+
+void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h)
+{
+    measure_with_width(ctx, idx, -1, w, h);
 }
 
 /* final border-box size of child `c` inside a content box of inner_w x inner_h */
@@ -141,8 +179,18 @@ static void child_size(const GuiCtx *ctx, GuiIdx c, const CssComputed *cst, int1
         *cw = cn->w; *ch = cn->h;
         return;
     }
+    int16_t known_cw = -1;
+    if (cst->w_unit == UNIT_PX) known_cw = cst->w;
+    else if (cst->w_unit == UNIT_PCT) known_cw = pct_of(inner_w, cst->w);
+    else if (!is_row && align == ALIGN_STRETCH) {
+        int32_t sw_c = (int32_t)inner_w - cst->margin * 2;
+        known_cw = (sw_c > 0) ? clamp16(sw_c) : 0;
+    }
+
     int16_t mw = 0, mh = 0;
-    if (cst->w_unit == UNIT_AUTO || cst->h_unit == UNIT_AUTO) egui_measure(ctx, c, &mw, &mh);
+    if (cst->w_unit == UNIT_AUTO || cst->h_unit == UNIT_AUTO) {
+        measure_with_width(ctx, c, known_cw, &mw, &mh);
+    }
 
     if (cst->w_unit == UNIT_PX) *cw = cst->w;
     else if (cst->w_unit == UNIT_PCT) *cw = pct_of(inner_w, cst->w);

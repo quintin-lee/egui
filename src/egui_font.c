@@ -86,6 +86,155 @@ static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const
     }
 }
 
+static bool has_newline_text(const char *s)
+{
+    if (!s) return false;
+    for (const char *p = s; *p; p++) {
+        if (*p == '\n') return true;
+    }
+    return false;
+}
+
+#if EGUI_DESKTOP
+static uint16_t utf8_cp_bytes(const char *p)
+{
+    unsigned char b = (unsigned char)p[0];
+    if (b == 0u) return 0u;
+    if ((b & 0x80u) == 0u) return 1u;
+    uint16_t len = 1u;
+    if ((b & 0xE0u) == 0xC0u) len = 2u;
+    else if ((b & 0xF0u) == 0xE0u) len = 3u;
+    else if ((b & 0xF8u) == 0xF0u) len = 4u;
+    for (uint16_t i = 1u; i < len; i++) {
+        if ((((unsigned char)p[i]) & 0xC0u) != 0x80u) return i;
+    }
+    return len;
+}
+#endif
+
+static int16_t measure_cp_w(const GuiCtx *ctx, const char *p, uint16_t *byte_len, uint8_t font_size)
+{
+#if EGUI_DESKTOP
+    if (ctx && ctx->font_backend && ctx->font_backend->measure) {
+        uint16_t len = utf8_cp_bytes(p);
+        char tmp[8];
+        for (uint16_t i = 0; i < len && i < 7u; i++) tmp[i] = p[i];
+        tmp[len < 7u ? len : 7u] = '\0';
+        int16_t tw = 0, th = 0;
+        ctx->font_backend->measure(ctx->font_backend->user, tmp, font_size, &tw, &th);
+        *byte_len = len;
+        return tw;
+    }
+#else
+    (void)font_size;
+#endif
+    *byte_len = 1u;
+    if (ctx && ctx->font) return (int16_t)glyph_advance(ctx->font, (unsigned char)p[0]);
+    return 8;
+}
+
+static bool next_wrapped_line(const GuiCtx *ctx, const char **p_cursor, uint8_t font_size,
+                              int16_t max_w, const char **out_start, uint16_t *out_bytes,
+                              int16_t *out_w)
+{
+    const char *start = *p_cursor;
+    if (!start || !*start) return false;
+    if (max_w <= 0) max_w = 1;
+
+    const char *p = start;
+    const char *nonspace_end = start;
+    const char *break_end = (const char *)0;
+    const char *break_next = (const char *)0;
+    int16_t cur_w = 0;
+    int16_t nonspace_w = 0;
+    int16_t break_w = 0;
+    bool in_trailing_space = false;
+
+    while (*p && *p != '\n') {
+        uint16_t cp_len = 0;
+        int16_t cp_w = measure_cp_w(ctx, p, &cp_len, font_size);
+        bool is_space = (cp_len == 1u && *p == ' ');
+        bool is_mb = (cp_len > 1u || (unsigned char)*p >= 0x80u);
+
+        if (p > start && (int32_t)cur_w + (int32_t)cp_w > (int32_t)max_w) {
+            if (is_space) {
+                /* consume trailing spaces across line break */
+                const char *sp = p + cp_len;
+                while (*sp == ' ') sp++;
+                *out_start = start;
+                *out_bytes = (uint16_t)(nonspace_end - start);
+                *out_w = nonspace_w;
+                *p_cursor = (*sp == '\n') ? (sp + 1) : sp;
+                return true;
+            }
+            if (break_end && break_end > start) {
+                *out_start = start;
+                *out_bytes = (uint16_t)(break_end - start);
+                *out_w = break_w;
+                *p_cursor = break_next;
+                return true;
+            }
+            *out_start = start;
+            *out_bytes = (uint16_t)(p - start);
+            *out_w = cur_w;
+            *p_cursor = p;
+            return true;
+        }
+
+        cur_w = (int16_t)(cur_w + cp_w);
+        p += cp_len;
+        if (is_space) {
+            if (!in_trailing_space) {
+                break_end = nonspace_end;
+                break_w = nonspace_w;
+                in_trailing_space = true;
+            }
+            break_next = p;
+        } else {
+            in_trailing_space = false;
+            nonspace_end = p;
+            nonspace_w = cur_w;
+            if (is_mb) {
+                break_end = p;
+                break_w = cur_w;
+                break_next = p;
+            }
+        }
+    }
+
+    *out_start = start;
+    *out_bytes = (uint16_t)(p - start);
+    *out_w = cur_w;
+    *p_cursor = (*p == '\n') ? (p + 1) : p;
+    return true;
+}
+
+void egui_measure_text_wrapped(const GuiCtx *ctx, const char *s, uint8_t font_size,
+                               int16_t max_w, int16_t *w, int16_t *h)
+{
+    int16_t lh = egui_font_line_height(ctx, font_size);
+    if (lh <= 0) lh = 14;
+    if (!ctx || !s || !s[0]) {
+        if (w) *w = 0;
+        if (h) *h = 0;
+        return;
+    }
+    const char *cur = s;
+    const char *ls = (const char *)0;
+    uint16_t lb = 0;
+    int16_t lw = 0;
+    int16_t max_lw = 0;
+    int32_t lines = 0;
+    while (next_wrapped_line(ctx, &cur, font_size, max_w, &ls, &lb, &lw)) {
+        if (lw > max_lw) max_lw = lw;
+        lines++;
+    }
+    int32_t total_h = (lines > 0) ? (lines * lh + (lines - 1) * 2) : 0;
+    if (total_h > 32767) total_h = 32767;
+    if (w) *w = max_lw;
+    if (h) *h = (int16_t)total_h;
+}
+
 /* called from egui_draw.c, which owns the ctx and its font pointer */
 void egui_paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                      const GuiNode *n, const CssComputed *st, const GuiFont *f)
@@ -128,6 +277,17 @@ void egui_measure_text(const GuiCtx *ctx, const char *s, uint8_t font_size, int1
 void egui_paint_text_ex(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                         const GuiRect *clip, const GuiNode *n, const CssComputed *st)
 {
+    if (!ctx || !n->text || !n->text[0]) return;
+    if (st->white_space == WHITE_SPACE_NORMAL || has_newline_text(n->text)) {
+        int16_t inset = (int16_t)(st->pad + st->border_w);
+        GuiRect cb = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
+                       (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
+        uint8_t ta = st->text_align;
+        if (ta == TEXT_ALIGN_AUTO) ta = (n->tag == TAG_BTN) ? TEXT_ALIGN_CENTER : TEXT_ALIGN_LEFT;
+        egui_paint_str_wrapped(ctx, buf, stride, tile, clip, cb, n->text, st->font_size,
+                               st->text_color, ta);
+        return;
+    }
 #if EGUI_DESKTOP
     if (ctx && ctx->font_backend && ctx->font_backend->paint && n->text && n->text[0]) {
         int16_t inset = (int16_t)(st->pad + st->border_w);
@@ -227,6 +387,51 @@ void egui_paint_str_in_rect(const GuiCtx *ctx, GuiColor *buf, int16_t stride, co
     int16_t pen_y = (int16_t)(box.y1 + (chh - th) / 2);
     if (pen_y < box.y1) pen_y = box.y1;
     paint_str_at(ctx, buf, stride, tile, &c, pen_x, pen_y, text, font_size, color);
+}
+
+void egui_paint_str_wrapped(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                            const GuiRect *clip, GuiRect box, const char *text, uint8_t font_size,
+                            GuiColor color, uint8_t text_align)
+{
+    if (!ctx || !text || !text[0]) return;
+    GuiRect c = *clip;
+    if (box.x1 > c.x1) c.x1 = box.x1;
+    if (box.y1 > c.y1) c.y1 = box.y1;
+    if (box.x2 < c.x2) c.x2 = box.x2;
+    if (box.y2 < c.y2) c.y2 = box.y2;
+    if (c.x1 > c.x2 || c.y1 > c.y2) return;
+
+    int16_t cw = (int16_t)(box.x2 - box.x1 + 1);
+    int16_t chh = (int16_t)(box.y2 - box.y1 + 1);
+    int16_t lh = egui_font_line_height(ctx, font_size);
+    if (lh <= 0) lh = 14;
+    int16_t tot_w = 0, tot_h = 0;
+    egui_measure_text_wrapped(ctx, text, font_size, cw, &tot_w, &tot_h);
+    (void)tot_w;
+
+    int16_t pen_y = box.y1;
+    if (tot_h > 0 && tot_h <= lh && chh > lh) {
+        pen_y = (int16_t)(box.y1 + (chh - lh) / 2);
+    }
+
+    const char *cur = text;
+    const char *ls = (const char *)0;
+    uint16_t lb = 0;
+    int16_t lw = 0;
+    char tmp[256];
+    while (next_wrapped_line(ctx, &cur, font_size, cw, &ls, &lb, &lw)) {
+        if (pen_y > c.y2) break;
+        if (pen_y + lh - 1 >= c.y1 && lb > 0) {
+            uint16_t copy_n = (lb < sizeof(tmp) - 1u) ? lb : (uint16_t)(sizeof(tmp) - 1u);
+            for (uint16_t i = 0; i < copy_n; i++) tmp[i] = ls[i];
+            tmp[copy_n] = '\0';
+            int16_t pen_x = box.x1;
+            if (text_align == TEXT_ALIGN_CENTER && lw < cw) pen_x = (int16_t)(box.x1 + (cw - lw) / 2);
+            else if (text_align == TEXT_ALIGN_RIGHT && lw < cw) pen_x = (int16_t)(box.x1 + (cw - lw));
+            paint_str_at(ctx, buf, stride, tile, &c, pen_x, pen_y, tmp, font_size, color);
+        }
+        pen_y = (int16_t)(pen_y + lh + 2);
+    }
 }
 
 #if EGUI_DESKTOP
