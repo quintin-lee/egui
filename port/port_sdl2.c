@@ -165,6 +165,7 @@ int sim_poll(GuiCtx *ctx, int *redraw)
         case SDL_MOUSEMOTION:
             mx = e.motion.x;
             my = e.motion.y;
+            egui_input_pointer_move(ctx, (int16_t)mx, (int16_t)my);
             if (down) { egui_input_touch(ctx, (int16_t)mx, (int16_t)my, true); *redraw = 1; }
             break;
         case SDL_MOUSEBUTTONDOWN:
@@ -193,11 +194,33 @@ int sim_poll(GuiCtx *ctx, int *redraw)
             } else if (e.key.keysym.sym == SDLK_SPACE && !e.key.repeat) {
                 egui_input_key(ctx, EGUI_KEY_SPACE, true);
                 *redraw = 1;
+            } else if (e.key.keysym.sym == SDLK_BACKSPACE) {
+                egui_input_key(ctx, EGUI_KEY_BACKSPACE, true);
+                *redraw = 1;
+            } else if (e.key.keysym.sym == SDLK_LEFT) {
+                egui_input_key(ctx, EGUI_KEY_LEFT, true);
+                *redraw = 1;
+            } else if (e.key.keysym.sym == SDLK_RIGHT) {
+                egui_input_key(ctx, EGUI_KEY_RIGHT, true);
+                *redraw = 1;
+            } else if (e.key.keysym.sym == SDLK_UP) {
+                egui_input_key(ctx, EGUI_KEY_UP, true);
+                *redraw = 1;
+            } else if (e.key.keysym.sym == SDLK_DOWN) {
+                egui_input_key(ctx, EGUI_KEY_DOWN, true);
+                *redraw = 1;
             } else if (e.key.keysym.sym == SDLK_d && !e.key.repeat) {
                 egui_demo_toggle_theme();
                 *redraw = 1;
             } else if (e.key.keysym.sym == SDLK_ESCAPE) {
-                return 0;
+                if (egui_msgbox_is_open(ctx) || egui_menu_is_open(ctx) ||
+                    egui_has_open_popup(ctx) || egui_popover_is_open(ctx) ||
+                    egui_modal_is_open(ctx) || egui_drawer_is_open(ctx)) {
+                    egui_input_key(ctx, EGUI_KEY_ESCAPE, true);
+                    *redraw = 1;
+                } else {
+                    return 0;
+                }
             }
             break;
         case SDL_KEYUP:
@@ -212,5 +235,6 @@ int sim_poll(GuiCtx *ctx, int *redraw)
         default: break;
         }
     }
+    if (ctx->has_dirty) *redraw = 1;
     return 1;
 }

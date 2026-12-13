@@ -198,13 +198,21 @@ static void sync_cursor(const GuiCtx *ctx)
     if (sc) SDL_SetCursor(sc);
 }
 
+static bool focused_is_text_entry(const GuiCtx *ctx)
+{
+    if (!ctx || ctx->focused_node == EGUI_NULL_IDX ||
+        ctx->focused_node >= ctx->node_count ||
+        (ctx->nodes[ctx->focused_node].reserved & EGUI_NODE_FREE)) {
+        return false;
+    }
+    uint8_t tag = ctx->nodes[ctx->focused_node].tag;
+    return tag == TAG_INPUT || tag == TAG_TEXTAREA || tag == TAG_COMBOBOX;
+}
+
 static void sync_ime(const GuiCtx *ctx)
 {
     if (g_pc.headless) return;
-    bool want_input = (ctx->focused_node != EGUI_NULL_IDX &&
-                       ctx->focused_node < ctx->node_count &&
-                       !(ctx->nodes[ctx->focused_node].reserved & EGUI_NODE_FREE) &&
-                       ctx->nodes[ctx->focused_node].tag == TAG_INPUT);
+    bool want_input = focused_is_text_entry(ctx);
     if (want_input) {
         if (!g_pc.text_input_active) {
             SDL_StartTextInput();
@@ -221,25 +229,32 @@ static void sync_ime(const GuiCtx *ctx)
     }
 }
 
-static bool focused_is_input(const GuiCtx *ctx)
-{
-    return ctx->focused_node != EGUI_NULL_IDX &&
-           ctx->focused_node < ctx->node_count &&
-           !(ctx->nodes[ctx->focused_node].reserved & EGUI_NODE_FREE) &&
-           ctx->nodes[ctx->focused_node].tag == TAG_INPUT;
-}
-
 static void copy_input_selection(const GuiCtx *ctx)
 {
-    if (!focused_is_input(ctx)) return;
+    if (!ctx || ctx->focused_node == EGUI_NULL_IDX ||
+        ctx->focused_node >= ctx->node_count ||
+        (ctx->nodes[ctx->focused_node].reserved & EGUI_NODE_FREE)) {
+        return;
+    }
+    uint8_t tag = ctx->nodes[ctx->focused_node].tag;
     uint16_t a = 0, b = 0;
-    if (!egui_input_get_selection(ctx, ctx->focused_node, &a, &b) || a >= b) return;
-    GuiIdx slot_idx = ctx->nodes[ctx->focused_node].input_slot;
-    if (slot_idx >= EGUI_MAX_INPUTS || !ctx->inputs[slot_idx].buf) return;
+    const char *src = NULL;
+    if (tag == TAG_INPUT) {
+        if (!egui_input_get_selection(ctx, ctx->focused_node, &a, &b) || a >= b) return;
+        GuiIdx slot_idx = ctx->nodes[ctx->focused_node].input_slot;
+        if (slot_idx >= EGUI_MAX_INPUTS || !ctx->inputs[slot_idx].buf) return;
+        src = ctx->inputs[slot_idx].buf;
+    } else if (tag == TAG_TEXTAREA) {
+        if (!egui_textarea_get_selection(ctx, ctx->focused_node, &a, &b) || a >= b) return;
+        src = egui_textarea_get_text(ctx, ctx->focused_node);
+        if (!src) return;
+    } else {
+        return;
+    }
     size_t len = (size_t)(b - a);
     char *tmp = (char *)malloc(len + 1);
     if (!tmp) return;
-    memcpy(tmp, ctx->inputs[slot_idx].buf + a, len);
+    memcpy(tmp, src + a, len);
     tmp[len] = '\0';
     SDL_SetClipboardText(tmp);
     free(tmp);
@@ -311,7 +326,9 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
         Uint16 mod = e->key.keysym.mod;
         bool ctrl = (mod & KMOD_CTRL) != 0;
         if (sym == SDLK_ESCAPE) {
-            if (egui_menu_is_open(ctx) || egui_has_open_popup(ctx) || egui_modal_is_open(ctx)) {
+            if (egui_msgbox_is_open(ctx) || egui_menu_is_open(ctx) ||
+                egui_has_open_popup(ctx) || egui_popover_is_open(ctx) ||
+                egui_modal_is_open(ctx) || egui_drawer_is_open(ctx)) {
                 egui_input_key(ctx, EGUI_KEY_ESCAPE, true);
                 *redraw = 1;
                 break;
@@ -339,7 +356,7 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
             break;
         }
         if (ctrl && sym == SDLK_v) {
-            if (focused_is_input(ctx)) {
+            if (focused_is_text_entry(ctx)) {
                 char *clip = SDL_GetClipboardText();
                 if (clip) {
                     egui_input_text(ctx, clip);
@@ -357,7 +374,7 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
                 egui_input_key(ctx, EGUI_KEY_ENTER, true);
                 *redraw = 1;
             }
-        } else if (sym == SDLK_SPACE && !focused_is_input(ctx)) {
+        } else if (sym == SDLK_SPACE && !focused_is_text_entry(ctx)) {
             if (!e->key.repeat) {
                 egui_input_key(ctx, EGUI_KEY_SPACE, true);
                 *redraw = 1;
@@ -400,7 +417,7 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
         if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) {
             egui_input_key(ctx, EGUI_KEY_ENTER, false);
             *redraw = 1;
-        } else if (sym == SDLK_SPACE && !focused_is_input(ctx)) {
+        } else if (sym == SDLK_SPACE && !focused_is_text_entry(ctx)) {
             egui_input_key(ctx, EGUI_KEY_SPACE, false);
             *redraw = 1;
         }
