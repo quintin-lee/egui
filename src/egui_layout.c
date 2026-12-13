@@ -53,6 +53,43 @@ void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h)
         if (cw < 120) cw = 120;
     }
 #endif
+    if (n->tag == TAG_CHECKBOX || n->tag == TAG_RADIO) {
+        int16_t lh = egui_font_line_height(ctx, st.font_size);
+        int16_t ind = (lh >= 16) ? 18 : 14;
+        cw = ind + (cw > 0 ? 8 + cw : 0);
+        if (ch < ind) ch = ind;
+    } else if (n->tag == TAG_SWITCH) {
+        int16_t lh = egui_font_line_height(ctx, st.font_size);
+        int16_t sw = (lh >= 16) ? 38 : 28;
+        int16_t sh = (lh >= 16) ? 20 : 16;
+        cw = sw + (cw > 0 ? 8 + cw : 0);
+        if (ch < sh) ch = sh;
+    } else if (n->tag == TAG_DIVIDER) {
+        if (cw < 1) cw = 1;
+        if (ch < 1) ch = 1;
+    } else if (n->tag == TAG_PROGRESS) {
+        if (cw < 120) cw = 120;
+        if (ch < 10) ch = 10;
+    } else if (n->tag == TAG_SLIDER) {
+        if (cw < 140) cw = 140;
+        if (ch < 22) ch = 22;
+    } else if (n->tag == TAG_SELECT) {
+        int16_t lh = egui_font_line_height(ctx, st.font_size);
+        for (uint16_t i = 0; i < EGUI_MAX_SELECTS; i++) {
+            if (ctx->selects[i].node == idx && ctx->selects[i].options &&
+                ctx->selects[i].selected < ctx->selects[i].count) {
+                int16_t ow = 0, oh = 0;
+                egui_measure_text(ctx, ctx->selects[i].options[ctx->selects[i].selected],
+                                  st.font_size, &ow, &oh);
+                if (ow > cw) cw = ow;
+                if (oh > ch) ch = oh;
+                break;
+            }
+        }
+        if (cw < 72) cw = 72;
+        cw += 24;
+        if (ch < lh) ch = lh;
+    }
 
     /* in-flow children: sum along the main axis, max across it. Percentages
      * have no base while the parent itself is being measured, so they count 0. */

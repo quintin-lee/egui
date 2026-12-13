@@ -159,7 +159,6 @@ void egui_paint_text_ex(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const 
     paint_text(buf, stride, tile, clip, n, st, ctx ? ctx->font : (const GuiFont *)0);
 }
 
-#if EGUI_DESKTOP
 static void paint_bitmap_str_at(GuiColor *buf, int16_t stride, const GuiRect *tile,
                                 const GuiRect *clip, int16_t pen_x, int16_t pen_y,
                                 const char *s, GuiColor color, const GuiFont *f)
@@ -191,13 +190,46 @@ static void paint_str_at(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const
                          const char *s, uint8_t font_size, GuiColor color)
 {
     if (!s || !s[0]) return;
+#if EGUI_DESKTOP
     if (ctx && ctx->font_backend && ctx->font_backend->paint) {
         ctx->font_backend->paint(ctx->font_backend->user, buf, stride, tile, clip,
                                  pen_x, pen_y, s, font_size, color);
-    } else if (ctx && ctx->font) {
+        return;
+    }
+#else
+    (void)font_size;
+#endif
+    if (ctx && ctx->font) {
         paint_bitmap_str_at(buf, stride, tile, clip, pen_x, pen_y, s, color, ctx->font);
     }
 }
+
+void egui_paint_str_in_rect(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                            const GuiRect *clip, GuiRect box, const char *text, uint8_t font_size,
+                            GuiColor color, uint8_t text_align)
+{
+    if (!ctx || !text || !text[0]) return;
+    GuiRect c = *clip;
+    if (box.x1 > c.x1) c.x1 = box.x1;
+    if (box.y1 > c.y1) c.y1 = box.y1;
+    if (box.x2 < c.x2) c.x2 = box.x2;
+    if (box.y2 < c.y2) c.y2 = box.y2;
+    if (c.x1 > c.x2 || c.y1 > c.y2) return;
+
+    int16_t tw = 0, th = 0;
+    egui_measure_text(ctx, text, font_size, &tw, &th);
+    if (th <= 0) return;
+    int16_t cw = (int16_t)(box.x2 - box.x1 + 1);
+    int16_t chh = (int16_t)(box.y2 - box.y1 + 1);
+    int16_t pen_x = box.x1;
+    if (text_align == TEXT_ALIGN_CENTER && tw < cw) pen_x = (int16_t)(box.x1 + (cw - tw) / 2);
+    else if (text_align == TEXT_ALIGN_RIGHT && tw < cw) pen_x = (int16_t)(box.x1 + (cw - tw));
+    int16_t pen_y = (int16_t)(box.y1 + (chh - th) / 2);
+    if (pen_y < box.y1) pen_y = box.y1;
+    paint_str_at(ctx, buf, stride, tile, &c, pen_x, pen_y, text, font_size, color);
+}
+
+#if EGUI_DESKTOP
 
 static int16_t input_caret_px(const GuiCtx *ctx, const char *s, uint16_t pos, uint8_t font_size)
 {

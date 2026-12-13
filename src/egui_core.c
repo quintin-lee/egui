@@ -64,6 +64,23 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     }
     ctx->ime_comp[0] = '\0';
 #endif
+    for (uint16_t i = 0; i < EGUI_MAX_RANGES; i++) {
+        ctx->ranges[i].node = EGUI_NULL_IDX;
+        ctx->ranges[i].min_val = 0;
+        ctx->ranges[i].max_val = 100;
+        ctx->ranges[i].value = 0;
+        ctx->ranges[i].step = 1;
+        ctx->ranges[i].on_change = (void (*)(GuiIdx, int16_t, void *))0;
+    }
+    for (uint16_t i = 0; i < EGUI_MAX_SELECTS; i++) {
+        ctx->selects[i].node = EGUI_NULL_IDX;
+        ctx->selects[i].options = (const char *const *)0;
+        ctx->selects[i].count = 0;
+        ctx->selects[i].selected = 0;
+        ctx->selects[i].on_change = (void (*)(GuiIdx, uint16_t, void *))0;
+    }
+    ctx->open_select = EGUI_NULL_IDX;
+    ctx->select_hover_item = -1;
     ctx->hal = hal;
     ctx->user_data = (void *)0;
     ctx->dirty_rect = (GuiRect) { 0, 0, (int16_t)(hal.screen_w - 1), (int16_t)(hal.screen_h - 1) };
@@ -194,6 +211,24 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     }
     if (ctx->focused_node == idx) ctx->focused_node = EGUI_NULL_IDX;
     if (ctx->hovered_node == idx) ctx->hovered_node = EGUI_NULL_IDX;
+    if (ctx->open_select == idx) {
+        ctx->open_select = EGUI_NULL_IDX;
+        ctx->select_hover_item = -1;
+    }
+    for (uint16_t i = 0; i < EGUI_MAX_RANGES; i++) {
+        if (ctx->ranges[i].node == idx) {
+            ctx->ranges[i].node = EGUI_NULL_IDX;
+            ctx->ranges[i].on_change = (void (*)(GuiIdx, int16_t, void *))0;
+        }
+    }
+    for (uint16_t i = 0; i < EGUI_MAX_SELECTS; i++) {
+        if (ctx->selects[i].node == idx) {
+            ctx->selects[i].node = EGUI_NULL_IDX;
+            ctx->selects[i].options = (const char *const *)0;
+            ctx->selects[i].count = 0;
+            ctx->selects[i].on_change = (void (*)(GuiIdx, uint16_t, void *))0;
+        }
+    }
 #if EGUI_DESKTOP
     if (n->input_slot < EGUI_MAX_INPUTS) {
         ctx->inputs[n->input_slot].node = EGUI_NULL_IDX;
@@ -433,13 +468,19 @@ GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y)
     return hit_test_node(ctx, ctx->root, x, y, screen);
 }
 
-/* nearest node at or above `idx` that reacts to touch (a button or a node
- * with a click handler); disabled controls block interaction underneath. */
+static bool is_interactive_tag(uint8_t tag)
+{
+    return tag == TAG_BTN || tag == TAG_INPUT || tag == TAG_CHECKBOX ||
+           tag == TAG_SWITCH || tag == TAG_RADIO || tag == TAG_SLIDER || tag == TAG_SELECT;
+}
+
+/* nearest node at or above `idx` that reacts to touch (a button/control or a
+ * node with a click handler); disabled controls block interaction underneath. */
 static GuiIdx pressable_from(const GuiCtx *ctx, GuiIdx idx)
 {
     while (idx != EGUI_NULL_IDX && node_alive(ctx, idx)) {
         const GuiNode *n = &ctx->nodes[idx];
-        if (n->tag == TAG_BTN || n->tag == TAG_INPUT || n->on_click) {
+        if (is_interactive_tag(n->tag) || n->on_click) {
             return (n->state & ST_DISABLED) ? EGUI_NULL_IDX : idx;
         }
         idx = n->parent;
@@ -482,7 +523,7 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
     egui_resolve_style(ctx, n, &st);
     if (st.cursor != EGUI_CURSOR_DEFAULT) return (GuiCursor)st.cursor;
     if (n->tag == TAG_INPUT) return EGUI_CURSOR_TEXT;
-    if (n->tag == TAG_BTN || n->on_click) return EGUI_CURSOR_POINTER;
+    if (is_interactive_tag(n->tag) || n->on_click) return EGUI_CURSOR_POINTER;
     return EGUI_CURSOR_DEFAULT;
 }
 
@@ -692,6 +733,25 @@ static GuiIdx find_first_scrollable(const GuiCtx *ctx, GuiIdx idx)
 }
 #endif
 
+static void activate_toggle_or_radio(GuiCtx *ctx, GuiIdx idx)
+{
+    if (!node_alive(ctx, idx)) return;
+    GuiNode *n = &ctx->nodes[idx];
+    if (n->tag == TAG_CHECKBOX || n->tag == TAG_SWITCH) {
+        egui_toggle_state(ctx, idx, ST_CHECKED);
+    } else if (n->tag == TAG_RADIO) {
+        if (n->parent != EGUI_NULL_IDX && node_alive(ctx, n->parent)) {
+            for (GuiIdx sib = ctx->nodes[n->parent].first_child; sib != EGUI_NULL_IDX;
+                 sib = ctx->nodes[sib].next_sibling) {
+                if (sib != idx && ctx->nodes[sib].tag == TAG_RADIO) {
+                    egui_set_state(ctx, sib, ST_CHECKED, false);
+                }
+            }
+        }
+        egui_set_state(ctx, idx, ST_CHECKED, true);
+    }
+}
+
 void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
@@ -712,9 +772,8 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                     egui_invalidate_node(ctx, hit);
                 }
             }
-            /* focus follows the finger on touch devices, buttons & inputs */
-            if (hit != EGUI_NULL_IDX &&
-                (ctx->nodes[hit].tag == TAG_BTN || ctx->nodes[hit].tag == TAG_INPUT)) {
+            /* focus follows the finger on touch devices */
+            if (hit != EGUI_NULL_IDX && is_interactive_tag(ctx->nodes[hit].tag)) {
                 set_focus(ctx, hit);
             }
 #if EGUI_DESKTOP
@@ -768,9 +827,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         }
     }
     if (target != EGUI_NULL_IDX && node_alive(ctx, target) &&
-        !(ctx->nodes[target].state & ST_DISABLED) && hit == target &&
-        ctx->nodes[target].on_click) {
-        ctx->nodes[target].on_click(target, ctx->user_data);
+        !(ctx->nodes[target].state & ST_DISABLED) && hit == target) {
+        activate_toggle_or_radio(ctx, target);
+        if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
     }
 }
 
@@ -778,7 +837,7 @@ static bool is_focusable(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!node_alive(ctx, idx)) return false;
     const GuiNode *n = &ctx->nodes[idx];
-    if (n->tag != TAG_BTN && n->tag != TAG_INPUT) return false;
+    if (!is_interactive_tag(n->tag)) return false;
     if (idx != ctx->root && n->parent == EGUI_NULL_IDX) return false;
     if (n->w <= 0 || n->h <= 0) return false;
     if (n->state & ST_DISABLED) return false;
@@ -942,6 +1001,7 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
     } else if (ctx->nodes[f].state & ST_PRESSED) {
         ctx->nodes[f].state &= (uint8_t)~ST_PRESSED;
         egui_invalidate_node(ctx, f);
+        activate_toggle_or_radio(ctx, f);
         if (ctx->nodes[f].on_click) ctx->nodes[f].on_click(f, ctx->user_data);
     }
 }

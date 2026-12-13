@@ -21,7 +21,20 @@ import argparse
 import re
 import sys
 
-TAGS = {"*": 0, "box": 1, "btn": 2, "label": 3, "input": 4}
+TAGS = {
+    "*": 0,
+    "box": 1,
+    "btn": 2,
+    "label": 3,
+    "input": 4,
+    "checkbox": 5,
+    "switch": 6,
+    "radio": 7,
+    "progress": 8,
+    "slider": 9,
+    "select": 10,
+    "divider": 11,
+}
 TAG_ANY = 0
 STATES = {
     "pressed": 1 << 0,

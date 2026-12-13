@@ -56,6 +56,22 @@ extern "C" {
 #define EGUI_MAX_INPUTS 64
 #endif
 
+#ifndef EGUI_MAX_RANGES
+#if EGUI_DESKTOP
+#define EGUI_MAX_RANGES 128
+#else
+#define EGUI_MAX_RANGES 16
+#endif
+#endif
+
+#ifndef EGUI_MAX_SELECTS
+#if EGUI_DESKTOP
+#define EGUI_MAX_SELECTS 32
+#else
+#define EGUI_MAX_SELECTS 8
+#endif
+#endif
+
 #define EGUI_NULL_IDX 0xFFFFu
 
 typedef uint16_t GuiIdx; /* pool index, never a pointer */
@@ -77,7 +93,20 @@ typedef uint16_t GuiClassMask;
 
 /* ------------------------------------------------------------------- tags */
 
-enum { TAG_ANY = 0, TAG_BOX = 1, TAG_BTN = 2, TAG_LABEL = 3, TAG_INPUT = 4 };
+enum {
+    TAG_ANY = 0,
+    TAG_BOX = 1,
+    TAG_BTN = 2,
+    TAG_LABEL = 3,
+    TAG_INPUT = 4,
+    TAG_CHECKBOX = 5,
+    TAG_SWITCH = 6,
+    TAG_RADIO = 7,
+    TAG_PROGRESS = 8,
+    TAG_SLIDER = 9,
+    TAG_SELECT = 10,
+    TAG_DIVIDER = 11
+};
 enum {
     ST_PRESSED = 1 << 0,
     ST_FOCUSED = 1 << 1,
@@ -115,7 +144,10 @@ typedef enum {
     EGUI_KEY_END = 9,
     EGUI_KEY_SELECT_ALL = 10,
     EGUI_KEY_PAGE_UP = 11,
-    EGUI_KEY_PAGE_DOWN = 12
+    EGUI_KEY_PAGE_DOWN = 12,
+    EGUI_KEY_UP = 13,
+    EGUI_KEY_DOWN = 14,
+    EGUI_KEY_ESCAPE = 15
 } GuiKey;
 
 typedef enum {
@@ -233,6 +265,23 @@ typedef struct {
 } GuiInputSlot;
 #endif
 
+typedef struct {
+    GuiIdx node;
+    int16_t min_val;
+    int16_t max_val;
+    int16_t value;
+    int16_t step;
+    void (*on_change)(GuiIdx node, int16_t value, void *user);
+} GuiRangeSlot;
+
+typedef struct {
+    GuiIdx node;
+    const char *const *options;
+    uint16_t count;
+    uint16_t selected;
+    void (*on_change)(GuiIdx node, uint16_t index, void *user);
+} GuiSelectSlot;
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -276,6 +325,10 @@ typedef struct {
     GuiInputSlot inputs[EGUI_MAX_INPUTS];
     char ime_comp[128];
 #endif
+    GuiRangeSlot ranges[EGUI_MAX_RANGES];
+    GuiSelectSlot selects[EGUI_MAX_SELECTS];
+    GuiIdx open_select;
+    int16_t select_hover_item;
     GuiHal hal;
     void *user_data;
     GuiRect dirty_rect;
@@ -339,6 +392,24 @@ bool egui_input_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, ui
 bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out);
 #endif
 
+/* range widgets (TAG_PROGRESS, TAG_SLIDER) */
+bool egui_set_range(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_val,
+                    int16_t value, int16_t step);
+void egui_set_value(GuiCtx *ctx, GuiIdx idx, int16_t value);
+int16_t egui_get_value(const GuiCtx *ctx, GuiIdx idx);
+void egui_set_on_value_change(GuiCtx *ctx, GuiIdx idx,
+                              void (*on_change)(GuiIdx node, int16_t value, void *user));
+
+/* select dropdown widget (TAG_SELECT) */
+bool egui_select_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options,
+                             uint16_t count, uint16_t selected);
+uint16_t egui_select_get_index(const GuiCtx *ctx, GuiIdx idx);
+void egui_select_set_index(GuiCtx *ctx, GuiIdx idx, uint16_t index);
+void egui_select_set_on_change(GuiCtx *ctx, GuiIdx idx,
+                               void (*on_change)(GuiIdx node, uint16_t index, void *user));
+bool egui_has_open_popup(const GuiCtx *ctx);
+bool egui_select_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect, int16_t *out_item_h);
+
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);
 void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2]);
@@ -353,6 +424,9 @@ void egui_paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
                      const GuiNode *n, const CssComputed *st, const GuiFont *f);
 void egui_paint_text_ex(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                         const GuiRect *clip, const GuiNode *n, const CssComputed *st);
+void egui_paint_str_in_rect(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                            const GuiRect *clip, GuiRect box, const char *text, uint8_t font_size,
+                            GuiColor color, uint8_t text_align);
 #if EGUI_DESKTOP
 void egui_paint_input(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                       const GuiRect *clip, const GuiNode *n, const CssComputed *st);
