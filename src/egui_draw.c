@@ -1921,6 +1921,8 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             egui__pagination_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else if (n->tag == TAG_GRIDVIEW) {
             egui__gridview_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
+        } else if (n->tag == TAG_RICHTEXT) {
+            egui__richtext_paint(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else {
             if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
             if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);
@@ -2017,6 +2019,9 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
         }
         if (egui_popover_is_open(ctx)) {
             egui__popover_paint(ctx, tile, tile_bufs[buf_idx], stride);
+        }
+        if (egui_msgbox_is_open(ctx)) {
+            egui__msgbox_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
         if (ctx->open_select != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->open_select)) {
             paint_select_popup(ctx, ctx->open_select, tile, tile_bufs[buf_idx], stride);

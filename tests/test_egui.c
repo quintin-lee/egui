@@ -3507,6 +3507,122 @@ static void test_gridview_mcu(void)
     CHECK(egui_gridview_get_selected(&ctx, gv) == 0 && egui_gridview_get_scroll(&ctx, gv) == 0);
 }
 
+static int g_mcu_rt_links;
+static uint16_t g_mcu_rt_link_id;
+static int g_mcu_mb_cnt;
+static uint8_t g_mcu_mb_btn;
+static GuiCtx *g_mcu_mb_ctx;
+
+static void on_mcu_rt_link(GuiIdx node, uint16_t link_id, void *user)
+{
+    (void)node;
+    (void)user;
+    g_mcu_rt_links++;
+    g_mcu_rt_link_id = link_id;
+}
+
+static void on_mcu_mb_reenter(uint8_t button, void *user)
+{
+    (void)user;
+    g_mcu_mb_cnt++;
+    g_mcu_mb_btn = button;
+    if (g_mcu_mb_cnt == 1 && g_mcu_mb_ctx) {
+        egui_msgbox_open(g_mcu_mb_ctx, "Next", "Confirmed", EGUI_MSGBOX_OK, (void (*)(uint8_t, void *))0);
+    }
+}
+
+static bool mock_mcu_fd(const GuiFileDialogOpts *opts, char *out_path, uint16_t out_cap, void *user)
+{
+    (void)user;
+    if (!opts || opts->mode != EGUI_FILE_OPEN || out_cap < 12u) return false;
+    static const char k_p[] = "cfg.ini";
+    for (uint16_t i = 0u; i < (uint16_t)sizeof(k_p); i++) out_path[i] = k_p[i];
+    return true;
+}
+
+static void test_richtext_dialogs_mcu(void)
+{
+    static const GuiRichSpan k_spans[4] = {
+        { "Hello ", 0u, EGUI_RICH_BOLD, 0u },
+        { "World wrapping test ", 0xF800u, EGUI_RICH_HAS_COLOR, 0u },
+        { "Docs", 0u, EGUI_RICH_LINK | EGUI_RICH_UNDERLINE, 7u },
+        { " End", 0u, 0u, 0u }
+    };
+    static const CssProp rt_w_props[] = {
+        { PROP_WIDTH, 0, { .i16 = 100 } },
+        { PROP_PAD, 0, { .i16 = 4 } },
+    };
+    static const CssRule rt_w_rules[] = {
+        { (0u << 8) | 0u, TAG_RICHTEXT, 0, 0, 0, 2 },
+    };
+    static const GuiStylesheet rt_w_sheet = { rt_w_rules, 1u, rt_w_props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &rt_w_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx wroot = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0);
+    GuiIdx rt_wrap = egui_add_node(&ctx, wroot, TAG_RICHTEXT, 0);
+    CHECK(egui_richtext_set_spans(&ctx, rt_wrap, k_spans, 4u));
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[rt_wrap].w == 100 && ctx.nodes[rt_wrap].h >= egui_font_line_height(&ctx, 12u) * 2);
+
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx rt = egui_add_node(&ctx, root, TAG_RICHTEXT, CLS_CARD);
+    egui_set_size(&ctx, rt, 140, 70);
+    CHECK(egui_richtext_set_spans(&ctx, rt, k_spans, 4u));
+    g_mcu_rt_links = 0;
+    egui_richtext_set_on_link(&ctx, rt, on_mcu_rt_link);
+    egui_layout(&ctx);
+
+    int16_t mw = 0, mh = 0;
+    egui_measure(&ctx, rt, &mw, &mh);
+    CHECK(mw > 140 && mh > 0);
+
+    int16_t lx = -1, ly = -1;
+    for (int16_t y = ctx.nodes[rt].y; y < ctx.nodes[rt].y + ctx.nodes[rt].h && lx < 0; y += 2) {
+        for (int16_t x = ctx.nodes[rt].x; x < ctx.nodes[rt].x + ctx.nodes[rt].w; x += 2) {
+            if (egui_richtext_hit_link(&ctx, rt, x, y) == 7) {
+                lx = x;
+                ly = y;
+                break;
+            }
+        }
+    }
+    CHECK(lx >= 0);
+    egui_input_touch(&ctx, lx, ly, true);
+    egui_input_touch(&ctx, lx, ly, false);
+    CHECK(g_mcu_rt_links == 1 && g_mcu_rt_link_id == 7u);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px(lx, ly) != 0u);
+
+    /* MessageBox: re-entrant safe open from on_result + key RIGHT + ENTER + ESCAPE */
+    g_mcu_mb_cnt = 0;
+    g_mcu_mb_ctx = &ctx;
+    egui_msgbox_open(&ctx, "Alert", "Proceed with update?", EGUI_MSGBOX_OK | EGUI_MSGBOX_CANCEL,
+                     on_mcu_mb_reenter);
+    CHECK(egui_msgbox_is_open(&ctx));
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(g_mcu_mb_cnt == 1 && g_mcu_mb_btn == EGUI_MSGBOX_CANCEL);
+    CHECK(egui_msgbox_is_open(&ctx)); /* opened re-entrantly */
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_msgbox_is_open(&ctx));
+
+    /* File dialog hook */
+    GuiFileDialogOpts fdo = { EGUI_FILE_OPEN, "Open", (const char *)0, "*.ini" };
+    char fbuf[32];
+    CHECK(!egui_open_file_dialog(&ctx, &fdo, fbuf, (uint16_t)sizeof(fbuf)));
+    CHECK(fbuf[0] == '\0');
+    egui_set_file_dialog_handler(&ctx, mock_mcu_fd, (void *)0);
+    CHECK(egui_open_file_dialog(&ctx, &fdo, fbuf, (uint16_t)sizeof(fbuf)));
+    CHECK(strcmp(fbuf, "cfg.ini") == 0);
+    egui_remove_node(&ctx, root);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -3554,6 +3670,7 @@ int main(void)
     test_popover_drawer_mcu();
     test_nav_widgets_mcu();
     test_gridview_mcu();
+    test_richtext_dialogs_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

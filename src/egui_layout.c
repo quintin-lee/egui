@@ -304,6 +304,11 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         int32_t min_h = EGUI_DESKTOP ? 180 : 120;
         if (cw < min_w) cw = min_w;
         if (ch < min_h) ch = min_h;
+    } else if (n->tag == TAG_RICHTEXT) {
+        int32_t rw = 0, rh = 0;
+        egui__richtext_measure(ctx, idx, &st, avail_w, &rw, &rh);
+        if (cw < rw) cw = rw;
+        if (ch < rh) ch = rh;
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages

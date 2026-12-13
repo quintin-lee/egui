@@ -259,6 +259,10 @@ class Css2cTests(unittest.TestCase):
         out = css2c.compile_css("gridview { padding: 4px; }", prefix="g_gv")
         self.assertRegex(out, r"\{\s*\d+u,\s*40u,\s*0u,")
 
+    def test_richtext_tag(self) -> None:
+        out = css2c.compile_css("richtext { padding: 4px; }", prefix="g_rt")
+        self.assertRegex(out, r"\{\s*\d+u,\s*41u,\s*0u,")
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

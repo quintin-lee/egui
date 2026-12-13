@@ -316,6 +316,24 @@ extern "C" {
 #endif
 #endif
 
+#ifndef EGUI_MAX_RICHTEXTS
+#if EGUI_DESKTOP
+#define EGUI_MAX_RICHTEXTS 16
+#else
+#define EGUI_MAX_RICHTEXTS 6
+#endif
+#endif
+#define EGUI_RICH_BOLD      0x01u
+#define EGUI_RICH_UNDERLINE 0x02u
+#define EGUI_RICH_LINK      0x04u
+#define EGUI_RICH_HAS_COLOR 0x08u
+#define EGUI_RICH_NEWLINE   0x10u
+
+#define EGUI_MSGBOX_OK     0x01u
+#define EGUI_MSGBOX_CANCEL 0x02u
+#define EGUI_MSGBOX_YES    0x04u
+#define EGUI_MSGBOX_NO     0x08u
+
 #define EGUI_MENU_MAX_DEPTH 3
 
 #ifndef EGUI_MAX_ANIMS
@@ -398,7 +416,8 @@ enum {
     TAG_CHIP = 37,
     TAG_BREADCRUMB = 38,
     TAG_PAGINATION = 39,
-    TAG_GRIDVIEW = 40
+    TAG_GRIDVIEW = 40,
+    TAG_RICHTEXT = 41
 };
 enum {
     ST_PRESSED = 1 << 0,
@@ -1108,6 +1127,50 @@ typedef struct {
     void (*on_activate)(GuiIdx node, uint32_t item_idx, void *user);
 } GuiGridViewSlot;
 
+typedef struct {
+    const char *text;
+    GuiColor color;
+    uint8_t flags;
+    uint16_t link_id;
+} GuiRichSpan;
+
+typedef struct {
+    GuiIdx node;
+    const GuiRichSpan *spans;
+    uint16_t count;
+    int32_t hover_link_id;
+    void (*on_link)(GuiIdx node, uint16_t link_id, void *user);
+} GuiRichTextSlot;
+
+typedef struct {
+    bool open;
+    const char *title;
+    const char *message;
+    uint8_t buttons;
+    uint8_t btn_count;
+    uint8_t btn_ids[4];
+    uint8_t focus_btn;
+    int8_t hover_btn;
+    int8_t press_btn;
+    void (*on_result)(uint8_t button, void *user);
+} GuiMsgBoxState;
+
+typedef enum {
+    EGUI_FILE_OPEN = 0,
+    EGUI_FILE_SAVE = 1,
+    EGUI_FILE_DIR = 2
+} GuiFileDialogMode;
+
+typedef struct {
+    GuiFileDialogMode mode;
+    const char *title;
+    const char *default_path;
+    const char *filter;
+} GuiFileDialogOpts;
+
+typedef bool (*GuiFileDialogFn)(const GuiFileDialogOpts *opts, char *out_path, uint16_t out_cap,
+                                void *user);
+
 /* `reserved` bit 0: this node's w/h were set directly (not by the stylesheet),
  * so layout keeps the caller's size instead of re-resolving it from `auto`. */
 #define EGUI_SIZE_PINNED 0x01u
@@ -1179,6 +1242,10 @@ typedef struct GuiCtx {
     GuiBreadcrumbSlot breadcrumbs[EGUI_MAX_BREADCRUMBS];
     GuiPaginationSlot paginations[EGUI_MAX_PAGINATIONS];
     GuiGridViewSlot gridviews[EGUI_MAX_GRIDVIEWS];
+    GuiRichTextSlot richtexts[EGUI_MAX_RICHTEXTS];
+    GuiMsgBoxState msgbox;
+    GuiFileDialogFn file_dialog_fn;
+    void *file_dialog_user;
     GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
@@ -1721,6 +1788,23 @@ void egui_gridview_scroll_to(GuiCtx *ctx, GuiIdx idx, uint32_t item_idx);
 uint16_t egui_gridview_effective_cols(const GuiCtx *ctx, GuiIdx idx);
 bool egui_gridview_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body, int32_t *out_max_scroll);
 bool egui_gridview_item_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t item_idx, GuiRect *out_rect);
+
+/* inline rich text (TAG_RICHTEXT), MessageBox overlay & platform file-dialog hook */
+bool egui_richtext_set_spans(GuiCtx *ctx, GuiIdx idx, const GuiRichSpan *spans, uint16_t count);
+void egui_richtext_set_on_link(GuiCtx *ctx, GuiIdx idx,
+                               void (*on_link)(GuiIdx node, uint16_t link_id, void *user));
+int32_t egui_richtext_hit_link(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+
+void egui_msgbox_open(GuiCtx *ctx, const char *title, const char *message,
+                      uint8_t buttons_mask, void (*on_result)(uint8_t button, void *user));
+void egui_msgbox_close(GuiCtx *ctx);
+bool egui_msgbox_is_open(const GuiCtx *ctx);
+bool egui_msgbox_rect(const GuiCtx *ctx, GuiRect *out_rect);
+bool egui_msgbox_button_rect(const GuiCtx *ctx, uint8_t button, GuiRect *out_rect);
+
+void egui_set_file_dialog_handler(GuiCtx *ctx, GuiFileDialogFn handler, void *user);
+bool egui_open_file_dialog(GuiCtx *ctx, const GuiFileDialogOpts *opts,
+                           char *out_path, uint16_t out_cap);
 
 /* drawing */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);

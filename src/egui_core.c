@@ -174,6 +174,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     egui__overlays_init(ctx);
     egui__nav_init(ctx);
     egui__gridview_init(ctx);
+    egui__richtext_init(ctx);
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -447,6 +448,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     egui__overlays_free(ctx, idx);
     egui__nav_free(ctx, idx);
     egui__gridview_free(ctx, idx);
+    egui__richtext_free(ctx, idx);
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
@@ -774,7 +776,7 @@ static bool is_interactive_tag(uint8_t tag)
            tag == TAG_DATEPICKER || tag == TAG_COLORPICKER ||
            tag == TAG_SEGMENTED || tag == TAG_CHIP ||
            tag == TAG_BREADCRUMB || tag == TAG_PAGINATION ||
-           tag == TAG_GRIDVIEW;
+           tag == TAG_GRIDVIEW || tag == TAG_RICHTEXT;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -1066,6 +1068,9 @@ static void set_hover(GuiCtx *ctx, GuiIdx idx)
         }
         if (ctx->nodes[ctx->hovered_node].tag == TAG_GRIDVIEW) {
             egui__gridview_clear_hover(ctx, ctx->hovered_node);
+        }
+        if (ctx->nodes[ctx->hovered_node].tag == TAG_RICHTEXT) {
+            egui__richtext_clear_hover(ctx, ctx->hovered_node);
         }
         ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
         egui_invalidate_node(ctx, ctx->hovered_node);
@@ -1785,6 +1790,7 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
     if (ctx->root == EGUI_NULL_IDX) return;
     ctx->pointer_x = x;
     ctx->pointer_y = y;
+    if (egui__msgbox_move(ctx, x, y)) return;
     if (egui_menu_is_open(ctx)) {
         uint8_t depth = egui_menu_depth(ctx);
         bool in_any = false;
@@ -1937,6 +1943,8 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
         egui__pagination_hover(ctx, hit, x, y);
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_GRIDVIEW) {
         egui__gridview_hover(ctx, hit, x, y);
+    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_RICHTEXT) {
+        egui__richtext_hover(ctx, hit, x, y);
     }
 }
 
@@ -1983,6 +1991,10 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
     }
     if (n->tag == TAG_GRIDVIEW) {
         return (ctx->sb_hover_node == ctx->hovered_node) ? EGUI_CURSOR_DEFAULT : EGUI_CURSOR_POINTER;
+    }
+    if (n->tag == TAG_RICHTEXT) {
+        return egui__richtext_has_hover_link(ctx, ctx->hovered_node) ? EGUI_CURSOR_POINTER
+                                                                     : EGUI_CURSOR_DEFAULT;
     }
     if (n->tag == TAG_ACCORDION) {
         return egui__accordion_is_header_hovered(ctx, ctx->hovered_node)
@@ -2372,6 +2384,7 @@ static void activate_toggle_or_radio(GuiCtx *ctx, GuiIdx idx)
 void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
+    if (egui__msgbox_touch(ctx, x, y, pressed)) return;
     if (egui_menu_is_open(ctx)) {
         uint8_t depth = egui_menu_depth(ctx);
         int16_t hit_lv = -1;
@@ -2918,6 +2931,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         } else if (ctx->nodes[target].tag == TAG_GRIDVIEW) {
             egui__gridview_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        } else if (ctx->nodes[target].tag == TAG_RICHTEXT) {
+            egui__richtext_click(ctx, target, x, y);
+            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
         } else {
             activate_toggle_or_radio(ctx, target);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
@@ -3016,6 +3032,7 @@ void egui_input_focus_prev(GuiCtx *ctx)
 void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
+    if (egui__msgbox_key(ctx, key, pressed)) return;
     if (key == EGUI_KEY_ESCAPE) {
         if (pressed) {
             if (egui_menu_is_open(ctx)) egui_menu_close(ctx);

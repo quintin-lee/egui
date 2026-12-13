@@ -2314,6 +2314,101 @@ static void test_gridview_desktop(void)
     CHECK(egui_gridview_get_scroll(&ctx, gv) > 0);
 }
 
+static int g_desk_rt_links;
+static uint16_t g_desk_rt_link_id;
+static int g_desk_mb_cnt;
+static uint8_t g_desk_mb_btn;
+
+static void on_desk_rt_link(GuiIdx node, uint16_t link_id, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_rt_links++;
+    g_desk_rt_link_id = link_id;
+}
+
+static void on_desk_mb_res(uint8_t button, void *user)
+{
+    (void)user;
+    g_desk_mb_cnt++;
+    g_desk_mb_btn = button;
+}
+
+static bool mock_desk_fd(const GuiFileDialogOpts *opts, char *out_path, uint16_t out_cap,
+                         void *user)
+{
+    (void)user;
+    if (!opts || opts->mode != EGUI_FILE_SAVE || out_cap < 16u) return false;
+    static const char k_path[] = "/tmp/out.txt";
+    for (uint16_t i = 0u; i < (uint16_t)sizeof(k_path); i++) out_path[i] = k_path[i];
+    return true;
+}
+
+static void test_richtext_dialogs_desktop(void)
+{
+    static const GuiRichSpan k_spans[4] = {
+        { "Open ", 0u, 0u, 0u },
+        { "Guide", 0u, EGUI_RICH_LINK | EGUI_RICH_BOLD, 11u },
+        { " or ", 0u, 0u, 0u },
+        { "Changelog", 0xFFDC2626u, EGUI_RICH_LINK | EGUI_RICH_HAS_COLOR | EGUI_RICH_NEWLINE, 22u }
+    };
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx rt = egui_add_node(&ctx, root, TAG_RICHTEXT, CLS_CARD);
+    egui_set_size(&ctx, rt, 260, 80);
+    CHECK(egui_richtext_set_spans(&ctx, rt, k_spans, 4u));
+    g_desk_rt_links = 0;
+    egui_richtext_set_on_link(&ctx, rt, on_desk_rt_link);
+    egui_layout(&ctx);
+
+    /* Find plain coordinate and link 22 coordinate -> verify cursor switching & click */
+    int16_t lx = -1, ly = -1;
+    for (int16_t y = ctx.nodes[rt].y; y < ctx.nodes[rt].y + ctx.nodes[rt].h && lx < 0; y += 2) {
+        for (int16_t x = ctx.nodes[rt].x; x < ctx.nodes[rt].x + ctx.nodes[rt].w; x += 2) {
+            if (egui_richtext_hit_link(&ctx, rt, x, y) == 22) {
+                lx = x;
+                ly = y;
+                break;
+            }
+        }
+    }
+    CHECK(lx >= 0);
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[rt].x + 6), (int16_t)(ctx.nodes[rt].y + 8));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_DEFAULT);
+    egui_input_pointer_move(&ctx, lx, ly);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+    egui_input_touch(&ctx, lx, ly, true);
+    egui_input_touch(&ctx, lx, ly, false);
+    CHECK(g_desk_rt_links == 1 && g_desk_rt_link_id == 22u);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(lx, ly) != 0u);
+
+    /* MessageBox hover + click + Escape + FileDialog hook */
+    g_desk_mb_cnt = 0;
+    egui_msgbox_open(&ctx, "Save", "Save changes?", EGUI_MSGBOX_YES | EGUI_MSGBOX_NO, on_desk_mb_res);
+    CHECK(egui_msgbox_is_open(&ctx));
+    GuiRect no_r;
+    CHECK(egui_msgbox_button_rect(&ctx, EGUI_MSGBOX_NO, &no_r));
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at((no_r.x1 + no_r.x2) / 2, (no_r.y1 + no_r.y2) / 2) != 0u);
+    egui_input_pointer_move(&ctx, (int16_t)((no_r.x1 + no_r.x2) / 2), (int16_t)((no_r.y1 + no_r.y2) / 2));
+    egui_input_touch(&ctx, (int16_t)((no_r.x1 + no_r.x2) / 2), (int16_t)((no_r.y1 + no_r.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((no_r.x1 + no_r.x2) / 2), (int16_t)((no_r.y1 + no_r.y2) / 2), false);
+    CHECK(!egui_msgbox_is_open(&ctx) && g_desk_mb_cnt == 1 && g_desk_mb_btn == EGUI_MSGBOX_NO);
+
+    GuiFileDialogOpts fdo = { EGUI_FILE_SAVE, "Save File", NULL, "*.txt" };
+    char fbuf[64];
+    CHECK(!egui_open_file_dialog(&ctx, &fdo, fbuf, (uint16_t)sizeof(fbuf)));
+    egui_set_file_dialog_handler(&ctx, mock_desk_fd, NULL);
+    CHECK(egui_open_file_dialog(&ctx, &fdo, fbuf, (uint16_t)sizeof(fbuf)));
+    CHECK(strcmp(fbuf, "/tmp/out.txt") == 0);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -2356,6 +2451,7 @@ int main(void)
     test_popover_drawer_desktop();
     test_nav_widgets_desktop();
     test_gridview_desktop();
+    test_richtext_dialogs_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

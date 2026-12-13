@@ -63,6 +63,7 @@ TAGS = {
     "breadcrumb": 38,
     "pagination": 39,
     "gridview": 40,
+    "richtext": 41,
 }
 TAG_ANY = 0
 STATES = {

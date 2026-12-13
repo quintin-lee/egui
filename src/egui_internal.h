@@ -293,4 +293,21 @@ void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st);
 
+/* T5.4: richtext, messagebox & file dialog internal hooks */
+void egui__richtext_init(GuiCtx *ctx);
+void egui__richtext_free(GuiCtx *ctx, GuiIdx idx);
+void egui__richtext_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                            int16_t avail_w, int32_t *out_w, int32_t *out_h);
+void egui__richtext_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__richtext_clear_hover(GuiCtx *ctx, GuiIdx idx);
+void egui__richtext_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+bool egui__richtext_has_hover_link(const GuiCtx *ctx, GuiIdx idx);
+void egui__richtext_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                          const GuiRect *tile, const GuiRect *clip,
+                          const GuiNode *n, const CssComputed *st);
+bool egui__msgbox_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed);
+bool egui__msgbox_move(GuiCtx *ctx, int16_t x, int16_t y);
+bool egui__msgbox_key(GuiCtx *ctx, GuiKey key, bool pressed);
+void egui__msgbox_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
+
 #endif /* EGUI_INTERNAL_H */
