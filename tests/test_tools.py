@@ -170,6 +170,15 @@ class Css2cTests(unittest.TestCase):
         self.assertIn("PROP_CURSOR, 3, {.u16 = 0x0005}", out)
         self.assertIn("PROP_CURSOR, 3, {.u16 = 0x0006}", out)
 
+    def test_flex_wrap(self) -> None:
+        css = """
+        box.wrap { flex-direction: row; flex-wrap: wrap; }
+        box.nowrap { flex-wrap: nowrap; }
+        """
+        out = css2c.compile_css(css, prefix="g_fw")
+        self.assertIn("PROP_FLEX_WRAP, 3, {.u16 = 0x0001}", out)
+        self.assertIn("PROP_FLEX_WRAP, 3, {.u16 = 0x0000}", out)
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:

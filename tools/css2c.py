@@ -70,6 +70,7 @@ PROP_ENUMS = {
         "not-allowed": 6,
     },
     "white-space": {"nowrap": 0, "normal": 1},
+    "flex-wrap": {"nowrap": 0, "wrap": 1},
 }
 PROPS = {
     "background-color": ("PROP_BG_COLOR", "color"),
@@ -95,6 +96,7 @@ PROPS = {
     "font-size": ("PROP_FONT_SIZE", "u8"),
     "cursor": ("PROP_CURSOR", "enum"),
     "white-space": ("PROP_WHITE_SPACE", "enum"),
+    "flex-wrap": ("PROP_FLEX_WRAP", "enum"),
 }
 MAX_CLASS_BITS = 16
 

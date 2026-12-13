@@ -116,6 +116,14 @@ extern "C" {
 #endif
 #endif
 
+#ifndef EGUI_MAX_ANIMS
+#if EGUI_DESKTOP
+#define EGUI_MAX_ANIMS 32
+#else
+#define EGUI_MAX_ANIMS 8
+#endif
+#endif
+
 #define EGUI_LIST_MAX_COLS 8
 
 #define EGUI_NULL_IDX 0xFFFFu
@@ -173,6 +181,7 @@ enum { DIRTY_LAYOUT = 1 << 0, DIRTY_PAINT = 1 << 1 };
 enum { UNIT_PX = 0, UNIT_PCT = 1, UNIT_AUTO = 2, UNIT_RAW = 3 };
 
 enum { FLEX_ROW = 0, FLEX_COL = 1 };
+enum { FLEX_NOWRAP = 0, FLEX_WRAP = 1 };
 enum { ALIGN_START = 0, ALIGN_CENTER = 1, ALIGN_END = 2, ALIGN_BETWEEN = 3, ALIGN_STRETCH = 4 };
 enum { POS_STATIC = 0, POS_ABSOLUTE = 1 };
 enum { TEXT_ALIGN_AUTO = 0, TEXT_ALIGN_LEFT = 1, TEXT_ALIGN_CENTER = 2, TEXT_ALIGN_RIGHT = 3 };
@@ -232,6 +241,7 @@ typedef enum {
     PROP_FONT_SIZE,
     PROP_CURSOR,
     PROP_WHITE_SPACE,
+    PROP_FLEX_WRAP,
     PROP_ID_COUNT
 } CssPropId;
 
@@ -288,6 +298,7 @@ typedef struct {
     uint8_t overflow : 2;
     uint8_t cursor : 3;
     uint8_t white_space : 1;
+    uint8_t flex_wrap : 1;
 } CssComputed; /* lives on the caller's stack only (<= 32 bytes on MCU) */
 
 typedef struct {
@@ -422,6 +433,28 @@ typedef struct {
 
 struct GuiCtx;
 
+typedef enum {
+    EGUI_EASE_LINEAR = 0,
+    EGUI_EASE_OUT_QUAD = 1,
+    EGUI_EASE_IN_OUT_QUAD = 2
+} GuiEase;
+
+typedef void (*GuiAnimStepFn)(struct GuiCtx *ctx, GuiIdx node, int32_t value, void *user);
+typedef void (*GuiAnimDoneFn)(struct GuiCtx *ctx, GuiIdx node, void *user);
+
+typedef struct {
+    GuiIdx node;
+    uint8_t ease;
+    uint8_t active;
+    uint16_t tag;
+    int32_t start_val;
+    int32_t end_val;
+    uint32_t elapsed_ms;
+    uint32_t duration_ms;
+    GuiAnimStepFn on_step;
+    GuiAnimDoneFn on_done;
+} GuiAnimSlot;
+
 typedef void (*GuiCanvasDrawFn)(const struct GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t stride,
                                 const GuiRect *tile, const GuiRect *clip, GuiRect bounds,
                                 void *user);
@@ -501,6 +534,7 @@ typedef struct GuiCtx {
     GuiTabsSlot tabs[EGUI_MAX_TABS];
     GuiCanvasSlot canvases[EGUI_MAX_CANVASES];
     GuiListSlot lists[EGUI_MAX_LISTS];
+    GuiAnimSlot anims[EGUI_MAX_ANIMS];
     GuiIdx open_select;
     int16_t select_hover_item;
     int8_t spin_hover_part;
@@ -632,6 +666,16 @@ bool egui_toast_is_visible(const GuiCtx *ctx);
 bool egui_toast_rect(const GuiCtx *ctx, GuiRect *out_rect);
 
 bool egui_tick(GuiCtx *ctx, uint32_t dt_ms);
+
+/* pure-integer easing animations (driven by egui_tick) */
+int32_t egui_ease_eval(GuiEase ease, int32_t start_val, int32_t end_val,
+                       uint32_t elapsed_ms, uint32_t duration_ms);
+bool egui_anim_start(GuiCtx *ctx, GuiIdx node, uint16_t tag,
+                     int32_t start_val, int32_t end_val, uint32_t duration_ms,
+                     GuiEase ease, GuiAnimStepFn on_step, GuiAnimDoneFn on_done);
+void egui_anim_stop(GuiCtx *ctx, GuiIdx node, uint16_t tag);
+void egui_anim_stop_node(GuiCtx *ctx, GuiIdx node);
+bool egui_anim_is_running(const GuiCtx *ctx, GuiIdx node, uint16_t tag);
 
 /* tabs widget (TAG_TABS) */
 bool egui_tabs_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *labels,

@@ -34,6 +34,7 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
         .text_align = TEXT_ALIGN_AUTO, .flex_grow = 0,
         .overflow = OVERFLOW_VISIBLE, .font_size = 0, .cursor = EGUI_CURSOR_DEFAULT,
         .white_space = WHITE_SPACE_NOWRAP,
+        .flex_wrap = FLEX_NOWRAP,
         .has_bg = 0u,
     };
 
@@ -85,6 +86,7 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
             case PROP_FONT_SIZE:    out->font_size = (uint8_t)p->v.i16; break;
             case PROP_CURSOR:       out->cursor = (uint8_t)(p->v.u16 & 7u); break;
             case PROP_WHITE_SPACE:  out->white_space = (uint8_t)(p->v.u16 & 1u); break;
+            case PROP_FLEX_WRAP:    out->flex_wrap = (uint8_t)(p->v.u16 & 1u); break;
             default: break; /* unknown ids are ignored, never crash */
             }
         }

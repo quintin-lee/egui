@@ -1385,6 +1385,119 @@ static void test_scrollbar_and_menu_mcu(void)
     CHECK(!egui_menu_is_open(&ctx) && g_mcu_menu_picked == -1);
 }
 
+typedef struct {
+    int32_t last_val;
+    int step_count;
+    int done_count;
+    int chain_count;
+    GuiIdx chain_node;
+} AnimProbe;
+
+static void on_anim_step(GuiCtx *ctx, GuiIdx node, int32_t val, void *user)
+{
+    (void)ctx;
+    (void)node;
+    AnimProbe *p = (AnimProbe *)user;
+    p->last_val = val;
+    p->step_count++;
+}
+
+static void on_anim_done_chain(GuiCtx *ctx, GuiIdx node, void *user)
+{
+    AnimProbe *p = (AnimProbe *)user;
+    p->done_count++;
+    if (p->chain_count == 0) {
+        p->chain_count++;
+        egui_anim_start(ctx, node, 2u, 100, 200, 100u, EGUI_EASE_OUT_QUAD, on_anim_step, NULL);
+    }
+}
+
+static void test_anim_engine(void)
+{
+    CHECK(egui_ease_eval(EGUI_EASE_LINEAR, 0, 100, 0u, 100u) == 0);
+    CHECK(egui_ease_eval(EGUI_EASE_LINEAR, 0, 100, 50u, 100u) == 50);
+    CHECK(egui_ease_eval(EGUI_EASE_LINEAR, 0, 100, 100u, 100u) == 100);
+    int32_t out_mid = egui_ease_eval(EGUI_EASE_OUT_QUAD, 0, 100, 50u, 100u);
+    CHECK(out_mid > 50 && out_mid < 100);
+    int32_t io_q1 = egui_ease_eval(EGUI_EASE_IN_OUT_QUAD, 0, 100, 25u, 100u);
+    int32_t io_q2 = egui_ease_eval(EGUI_EASE_IN_OUT_QUAD, 0, 100, 50u, 100u);
+    int32_t io_q3 = egui_ease_eval(EGUI_EASE_IN_OUT_QUAD, 0, 100, 75u, 100u);
+    CHECK(io_q1 < 25 && io_q2 == 50 && io_q3 > 75);
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    AnimProbe probe = { 0, 0, 0, 0, EGUI_NULL_IDX };
+    egui_set_user_data(&ctx, &probe);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx b1 = egui_add_node(&ctx, root, TAG_BOX, 0);
+    GuiIdx b2 = egui_add_node(&ctx, root, TAG_BOX, 0);
+
+    CHECK(egui_anim_start(&ctx, b1, 1u, 0, 100, 100u, EGUI_EASE_IN_OUT_QUAD,
+                          on_anim_step, on_anim_done_chain));
+    CHECK(egui_anim_is_running(&ctx, b1, 1u));
+    CHECK(egui_tick(&ctx, 50u));
+    CHECK(probe.last_val == 50 && probe.done_count == 0);
+    CHECK(egui_tick(&ctx, 50u));
+    CHECK(probe.done_count == 1 && probe.chain_count == 1);
+    CHECK(!egui_anim_is_running(&ctx, b1, 1u));
+    CHECK(egui_anim_is_running(&ctx, b1, 2u));
+
+    egui_anim_stop(&ctx, b1, 2u);
+    CHECK(!egui_anim_is_running(&ctx, b1, 2u));
+    CHECK(!egui_tick(&ctx, 50u));
+
+    /* removing node cancels its running animations */
+    CHECK(egui_anim_start(&ctx, b2, 3u, 10, 90, 200u, EGUI_EASE_LINEAR, on_anim_step, NULL));
+    CHECK(egui_anim_is_running(&ctx, b2, 3u));
+    egui_remove_node(&ctx, b2);
+    CHECK(!egui_anim_is_running(&ctx, b2, 3u));
+    CHECK(!egui_tick(&ctx, 50u));
+}
+
+static void test_flex_wrap_mcu(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_RAW, {.u16 = 0} }, /* h_unit will be UNIT_AUTO below */
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 100} },
+        { PROP_PAD, UNIT_PX, {.i16 = 4} },
+        { PROP_GAP, UNIT_PX, {.i16 = 4} },
+        { PROP_FLEX_DIR, UNIT_RAW, {.u16 = FLEX_ROW} },
+        { PROP_FLEX_WRAP, UNIT_RAW, {.u16 = FLEX_WRAP} },
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 40} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 20} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x0001u, 0, 2 },
+        { 0x0101u, TAG_BOX, 0u, 0x0002u, 4, 5 },
+        { 0x0102u, TAG_BTN, 0u, 0x0004u, 9, 2 },
+    };
+    static const GuiStylesheet sheet = { rules, 3, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x0001u);
+    GuiIdx wrap = egui_add_node(&ctx, root, TAG_BOX, 0x0002u);
+    GuiIdx kids[5];
+    for (int i = 0; i < 5; i++) kids[i] = egui_add_node(&ctx, wrap, TAG_BTN, 0x0004u);
+    egui_layout(&ctx);
+
+    /* inner_w = 100 - 8 = 92; each item is 40px, gap 4 -> 2 per row (40+4+40=84 <= 92) */
+    /* 3 rows * 20 + 2 * 4 gap + 8 pad = 76 */
+    CHECK(ctx.nodes[wrap].w == 100);
+    CHECK(ctx.nodes[wrap].h == 76);
+    CHECK(ctx.nodes[kids[0]].x == 4 && ctx.nodes[kids[0]].y == 4);
+    CHECK(ctx.nodes[kids[1]].x == 48 && ctx.nodes[kids[1]].y == 4);
+    CHECK(ctx.nodes[kids[2]].x == 4 && ctx.nodes[kids[2]].y == 28);
+    CHECK(ctx.nodes[kids[3]].x == 48 && ctx.nodes[kids[3]].y == 28);
+    CHECK(ctx.nodes[kids[4]].x == 4 && ctx.nodes[kids[4]].y == 52);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1411,6 +1524,8 @@ int main(void)
     test_canvas_and_spinner_mcu();
     test_virtual_list_mcu();
     test_scrollbar_and_menu_mcu();
+    test_anim_engine();
+    test_flex_wrap_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

@@ -116,6 +116,18 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->lists[i].on_select = (void (*)(GuiIdx, uint32_t, void *))0;
         ctx->lists[i].on_activate = (void (*)(GuiIdx, uint32_t, void *))0;
     }
+    for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) {
+        ctx->anims[i].node = EGUI_NULL_IDX;
+        ctx->anims[i].ease = (uint8_t)EGUI_EASE_LINEAR;
+        ctx->anims[i].active = 0u;
+        ctx->anims[i].tag = 0u;
+        ctx->anims[i].start_val = 0;
+        ctx->anims[i].end_val = 0;
+        ctx->anims[i].elapsed_ms = 0u;
+        ctx->anims[i].duration_ms = 0u;
+        ctx->anims[i].on_step = (GuiAnimStepFn)0;
+        ctx->anims[i].on_done = (GuiAnimDoneFn)0;
+    }
     ctx->open_select = EGUI_NULL_IDX;
     ctx->select_hover_item = -1;
     ctx->spin_hover_part = 0;
@@ -288,6 +300,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
         ctx->open_select = EGUI_NULL_IDX;
         ctx->select_hover_item = -1;
     }
+    egui_anim_stop_node(ctx, idx);
     for (uint16_t i = 0; i < EGUI_MAX_RANGES; i++) {
         if (ctx->ranges[i].node == idx) {
             ctx->ranges[i].node = EGUI_NULL_IDX;
@@ -2676,6 +2689,110 @@ bool egui_toast_rect(const GuiCtx *ctx, GuiRect *out_rect)
     return true;
 }
 
+int32_t egui_ease_eval(GuiEase ease, int32_t start_val, int32_t end_val,
+                       uint32_t elapsed_ms, uint32_t duration_ms)
+{
+    if (duration_ms == 0u || elapsed_ms >= duration_ms) return end_val;
+    if (elapsed_ms == 0u) return start_val;
+    uint32_t t = (uint32_t)(((uint64_t)elapsed_ms * 4096u) / duration_ms);
+    uint32_t e = t;
+    if (ease == EGUI_EASE_OUT_QUAD) {
+        uint32_t inv = 4096u - t;
+        e = 4096u - ((inv * inv) >> 12);
+    } else if (ease == EGUI_EASE_IN_OUT_QUAD) {
+        if (t < 2048u) {
+            e = (2u * t * t) >> 12;
+        } else {
+            uint32_t u = 4096u - t;
+            e = 4096u - ((2u * u * u) >> 12);
+        }
+    }
+    int64_t delta = (int64_t)end_val - (int64_t)start_val;
+    return start_val + (int32_t)((delta * (int64_t)e) / 4096);
+}
+
+static void clear_anim_slot(GuiAnimSlot *a)
+{
+    a->node = EGUI_NULL_IDX;
+    a->ease = (uint8_t)EGUI_EASE_LINEAR;
+    a->active = 0u;
+    a->tag = 0u;
+    a->start_val = 0;
+    a->end_val = 0;
+    a->elapsed_ms = 0u;
+    a->duration_ms = 0u;
+    a->on_step = (GuiAnimStepFn)0;
+    a->on_done = (GuiAnimDoneFn)0;
+}
+
+bool egui_anim_start(GuiCtx *ctx, GuiIdx node, uint16_t tag,
+                     int32_t start_val, int32_t end_val, uint32_t duration_ms,
+                     GuiEase ease, GuiAnimStepFn on_step, GuiAnimDoneFn on_done)
+{
+    if (!ctx) return false;
+    if (node != EGUI_NULL_IDX && !node_alive(ctx, node)) return false;
+    int32_t match = -1;
+    int32_t empty = -1;
+    for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) {
+        if (ctx->anims[i].active && ctx->anims[i].node == node && ctx->anims[i].tag == tag) {
+            match = (int32_t)i;
+            break;
+        }
+        if (!ctx->anims[i].active && empty < 0) empty = (int32_t)i;
+    }
+    if (duration_ms == 0u) {
+        if (match >= 0) clear_anim_slot(&ctx->anims[match]);
+        if (on_step) on_step(ctx, node, end_val, ctx->user_data);
+        if (on_done) on_done(ctx, node, ctx->user_data);
+        return true;
+    }
+    int32_t slot = (match >= 0) ? match : empty;
+    if (slot < 0) return false;
+    GuiAnimSlot *a = &ctx->anims[slot];
+    a->node = node;
+    a->ease = (uint8_t)ease;
+    a->active = 1u;
+    a->tag = tag;
+    a->start_val = start_val;
+    a->end_val = end_val;
+    a->elapsed_ms = 0u;
+    a->duration_ms = duration_ms;
+    a->on_step = on_step;
+    a->on_done = on_done;
+    return true;
+}
+
+void egui_anim_stop(GuiCtx *ctx, GuiIdx node, uint16_t tag)
+{
+    if (!ctx) return;
+    for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) {
+        if (ctx->anims[i].active && ctx->anims[i].node == node && ctx->anims[i].tag == tag) {
+            clear_anim_slot(&ctx->anims[i]);
+        }
+    }
+}
+
+void egui_anim_stop_node(GuiCtx *ctx, GuiIdx node)
+{
+    if (!ctx) return;
+    for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) {
+        if (ctx->anims[i].active && ctx->anims[i].node == node) {
+            clear_anim_slot(&ctx->anims[i]);
+        }
+    }
+}
+
+bool egui_anim_is_running(const GuiCtx *ctx, GuiIdx node, uint16_t tag)
+{
+    if (!ctx) return false;
+    for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) {
+        if (ctx->anims[i].active && ctx->anims[i].node == node && ctx->anims[i].tag == tag) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
 {
     if (!ctx) return false;
@@ -2718,7 +2835,37 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
         if (dt_ms > 0u) egui_invalidate_node(ctx, i);
     }
     if (has_spinner && dt_ms > 0u) ctx->anim_ms += dt_ms;
-    return (ctx->toast.visible && ctx->toast.remaining_ms > 0u) || pending_tip || has_spinner;
+
+    for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) {
+        GuiAnimSlot *a = &ctx->anims[i];
+        if (!a->active) continue;
+        if (a->node != EGUI_NULL_IDX && !node_alive(ctx, a->node)) {
+            clear_anim_slot(a);
+            continue;
+        }
+        if (dt_ms > 0u) {
+            uint32_t rem = a->duration_ms - a->elapsed_ms;
+            if (dt_ms >= rem) a->elapsed_ms = a->duration_ms;
+            else a->elapsed_ms += dt_ms;
+            int32_t val = egui_ease_eval((GuiEase)a->ease, a->start_val, a->end_val,
+                                         a->elapsed_ms, a->duration_ms);
+            bool finished = (a->elapsed_ms >= a->duration_ms);
+            GuiIdx anode = a->node;
+            GuiAnimStepFn on_step = a->on_step;
+            GuiAnimDoneFn on_done = a->on_done;
+            if (finished) clear_anim_slot(a);
+            if (on_step) on_step(ctx, anode, val, ctx->user_data);
+            if (finished && on_done) on_done(ctx, anode, ctx->user_data);
+        }
+    }
+    bool has_anim = false;
+    for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) {
+        if (ctx->anims[i].active) {
+            has_anim = true;
+            break;
+        }
+    }
+    return (ctx->toast.visible && ctx->toast.remaining_ms > 0u) || pending_tip || has_spinner || has_anim;
 }
 
 bool egui_tabs_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *labels,

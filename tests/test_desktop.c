@@ -1028,6 +1028,67 @@ static void test_extended_cursors_and_h_scrollbar(void)
     CHECK(ctx.nodes[sc].scroll_x < hms / 2);
 }
 
+static void on_desk_anim_step(GuiCtx *ctx, GuiIdx node, int32_t val, void *user)
+{
+    (void)ctx;
+    (void)node;
+    int32_t *out = (int32_t *)user;
+    if (out) *out = val;
+}
+
+static void test_anim_and_flex_wrap_desktop(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFFFFFFFu} },
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 120} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 70} },
+        { PROP_PAD, UNIT_PX, {.i16 = 4} },
+        { PROP_GAP, UNIT_PX, {.i16 = 4} },
+        { PROP_FLEX_DIR, UNIT_RAW, {.u16 = FLEX_ROW} },
+        { PROP_FLEX_WRAP, UNIT_RAW, {.u16 = FLEX_WRAP} },
+        { PROP_OVERFLOW, UNIT_RAW, {.u16 = OVERFLOW_AUTO} },
+
+        { PROP_WIDTH, UNIT_PX, {.i16 = 50} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 30} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFF2563EBu} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x00000001u, 0, 3 },
+        { 0x0101u, TAG_BOX, 0u, 0x00000002u, 3, 7 },
+        { 0x0102u, TAG_BTN, 0u, 0x00000004u, 10, 3 },
+    };
+    static const GuiStylesheet sheet = { rules, 3, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(320, 240), &sheet);
+    int32_t anim_val = 0;
+    egui_set_user_data(&ctx, &anim_val);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x01u);
+    GuiIdx wrap = egui_add_node(&ctx, root, TAG_BOX, 0x02u);
+    for (int i = 0; i < 6; i++) egui_add_node(&ctx, wrap, TAG_BTN, 0x04u);
+    egui_layout(&ctx);
+
+    /* inner_w = 112 -> 2 items/row (50+4+50=104), 3 rows -> content_h = 3*30 + 2*4 = 98 > inner_h (62) */
+    CHECK(ctx.nodes[wrap].content_w == 104);
+    CHECK(ctx.nodes[wrap].content_h == 98);
+    GuiRect vtr, vth;
+    int32_t vms = 0;
+    CHECK(egui_scrollbar_rects(&ctx, wrap, &vtr, &vth, &vms));
+    CHECK(vms == 36);
+    egui_input_wheel(&ctx, 20, 20, 0, 100);
+    CHECK(ctx.nodes[wrap].scroll_y == 36);
+
+    CHECK(egui_anim_start(&ctx, wrap, 1u, 0, 36, 100u, EGUI_EASE_OUT_QUAD,
+                          on_desk_anim_step, NULL));
+    CHECK(egui_tick(&ctx, 50u));
+    CHECK(anim_val > 18 && anim_val < 36);
+    CHECK(!egui_tick(&ctx, 60u));
+    CHECK(anim_val == 36);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -1050,6 +1111,7 @@ int main(void)
     test_virtual_list_desktop();
     test_scrollbar_menu_and_drag_select_desktop();
     test_extended_cursors_and_h_scrollbar();
+    test_anim_and_flex_wrap_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);
