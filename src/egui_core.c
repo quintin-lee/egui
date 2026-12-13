@@ -489,6 +489,9 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
 static void set_focus(GuiCtx *ctx, GuiIdx idx)
 {
     if (ctx->focused_node == idx) return;
+#if EGUI_DESKTOP
+    ctx->ime_comp[0] = '\0';
+#endif
     if (ctx->focused_node != EGUI_NULL_IDX && node_alive(ctx, ctx->focused_node)) {
         ctx->nodes[ctx->focused_node].state &= (uint8_t)~ST_FOCUSED;
         egui_invalidate_node(ctx, ctx->focused_node);
@@ -499,6 +502,195 @@ static void set_focus(GuiCtx *ctx, GuiIdx idx)
         egui_invalidate_node(ctx, idx);
     }
 }
+
+#if EGUI_DESKTOP
+static void bytes_copy(char *dst, const char *src, uint16_t n)
+{
+    for (uint16_t i = 0; i < n; i++) dst[i] = src[i];
+}
+
+static void bytes_move(char *dst, const char *src, uint16_t n)
+{
+    if (dst == src || n == 0) return;
+    if (dst < src) {
+        for (uint16_t i = 0; i < n; i++) dst[i] = src[i];
+    } else {
+        for (uint16_t i = n; i > 0; i--) dst[i - 1] = src[i - 1];
+    }
+}
+
+static uint16_t cstr_len_cap(const char *s, uint16_t max_len)
+{
+    if (!s) return 0;
+    uint16_t n = 0;
+    while (n < max_len && s[n]) n++;
+    return n;
+}
+
+static bool utf8_is_cont(uint8_t b)
+{
+    return (b & 0xC0u) == 0x80u;
+}
+
+static uint16_t utf8_prev(const char *s, uint16_t pos)
+{
+    if (pos == 0) return 0;
+    pos--;
+    while (pos > 0 && utf8_is_cont((uint8_t)s[pos])) pos--;
+    return pos;
+}
+
+static uint16_t utf8_next(const char *s, uint16_t len, uint16_t pos)
+{
+    if (pos >= len) return len;
+    pos++;
+    while (pos < len && utf8_is_cont((uint8_t)s[pos])) pos++;
+    return pos;
+}
+
+static GuiInputSlot *get_input_slot(GuiCtx *ctx, GuiIdx idx)
+{
+    if (!node_alive(ctx, idx)) return (GuiInputSlot *)0;
+    GuiIdx slot_idx = ctx->nodes[idx].input_slot;
+    if (slot_idx >= EGUI_MAX_INPUTS) return (GuiInputSlot *)0;
+    GuiInputSlot *slot = &ctx->inputs[slot_idx];
+    if (slot->node != idx || !slot->buf || slot->cap == 0) return (GuiInputSlot *)0;
+    return slot;
+}
+
+static int16_t input_caret_x(const GuiCtx *ctx, const char *utf8, uint16_t byte_pos,
+                             uint8_t font_size)
+{
+    if (!utf8 || byte_pos == 0) return 0;
+    if (ctx->font_backend && ctx->font_backend->caret_x) {
+        return ctx->font_backend->caret_x(ctx->font_backend->user, utf8, byte_pos, font_size);
+    }
+    if (ctx->font) {
+        int32_t total = 0;
+        for (uint16_t i = 0; i < byte_pos && utf8[i]; i++) {
+            uint8_t ch = (uint8_t)utf8[i];
+            if (utf8_is_cont(ch)) continue;
+            uint16_t adv = ctx->font->max_width;
+            if (ch >= ctx->font->first_code && ch <= ctx->font->last_code) {
+                adv = ctx->font->adv[ch - ctx->font->first_code];
+            }
+            total += adv;
+        }
+        return (int16_t)(total > 32767 ? 32767 : total);
+    }
+    return (int16_t)(byte_pos * 8);
+}
+
+static uint16_t input_hit_byte(const GuiCtx *ctx, const char *utf8, int16_t target_x,
+                               uint8_t font_size)
+{
+    if (!utf8 || target_x <= 0) return 0;
+    if (ctx->font_backend && ctx->font_backend->hit_byte) {
+        return ctx->font_backend->hit_byte(ctx->font_backend->user, utf8, target_x, font_size);
+    }
+    uint16_t len = cstr_len_cap(utf8, 0xFFFEu);
+    if (ctx->font) {
+        int32_t cur_x = 0;
+        uint16_t i = 0;
+        while (i < len) {
+            uint16_t nxt = utf8_next(utf8, len, i);
+            uint8_t ch = (uint8_t)utf8[i];
+            uint16_t adv = ctx->font->max_width;
+            if (ch >= ctx->font->first_code && ch <= ctx->font->last_code) {
+                adv = ctx->font->adv[ch - ctx->font->first_code];
+            }
+            if (target_x < cur_x + (int32_t)adv / 2) return i;
+            cur_x += adv;
+            i = nxt;
+        }
+        return len;
+    }
+    uint16_t approx = (uint16_t)(target_x / 8);
+    return approx > len ? len : approx;
+}
+
+static void input_sync_scroll(const GuiCtx *ctx, const GuiNode *n, GuiInputSlot *slot)
+{
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t inner_w = (int16_t)(n->w - inset * 2);
+    if (inner_w <= 4) return;
+    int16_t cx = input_caret_x(ctx, slot->buf, slot->caret, st.font_size);
+    if (cx - slot->scroll_x < 0) slot->scroll_x = cx;
+    if (cx - slot->scroll_x > inner_w - 4) slot->scroll_x = (int16_t)(cx - (inner_w - 4));
+    if (slot->scroll_x < 0) slot->scroll_x = 0;
+}
+
+static void slot_delete_range(GuiInputSlot *slot, uint16_t a, uint16_t b)
+{
+    if (a > b) {
+        uint16_t t = a;
+        a = b;
+        b = t;
+    }
+    if (b > slot->len) b = slot->len;
+    if (a >= b) return;
+    uint16_t tail = (uint16_t)(slot->len - b);
+    bytes_move(slot->buf + a, slot->buf + b, (uint16_t)(tail + 1));
+    slot->len = (uint16_t)(slot->len - (b - a));
+    slot->caret = a;
+    slot->sel_anchor = a;
+}
+
+static bool scroll_node_by(GuiCtx *ctx, GuiIdx idx, int16_t dx, int16_t dy)
+{
+    if (!node_alive(ctx, idx)) return false;
+    GuiNode *n = &ctx->nodes[idx];
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    if (st.display == 1) return false;
+    if (st.overflow != OVERFLOW_SCROLL && st.overflow != OVERFLOW_AUTO) return false;
+
+    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t inner_w = (int16_t)(n->w - inset * 2);
+    int16_t inner_h = (int16_t)(n->h - inset * 2);
+    if (inner_w < 0) inner_w = 0;
+    if (inner_h < 0) inner_h = 0;
+    int16_t max_sx = (n->content_w > inner_w) ? (int16_t)(n->content_w - inner_w) : 0;
+    int16_t max_sy = (n->content_h > inner_h) ? (int16_t)(n->content_h - inner_h) : 0;
+
+    int32_t nsx = (int32_t)n->scroll_x + dx;
+    int32_t nsy = (int32_t)n->scroll_y + dy;
+    if (nsx < 0) nsx = 0;
+    if (nsx > max_sx) nsx = max_sx;
+    if (nsy < 0) nsy = 0;
+    if (nsy > max_sy) nsy = max_sy;
+
+    if (nsx == n->scroll_x && nsy == n->scroll_y) return false;
+    n->scroll_x = (int16_t)nsx;
+    n->scroll_y = (int16_t)nsy;
+    egui_layout_subtree(ctx, idx);
+    egui_invalidate_node(ctx, idx);
+    return true;
+}
+
+static GuiIdx find_first_scrollable(const GuiCtx *ctx, GuiIdx idx)
+{
+    if (!node_alive(ctx, idx)) return EGUI_NULL_IDX;
+    const GuiNode *n = &ctx->nodes[idx];
+    if (n->w <= 0 || n->h <= 0) return EGUI_NULL_IDX;
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    if (st.display == 1) return EGUI_NULL_IDX;
+    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t inner_h = (int16_t)(n->h - inset * 2);
+    if ((st.overflow == OVERFLOW_SCROLL || st.overflow == OVERFLOW_AUTO) &&
+        n->content_h > inner_h) {
+        return idx;
+    }
+    for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+        GuiIdx found = find_first_scrollable(ctx, c);
+        if (found != EGUI_NULL_IDX) return found;
+    }
+    return EGUI_NULL_IDX;
+}
+#endif
 
 void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
@@ -520,8 +712,29 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                     egui_invalidate_node(ctx, hit);
                 }
             }
-            /* focus follows the finger on touch devices, buttons only */
-            if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_BTN) set_focus(ctx, hit);
+            /* focus follows the finger on touch devices, buttons & inputs */
+            if (hit != EGUI_NULL_IDX &&
+                (ctx->nodes[hit].tag == TAG_BTN || ctx->nodes[hit].tag == TAG_INPUT)) {
+                set_focus(ctx, hit);
+            }
+#if EGUI_DESKTOP
+            if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_INPUT) {
+                GuiInputSlot *slot = get_input_slot(ctx, hit);
+                if (slot) {
+                    const GuiNode *in = &ctx->nodes[hit];
+                    CssComputed st;
+                    egui_resolve_style(ctx, in, &st);
+                    int16_t inset = (int16_t)(st.pad + st.border_w);
+                    int16_t rel_x = (int16_t)(x - (in->x + inset) + slot->scroll_x);
+                    uint16_t pos = input_hit_byte(ctx, slot->buf, rel_x, st.font_size);
+                    slot->caret = pos;
+                    slot->sel_anchor = pos;
+                    ctx->ime_comp[0] = '\0';
+                    input_sync_scroll(ctx, in, slot);
+                    egui_invalidate_node(ctx, hit);
+                }
+            }
+#endif
         } else {
             GuiIdx want = (ctx->touch_node != EGUI_NULL_IDX && node_alive(ctx, ctx->touch_node) &&
                            !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
@@ -565,7 +778,7 @@ static bool is_focusable(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!node_alive(ctx, idx)) return false;
     const GuiNode *n = &ctx->nodes[idx];
-    if (n->tag != TAG_BTN) return false;
+    if (n->tag != TAG_BTN && n->tag != TAG_INPUT) return false;
     if (idx != ctx->root && n->parent == EGUI_NULL_IDX) return false;
     if (n->w <= 0 || n->h <= 0) return false;
     if (n->state & ST_DISABLED) return false;
@@ -621,9 +834,106 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
         if (pressed) egui_input_focus_prev(ctx);
         return;
     }
-    if (key != EGUI_KEY_ENTER && key != EGUI_KEY_SPACE) return;
+#if EGUI_DESKTOP
+    if (key == EGUI_KEY_PAGE_UP || key == EGUI_KEY_PAGE_DOWN) {
+        if (!pressed) return;
+        GuiIdx sc = EGUI_NULL_IDX;
+        for (GuiIdx cur = ctx->focused_node; cur != EGUI_NULL_IDX && node_alive(ctx, cur);
+             cur = ctx->nodes[cur].parent) {
+            CssComputed cst;
+            egui_resolve_style(ctx, &ctx->nodes[cur], &cst);
+            if (cst.overflow == OVERFLOW_SCROLL || cst.overflow == OVERFLOW_AUTO) {
+                sc = cur;
+                break;
+            }
+        }
+        if (sc == EGUI_NULL_IDX) sc = find_first_scrollable(ctx, ctx->root);
+        if (sc != EGUI_NULL_IDX) {
+            int16_t step = (int16_t)(ctx->nodes[sc].h * 3 / 4);
+            if (step < 40) step = 40;
+            scroll_node_by(ctx, sc, 0, (key == EGUI_KEY_PAGE_DOWN) ? step : (int16_t)(-step));
+        }
+        return;
+    }
+#endif
     GuiIdx f = ctx->focused_node;
     if (f == EGUI_NULL_IDX || !is_focusable(ctx, f)) return;
+#if EGUI_DESKTOP
+    if (ctx->nodes[f].tag == TAG_INPUT) {
+        if (!pressed) return;
+        GuiInputSlot *slot = get_input_slot(ctx, f);
+        if (!slot) return;
+        bool changed = false;
+        switch (key) {
+        case EGUI_KEY_BACKSPACE:
+            ctx->ime_comp[0] = '\0';
+            if (slot->caret != slot->sel_anchor) {
+                slot_delete_range(slot, slot->caret, slot->sel_anchor);
+                changed = true;
+            } else if (slot->caret > 0) {
+                uint16_t prev = utf8_prev(slot->buf, slot->caret);
+                slot_delete_range(slot, prev, slot->caret);
+                changed = true;
+            }
+            break;
+        case EGUI_KEY_DELETE:
+            ctx->ime_comp[0] = '\0';
+            if (slot->caret != slot->sel_anchor) {
+                slot_delete_range(slot, slot->caret, slot->sel_anchor);
+                changed = true;
+            } else if (slot->caret < slot->len) {
+                uint16_t nxt = utf8_next(slot->buf, slot->len, slot->caret);
+                slot_delete_range(slot, slot->caret, nxt);
+                changed = true;
+            }
+            break;
+        case EGUI_KEY_LEFT:
+            ctx->ime_comp[0] = '\0';
+            if (slot->caret != slot->sel_anchor) {
+                slot->caret = (slot->caret < slot->sel_anchor) ? slot->caret : slot->sel_anchor;
+            } else if (slot->caret > 0) {
+                slot->caret = utf8_prev(slot->buf, slot->caret);
+            }
+            slot->sel_anchor = slot->caret;
+            break;
+        case EGUI_KEY_RIGHT:
+            ctx->ime_comp[0] = '\0';
+            if (slot->caret != slot->sel_anchor) {
+                slot->caret = (slot->caret > slot->sel_anchor) ? slot->caret : slot->sel_anchor;
+            } else if (slot->caret < slot->len) {
+                slot->caret = utf8_next(slot->buf, slot->len, slot->caret);
+            }
+            slot->sel_anchor = slot->caret;
+            break;
+        case EGUI_KEY_HOME:
+            ctx->ime_comp[0] = '\0';
+            slot->caret = 0;
+            slot->sel_anchor = 0;
+            break;
+        case EGUI_KEY_END:
+            ctx->ime_comp[0] = '\0';
+            slot->caret = slot->len;
+            slot->sel_anchor = slot->len;
+            break;
+        case EGUI_KEY_SELECT_ALL:
+            ctx->ime_comp[0] = '\0';
+            slot->sel_anchor = 0;
+            slot->caret = slot->len;
+            break;
+        case EGUI_KEY_ENTER:
+            ctx->ime_comp[0] = '\0';
+            if (slot->on_submit) slot->on_submit(f, slot->buf, ctx->user_data);
+            return;
+        default:
+            return;
+        }
+        input_sync_scroll(ctx, &ctx->nodes[f], slot);
+        egui_invalidate_node(ctx, f);
+        if (changed && slot->on_change) slot->on_change(f, slot->buf, ctx->user_data);
+        return;
+    }
+#endif
+    if (key != EGUI_KEY_ENTER && key != EGUI_KEY_SPACE) return;
     if (pressed) {
         if (!(ctx->nodes[f].state & ST_PRESSED)) {
             ctx->nodes[f].state |= ST_PRESSED;
@@ -635,3 +945,143 @@ void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
         if (ctx->nodes[f].on_click) ctx->nodes[f].on_click(f, ctx->user_data);
     }
 }
+
+#if EGUI_DESKTOP
+void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
+{
+    if (ctx->root == EGUI_NULL_IDX || (dx == 0 && dy == 0)) return;
+    GuiIdx cur = egui_hit_test(ctx, x, y);
+    while (cur != EGUI_NULL_IDX && node_alive(ctx, cur)) {
+        if (scroll_node_by(ctx, cur, dx, dy)) return;
+        cur = ctx->nodes[cur].parent;
+    }
+}
+
+bool egui_input_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap, const char *placeholder)
+{
+    if (!node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_INPUT || !buf || cap == 0) {
+        return false;
+    }
+    GuiNode *n = &ctx->nodes[idx];
+    GuiIdx slot_idx = n->input_slot;
+    if (slot_idx >= EGUI_MAX_INPUTS) {
+        for (uint16_t i = 0; i < EGUI_MAX_INPUTS; i++) {
+            if (ctx->inputs[i].node == EGUI_NULL_IDX) {
+                slot_idx = i;
+                break;
+            }
+        }
+    }
+    if (slot_idx >= EGUI_MAX_INPUTS) return false;
+
+    uint16_t len = cstr_len_cap(buf, (uint16_t)(cap - 1));
+    buf[len] = '\0';
+    GuiInputSlot *slot = &ctx->inputs[slot_idx];
+    slot->node = idx;
+    slot->buf = buf;
+    slot->cap = cap;
+    slot->len = len;
+    slot->caret = len;
+    slot->sel_anchor = len;
+    slot->scroll_x = 0;
+    slot->placeholder = placeholder;
+    n->input_slot = slot_idx;
+    n->text = buf;
+    egui_invalidate_node(ctx, idx);
+    return true;
+}
+
+void egui_input_set_callbacks(GuiCtx *ctx, GuiIdx idx,
+                              void (*on_change)(GuiIdx node, const char *text, void *user),
+                              void (*on_submit)(GuiIdx node, const char *text, void *user))
+{
+    GuiInputSlot *slot = get_input_slot(ctx, idx);
+    if (!slot) return;
+    slot->on_change = on_change;
+    slot->on_submit = on_submit;
+}
+
+void egui_input_text(GuiCtx *ctx, const char *utf8)
+{
+    if (!utf8 || !utf8[0]) return;
+    GuiIdx f = ctx->focused_node;
+    if (f == EGUI_NULL_IDX || !is_focusable(ctx, f) || ctx->nodes[f].tag != TAG_INPUT) return;
+    GuiInputSlot *slot = get_input_slot(ctx, f);
+    if (!slot) return;
+
+    ctx->ime_comp[0] = '\0';
+    if (slot->caret != slot->sel_anchor) slot_delete_range(slot, slot->caret, slot->sel_anchor);
+
+    uint16_t avail = (uint16_t)((slot->cap - 1 > slot->len) ? (slot->cap - 1 - slot->len) : 0);
+    uint16_t src_len = cstr_len_cap(utf8, avail);
+    if (utf8[src_len] != '\0') {
+        while (src_len > 0 && utf8_is_cont((uint8_t)utf8[src_len])) src_len--;
+    }
+    if (src_len == 0) return;
+
+    uint16_t tail = (uint16_t)(slot->len - slot->caret);
+    bytes_move(slot->buf + slot->caret + src_len, slot->buf + slot->caret, (uint16_t)(tail + 1));
+    bytes_copy(slot->buf + slot->caret, utf8, src_len);
+    slot->len = (uint16_t)(slot->len + src_len);
+    slot->caret = (uint16_t)(slot->caret + src_len);
+    slot->sel_anchor = slot->caret;
+
+    input_sync_scroll(ctx, &ctx->nodes[f], slot);
+    egui_invalidate_node(ctx, f);
+    if (slot->on_change) slot->on_change(f, slot->buf, ctx->user_data);
+}
+
+void egui_input_set_composition(GuiCtx *ctx, const char *utf8)
+{
+    uint16_t max_len = (uint16_t)(sizeof(ctx->ime_comp) - 1);
+    uint16_t n = cstr_len_cap(utf8, max_len);
+    if (utf8 && utf8[n] != '\0') {
+        while (n > 0 && utf8_is_cont((uint8_t)utf8[n])) n--;
+    }
+    if (n > 0) bytes_copy(ctx->ime_comp, utf8, n);
+    ctx->ime_comp[n] = '\0';
+    if (ctx->focused_node != EGUI_NULL_IDX && node_alive(ctx, ctx->focused_node) &&
+        ctx->nodes[ctx->focused_node].tag == TAG_INPUT) {
+        egui_invalidate_node(ctx, ctx->focused_node);
+    }
+}
+
+bool egui_input_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, uint16_t *end)
+{
+    if (!node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_INPUT) return false;
+    GuiIdx slot_idx = ctx->nodes[idx].input_slot;
+    if (slot_idx >= EGUI_MAX_INPUTS) return false;
+    const GuiInputSlot *slot = &ctx->inputs[slot_idx];
+    if (slot->node != idx || slot->caret == slot->sel_anchor) return false;
+    uint16_t a = slot->sel_anchor < slot->caret ? slot->sel_anchor : slot->caret;
+    uint16_t b = slot->sel_anchor > slot->caret ? slot->sel_anchor : slot->caret;
+    if (start) *start = a;
+    if (end) *end = b;
+    return true;
+}
+
+bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out)
+{
+    if (!out) return false;
+    GuiIdx f = ctx->focused_node;
+    if (f == EGUI_NULL_IDX || !node_alive(ctx, f) || ctx->nodes[f].tag != TAG_INPUT) return false;
+    GuiIdx slot_idx = ctx->nodes[f].input_slot;
+    if (slot_idx >= EGUI_MAX_INPUTS) return false;
+    const GuiInputSlot *slot = &ctx->inputs[slot_idx];
+    if (slot->node != f || !slot->buf) return false;
+
+    const GuiNode *n = &ctx->nodes[f];
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t lh = egui_font_line_height(ctx, st.font_size);
+    int16_t cx = input_caret_x(ctx, slot->buf, slot->caret, st.font_size);
+    int16_t x1 = (int16_t)(n->x + inset + cx - slot->scroll_x);
+    int16_t y1 = (int16_t)(n->y + (n->h - lh) / 2);
+    out->x1 = x1;
+    out->y1 = y1;
+    out->x2 = (int16_t)(x1 + 2);
+    out->y2 = (int16_t)(y1 + lh);
+    return true;
+}
+#endif

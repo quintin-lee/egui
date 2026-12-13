@@ -353,6 +353,10 @@ void egui_paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
                      const GuiNode *n, const CssComputed *st, const GuiFont *f);
 void egui_paint_text_ex(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                         const GuiRect *clip, const GuiNode *n, const CssComputed *st);
+#if EGUI_DESKTOP
+void egui_paint_input(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                      const GuiRect *clip, const GuiNode *n, const CssComputed *st);
+#endif
 /* intrinsic content size of a node: text box or sum of its children + padding */
 void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h);
 

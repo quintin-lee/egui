@@ -46,6 +46,13 @@ void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h)
         cw = tw;
         ch = th;
     }
+#if EGUI_DESKTOP
+    if (n->tag == TAG_INPUT) {
+        int16_t lh = egui_font_line_height(ctx, st.font_size);
+        if (ch < lh) ch = lh;
+        if (cw < 120) cw = 120;
+    }
+#endif
 
     /* in-flow children: sum along the main axis, max across it. Percentages
      * have no base while the parent itself is being measured, so they count 0. */
@@ -137,6 +144,7 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
 
     /* pass 1: size every in-flow child once, sum the main axis */
     int32_t total_main = 0;
+    int32_t max_cross = 0;
     int32_t total_grow = 0;
     GuiIdx last_grow = EGUI_NULL_IDX;
     int16_t child_cnt = 0;
@@ -148,12 +156,31 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
         int16_t cw, ch;
         child_size(ctx, c, &cst, inner_w, inner_h, is_row, st.align, &cw, &ch);
         total_main += (is_row ? cw : ch) + cst.margin * 2;
+        int32_t c_cross = (is_row ? ch : cw) + cst.margin * 2;
+        if (c_cross > max_cross) max_cross = c_cross;
         if (cst.flex_grow > 0 && !(ctx->nodes[c].reserved & EGUI_SIZE_PINNED)) {
             total_grow += cst.flex_grow;
             last_grow = c;
         }
         child_cnt++;
     }
+
+#if EGUI_DESKTOP
+    int32_t main_content = total_main + (child_cnt > 1 ? (int32_t)st.gap * (child_cnt - 1) : 0);
+    n->content_w = clamp16(is_row ? main_content : max_cross);
+    n->content_h = clamp16(is_row ? max_cross : main_content);
+    if (st.overflow == OVERFLOW_SCROLL || st.overflow == OVERFLOW_AUTO) {
+        int16_t max_sx = (n->content_w > inner_w) ? (int16_t)(n->content_w - inner_w) : 0;
+        int16_t max_sy = (n->content_h > inner_h) ? (int16_t)(n->content_h - inner_h) : 0;
+        if (n->scroll_x < 0) n->scroll_x = 0;
+        if (n->scroll_x > max_sx) n->scroll_x = max_sx;
+        if (n->scroll_y < 0) n->scroll_y = 0;
+        if (n->scroll_y > max_sy) n->scroll_y = max_sy;
+    } else {
+        n->scroll_x = 0;
+        n->scroll_y = 0;
+    }
+#endif
 
     if (child_cnt > 0) {
         int16_t main_avail = is_row ? inner_w : inner_h;
@@ -202,6 +229,10 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
             cursor = (int16_t)(cursor + cst.margin);
             int16_t cx = is_row ? cursor : cross_pos;
             int16_t cy = is_row ? cross_pos : cursor;
+#if EGUI_DESKTOP
+            cx = (int16_t)(cx - n->scroll_x);
+            cy = (int16_t)(cy - n->scroll_y);
+#endif
             layout_node(ctx, c, cx, cy, cw, ch);
             cursor = (int16_t)(cursor + (is_row ? cw : ch) + cst.margin + step_gap);
         }

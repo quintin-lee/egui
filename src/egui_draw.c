@@ -412,6 +412,11 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
     if (visible) {
         if (st.has_bg) paint_background(ctx, buf, stride, &clip, &nb, &st, &tile);
         if (st.border_w) paint_border(buf, stride, &clip, &nb, &st, &tile);
+#if EGUI_DESKTOP
+        if (n->tag == TAG_INPUT && n->input_slot < EGUI_MAX_INPUTS) {
+            egui_paint_input(ctx, buf, stride, &tile, &clip, n, &st);
+        } else
+#endif
         if (n->text) egui_paint_text_ex(ctx, buf, stride, &tile, &clip, n, &st);
     }
 
