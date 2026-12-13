@@ -6,6 +6,8 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 
 option(EGUI_BUILD_TESTS "build the correctness suite" ON)
 option(EGUI_BUILD_SIM "build the SDL2 simulator" ON)
+option(EGUI_ENABLE_SANITIZERS "enable ASan and UBSan" OFF)
+option(EGUI_CHECK_MCU_PORTS "compile STM32/ESP32 port stubs" ON)
 
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
@@ -14,9 +16,14 @@ endif()
 set(EGUI_WARN -Wall -Wextra -Wshadow -Wpointer-arith -Wcast-align -Wconversion
                -Wstrict-prototypes -Wmissing-prototypes -Werror)
 
-# css2c.py is stdlib-only; font2c.py needs Pillow. Pick the first interpreter
-# that satisfies both, else the font step falls back to the bundled bitmap
-# font and the build never breaks.
+set(EGUI_SAN_FLAGS "")
+if(EGUI_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  set(EGUI_SAN_FLAGS -fsanitize=address,undefined -fno-omit-frame-pointer)
+endif()
+
+# css2c.py is stdlib-only; font2c.py needs Pillow for TTF baking, falling back
+# to a pure-stdlib 5x7 bitmap font when Pillow is absent.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(EGUI_PY_CANDIDATES $ENV{PYTHON3} ${Python3_EXECUTABLE} python3 python)
 foreach(cand IN LISTS EGUI_PY_CANDIDATES)
   if(cand AND NOT EGUI_PYTHON)
@@ -30,7 +37,6 @@ endforeach()
 if(NOT EGUI_PYTHON)
   set(EGUI_PYTHON ${Python3_EXECUTABLE})
 endif()
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${GEN_DIR})
 
@@ -53,8 +59,8 @@ add_custom_command(
 add_custom_command(
   OUTPUT ${DARK_OUT}
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-          ${DARK_CSS} --prefix g_dark > ${DARK_OUT}
-  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${DARK_CSS}
+          ${DARK_CSS} --classes-from ${UI_CSS} --no-class-macros --prefix g_dark > ${DARK_OUT}
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${DARK_CSS} ${UI_CSS}
   COMMENT "css2c: compiling ${DARK_CSS} (dark theme)"
   VERBATIM)
 
@@ -63,7 +69,7 @@ if(EXISTS ${FONT_TTF})
     OUTPUT ${FONT_OUT}
     COMMAND ${EGUI_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py
             --ttf ${FONT_TTF} --size 14 --name g_font_ui --out ${FONT_OUT}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py ${FONT_TTF}
     COMMENT "font2c: baking LiberationSans 14px")
 else()
   # No system font: ship a tiny built-in fallback so the build never breaks.
@@ -85,15 +91,28 @@ add_library(egui_core STATIC
   src/egui_draw.c
   src/egui_font.c)
 target_include_directories(egui_core PUBLIC include ${GEN_DIR})
-target_compile_options(egui_core PRIVATE ${EGUI_WARN})
+target_compile_options(egui_core PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+target_link_options(egui_core PUBLIC ${EGUI_SAN_FLAGS})
 add_dependencies(egui_core egui_gen)
+
+if(EGUI_CHECK_MCU_PORTS)
+  add_library(egui_port_stm32_stub OBJECT port/port_stm32.c)
+  target_include_directories(egui_port_stm32_stub PRIVATE include)
+  target_compile_definitions(egui_port_stm32_stub PRIVATE EGUI_PORT_STM32_STUB)
+  target_compile_options(egui_port_stm32_stub PRIVATE ${EGUI_WARN})
+
+  add_library(egui_port_esp32_stub OBJECT port/port_esp32.c)
+  target_include_directories(egui_port_esp32_stub PRIVATE include)
+  target_compile_definitions(egui_port_esp32_stub PRIVATE EGUI_PORT_ESP32_STUB)
+  target_compile_options(egui_port_esp32_stub PRIVATE ${EGUI_WARN})
+endif()
 
 # ---- tests ----------------------------------------------------------------
 if(EGUI_BUILD_TESTS)
   enable_testing()
   add_executable(egui_tests tests/test_egui.c)
   target_link_libraries(egui_tests PRIVATE egui_core)
-  target_compile_options(egui_tests PRIVATE ${EGUI_WARN})
+  target_compile_options(egui_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   add_test(NAME egui_tests COMMAND egui_tests)
 endif()
 
@@ -103,5 +122,5 @@ if(EGUI_BUILD_SIM)
   add_executable(egui_sim port/port_sdl2.c examples/main.c)
   target_include_directories(egui_sim PRIVATE ${SDL2_INCLUDE_DIRS} ${GEN_DIR})
   target_link_libraries(egui_sim PRIVATE egui_core ${SDL2_LIBRARIES})
-  target_compile_options(egui_sim PRIVATE -Wall -Wextra -Wno-unused-parameter)
+  target_compile_options(egui_sim PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
 endif()
