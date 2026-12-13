@@ -1419,7 +1419,9 @@ typedef enum {
     EGUI_DOC_QUOTE     = 3,
     EGUI_DOC_LIST_ITEM = 4,
     EGUI_DOC_TOOL_CALL = 5,
-    EGUI_DOC_DIVIDER   = 6
+    EGUI_DOC_DIVIDER   = 6,
+    EGUI_DOC_DIFF      = 7,
+    EGUI_DOC_TABLE     = 8
 } GuiDocBlockKind;
 
 /* Caller-owned block descriptor rendered inside TAG_DOCVIEW (zero-malloc).

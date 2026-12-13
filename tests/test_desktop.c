@@ -2,6 +2,7 @@
 #include "egui.h"
 #include "egui_ft.h"
 #include "font_ui.h"
+#include "pc_style_dark.h"
 #include "pc_style_light.h"
 
 #include <stdio.h>
@@ -2964,6 +2965,139 @@ static void test_docview_inline_md_desktop(void)
 #endif
 }
 
+static void test_docview_diff_and_table_desktop(void)
+{
+    static const GuiDocBlock k_blocks[2] = {
+        { EGUI_DOC_TABLE, 0u, 0u, (const char *)0, 0u, 0u,
+          "| Metric | Target | Result |\n"
+          "| :--- | :---: | ---: |\n"
+          "| Core | C11 | 0 malloc |\n"
+          "| Theme | Dark | Ready |",
+          0u, 1u },
+        { EGUI_DOC_DIFF, 0u, 0u, "src/egui_docview.c", 18u, 0u,
+          "@@ -10,2 +10,2 @@\n"
+          "-int old_val = 1;\n"
+          "+int new_val = 2;\n"
+          " return new_val;",
+          0u, 2u }
+    };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 480);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, CLS_CARD);
+    egui_set_size(&ctx, dv, 520, 320);
+
+    CHECK(egui_docview_set_blocks(&ctx, dv, k_blocks, 2u));
+    g_desk_dv_copy_cnt = 0;
+    egui_docview_set_on_copy_code(&ctx, dv, on_desk_dv_copy);
+    egui_layout(&ctx);
+    egui_docview_set_scroll(&ctx, dv, 0);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    GuiRect r_tbl = { 0, 0, 0, 0 }, r_diff = { 0, 0, 0, 0 }, r_copy = { 0, 0, 0, 0 };
+    CHECK(egui_docview_block_rect(&ctx, dv, 0u, &r_tbl));
+    CHECK(egui_docview_block_rect(&ctx, dv, 1u, &r_diff));
+    CHECK(egui_docview_copy_btn_rect(&ctx, dv, 1u, &r_copy));
+
+    /* Check diff block has both green-dominant (+) and red-dominant (-) pixels */
+    bool has_green = false;
+    bool has_red = false;
+    for (int y = r_diff.y1 + 20; y <= r_diff.y2 - 2; y++) {
+        for (int x = r_diff.x1 + 2; x <= r_diff.x2 - 2; x += 4) {
+            uint32_t c = (uint32_t)px_at(x, y);
+            uint32_t r = (c >> 16) & 0xFFu;
+            uint32_t g = (c >> 8) & 0xFFu;
+            uint32_t b = c & 0xFFu;
+            if (g > r + 15u && g > b + 5u) has_green = true;
+            if (r > g + 15u && r > b + 5u) has_red = true;
+        }
+    }
+    CHECK(has_green);
+    CHECK(has_red);
+
+    /* Hover cursor over diff [Copy] -> POINTER; click copies raw patch */
+    int16_t cx = (int16_t)((r_copy.x1 + r_copy.x2) / 2);
+    int16_t cy = (int16_t)((r_copy.y1 + r_copy.y2) / 2);
+    egui_input_pointer_move(&ctx, cx, cy);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+    egui_input_touch(&ctx, cx, cy, true);
+    egui_input_touch(&ctx, cx, cy, false);
+    CHECK(g_desk_dv_copy_cnt == 1);
+    CHECK(strstr(g_desk_dv_copy, "+int new_val = 2;") != NULL);
+
+    /* Hover over table body -> TEXT cursor; drag-select copies substring */
+    egui_input_pointer_move(&ctx, (int16_t)(r_tbl.x1 + 10), (int16_t)(r_tbl.y1 + 8));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_TEXT);
+    egui_input_touch(&ctx, (int16_t)(r_tbl.x1 + 8), (int16_t)(r_tbl.y1 + 8), true);
+    egui_input_touch(&ctx, (int16_t)(r_tbl.x1 + 90), (int16_t)(r_tbl.y1 + 8), true);
+    egui_input_touch(&ctx, (int16_t)(r_tbl.x1 + 90), (int16_t)(r_tbl.y1 + 8), false);
+    uint32_t sb = 0u, so = 0u, eb = 0u, eo = 0u;
+    CHECK(egui_docview_get_selection(&ctx, dv, &sb, &so, &eb, &eo));
+    char sel_out[128];
+    CHECK(egui_docview_copy_selection(&ctx, dv, sel_out, (uint32_t)sizeof(sel_out)) > 0u);
+
+    /* Dark theme table rendering check */
+    egui_set_theme(&ctx, &g_pc_dark_sheet);
+    egui_layout(&ctx);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(egui_docview_block_rect(&ctx, dv, 0u, &r_tbl));
+    GuiColor tbl_hdr = px_at(r_tbl.x1 + 4, r_tbl.y1 + 4);
+    GuiColor tbl_row = px_at(r_tbl.x1 + 4, r_tbl.y2 - 6);
+    CHECK(tbl_hdr != tbl_row);
+
+#ifdef EGUI_USE_FREETYPE
+    static const GuiDocBlock k_ft[2] = {
+        { EGUI_DOC_TABLE, 0u, 0u, (const char *)0, 0u, 0u,
+          "| \xE6\xA8\xA1\xE5\x9D\x97 | \xE7\x8A\xB6\xE6\x80\x81 |\n"
+          "| :--- | ---: |\n"
+          "| \xE5\xB7\xAE\xE5\xBC\x82\xE5\x9D\x97 | \xE9\x80\x9A\xE8\xBF\x87 |",
+          0u, 1u },
+        { EGUI_DOC_DIFF, 0u, 0u, "ft.diff", 7u, 0u,
+          "@@ -1 +1 @@\n-\xE6\x97\xA7\xE6\x96\x87\xE6\x9C\xAC\n+\xE6\x96\xB0\xE6\x96\x87\xE6\x9C\xAC",
+          0u, 2u }
+    };
+    EguiFtEngine *ft = egui_ft_create_ex(NULL, NULL, NULL);
+    CHECK(ft != NULL);
+    const GuiFontBackend *fb = egui_ft_backend(ft);
+    GuiCtx fctx;
+    egui_init(&fctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font_backend(&fctx, fb);
+    GuiIdx froot = egui_add_node(&fctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&fctx, froot, 640, 480);
+    GuiIdx fdv = egui_add_node(&fctx, froot, TAG_DOCVIEW, CLS_CARD);
+    egui_set_size(&fctx, fdv, 500, 260);
+    CHECK(egui_docview_set_blocks(&fctx, fdv, k_ft, 2u));
+    egui_layout(&fctx);
+    cap_clear(0u);
+    egui_render_frame(&fctx, g_tile_ptrs);
+    GuiRect fr0 = { 0, 0, 0, 0 };
+    CHECK(egui_docview_block_rect(&fctx, fdv, 0u, &fr0));
+    GuiColor tbg = px_at(fr0.x1 + 2, fr0.y1 + 2);
+    bool ft_painted = false;
+    for (int y = fr0.y1 + 4; y < fr0.y2 - 2 && !ft_painted; y += 2) {
+        for (int x = fr0.x1 + 4; x < fr0.x2 - 4; x += 4) {
+            if (px_at(x, y) != tbg) {
+                ft_painted = true;
+                break;
+            }
+        }
+    }
+    CHECK(ft_painted);
+    egui_input_focus_next(&fctx);
+    egui_input_key_mod(&fctx, EGUI_KEY_SELECT_ALL, EGUI_MOD_CTRL, true);
+    char ft_out[256];
+    CHECK(egui_docview_copy_selection(&fctx, fdv, ft_out, (uint32_t)sizeof(ft_out)) > 20u);
+    CHECK(strstr(ft_out, "\xE6\xA8\xA1\xE5\x9D\x97") != NULL);
+    CHECK(strstr(ft_out, "\xE6\x96\xB0\xE6\x96\x87\xE6\x9C\xAC") != NULL);
+    egui_ft_destroy(ft);
+#endif
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -3012,6 +3146,7 @@ int main(void)
     test_richtext_code_selection_desktop();
     test_docview_desktop();
     test_docview_inline_md_desktop();
+    test_docview_diff_and_table_desktop();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);

@@ -1379,6 +1379,722 @@ static DvWalkRes dv_walk_block_text(const GuiCtx *ctx, const GuiDocViewSlot *s,
                         x0, y0_64, hit_x, hit_y64);
 }
 
+/* ============================================================ Diff & Table */
+
+static uint32_t md_line_end(const char *src, uint32_t len, uint32_t pos, uint32_t *out_next)
+{
+    uint32_t p = pos;
+    while (p < len && src[p] != '\n' && src[p] != '\r') p++;
+    uint32_t next = p;
+    if (next < len && src[next] == '\r') next++;
+    if (next < len && src[next] == '\n') next++;
+    *out_next = next;
+    return p;
+}
+
+static uint32_t md_skip_hs(const char *src, uint32_t pos, uint32_t end)
+{
+    while (pos < end && (src[pos] == ' ' || src[pos] == '\t')) pos++;
+    return pos;
+}
+
+static uint32_t md_trim_right(const char *src, uint32_t start, uint32_t end)
+{
+    while (end > start && (src[end - 1u] == ' ' || src[end - 1u] == '\t')) end--;
+    return end;
+}
+
+typedef enum {
+    DV_DIFF_CTX = 0,
+    DV_DIFF_ADD = 1,
+    DV_DIFF_DEL = 2,
+    DV_DIFF_HUNK = 3,
+    DV_DIFF_META = 4
+} DvDiffLineKind;
+
+static uint32_t dv_fmt_u32(uint32_t v, char *buf, uint32_t cap)
+{
+    if (!buf || cap <= 1u) {
+        if (buf && cap == 1u) buf[0] = '\0';
+        return 0u;
+    }
+    char tmp[12];
+    uint32_t n = 0u;
+    do {
+        tmp[n++] = (char)('0' + (v % 10u));
+        v /= 10u;
+    } while (v > 0u && n < (uint32_t)sizeof(tmp));
+    uint32_t out_n = (n < cap - 1u) ? n : (cap - 1u);
+    for (uint32_t i = 0u; i < out_n; i++) {
+        buf[i] = tmp[n - 1u - i];
+    }
+    buf[out_n] = '\0';
+    return out_n;
+}
+
+static bool dv_starts_lit(const char *s, uint32_t len, const char *lit, uint32_t lit_len)
+{
+    if (!s || len < lit_len) return false;
+    for (uint32_t i = 0u; i < lit_len; i++) {
+        if (s[i] != lit[i]) return false;
+    }
+    return true;
+}
+
+static DvDiffLineKind dv_diff_classify(const char *s, uint32_t len)
+{
+    if (!s || len == 0u) return DV_DIFF_CTX;
+    if (dv_starts_lit(s, len, "@@", 2u)) return DV_DIFF_HUNK;
+    if (dv_starts_lit(s, len, "--- ", 4u) || dv_starts_lit(s, len, "+++ ", 4u) ||
+        dv_starts_lit(s, len, "diff ", 5u) || dv_starts_lit(s, len, "index ", 6u) ||
+        dv_starts_lit(s, len, "new file", 8u) || dv_starts_lit(s, len, "deleted file", 12u)) {
+        return DV_DIFF_META;
+    }
+    if (s[0] == '+') return DV_DIFF_ADD;
+    if (s[0] == '-') return DV_DIFF_DEL;
+    return DV_DIFF_CTX;
+}
+
+static bool dv_diff_parse_hunk(const char *s, uint32_t len, uint32_t *old_ln, uint32_t *new_ln)
+{
+    if (!dv_starts_lit(s, len, "@@", 2u)) return false;
+    uint32_t p = 2u;
+    while (p < len && s[p] != '-') p++;
+    if (p >= len) return false;
+    p++;
+    uint32_t ov = 0u;
+    bool has_o = false;
+    while (p < len && s[p] >= '0' && s[p] <= '9') {
+        has_o = true;
+        if (ov < 10000000u) ov = ov * 10u + (uint32_t)(s[p] - '0');
+        p++;
+    }
+    while (p < len && s[p] != '+') p++;
+    if (p >= len) return false;
+    p++;
+    uint32_t nv = 0u;
+    bool has_n = false;
+    while (p < len && s[p] >= '0' && s[p] <= '9') {
+        has_n = true;
+        if (nv < 10000000u) nv = nv * 10u + (uint32_t)(s[p] - '0');
+        p++;
+    }
+    if (has_o && old_ln) *old_ln = ov;
+    if (has_n && new_ln) *new_ln = nv;
+    return has_o || has_n;
+}
+
+static void dv_diff_stats(const char *text, uint32_t len, uint32_t *out_add, uint32_t *out_del)
+{
+    uint32_t add_c = 0u, del_c = 0u;
+    uint32_t pos = 0u;
+    while (text && pos < len) {
+        uint32_t next = 0u;
+        uint32_t le = md_line_end(text, len, pos, &next);
+        DvDiffLineKind k = dv_diff_classify(text + pos, le - pos);
+        if (k == DV_DIFF_ADD) add_c++;
+        else if (k == DV_DIFF_DEL) del_c++;
+        pos = next;
+    }
+    if (out_add) *out_add = add_c;
+    if (out_del) *out_del = del_c;
+}
+
+static int16_t dv_diff_gutter_w(const GuiCtx *ctx, int16_t cw, uint8_t hdr_fs)
+{
+    if (cw < 80) return 0;
+    int32_t dig_w = dv_slice_width(ctx, "0", 0u, 1u, hdr_fs);
+    if (dig_w < 5) dig_w = 5;
+    int32_t gw = EGUI_DESKTOP ? (dig_w * 7 + 12) : (dig_w * 5 + 8);
+    if (gw > cw / 3) gw = cw / 3;
+    return dv_clamp_i16(gw);
+}
+
+static void dv_paint_num_right(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
+                               const GuiRect *tile, const GuiRect *clip,
+                               int16_t right_x, int16_t pen_y, uint32_t num,
+                               uint8_t fs, GuiColor color)
+{
+    char nb[16];
+    uint32_t nl = dv_fmt_u32(num, nb, (uint32_t)sizeof(nb));
+    if (nl == 0u) return;
+    int32_t nw = dv_slice_width(ctx, nb, 0u, nl, fs);
+    int16_t nx = dv_clamp_i16((int64_t)right_x - nw);
+    dv_paint_slice(ctx, buf, stride, tile, clip, nx, pen_y, nb, nl, fs, color, false);
+}
+
+static DvWalkRes dv_diff_walk(const GuiCtx *ctx, DvWalkMode mode,
+                              const char *text, uint32_t tlen,
+                              uint8_t code_fs, uint8_t hdr_fs,
+                              int16_t cw, bool has_sel,
+                              uint32_t sel_a, uint32_t sel_b,
+                              GuiColor *buf, int16_t stride,
+                              const GuiRect *tile, const GuiRect *clip,
+                              int16_t card_x1, int64_t y0_64,
+                              int16_t hit_x, int64_t hit_y64)
+{
+    DvWalkRes res;
+    memset(&res, 0, sizeof(res));
+    int16_t code_lh = egui_font_line_height(ctx, code_fs);
+    if (code_lh <= 0) code_lh = 14;
+    int16_t hdr_lh = egui_font_line_height(ctx, hdr_fs);
+    if (hdr_lh <= 0) hdr_lh = 12;
+
+    int16_t gutter_w = dv_diff_gutter_w(ctx, cw, hdr_fs);
+    int16_t pad_x = EGUI_DESKTOP ? 8 : 5;
+    int32_t tw_i = (int32_t)cw - 1 - (int32_t)gutter_w - (int32_t)pad_x * 2;
+    if (tw_i < 8) tw_i = 8;
+    int16_t text_w = dv_clamp_i16(tw_i);
+    int16_t text_x0 = dv_clamp_i16((int64_t)card_x1 + gutter_w + pad_x);
+
+    if (!text || tlen == 0u) {
+        res.total_h = code_lh;
+        return res;
+    }
+
+    GuiColor diff_sel_bg = dv_col(0x6638BDF8u, 0x35FFu);
+    GuiColor div_c = dv_col(0xFF1E293Bu, 0x1947u);
+    GuiColor ln_fg = dv_col(0xFF64748Bu, 0x632Cu);
+
+    uint32_t old_ln = 1u;
+    uint32_t new_ln = 1u;
+    uint32_t pos = 0u;
+    int64_t cur_y64 = y0_64;
+    int32_t total_h = 0;
+    bool hit_found = false;
+
+    while (pos < tlen) {
+        uint32_t next = 0u;
+        uint32_t le = md_line_end(text, tlen, pos, &next);
+        uint32_t llen = le - pos;
+        DvDiffLineKind kind = dv_diff_classify(text + pos, llen);
+        uint32_t show_old = 0u;
+        uint32_t show_new = 0u;
+        if (kind == DV_DIFF_HUNK) {
+            dv_diff_parse_hunk(text + pos, llen, &old_ln, &new_ln);
+        } else if (kind == DV_DIFF_ADD) {
+            show_new = new_ln++;
+        } else if (kind == DV_DIFF_DEL) {
+            show_old = old_ln++;
+        } else if (kind == DV_DIFF_CTX) {
+            show_old = old_ln++;
+            show_new = new_ln++;
+        }
+
+        DvWalkRes lwr = dv_text_walk(ctx, DV_WALK_MEASURE, text + pos, llen, code_fs, text_w,
+                                     false, 0u, false, 0u, 0u, 0u, (GuiColor *)0, 0,
+                                     (const GuiRect *)0, (const GuiRect *)0, 0, 0, 0, 0);
+        int32_t row_h = lwr.total_h;
+
+        if (mode == DV_WALK_HIT && !hit_found && hit_y64 < cur_y64 + row_h) {
+            DvWalkRes hwr = dv_text_walk(ctx, DV_WALK_HIT, text + pos, llen, code_fs, text_w,
+                                         false, 0u, false, 0u, 0u, 0u, (GuiColor *)0, 0,
+                                         (const GuiRect *)0, (const GuiRect *)0,
+                                         text_x0, cur_y64, hit_x, hit_y64);
+            res.hit_off = pos + hwr.hit_off;
+            hit_found = true;
+            break;
+        }
+
+        if (mode == DV_WALK_PAINT &&
+            cur_y64 + row_h - 1 >= (int64_t)clip->y1 && cur_y64 <= (int64_t)clip->y2) {
+            GuiColor row_bg, gut_bg, bar_c = 0u, line_fg;
+            bool has_bar = false;
+            if (kind == DV_DIFF_ADD) {
+                row_bg = dv_col(0xFF123124u, 0x1184u);
+                gut_bg = dv_col(0xFF0F2A1Eu, 0x0943u);
+                bar_c = dv_col(0xFF22C55Eu, 0x262Bu);
+                line_fg = dv_col(0xFFBBF7D0u, 0xBFBAu);
+                has_bar = true;
+            } else if (kind == DV_DIFF_DEL) {
+                row_bg = dv_col(0xFF35161Bu, 0x30A3u);
+                gut_bg = dv_col(0xFF2D1317u, 0x2882u);
+                bar_c = dv_col(0xFFEF4444u, 0xEA28u);
+                line_fg = dv_col(0xFFFECACAu, 0xFE59u);
+                has_bar = true;
+            } else if (kind == DV_DIFF_HUNK) {
+                row_bg = dv_col(0xFF172554u, 0x112Au);
+                gut_bg = dv_col(0xFF141F45u, 0x10E8u);
+                line_fg = dv_col(0xFF93C5FDu, 0x963Fu);
+            } else if (kind == DV_DIFF_META) {
+                row_bg = dv_col(0xFF162032u, 0x1106u);
+                gut_bg = dv_col(0xFF162032u, 0x1106u);
+                line_fg = dv_col(0xFF94A3B8u, 0x9517u);
+            } else {
+                row_bg = dv_col(0xFF0F172Au, 0x0841u);
+                gut_bg = dv_col(0xFF0F172Au, 0x0841u);
+                line_fg = dv_col(0xFFE2E8F0u, 0xE73Cu);
+            }
+
+            int16_t ry1 = dv_clamp_i16(cur_y64);
+            int16_t ry2 = dv_clamp_i16(cur_y64 + row_h - 1);
+            GuiRect rr = { dv_clamp_i16((int64_t)card_x1 + 1), ry1,
+                           dv_clamp_i16((int64_t)card_x1 + cw - 2), ry2 };
+            GuiRect rc;
+            if (egui__rect_intersect(rr, *clip, &rc)) {
+                egui_draw_rect(buf, stride, tile, &rc, rr, row_bg);
+            }
+
+            if (gutter_w > 0) {
+                GuiRect gr = { rr.x1, ry1, dv_clamp_i16((int64_t)card_x1 + gutter_w - 1), ry2 };
+                GuiRect gc;
+                if (egui__rect_intersect(gr, *clip, &gc)) {
+                    egui_draw_rect(buf, stride, tile, &gc, gr, gut_bg);
+                }
+                GuiRect dr = { dv_clamp_i16((int64_t)card_x1 + gutter_w), ry1,
+                               dv_clamp_i16((int64_t)card_x1 + gutter_w), ry2 };
+                GuiRect dc;
+                if (egui__rect_intersect(dr, *clip, &dc)) {
+                    egui_draw_rect(buf, stride, tile, &dc, dr, div_c);
+                }
+                int64_t ny64 = cur_y64 + ((code_lh > hdr_lh) ? ((code_lh - hdr_lh) / 2) : 0);
+                if (ny64 + hdr_lh - 1 >= (int64_t)clip->y1 && ny64 <= (int64_t)clip->y2) {
+                    int16_t ny = dv_clamp_i16(ny64);
+                    if (EGUI_DESKTOP && gutter_w >= 44) {
+                        int16_t half = (int16_t)((gutter_w - 2) / 2);
+                        if (show_old > 0u) {
+                            dv_paint_num_right(ctx, buf, stride, tile, clip,
+                                               dv_clamp_i16((int64_t)card_x1 + half - 1),
+                                               ny, show_old, hdr_fs, ln_fg);
+                        }
+                        if (show_new > 0u) {
+                            dv_paint_num_right(ctx, buf, stride, tile, clip,
+                                               dv_clamp_i16((int64_t)card_x1 + gutter_w - 4),
+                                               ny, show_new, hdr_fs, ln_fg);
+                        }
+                    } else {
+                        uint32_t single_ln = (show_new > 0u) ? show_new : show_old;
+                        if (single_ln > 0u) {
+                            dv_paint_num_right(ctx, buf, stride, tile, clip,
+                                               dv_clamp_i16((int64_t)card_x1 + gutter_w - 4),
+                                               ny, single_ln, hdr_fs, ln_fg);
+                        }
+                    }
+                }
+            }
+
+            if (has_bar) {
+                GuiRect br = { rr.x1, ry1, dv_clamp_i16((int64_t)rr.x1 + 2), ry2 };
+                GuiRect bc;
+                if (egui__rect_intersect(br, *clip, &bc)) {
+                    egui_draw_rect(buf, stride, tile, &bc, br, bar_c);
+                }
+            }
+
+            bool line_sel = has_sel && sel_a < next && sel_b > pos;
+            uint32_t lsa = (sel_a > pos) ? (sel_a - pos) : 0u;
+            uint32_t lsb = (sel_b < le) ? (sel_b - pos) : llen;
+            if (lsb <= lsa) line_sel = false;
+
+            (void)dv_text_walk(ctx, DV_WALK_PAINT, text + pos, llen, code_fs, text_w, false,
+                               line_fg, line_sel, lsa, lsb, diff_sel_bg, buf, stride, tile, clip,
+                               text_x0, cur_y64, 0, 0);
+        }
+
+        cur_y64 += row_h;
+        total_h += row_h;
+        pos = next;
+    }
+
+    if (mode == DV_WALK_HIT && !hit_found) {
+        res.hit_off = tlen;
+    }
+    res.total_h = (total_h > 0) ? total_h : code_lh;
+    return res;
+}
+
+#define DV_TABLE_MAX_COLS 12u
+
+typedef enum {
+    DV_ALIGN_LEFT = 0,
+    DV_ALIGN_CENTER = 1,
+    DV_ALIGN_RIGHT = 2
+} DvColAlign;
+
+typedef struct {
+    uint32_t ncols;
+    bool has_sep;
+    DvColAlign align[DV_TABLE_MAX_COLS];
+    int16_t col_w[DV_TABLE_MAX_COLS];
+    int16_t inner_w;
+    int16_t pad_x;
+    int16_t pad_y;
+} DvTableLayout;
+
+static bool dv_table_has_unescaped_pipe(const char *s, uint32_t a, uint32_t b)
+{
+    for (uint32_t i = a; i < b; i++) {
+        if (s[i] == '\\' && i + 1u < b) {
+            i++;
+            continue;
+        }
+        if (s[i] == '|') return true;
+    }
+    return false;
+}
+
+static uint32_t dv_table_split_row(const char *s, uint32_t ls, uint32_t le,
+                                   uint32_t out_cs[DV_TABLE_MAX_COLS],
+                                   uint32_t out_ce[DV_TABLE_MAX_COLS])
+{
+    if (!s || le <= ls) return 0u;
+    uint32_t p = md_skip_hs(s, ls, le);
+    uint32_t q = md_trim_right(s, p, le);
+    if (p >= q) return 0u;
+    if (s[p] == '|') p++;
+    if (q > p && s[q - 1u] == '|') {
+        uint32_t bs = 0u;
+        uint32_t k = q - 1u;
+        while (k > p && s[k - 1u] == '\\') {
+            bs++;
+            k--;
+        }
+        if ((bs & 1u) == 0u) q--;
+    }
+    if (p >= q) return 0u;
+
+    uint32_t ncols = 0u;
+    for (;;) {
+        uint32_t cs = p;
+        while (p < q) {
+            if (s[p] == '\\' && p + 1u < q) {
+                p += 2u;
+                continue;
+            }
+            if (s[p] == '|') break;
+            p++;
+        }
+        uint32_t ce = p;
+        uint32_t ts = md_skip_hs(s, cs, ce);
+        uint32_t te = md_trim_right(s, ts, ce);
+        if (ncols < DV_TABLE_MAX_COLS) {
+            out_cs[ncols] = ts;
+            out_ce[ncols] = te;
+            ncols++;
+        }
+        if (p >= q) break;
+        p++; /* skip '|' */
+    }
+    return ncols;
+}
+
+static bool dv_table_parse_sep(const char *s, uint32_t ls, uint32_t le,
+                               DvColAlign out_align[DV_TABLE_MAX_COLS],
+                               uint32_t *out_ncols)
+{
+    if (!s || le <= ls || !dv_table_has_unescaped_pipe(s, ls, le)) return false;
+    uint32_t cs[DV_TABLE_MAX_COLS];
+    uint32_t ce[DV_TABLE_MAX_COLS];
+    uint32_t ncols = dv_table_split_row(s, ls, le, cs, ce);
+    if (ncols == 0u) return false;
+    for (uint32_t c = 0u; c < ncols; c++) {
+        uint32_t a = cs[c];
+        uint32_t b = ce[c];
+        if (a >= b) return false;
+        bool left_c = (s[a] == ':');
+        if (left_c) a++;
+        bool right_c = (a < b && s[b - 1u] == ':');
+        if (right_c) b--;
+        uint32_t dashes = 0u;
+        for (uint32_t p = a; p < b; p++) {
+            if (s[p] != '-') return false;
+            dashes++;
+        }
+        if (dashes == 0u) return false;
+        if (out_align) {
+            if (left_c && right_c) out_align[c] = DV_ALIGN_CENTER;
+            else if (right_c) out_align[c] = DV_ALIGN_RIGHT;
+            else out_align[c] = DV_ALIGN_LEFT;
+        }
+    }
+    if (out_ncols) *out_ncols = ncols;
+    return true;
+}
+
+static void dv_table_layout_cols(const GuiCtx *ctx, const char *text, uint32_t tlen,
+                                 uint8_t fs, int16_t cw, DvTableLayout *lay)
+{
+    memset(lay, 0, sizeof(*lay));
+    lay->pad_x = EGUI_DESKTOP ? 8 : 5;
+    lay->pad_y = EGUI_DESKTOP ? 5 : 4;
+    int32_t inner_i = (cw > 2) ? ((int32_t)cw - 2) : 4;
+    lay->inner_w = dv_clamp_i16(inner_i);
+    lay->ncols = 1u;
+
+    if (!text || tlen == 0u) {
+        lay->col_w[0] = lay->inner_w;
+        return;
+    }
+
+    int32_t nat_w[DV_TABLE_MAX_COLS];
+    for (uint32_t c = 0u; c < DV_TABLE_MAX_COLS; c++) {
+        nat_w[c] = (int32_t)lay->pad_x * 2 + 12;
+        lay->align[c] = DV_ALIGN_LEFT;
+    }
+
+    uint32_t pos = 0u;
+    uint32_t line_no = 0u;
+    while (pos < tlen && line_no < 32u) {
+        uint32_t next = 0u;
+        uint32_t le = md_line_end(text, tlen, pos, &next);
+        uint32_t ls = md_skip_hs(text, pos, le);
+        if (ls < le) {
+            line_no++;
+            if (line_no == 1u) {
+                uint32_t cs[DV_TABLE_MAX_COLS], ce[DV_TABLE_MAX_COLS];
+                uint32_t nc = dv_table_split_row(text, pos, le, cs, ce);
+                if (nc > 0u) lay->ncols = nc;
+                for (uint32_t c = 0u; c < lay->ncols && c < nc; c++) {
+                    int32_t w = dv_slice_width(ctx, text, cs[c], ce[c], fs) + 2 +
+                                (int32_t)lay->pad_x * 2 + 2;
+                    if (w > nat_w[c]) nat_w[c] = w;
+                }
+            } else if (line_no == 2u) {
+                DvColAlign al[DV_TABLE_MAX_COLS];
+                uint32_t sc = 0u;
+                if (dv_table_parse_sep(text, pos, le, al, &sc) && sc == lay->ncols) {
+                    lay->has_sep = true;
+                    for (uint32_t c = 0u; c < sc; c++) lay->align[c] = al[c];
+                } else {
+                    uint32_t cs[DV_TABLE_MAX_COLS], ce[DV_TABLE_MAX_COLS];
+                    uint32_t nc = dv_table_split_row(text, pos, le, cs, ce);
+                    for (uint32_t c = 0u; c < lay->ncols && c < nc; c++) {
+                        int32_t w = dv_slice_width(ctx, text, cs[c], ce[c], fs) +
+                                    (int32_t)lay->pad_x * 2 + 2;
+                        if (w > nat_w[c]) nat_w[c] = w;
+                    }
+                }
+            } else {
+                uint32_t cs[DV_TABLE_MAX_COLS], ce[DV_TABLE_MAX_COLS];
+                uint32_t nc = dv_table_split_row(text, pos, le, cs, ce);
+                for (uint32_t c = 0u; c < lay->ncols && c < nc; c++) {
+                    int32_t w = dv_slice_width(ctx, text, cs[c], ce[c], fs) +
+                                (int32_t)lay->pad_x * 2 + 2;
+                    if (w > nat_w[c]) nat_w[c] = w;
+                }
+            }
+        }
+        pos = next;
+    }
+
+    int32_t sum_nat = 0;
+    for (uint32_t c = 0u; c < lay->ncols; c++) sum_nat += nat_w[c];
+    int32_t min_cw = (inner_i >= (int32_t)lay->ncols * 24) ? 24 : 8;
+    int32_t cw_tmp[DV_TABLE_MAX_COLS];
+    int32_t cur_sum = 0;
+    for (uint32_t c = 0u; c < lay->ncols; c++) {
+        int32_t w = (sum_nat > 0) ? (int32_t)(((int64_t)nat_w[c] * inner_i) / sum_nat)
+                                  : (inner_i / (int32_t)lay->ncols);
+        if (w < min_cw) w = min_cw;
+        cw_tmp[c] = w;
+        cur_sum += w;
+    }
+    while (cur_sum > inner_i) {
+        uint32_t best_c = 0u;
+        int32_t best_w = -1;
+        for (uint32_t c = 0u; c < lay->ncols; c++) {
+            if (cw_tmp[c] > best_w) {
+                best_w = cw_tmp[c];
+                best_c = c;
+            }
+        }
+        if (best_w <= 1) break;
+        cw_tmp[best_c]--;
+        cur_sum--;
+    }
+    for (uint32_t c = 0u; cur_sum < inner_i; c = (c + 1u) % lay->ncols) {
+        cw_tmp[c]++;
+        cur_sum++;
+    }
+    for (uint32_t c = 0u; c < lay->ncols; c++) {
+        lay->col_w[c] = dv_clamp_i16(cw_tmp[c]);
+    }
+}
+
+static DvWalkRes dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
+                               const char *text, uint32_t tlen,
+                               uint8_t fs, int16_t cw, GuiColor fg, bool is_dark,
+                               bool has_sel, uint32_t sel_a, uint32_t sel_b,
+                               GuiColor sel_bg, GuiColor *buf, int16_t stride,
+                               const GuiRect *tile, const GuiRect *clip,
+                               int16_t card_x1, int64_t y0_64,
+                               int16_t hit_x, int64_t hit_y64)
+{
+    DvWalkRes res;
+    memset(&res, 0, sizeof(res));
+    int16_t lh = egui_font_line_height(ctx, fs);
+    if (lh <= 0) lh = 14;
+    DvTableLayout lay;
+    dv_table_layout_cols(ctx, text, tlen, fs, cw, &lay);
+
+    if (!text || tlen == 0u) {
+        res.total_h = (int32_t)lay.pad_y * 2 + lh;
+        return res;
+    }
+
+    GuiColor hdr_bg = is_dark ? dv_col(0xFF1E293Bu, 0x1947u) : dv_col(0xFFF1F5F9u, 0xF79Eu);
+    GuiColor even_bg = is_dark ? dv_col(0xFF0F172Au, 0x0841u) : dv_col(0xFFFFFFFFu, 0xFFFFu);
+    GuiColor odd_bg = is_dark ? dv_col(0xFF162032u, 0x1106u) : dv_col(0xFFF8FAFCu, 0xF7DFu);
+    GuiColor grid_c = is_dark ? dv_col(0xFF334155u, 0x320Au) : dv_col(0xFFCBD5E1u, 0xCE79u);
+    GuiColor hdr_fg = is_dark ? dv_col(0xFFF8FAFCu, 0xF7DFu) : dv_col(0xFF0F172Au, 0x0841u);
+
+    uint32_t pos = 0u;
+    uint32_t line_no = 0u;
+    uint32_t row_idx = 0u;
+    int64_t cur_y64 = y0_64;
+    int32_t total_h = 0;
+    bool hit_found = false;
+
+    while (pos < tlen) {
+        uint32_t next = 0u;
+        uint32_t le = md_line_end(text, tlen, pos, &next);
+        uint32_t ls = md_skip_hs(text, pos, le);
+        if (ls >= le) {
+            pos = next;
+            continue;
+        }
+        line_no++;
+        if (line_no == 2u && lay.has_sep) {
+            pos = next;
+            continue;
+        }
+
+        uint32_t cs[DV_TABLE_MAX_COLS];
+        uint32_t ce[DV_TABLE_MAX_COLS];
+        uint32_t rc = dv_table_split_row(text, pos, le, cs, ce);
+        bool is_hdr = (row_idx == 0u);
+        int32_t max_text_h = lh;
+        for (uint32_t c = 0u; c < lay.ncols && c < rc; c++) {
+            if (ce[c] <= cs[c]) continue;
+            int16_t ciw = dv_clamp_i16((int32_t)lay.col_w[c] - (int32_t)lay.pad_x * 2);
+            if (ciw < 4) ciw = 4;
+            DvWalkRes cwr = dv_text_walk(ctx, DV_WALK_MEASURE, text + cs[c], ce[c] - cs[c],
+                                         fs, ciw, is_hdr, 0u, false, 0u, 0u, 0u,
+                                         (GuiColor *)0, 0, (const GuiRect *)0,
+                                         (const GuiRect *)0, 0, 0, 0, 0);
+            if (cwr.total_h > max_text_h) max_text_h = cwr.total_h;
+        }
+        int32_t row_h = (int32_t)lay.pad_y * 2 + max_text_h;
+
+        if (mode == DV_WALK_HIT && !hit_found && hit_y64 < cur_y64 + row_h) {
+            int32_t col_x = (int32_t)card_x1 + 1;
+            uint32_t hit_c = lay.ncols - 1u;
+            int16_t hit_col_x = dv_clamp_i16(col_x);
+            for (uint32_t c = 0u; c < lay.ncols; c++) {
+                if ((int32_t)hit_x < col_x + (int32_t)lay.col_w[c] || c + 1u == lay.ncols) {
+                    hit_c = c;
+                    hit_col_x = dv_clamp_i16(col_x);
+                    break;
+                }
+                col_x += (int32_t)lay.col_w[c];
+            }
+            if (hit_c < rc && ce[hit_c] > cs[hit_c]) {
+                int16_t ciw = dv_clamp_i16((int32_t)lay.col_w[hit_c] - (int32_t)lay.pad_x * 2);
+                if (ciw < 4) ciw = 4;
+                int16_t draw_x = dv_clamp_i16((int64_t)hit_col_x + lay.pad_x);
+                if (lay.align[hit_c] != DV_ALIGN_LEFT) {
+                    int32_t sw = dv_slice_width(ctx, text, cs[hit_c], ce[hit_c], fs) +
+                                 (is_hdr ? 2 : 0);
+                    if (sw < ciw) {
+                        int32_t dx = (lay.align[hit_c] == DV_ALIGN_RIGHT)
+                                         ? ((int32_t)ciw - sw)
+                                         : (((int32_t)ciw - sw) / 2);
+                        draw_x = dv_clamp_i16((int64_t)draw_x + dx);
+                    }
+                }
+                DvWalkRes hwr = dv_text_walk(ctx, DV_WALK_HIT, text + cs[hit_c],
+                                             ce[hit_c] - cs[hit_c], fs, ciw, is_hdr,
+                                             0u, false, 0u, 0u, 0u, (GuiColor *)0, 0,
+                                             (const GuiRect *)0, (const GuiRect *)0,
+                                             draw_x, cur_y64 + lay.pad_y, hit_x, hit_y64);
+                res.hit_off = cs[hit_c] + hwr.hit_off;
+            } else {
+                res.hit_off = (hit_c < rc) ? cs[hit_c] : le;
+            }
+            hit_found = true;
+            break;
+        }
+
+        if (mode == DV_WALK_PAINT &&
+            cur_y64 + row_h - 1 >= (int64_t)clip->y1 && cur_y64 <= (int64_t)clip->y2) {
+            GuiColor row_bg = is_hdr ? hdr_bg : (((row_idx & 1u) == 0u) ? even_bg : odd_bg);
+            GuiColor row_fg = is_hdr ? hdr_fg : fg;
+            int16_t ry1 = dv_clamp_i16(cur_y64);
+            int16_t ry2 = dv_clamp_i16(cur_y64 + row_h - 1);
+            GuiRect rr = { dv_clamp_i16((int64_t)card_x1 + 1), ry1,
+                           dv_clamp_i16((int64_t)card_x1 + lay.inner_w), ry2 };
+            GuiRect rc_i;
+            if (egui__rect_intersect(rr, *clip, &rc_i)) {
+                egui_draw_rect(buf, stride, tile, &rc_i, rr, row_bg);
+            }
+
+            int32_t col_x = (int32_t)card_x1 + 1;
+            for (uint32_t c = 0u; c < lay.ncols; c++) {
+                int16_t cx_a = dv_clamp_i16(col_x);
+                int16_t cx_b = dv_clamp_i16((int64_t)col_x + lay.col_w[c] - 1);
+                if (c < rc && ce[c] > cs[c]) {
+                    int16_t ciw = dv_clamp_i16((int32_t)lay.col_w[c] - (int32_t)lay.pad_x * 2);
+                    if (ciw < 4) ciw = 4;
+                    int16_t draw_x = dv_clamp_i16((int64_t)cx_a + lay.pad_x);
+                    if (lay.align[c] != DV_ALIGN_LEFT) {
+                        int32_t sw = dv_slice_width(ctx, text, cs[c], ce[c], fs) +
+                                     (is_hdr ? 2 : 0);
+                        if (sw < ciw) {
+                            int32_t dx = (lay.align[c] == DV_ALIGN_RIGHT)
+                                             ? ((int32_t)ciw - sw)
+                                             : (((int32_t)ciw - sw) / 2);
+                            draw_x = dv_clamp_i16((int64_t)draw_x + dx);
+                        }
+                    }
+                    GuiRect cell_box = { cx_a, ry1,
+                                         (c + 1u < lay.ncols) ? dv_clamp_i16((int64_t)cx_b - 1)
+                                                              : cx_b,
+                                         ry2 };
+                    GuiRect cell_clip;
+                    if (egui__rect_intersect(cell_box, *clip, &cell_clip)) {
+                        bool cell_sel = has_sel && sel_a < ce[c] && sel_b > cs[c];
+                        uint32_t csa = (sel_a > cs[c]) ? (sel_a - cs[c]) : 0u;
+                        uint32_t csb = (sel_b < ce[c]) ? (sel_b - cs[c]) : (ce[c] - cs[c]);
+                        if (csb <= csa) cell_sel = false;
+                        (void)dv_text_walk(ctx, DV_WALK_PAINT, text + cs[c], ce[c] - cs[c],
+                                           fs, ciw, is_hdr, row_fg, cell_sel, csa, csb, sel_bg,
+                                           buf, stride, tile, &cell_clip, draw_x,
+                                           cur_y64 + lay.pad_y, 0, 0);
+                    }
+                }
+                if (c + 1u < lay.ncols) {
+                    GuiRect vr = { cx_b, ry1, cx_b, ry2 };
+                    GuiRect vc;
+                    if (egui__rect_intersect(vr, *clip, &vc)) {
+                        egui_draw_rect(buf, stride, tile, &vc, vr, grid_c);
+                    }
+                }
+                col_x += (int32_t)lay.col_w[c];
+            }
+
+            if (next < tlen) {
+                int16_t rule_y1 = (is_hdr && ry2 > ry1) ? (int16_t)(ry2 - 1) : ry2;
+                GuiRect hline = { rr.x1, rule_y1, rr.x2, ry2 };
+                GuiRect hclip;
+                if (egui__rect_intersect(hline, *clip, &hclip)) {
+                    egui_draw_rect(buf, stride, tile, &hclip, hline, grid_c);
+                }
+            }
+        }
+
+        cur_y64 += row_h;
+        total_h += row_h;
+        row_idx++;
+        pos = next;
+    }
+
+    if (mode == DV_WALK_HIT && !hit_found) {
+        res.hit_off = tlen;
+    }
+    res.total_h = (total_h > 0) ? total_h : ((int32_t)lay.pad_y * 2 + lh);
+    return res;
+}
+
 static void dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
                              int16_t cw, uint8_t base_fs, DvBlockMetrics *out)
 {
@@ -1439,6 +2155,52 @@ static void dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_
         out->text_fs = code_fs;
         out->has_text = true;
         out->total_h = hdr_h + 1 + pad * 2 + wr.total_h;
+        break;
+    }
+    case EGUI_DOC_DIFF: {
+        int16_t pad_v = EGUI_DESKTOP ? 4 : 3;
+        uint8_t hdr_fs = (fs > 2u) ? (uint8_t)(fs - 2u) : fs;
+        int16_t hdr_lh = egui_font_line_height(ctx, hdr_fs);
+        if (hdr_lh <= 0) hdr_lh = 12;
+        int32_t hdr_h = (int32_t)hdr_lh + 8;
+        int16_t copy_w = EGUI_DESKTOP ? 52 : 44;
+        if (copy_w > cw / 2) copy_w = (int16_t)(cw / 2);
+        uint8_t code_fs = (uint8_t)(fs | EGUI_FONT_MONO);
+        int16_t gutter_w = dv_diff_gutter_w(ctx, cw, hdr_fs);
+        int16_t pad_x = EGUI_DESKTOP ? 8 : 5;
+        int32_t tw_i = (int32_t)cw - 1 - (int32_t)gutter_w - (int32_t)pad_x * 2;
+        if (tw_i < 8) tw_i = 8;
+        DvWalkRes wr = dv_diff_walk(ctx, DV_WALK_MEASURE, b->text, tlen, code_fs, hdr_fs, cw,
+                                    false, 0u, 0u, (GuiColor *)0, 0, (const GuiRect *)0,
+                                    (const GuiRect *)0, 0, 0, 0, 0);
+        out->hdr_h = hdr_h;
+        out->has_copy = true;
+        out->copy_x2_rel = (int16_t)(cw - 7);
+        out->copy_x1_rel = (int16_t)(out->copy_x2_rel - copy_w + 1);
+        out->copy_y1_rel = 3;
+        out->copy_y2_rel = hdr_h - 4;
+        if (out->copy_y2_rel < out->copy_y1_rel + 8) out->copy_y2_rel = out->copy_y1_rel + 8;
+        out->text_x_rel = dv_clamp_i16((int32_t)gutter_w + pad_x);
+        out->text_y_rel = hdr_h + 1 + pad_v;
+        out->text_w = dv_clamp_i16(tw_i);
+        out->text_h = wr.total_h;
+        out->text_fs = code_fs;
+        out->has_text = true;
+        out->total_h = hdr_h + 1 + (int32_t)pad_v * 2 + wr.total_h;
+        break;
+    }
+    case EGUI_DOC_TABLE: {
+        int16_t tw = (cw > 2) ? dv_clamp_i16((int32_t)cw - 2) : 4;
+        DvWalkRes wr = dv_table_walk(ctx, DV_WALK_MEASURE, b->text, tlen, fs, cw, 0u, false,
+                                     false, 0u, 0u, 0u, (GuiColor *)0, 0,
+                                     (const GuiRect *)0, (const GuiRect *)0, 0, 0, 0, 0);
+        out->text_x_rel = 1;
+        out->text_y_rel = 1;
+        out->text_w = tw;
+        out->text_h = wr.total_h;
+        out->text_fs = fs;
+        out->has_text = true;
+        out->total_h = wr.total_h + 2;
         break;
     }
     case EGUI_DOC_QUOTE: {
@@ -1804,11 +2566,24 @@ static DvHitPart dv_hit_test_point(const GuiCtx *ctx, GuiIdx idx, const GuiDocVi
                 closest_text_bi = bi;
                 const GuiDocBlock *b = &s->blocks[bi];
                 uint32_t tlen = dv_slice_len(b->text, b->text_len);
-                DvWalkRes wr = dv_walk_block_text(
-                    ctx, s, b, DV_WALK_HIT, b->text, tlen, bm.text_fs, bm.text_w,
-                    bm.text_bold, 0u, false, false, 0u, false, 0u, 0u, 0u, (GuiColor *)0, 0,
-                    (const GuiRect *)0, (const GuiRect *)0,
-                    (int16_t)(cx1 + bm.text_x_rel), sy1 + bm.text_y_rel, x, (int64_t)y);
+                DvWalkRes wr;
+                if (b->kind == EGUI_DOC_DIFF) {
+                    uint8_t hdr_fs = (base_fs > 2u) ? (uint8_t)(base_fs - 2u) : base_fs;
+                    wr = dv_diff_walk(ctx, DV_WALK_HIT, b->text, tlen, bm.text_fs, hdr_fs, cw,
+                                      false, 0u, 0u, (GuiColor *)0, 0, (const GuiRect *)0,
+                                      (const GuiRect *)0, cx1, sy1 + bm.text_y_rel, x, (int64_t)y);
+                } else if (b->kind == EGUI_DOC_TABLE) {
+                    wr = dv_table_walk(ctx, DV_WALK_HIT, b->text, tlen, bm.text_fs, cw, 0u, false,
+                                       false, 0u, 0u, 0u, (GuiColor *)0, 0,
+                                       (const GuiRect *)0, (const GuiRect *)0,
+                                       cx1, sy1 + bm.text_y_rel, x, (int64_t)y);
+                } else {
+                    wr = dv_walk_block_text(
+                        ctx, s, b, DV_WALK_HIT, b->text, tlen, bm.text_fs, bm.text_w,
+                        bm.text_bold, 0u, false, false, 0u, false, 0u, 0u, 0u, (GuiColor *)0, 0,
+                        (const GuiRect *)0, (const GuiRect *)0,
+                        (int16_t)(cx1 + bm.text_x_rel), sy1 + bm.text_y_rel, x, (int64_t)y);
+                }
                 closest_text_off = wr.hit_off;
                 if (dist == 0 && wr.hit_is_link) {
                     if (out_is_link) *out_is_link = true;
@@ -1984,7 +2759,7 @@ void egui__docview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     DvLinkInfo li;
     DvHitPart part = dv_hit_test_point(ctx, idx, s, x, y, &bi, &off, &is_link, &li);
     if (part == DV_HIT_COPY_BTN && s->blocks && bi < s->count &&
-        s->blocks[bi].kind == EGUI_DOC_CODE) {
+        (s->blocks[bi].kind == EGUI_DOC_CODE || s->blocks[bi].kind == EGUI_DOC_DIFF)) {
         if (s->on_copy_code) {
             uint32_t clen = dv_slice_len(s->blocks[bi].text, s->blocks[bi].text_len);
             s->on_copy_code(idx, bi, s->blocks[bi].text, clen, ctx->user_data);
@@ -2186,6 +2961,115 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                 egui_draw_rrect_border(buf, stride, tile, &bclip, cr, card_rad, 1u, code_bd);
                 text_col = dv_col(0xFFE2E8F0u, 0xE73Cu);
                 sel_bg = dv_col(0x6638BDF8u, 0x35FFu);
+            } else if (b->kind == EGUI_DOC_DIFF) {
+                GuiColor diff_bg = dv_col(0xFF0F172Au, 0x0841u);
+                GuiColor diff_hdr = dv_col(0xFF1E293Bu, 0x1947u);
+                GuiColor diff_bd = dv_col(0xFF334155u, 0x320Au);
+                uint32_t tlen = dv_slice_len(b->text, b->text_len);
+                uint8_t hdr_fs = (base_fs > 2u) ? (uint8_t)(base_fs - 2u) : base_fs;
+                egui_draw_rrect(buf, stride, tile, &bclip, cr, card_rad, diff_bg);
+                int64_t hdr_y2 = sy1_64 + bm.hdr_h - 1;
+                if (hdr_y2 >= bclip.y1 && sy1_64 <= bclip.y2) {
+                    GuiRect hr = { cx1, dv_clamp_i16(sy1_64), cx2, dv_clamp_i16(hdr_y2) };
+                    egui_draw_rrect(buf, stride, tile, &bclip, hr, card_rad, diff_hdr);
+                    const char *ttl = b->title ? b->title : "diff";
+                    uint16_t ttl_len = b->title ? dv_title_len(b->title, b->title_len) : 4u;
+                    int16_t copy_x1 = (int16_t)(cx1 + bm.copy_x1_rel);
+                    uint32_t add_c = 0u, del_c = 0u;
+                    dv_diff_stats(b->text, tlen, &add_c, &del_c);
+                    char abuf[16], dbuf[16];
+                    abuf[0] = '+';
+                    uint32_t al = 1u + dv_fmt_u32(add_c, abuf + 1, (uint32_t)(sizeof(abuf) - 1u));
+                    dbuf[0] = '-';
+                    uint32_t dl = 1u + dv_fmt_u32(del_c, dbuf + 1, (uint32_t)(sizeof(dbuf) - 1u));
+                    int32_t aw = dv_slice_width(ctx, abuf, 0u, al, hdr_fs);
+                    int32_t dw = dv_slice_width(ctx, dbuf, 0u, dl, hdr_fs);
+                    int32_t stat_w = aw + 6 + dw;
+                    int32_t ttl_max = (int32_t)copy_x1 - ((int32_t)cx1 + 8) - stat_w - 10;
+                    int32_t ttl_w = dv_slice_width(ctx, ttl, 0u, ttl_len, hdr_fs);
+                    bool show_stats = (ttl_max >= 20 && ttl_w <= ttl_max);
+                    int16_t ttl_lim = show_stats ? dv_clamp_i16((int64_t)copy_x1 - stat_w - 10)
+                                                 : dv_clamp_i16((int64_t)copy_x1 - 6);
+                    if (ttl_lim > cx1 + 8) {
+                        GuiRect tclip = { (int16_t)(cx1 + 8), dv_clamp_i16(sy1_64),
+                                          ttl_lim, dv_clamp_i16(hdr_y2) };
+                        GuiRect tclip_i;
+                        if (egui__rect_intersect(bclip, tclip, &tclip_i)) {
+                            dv_paint_slice(ctx, buf, stride, tile, &tclip_i,
+                                           (int16_t)(cx1 + 8), dv_clamp_i16(sy1_64 + 4),
+                                           ttl, ttl_len, hdr_fs,
+                                           dv_col(0xFFCBD5E1u, 0xCE79u), false);
+                        }
+                    }
+                    if (show_stats) {
+                        int16_t ax = dv_clamp_i16((int64_t)copy_x1 - stat_w - 6);
+                        int16_t dx = dv_clamp_i16((int64_t)ax + aw + 6);
+                        dv_paint_slice(ctx, buf, stride, tile, &bclip, ax, dv_clamp_i16(sy1_64 + 4),
+                                       abuf, al, hdr_fs, dv_col(0xFF4ADE80u, 0x4EEFu), true);
+                        dv_paint_slice(ctx, buf, stride, tile, &bclip, dx, dv_clamp_i16(sy1_64 + 4),
+                                       dbuf, dl, hdr_fs, dv_col(0xFFF87171u, 0xFB8Eu), true);
+                    }
+                    bool hov_copy = (s->hover_copy_block == (int32_t)bi);
+                    GuiRect br = {
+                        copy_x1,
+                        dv_clamp_i16(sy1_64 + bm.copy_y1_rel),
+                        (int16_t)(cx1 + bm.copy_x2_rel),
+                        dv_clamp_i16(sy1_64 + bm.copy_y2_rel)
+                    };
+                    egui_draw_rrect(buf, stride, tile, &bclip, br, 3u,
+                                    hov_copy ? dv_col(0xFF334155u, 0x320Au)
+                                             : dv_col(0xFF475569u, 0x4AABu));
+                    egui_paint_str_in_rect(ctx, buf, stride, tile, &bclip, br, "Copy", hdr_fs,
+                                           dv_col(0xFFF8FAFCu, 0xF7DFu), TEXT_ALIGN_CENTER);
+                }
+                bool blk_sel = has_sel && bi >= sb && bi <= eb;
+                uint32_t sa = 0u, se = 0u;
+                if (blk_sel) {
+                    sa = (bi == sb) ? so : 0u;
+                    se = (bi == eb) ? eo : tlen;
+                    if (sa >= se) blk_sel = false;
+                }
+                GuiRect dbox = { dv_clamp_i16((int64_t)cx1 + 1),
+                                 dv_clamp_i16(hdr_y2 + 1),
+                                 dv_clamp_i16((int64_t)cx2 - 1),
+                                 dv_clamp_i16(sy2_64 - 1) };
+                GuiRect dclip;
+                if (dbox.x2 >= dbox.x1 && dbox.y2 >= dbox.y1 &&
+                    egui__rect_intersect(bclip, dbox, &dclip)) {
+                    (void)dv_diff_walk(ctx, DV_WALK_PAINT, b->text, tlen, bm.text_fs, hdr_fs, cw,
+                                       blk_sel, sa, se, buf, stride, tile, &dclip,
+                                       cx1, sy1_64 + bm.text_y_rel, 0, 0);
+                }
+                egui_draw_rrect_border(buf, stride, tile, &bclip, cr, card_rad, 1u, diff_bd);
+            } else if (b->kind == EGUI_DOC_TABLE) {
+                bool is_dark = dv_is_dark_color(bg);
+                GuiColor tbl_bg = is_dark ? dv_col(0xFF0F172Au, 0x0841u) : dv_col(0xFFFFFFFFu, 0xFFFFu);
+                GuiColor tbl_bd = is_dark ? dv_col(0xFF334155u, 0x320Au) : dv_col(0xFFCBD5E1u, 0xCE79u);
+                uint32_t tlen = dv_slice_len(b->text, b->text_len);
+                egui_draw_rrect(buf, stride, tile, &bclip, cr, card_rad, tbl_bg);
+                bool blk_sel = has_sel && bi >= sb && bi <= eb;
+                uint32_t sa = 0u, se = 0u;
+                if (blk_sel) {
+                    sa = (bi == sb) ? so : 0u;
+                    se = (bi == eb) ? eo : tlen;
+                    if (sa >= se) blk_sel = false;
+                }
+                GuiColor tbl_sel_bg = (n->state & ST_FOCUSED)
+                                          ? dv_col(0x442563EBu, 0xBDFEu)
+                                          : dv_col(0x2864748Bu, 0xD69Au);
+                GuiRect tbox = { dv_clamp_i16((int64_t)cx1 + 1),
+                                 dv_clamp_i16(sy1_64 + 1),
+                                 dv_clamp_i16((int64_t)cx2 - 1),
+                                 dv_clamp_i16(sy2_64 - 1) };
+                GuiRect tclip_i;
+                if (tbox.x2 >= tbox.x1 && tbox.y2 >= tbox.y1 &&
+                    egui__rect_intersect(bclip, tbox, &tclip_i)) {
+                    (void)dv_table_walk(ctx, DV_WALK_PAINT, b->text, tlen, bm.text_fs, cw,
+                                        fg_main, is_dark, blk_sel, sa, se, tbl_sel_bg,
+                                        buf, stride, tile, &tclip_i, cx1, sy1_64 + bm.text_y_rel,
+                                        0, 0);
+                }
+                egui_draw_rrect_border(buf, stride, tile, &bclip, cr, card_rad, 1u, tbl_bd);
             } else if (b->kind == EGUI_DOC_QUOTE) {
                 egui_draw_rect(buf, stride, tile, &bclip, cr, dv_col(0xFFF8FAFCu, 0xF7DFu));
                 GuiRect bar = { cx1, cr.y1, (int16_t)(cx1 + 2), cr.y2 };
@@ -2254,7 +3138,7 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                 }
             }
 
-            if (bm.has_text) {
+            if (bm.has_text && b->kind != EGUI_DOC_DIFF && b->kind != EGUI_DOC_TABLE) {
                 uint32_t tlen = dv_slice_len(b->text, b->text_len);
                 bool blk_sel = has_sel && bi >= sb && bi <= eb;
                 uint32_t sa = 0u, se = 0u;
@@ -2671,27 +3555,45 @@ uint32_t egui_docview_copy_selection(const GuiCtx *ctx, GuiIdx idx, char *out, u
 
 /* ================================================================ Markdown */
 
-static uint32_t md_line_end(const char *src, uint32_t len, uint32_t pos, uint32_t *out_next)
+static bool md_ieq_lit(const char *s, uint32_t len, const char *lit, uint32_t lit_len)
 {
-    uint32_t p = pos;
-    while (p < len && src[p] != '\n' && src[p] != '\r') p++;
-    uint32_t next = p;
-    if (next < len && src[next] == '\r') next++;
-    if (next < len && src[next] == '\n') next++;
-    *out_next = next;
-    return p;
+    if (!s || len != lit_len) return false;
+    for (uint32_t i = 0u; i < lit_len; i++) {
+        char a = s[i];
+        char b = lit[i];
+        if (a >= 'A' && a <= 'Z') a = (char)(a + ('a' - 'A'));
+        if (b >= 'A' && b <= 'Z') b = (char)(b + ('a' - 'A'));
+        if (a != b) return false;
+    }
+    return true;
 }
 
-static uint32_t md_skip_hs(const char *src, uint32_t pos, uint32_t end)
+static void md_diff_title_from_body(const char *body, uint32_t len,
+                                    const char **out_title, uint16_t *out_len)
 {
-    while (pos < end && (src[pos] == ' ' || src[pos] == '\t')) pos++;
-    return pos;
-}
-
-static uint32_t md_trim_right(const char *src, uint32_t start, uint32_t end)
-{
-    while (end > start && (src[end - 1u] == ' ' || src[end - 1u] == '\t')) end--;
-    return end;
+    uint32_t pos = 0u;
+    while (body && pos < len) {
+        uint32_t next = 0u;
+        uint32_t le = md_line_end(body, len, pos, &next);
+        uint32_t llen = le - pos;
+        if (dv_starts_lit(body + pos, llen, "+++ ", 4u)) {
+            uint32_t ts = pos + 4u;
+            uint32_t te = md_trim_right(body, ts, le);
+            uint32_t tab = ts;
+            while (tab < te && body[tab] != '\t') tab++;
+            te = md_trim_right(body, ts, tab);
+            if (!(te - ts == 9u && dv_starts_lit(body + ts, te - ts, "/dev/null", 9u))) {
+                if (te - ts > 2u && body[ts] == 'b' && body[ts + 1u] == '/') ts += 2u;
+                if (te > ts) {
+                    uint32_t n = te - ts;
+                    *out_title = body + ts;
+                    *out_len = (n > 65535u) ? 65535u : (uint16_t)n;
+                    return;
+                }
+            }
+        }
+        pos = next;
+    }
 }
 
 static bool md_parse_fence(const char *src, uint32_t s, uint32_t e,
@@ -2787,6 +3689,21 @@ static bool md_is_list_item(const char *src, uint32_t s, uint32_t e,
     return false;
 }
 
+static bool md_is_table_start(const char *src, uint32_t len, uint32_t s, uint32_t e,
+                              uint32_t next)
+{
+    if (!src || next >= len || !dv_table_has_unescaped_pipe(src, s, e)) return false;
+    uint32_t cs[DV_TABLE_MAX_COLS];
+    uint32_t ce[DV_TABLE_MAX_COLS];
+    uint32_t c1 = dv_table_split_row(src, s, e, cs, ce);
+    if (c1 == 0u) return false;
+    uint32_t nnext = 0u;
+    uint32_t le2 = md_line_end(src, len, next, &nnext);
+    uint32_t c2 = 0u;
+    if (!dv_table_parse_sep(src, next, le2, (DvColAlign *)0, &c2)) return false;
+    return c2 == c1;
+}
+
 static bool md_line_starts_block(const char *src, uint32_t s, uint32_t e)
 {
     return md_parse_fence(src, s, e, (char *)0, (uint32_t *)0, (uint32_t *)0, (uint32_t *)0) ||
@@ -2822,12 +3739,12 @@ uint32_t egui_md_parse_blocks(const char *src, uint32_t len, GuiDocBlock *out_bl
         uint32_t ts = 0u, te = 0u, ms = 0u, me = 0u;
 
         if (md_parse_fence(src, pos, le, &fence_ch, &fence_cnt, &lang_s, &lang_e)) {
-            blk.kind = EGUI_DOC_CODE;
-            if (lang_e > lang_s) {
-                uint32_t ll = lang_e - lang_s;
-                blk.title = src + lang_s;
-                blk.title_len = (ll > 65535u) ? 65535u : (uint16_t)ll;
-            }
+            uint32_t tok_s = lang_s;
+            uint32_t tok_e = tok_s;
+            while (tok_e < lang_e && src[tok_e] != ' ' && src[tok_e] != '\t') tok_e++;
+            bool is_diff = md_ieq_lit(src + tok_s, tok_e - tok_s, "diff", 4u) ||
+                           md_ieq_lit(src + tok_s, tok_e - tok_s, "patch", 5u);
+            blk.kind = is_diff ? EGUI_DOC_DIFF : EGUI_DOC_CODE;
             uint32_t body_s = next;
             uint32_t body_e = body_s;
             uint32_t scan = next;
@@ -2857,6 +3774,25 @@ uint32_t egui_md_parse_blocks(const char *src, uint32_t len, GuiDocBlock *out_bl
             if (body_e > body_s) {
                 blk.text = src + body_s;
                 blk.text_len = body_e - body_s;
+            }
+            if (is_diff) {
+                uint32_t rem_s = md_skip_hs(src, tok_e, lang_e);
+                if (lang_e > rem_s) {
+                    uint32_t ll = lang_e - rem_s;
+                    blk.title = src + rem_s;
+                    blk.title_len = (ll > 65535u) ? 65535u : (uint16_t)ll;
+                } else if (blk.text && blk.text_len > 0u) {
+                    md_diff_title_from_body(blk.text, blk.text_len, &blk.title, &blk.title_len);
+                }
+                if (!blk.title && tok_e > tok_s) {
+                    uint32_t ll = tok_e - tok_s;
+                    blk.title = src + tok_s;
+                    blk.title_len = (ll > 65535u) ? 65535u : (uint16_t)ll;
+                }
+            } else if (lang_e > lang_s) {
+                uint32_t ll = lang_e - lang_s;
+                blk.title = src + lang_s;
+                blk.title_len = (ll > 65535u) ? 65535u : (uint16_t)ll;
             }
             out_blocks[count++] = blk;
             continue;
@@ -2908,6 +3844,32 @@ uint32_t egui_md_parse_blocks(const char *src, uint32_t len, GuiDocBlock *out_bl
             continue;
         }
 
+        if (md_is_table_start(src, len, pos, le, next)) {
+            uint32_t tbl_s = ls;
+            uint32_t l2next = 0u;
+            uint32_t l2e = md_line_end(src, len, next, &l2next);
+            uint32_t tbl_e = md_trim_right(src, tbl_s, l2e);
+            pos = l2next;
+            while (pos < len) {
+                uint32_t nnext = 0u;
+                uint32_t nle = md_line_end(src, len, pos, &nnext);
+                uint32_t nls = md_skip_hs(src, pos, nle);
+                if (nls >= nle || md_line_starts_block(src, pos, nle) ||
+                    !dv_table_has_unescaped_pipe(src, nls, nle)) {
+                    break;
+                }
+                tbl_e = md_trim_right(src, tbl_s, nle);
+                pos = nnext;
+            }
+            blk.kind = EGUI_DOC_TABLE;
+            if (tbl_e > tbl_s) {
+                blk.text = src + tbl_s;
+                blk.text_len = tbl_e - tbl_s;
+            }
+            out_blocks[count++] = blk;
+            continue;
+        }
+
         /* Merge consecutive plain lines into one paragraph block. */
         uint32_t para_s = ls;
         uint32_t para_e = md_trim_right(src, para_s, le);
@@ -2916,7 +3878,10 @@ uint32_t egui_md_parse_blocks(const char *src, uint32_t len, GuiDocBlock *out_bl
             uint32_t nnext = 0u;
             uint32_t nle = md_line_end(src, len, pos, &nnext);
             uint32_t nls = md_skip_hs(src, pos, nle);
-            if (nls >= nle || md_line_starts_block(src, pos, nle)) break;
+            if (nls >= nle || md_line_starts_block(src, pos, nle) ||
+                md_is_table_start(src, len, pos, nle, nnext)) {
+                break;
+            }
             para_e = md_trim_right(src, para_s, nle);
             pos = nnext;
         }

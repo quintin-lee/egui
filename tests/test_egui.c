@@ -3999,7 +3999,7 @@ static void test_richtext_code_and_selection(void)
 static int g_mcu_dv_copy_cnt = 0;
 static uint32_t g_mcu_dv_copy_idx = 0u;
 static uint32_t g_mcu_dv_copy_len = 0u;
-static char g_mcu_dv_copy_buf[64];
+static char g_mcu_dv_copy_buf[160];
 static int g_mcu_dv_toggle_cnt = 0;
 static uint32_t g_mcu_dv_toggle_idx = 0u;
 static bool g_mcu_dv_toggle_state = false;
@@ -4345,6 +4345,113 @@ static void test_docview_inline_markdown_mcu(void)
     CHECK(strcmp(out, "Title fn() now\nQuoted old new\nItem doc") == 0);
 }
 
+static void test_docview_diff_and_table_mcu(void)
+{
+    static const char k_md[] =
+        "Before table\n"
+        "| Feature | Align | Bytes |\n"
+        "| :--- | :---: | ---: |\n"
+        "| Diff | mid | 0 |\n"
+        "| Table | right | 86 |\n"
+        "\n"
+        "```diff\n"
+        "--- a/src/foo.c\n"
+        "+++ b/src/foo.c\n"
+        "@@ -10,2 +10,3 @@\n"
+        " int a = 1;\n"
+        "-int b = 2;\n"
+        "+int b = 3;\n"
+        "+int c = 4;\n"
+        "```\n"
+        "```patch custom.h\n"
+        "-old\n"
+        "+new\n"
+        "```\n"
+        "```diff\n"
+        "@@ -1 +1 @@\n"
+        "+stream_line";
+    GuiDocBlock md_blocks[8];
+    uint32_t n = egui_md_parse_blocks(k_md, (uint32_t)(sizeof(k_md) - 1u), md_blocks, 8u);
+    CHECK(n == 5u);
+    CHECK(md_blocks[0].kind == EGUI_DOC_PARAGRAPH &&
+          md_blocks[0].text_len == 12u && strncmp(md_blocks[0].text, "Before table", 12u) == 0);
+    CHECK(md_blocks[1].kind == EGUI_DOC_TABLE);
+    CHECK(md_blocks[2].kind == EGUI_DOC_DIFF && md_blocks[2].title_len == 9u &&
+          strncmp(md_blocks[2].title, "src/foo.c", 9u) == 0);
+    CHECK(md_blocks[3].kind == EGUI_DOC_DIFF && md_blocks[3].title_len == 8u &&
+          strncmp(md_blocks[3].title, "custom.h", 8u) == 0);
+    CHECK(md_blocks[4].kind == EGUI_DOC_DIFF && md_blocks[4].title_len == 4u &&
+          strncmp(md_blocks[4].title, "diff", 4u) == 0);
+
+    /* Streaming header-only table stays paragraph until separator row arrives */
+    static const char k_half_tbl[] = "| Col A | Col B |";
+    GuiDocBlock half_blk[4];
+    uint32_t hn = egui_md_parse_blocks(k_half_tbl, (uint32_t)(sizeof(k_half_tbl) - 1u),
+                                       half_blk, 4u);
+    CHECK(hn == 1u && half_blk[0].kind == EGUI_DOC_PARAGRAPH);
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 320, 240);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, CLS_CARD);
+    egui_set_size(&ctx, dv, 300, 220);
+
+    CHECK(egui_docview_set_blocks(&ctx, dv, md_blocks, n));
+    g_mcu_dv_copy_cnt = 0;
+    egui_docview_set_on_copy_code(&ctx, dv, on_mcu_dv_copy);
+    egui_layout(&ctx);
+    egui_docview_set_scroll(&ctx, dv, 0);
+
+    GuiRect copy_r = { 0, 0, 0, 0 };
+    CHECK(!egui_docview_copy_btn_rect(&ctx, dv, 1u, &copy_r));
+    CHECK(egui_docview_copy_btn_rect(&ctx, dv, 2u, &copy_r));
+
+    int16_t cx = (int16_t)((copy_r.x1 + copy_r.x2) / 2);
+    int16_t cy = (int16_t)((copy_r.y1 + copy_r.y2) / 2);
+    egui_input_touch(&ctx, cx, cy, true);
+    egui_input_touch(&ctx, cx, cy, false);
+    CHECK(g_mcu_dv_copy_cnt == 1 && g_mcu_dv_copy_idx == 2u);
+    CHECK(g_mcu_dv_copy_len == md_blocks[2].text_len);
+    CHECK(strncmp(g_mcu_dv_copy_buf, md_blocks[2].text, md_blocks[2].text_len) == 0);
+
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    /* Ctrl+A copies across paragraph, table, and diff blocks */
+    egui_input_focus_next(&ctx);
+    egui_input_key(&ctx, EGUI_KEY_SELECT_ALL, true);
+    char all_out[512];
+    CHECK(egui_docview_copy_selection(&ctx, dv, all_out, (uint32_t)sizeof(all_out)) > 40u);
+    CHECK(strstr(all_out, "Feature") != NULL);
+    CHECK(strstr(all_out, "+int b = 3;") != NULL);
+
+    /* Drag selection inside table row */
+    GuiRect tbl_r = { 0, 0, 0, 0 };
+    CHECK(egui_docview_block_rect(&ctx, dv, 1u, &tbl_r));
+    egui_docview_clear_selection(&ctx, dv);
+    egui_input_touch(&ctx, (int16_t)(tbl_r.x1 + 4), (int16_t)(tbl_r.y1 + 6), true);
+    egui_input_touch(&ctx, (int16_t)(tbl_r.x1 + 64), (int16_t)(tbl_r.y1 + 6), true);
+    egui_input_touch(&ctx, (int16_t)(tbl_r.x1 + 64), (int16_t)(tbl_r.y1 + 6), false);
+    uint32_t sb = 0u, so = 0u, eb = 0u, eo = 0u;
+    CHECK(egui_docview_get_selection(&ctx, dv, &sb, &so, &eb, &eo));
+    CHECK(sb == 1u && eb == 1u);
+    char cell_out[64];
+    CHECK(egui_docview_copy_selection(&ctx, dv, cell_out, (uint32_t)sizeof(cell_out)) > 0u);
+
+    /* Drag selection inside diff body */
+    GuiRect diff_r = { 0, 0, 0, 0 };
+    CHECK(egui_docview_block_rect(&ctx, dv, 2u, &diff_r));
+    int16_t diff_body_y = (int16_t)(copy_r.y2 + 6);
+    egui_docview_clear_selection(&ctx, dv);
+    egui_input_touch(&ctx, (int16_t)(diff_r.x1 + 10), diff_body_y, true);
+    egui_input_touch(&ctx, (int16_t)(diff_r.x1 + 120), diff_body_y, true);
+    egui_input_touch(&ctx, (int16_t)(diff_r.x1 + 120), diff_body_y, false);
+    CHECK(egui_docview_get_selection(&ctx, dv, &sb, &so, &eb, &eo));
+    CHECK(sb == 2u && eb == 2u);
+    CHECK(egui_docview_copy_selection(&ctx, dv, cell_out, (uint32_t)sizeof(cell_out)) > 0u);
+}
+
 int main(void)
 {
     g_tile_ptrs[0] = g_tiles[0];
@@ -4398,6 +4505,7 @@ int main(void)
     test_richtext_code_and_selection();
     test_docview_and_markdown_mcu();
     test_docview_inline_markdown_mcu();
+    test_docview_diff_and_table_mcu();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }

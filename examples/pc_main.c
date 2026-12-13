@@ -172,7 +172,7 @@ typedef struct {
     char user_prompt[512];
     char tool_title[96];
     char tool_output[384];
-    char reply_md[1536];
+    char reply_md[2048];
     uint32_t reply_full_len;
     uint32_t reply_visible_len;
     uint8_t tool_status;
@@ -1152,13 +1152,24 @@ static void ai_seed_welcome(void)
              "# eGUI AI Worker Workspace\n"
              "Virtualizes long conversations with **zero malloc** across *desktop & MCU*.\n\n"
              "> Scroll up to pause auto-follow; inspect `TAG_DOCVIEW`, click ~~legacy~~ "
-             "[docs](egui://docview) or `[Copy]` on code cards, and drag across blocks.\n\n"
-             "- `TAG_DOCVIEW`: **7 block kinds**, inline formatting, *italic*, `code` & [links](egui://links)\n"
+             "[docs](egui://docview) or `[Copy]` on code/diff cards, and drag across blocks.\n\n"
+             "- `TAG_DOCVIEW`: **9 block kinds**, inline formatting, *italic*, `code`, diffs & tables\n"
              "- `TAG_TEXTAREA`: **Enter** submit, `Shift+Enter` newline, `Ctrl+Z/Y` undo & Mono\n"
              "- SDL2 Port: Cross-thread `pc_wake()` and `SDL_DROPFILE` attachment\n\n"
-             "```c\n"
-             "uint32_t n = egui_md_parse_blocks(md, visible_len, blocks, 128u);\n"
-             "egui_docview_set_blocks(&g_ctx, dv, blocks, n);\n"
+             "| Component | Allocation | Target |\n"
+             "| :--- | :---: | ---: |\n"
+             "| `TAG_DOCVIEW` | zero-malloc | Desktop & MCU |\n"
+             "| `EGUI_DOC_DIFF` | gutter + stats | Unified Patch |\n"
+             "| `EGUI_DOC_TABLE` | stack 12 cols | Aligned Grid |\n\n"
+             "```diff\n"
+             "--- a/src/egui_docview.c\n"
+             "+++ b/src/egui_docview.c\n"
+             "@@ -1420,2 +1420,4 @@\n"
+             "     EGUI_DOC_TOOL_CALL = 5,\n"
+             "-    EGUI_DOC_DIVIDER   = 6\n"
+             "+    EGUI_DOC_DIVIDER   = 6,\n"
+             "+    EGUI_DOC_DIFF      = 7,\n"
+             "+    EGUI_DOC_TABLE     = 8\n"
              "```");
     t0->reply_full_len = (uint32_t)strlen(t0->reply_md);
     t0->reply_visible_len = t0->reply_full_len;
@@ -1273,16 +1284,19 @@ static void ai_submit_prompt(const char *raw_prompt)
                  "Matched include/egui.h:2736, src/egui_docview.c, tests/test_egui.c\n"
                  "Supports headings, quotes, lists, dividers & unclosed streaming fences.");
         snprintf(nt->reply_md, sizeof(nt->reply_md),
-                 "## Streaming Markdown Report\n"
+                 "## Streaming Markdown & Diff Report\n"
                  "Processing: **%s**\n\n"
                  "> Incremental parsing closes unfinished ``` fences and highlights "
-                 "`inline code`, *italic*, and ~~stale~~ hints.\n\n"
+                 "`inline code`, *italic*, and `+`/`-` diff hunks.\n\n"
                  "- Bounded UTF-8 measurement never overreads slices\n"
                  "- Inspect [src/egui_docview.c](egui://src/egui_docview.c) for zero-malloc spans\n\n"
-                 "```c\n"
-                 "if (follow_bottom && sticky_bottom) {\n"
-                 "    egui_docview_scroll_to_bottom(ctx, dv);\n"
-                 "}\n"
+                 "```diff src/egui_docview.c\n"
+                 "@@ -1798,3 +1798,4 @@\n"
+                 "     if (follow_bottom && sticky_bottom) {\n"
+                 "-        egui_docview_set_scroll(ctx, dv, max_s);\n"
+                 "+        egui_docview_scroll_to_bottom(ctx, dv);\n"
+                 "+        egui_invalidate_node(ctx, dv);\n"
+                 "     }\n"
                  "```",
                  trimmed);
     } else if (variant == 1u) {
@@ -1293,9 +1307,11 @@ static void ai_submit_prompt(const char *raw_prompt)
         snprintf(nt->reply_md, sizeof(nt->reply_md),
                  "## Verification Plan\n"
                  "Task: %s\n\n"
-                 "1. Build static MCU + Desktop libraries with -Werror\n"
-                 "2. Run headless smoke and ASan/UBSan test suites\n"
-                 "3. Copy snippet below with the [Copy] action\n\n"
+                 "| Check Target | Sanitizer | Status |\n"
+                 "| :--- | :---: | ---: |\n"
+                 "| `egui_tests` (MCU) | ASan+UBSan | 100%% Pass |\n"
+                 "| `egui_desktop_tests` | FreeType2 | 100%% Pass |\n"
+                 "| `egui_pc_ai_headless` | Headless | Verified |\n\n"
                  "```sh\n"
                  "cmake --build build-san -j && ctest --test-dir build-san --output-on-failure\n"
                  "```",
