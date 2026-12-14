@@ -121,6 +121,9 @@ PROPS = {
     "cursor": ("PROP_CURSOR", "enum"),
     "white-space": ("PROP_WHITE_SPACE", "enum"),
     "flex-wrap": ("PROP_FLEX_WRAP", "enum"),
+    "max-width": ("PROP_MAX_WIDTH", "dim"),
+    "min-width": ("PROP_MIN_WIDTH", "dim"),
+    "elevation": ("PROP_ELEVATION", "u8"),
 }
 MAX_CLASS_BITS = 16
 

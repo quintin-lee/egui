@@ -179,6 +179,15 @@ class Css2cTests(unittest.TestCase):
         self.assertIn("PROP_FLEX_WRAP, 3, {.u16 = 0x0001}", out)
         self.assertIn("PROP_FLEX_WRAP, 3, {.u16 = 0x0000}", out)
 
+    def test_max_width_and_elevation(self) -> None:
+        css = """
+        box.conv { width: 100%; max-width: 820px; min-width: 320px; elevation: 2; }
+        """
+        out = css2c.compile_css(css, prefix="g_mw")
+        self.assertIn("PROP_MAX_WIDTH, 0, {.i16 = 820}", out)
+        self.assertIn("PROP_MIN_WIDTH, 0, {.i16 = 320}", out)
+        self.assertIn("PROP_ELEVATION, 0, {.i16 = 2}", out)
+
     def test_menubar_tag(self) -> None:
         out = css2c.compile_css("menubar { height: 28px; }", prefix="g_mb")
         self.assertRegex(out, r"\{\s*\d+u,\s*19u,\s*0u,")

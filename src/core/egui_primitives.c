@@ -905,6 +905,101 @@ void egui_draw_rrect_border(GuiColor *buf, int16_t stride, const GuiRect *tile, 
                       sbw, color);
 }
 
+#if EGUI_COLOR_DEPTH == 32
+static int32_t shadow_isqrt32(uint32_t n)
+{
+    uint32_t x = n, y = (x + 1u) >> 1;
+    while (y < x) {
+        x = y;
+        y = (x + n / x) >> 1;
+    }
+    return (int32_t)x;
+}
+#endif
+
+void egui_draw_shadow_rrect(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                            GuiRect r, uint8_t radius, uint8_t elevation)
+{
+#if EGUI_COLOR_DEPTH == 32
+    if (!buf || !tile || !clip || elevation == 0u || r.x1 > r.x2 || r.y1 > r.y2) return;
+    static const int16_t k_spread[4] = { 0, 6, 12, 20 };
+    static const int16_t k_dy[4]     = { 0, 2,  4,  8 };
+    static const uint32_t k_alpha[4] = { 0, 28u, 42u, 56u };
+    uint8_t el = (elevation > 3u) ? 3u : elevation;
+    int16_t spread = k_spread[el];
+    int16_t dy = k_dy[el];
+    uint32_t base_a = k_alpha[el];
+    int16_t rad = (int16_t)radius;
+    GuiRect sclip = *clip;
+#if EGUI_DESKTOP
+    if (dpi_active()) {
+        r = dpi_rect(r);
+        sclip = dpi_rect(*clip);
+        rad = dpi_dim(rad);
+        spread = dpi_dim(spread);
+        dy = dpi_dim(dy);
+        tile = &g_dpi.phys_tile;
+        stride = g_dpi.phys_stride;
+    }
+#endif
+    if (spread <= 0) return;
+    GuiRect sr = { r.x1, (int16_t)(r.y1 + dy), r.x2, (int16_t)(r.y2 + dy) };
+    GuiRect outer = { (int16_t)(sr.x1 - spread), (int16_t)(sr.y1 - spread),
+                      (int16_t)(sr.x2 + spread), (int16_t)(sr.y2 + spread) };
+    GuiRect eff;
+    if (!egui__rect_intersect(outer, sclip, &eff) || !egui__rect_intersect(eff, *tile, &eff)) return;
+
+    int16_t rw = (int16_t)(sr.x2 - sr.x1 + 1);
+    int16_t rh = (int16_t)(sr.y2 - sr.y1 + 1);
+    if (rad > rw / 2) rad = (int16_t)(rw / 2);
+    if (rad > rh / 2) rad = (int16_t)(rh / 2);
+    if (rad < 0) rad = 0;
+
+    int16_t ix1 = (int16_t)(sr.x1 + rad);
+    int16_t ix2 = (int16_t)(sr.x2 - rad);
+    int16_t iy1 = (int16_t)(sr.y1 + rad);
+    int16_t iy2 = (int16_t)(sr.y2 - rad);
+    int16_t cx1 = (int16_t)(r.x1 + rad);
+    int16_t cx2 = (int16_t)(r.x2 - rad);
+    int16_t cy1 = (int16_t)(r.y1 + rad);
+    int16_t cy2 = (int16_t)(r.y2 - rad);
+    uint32_t sp2 = (uint32_t)spread * (uint32_t)spread;
+
+    for (int16_t y = eff.y1; y <= eff.y2; y++) {
+        GuiColor *drow = buf + (int32_t)(y - tile->y1) * stride;
+        bool in_cy = (cy1 <= cy2 && y >= cy1 && y <= cy2);
+        int32_t dy_c = (y < iy1) ? (iy1 - y) : ((y > iy2) ? (y - iy2) : 0);
+        for (int16_t x = eff.x1; x <= eff.x2; x++) {
+            if (in_cy && cx1 <= cx2 && x == cx1) {
+                x = cx2;
+                continue;
+            }
+            int32_t dx = (x < ix1) ? (ix1 - x) : ((x > ix2) ? (x - ix2) : 0);
+            int32_t dist;
+            if (dx == 0 && dy_c == 0) {
+                dist = 0;
+            } else if (dx == 0) {
+                dist = dy_c - rad;
+            } else if (dy_c == 0) {
+                dist = dx - rad;
+            } else {
+                dist = shadow_isqrt32((uint32_t)(dx * dx + dy_c * dy_c)) - rad;
+            }
+            if (dist < 0) dist = 0;
+            if (dist >= spread) continue;
+            uint32_t t = (uint32_t)(spread - dist);
+            uint32_t a = (base_a * t * t) / sp2;
+            if (a > 0u) {
+                drow[x - tile->x1] = blend_argb(drow[x - tile->x1], 0xFF000000u, (uint8_t)a);
+            }
+        }
+    }
+#else
+    (void)buf; (void)stride; (void)tile; (void)clip;
+    (void)r; (void)radius; (void)elevation;
+#endif
+}
+
 static void draw_line_raw(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                           int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t thickness,
                           GuiColor color)

@@ -58,7 +58,9 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
     *out = (CssComputed) {
         .bg_color = EGUI_COLOR_BLACK, .text_color = EGUI_COLOR_WHITE,
         .border_color = EGUI_COLOR_BLACK,
-        .w = 0, .h = 0, .left = 0, .top = 0, .w_unit = UNIT_AUTO, .h_unit = UNIT_AUTO,
+        .w = 0, .h = 0, .max_w = 0, .min_w = 0, .left = 0, .top = 0,
+        .w_unit = UNIT_AUTO, .h_unit = UNIT_AUTO,
+        .max_w_unit = UNIT_AUTO, .min_w_unit = UNIT_AUTO,
         .pad = 0, .margin = 0, .gap = 0, .radius = 0, .border_w = 0,
         .flex_dir = FLEX_COL, .justify = ALIGN_START, .align = ALIGN_START,
         .display = 0, .position = POS_STATIC,
@@ -66,6 +68,7 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
         .overflow = OVERFLOW_VISIBLE, .font_size = 0, .cursor = EGUI_CURSOR_DEFAULT,
         .white_space = WHITE_SPACE_NOWRAP,
         .flex_wrap = FLEX_NOWRAP,
+        .elevation = 0u,
         .has_bg = 0u,
     };
 
@@ -118,6 +121,9 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
             case PROP_CURSOR:       out->cursor = (uint8_t)(p->v.u16 & 7u); break;
             case PROP_WHITE_SPACE:  out->white_space = (uint8_t)(p->v.u16 & 1u); break;
             case PROP_FLEX_WRAP:    out->flex_wrap = (uint8_t)(p->v.u16 & 1u); break;
+            case PROP_MAX_WIDTH:    out->max_w = p->v.i16; out->max_w_unit = (uint8_t)(p->unit & 3u); break;
+            case PROP_MIN_WIDTH:    out->min_w = p->v.i16; out->min_w_unit = (uint8_t)(p->unit & 3u); break;
+            case PROP_ELEVATION:    out->elevation = (uint8_t)(p->v.i16 > 3 ? 3 : (p->v.i16 < 0 ? 0 : p->v.i16)) & 3u; break;
             default: break; /* unknown ids are ignored, never crash */
             }
         }

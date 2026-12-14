@@ -485,7 +485,10 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
     if (kids_h > ch) ch = kids_h;
 
     /* add the frame (padding + border on both sides) to get border-box size */
-    *w = clamp16(cw + frame);
+    int16_t out_w = clamp16(cw + frame);
+    if (st.max_w > 0 && st.max_w_unit == UNIT_PX && out_w > st.max_w) out_w = st.max_w;
+    if (st.min_w > 0 && st.min_w_unit == UNIT_PX && out_w < st.min_w) out_w = st.min_w;
+    *w = out_w;
     *h = clamp16(ch + frame);
 }
 
@@ -560,12 +563,26 @@ static void child_size(const GuiCtx *ctx, GuiIdx c, const CssComputed *cst, int1
     /* known_cw: the width to feed `measure_with_width` when the child's
      * size is not fully pinned. Percentages resolve against the parent's
      * content box; stretch fills the remaining cross space. */
+    int16_t max_cw = -1, min_cw = 0;
+    if (cst->max_w > 0) {
+        max_cw = (cst->max_w_unit == UNIT_PCT) ? pct_of(inner_w, cst->max_w) : cst->max_w;
+        if (max_cw < 0) max_cw = 0;
+    }
+    if (cst->min_w > 0) {
+        min_cw = (cst->min_w_unit == UNIT_PCT) ? pct_of(inner_w, cst->min_w) : cst->min_w;
+        if (min_cw < 0) min_cw = 0;
+    }
+
     int16_t known_cw = -1;
     if (cst->w_unit == UNIT_PX) known_cw = cst->w;
     else if (cst->w_unit == UNIT_PCT) known_cw = pct_of(inner_w, cst->w);
     else if (!is_row && align == ALIGN_STRETCH) {
         int32_t sw_c = (int32_t)inner_w - cst->margin * 2;
         known_cw = (sw_c > 0) ? clamp16(sw_c) : 0;
+    }
+    if (known_cw >= 0) {
+        if (max_cw >= 0 && known_cw > max_cw) known_cw = max_cw;
+        if (known_cw < min_cw) known_cw = min_cw;
     }
 
     /* only measure if at least one axis is still auto-sized */
@@ -579,6 +596,8 @@ static void child_size(const GuiCtx *ctx, GuiIdx c, const CssComputed *cst, int1
     if (cst->w_unit == UNIT_PX) *cw = cst->w;
     else if (cst->w_unit == UNIT_PCT) *cw = pct_of(inner_w, cst->w);
     else *cw = (!is_row && align == ALIGN_STRETCH) ? (int16_t)(inner_w - cst->margin * 2) : mw;
+    if (max_cw >= 0 && *cw > max_cw) *cw = max_cw;
+    if (*cw < min_cw) *cw = min_cw;
     if (cst->h_unit == UNIT_PX) *ch = cst->h;
     else if (cst->h_unit == UNIT_PCT) *ch = pct_of(inner_h, cst->h);
     else *ch = (is_row && align == ALIGN_STRETCH) ? (int16_t)(inner_h - cst->margin * 2) : mh;

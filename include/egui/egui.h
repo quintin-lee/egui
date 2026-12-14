@@ -607,6 +607,9 @@ typedef enum {
     PROP_CURSOR,
     PROP_WHITE_SPACE,
     PROP_FLEX_WRAP,
+    PROP_MAX_WIDTH,
+    PROP_MIN_WIDTH,
+    PROP_ELEVATION,
     PROP_ID_COUNT
 } CssPropId;
 
@@ -664,11 +667,14 @@ typedef struct {
 typedef struct {
     GuiColor bg_color, text_color, border_color;
     int16_t w, h;
+    int16_t max_w, min_w;
     int16_t left, top;
     uint8_t pad, margin, gap, radius, border_w;
     uint8_t justify, align, flex_grow, font_size;
     uint8_t w_unit : 2;
     uint8_t h_unit : 2;
+    uint8_t max_w_unit : 2;
+    uint8_t min_w_unit : 2;
     uint8_t flex_dir : 1;
     uint8_t display : 1;
     uint8_t position : 1;
@@ -678,6 +684,7 @@ typedef struct {
     uint8_t cursor : 3;
     uint8_t white_space : 1;
     uint8_t flex_wrap : 1;
+    uint8_t elevation : 2;
 } CssComputed; /* lives on the caller's stack only (<= 32 bytes on MCU) */
 
 
@@ -2122,6 +2129,8 @@ void egui_draw_rrect(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
                      GuiRect r, uint8_t radius, GuiColor color);
 void egui_draw_rrect_border(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                             GuiRect r, uint8_t radius, uint8_t border_w, GuiColor color);
+void egui_draw_shadow_rrect(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                            GuiRect r, uint8_t radius, uint8_t elevation);
 void egui_draw_line(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                     int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t thickness,
                     GuiColor color);

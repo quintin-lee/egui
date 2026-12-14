@@ -807,6 +807,14 @@ static void paint_modal_overlay(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_
 {
     if (!egui_modal_is_open(ctx)) return;
     egui__paint_backdrop(tile, buf, stride);
+    const GuiNode *mn = &ctx->nodes[ctx->modal.node];
+    if (mn->w > 0 && mn->h > 0) {
+        CssComputed mst;
+        egui_resolve_style(ctx, mn, &mst);
+        uint8_t el = mst.elevation > 0u ? mst.elevation : 3u;
+        GuiRect mr = { mn->x, mn->y, (int16_t)(mn->x + mn->w - 1), (int16_t)(mn->y + mn->h - 1) };
+        egui_draw_shadow_rrect(buf, stride, &tile, &tile, mr, mst.radius, el);
+    }
     paint_node(ctx, ctx->modal.node, tile, tile, buf, stride);
 }
 
@@ -1508,6 +1516,10 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
     CssComputed st;
     egui_resolve_style(ctx, n, &st);
     if (st.display == 1) return;
+
+    if (st.elevation > 0u && n->tag != TAG_MODAL) {
+        egui_draw_shadow_rrect(buf, stride, &tile, &clip_bounds, nb, st.radius, st.elevation);
+    }
 
     if (visible) {
         if (n->tag == TAG_DIVIDER) {

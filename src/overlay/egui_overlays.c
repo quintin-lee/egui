@@ -431,6 +431,12 @@ void egui__popover_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t strid
     const GuiNode *pn = &ctx->nodes[p];
     if (pn->w <= 0 || pn->h <= 0) return;
 
+    CssComputed pst_sh;
+    egui_resolve_style(ctx, pn, &pst_sh);
+    GuiRect pr_sh = { pn->x, pn->y, (int16_t)(pn->x + pn->w - 1), (int16_t)(pn->y + pn->h - 1) };
+    egui_draw_shadow_rrect(buf, stride, &tile, &tile, pr_sh, pst_sh.radius,
+                           pst_sh.elevation > 0u ? pst_sh.elevation : 2u);
+
     egui__paint_node(ctx, p, tile, tile, buf, stride);
     if (!ctx->popover.show_arrow) return;
 

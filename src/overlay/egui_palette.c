@@ -756,6 +756,9 @@ void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int1
     uint16_t vis = 0u;
     if (!cp_geom(ctx, &box, &input_r, &list_r, &footer_r, &row_h, &vis)) return;
 
+    uint8_t rad = EGUI_DESKTOP ? 10u : 6u;
+    egui_draw_shadow_rrect(buf, stride, &tile, &tile, box, rad, 3u);
+
     GuiRect bclip;
     if (!egui__rect_intersect(box, tile, &bclip)) return;
 
@@ -773,7 +776,6 @@ void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int1
     GuiColor pill_bg = dark ? pal_col(0xFF334155u, 0x320Au) : pal_col(0xFFE2E8F0u, 0xE73Cu);
     GuiColor pill_fg = dark ? pal_col(0xFFE2E8F0u, 0xE73Cu) : pal_col(0xFF334155u, 0x3186u);
 
-    uint8_t rad = EGUI_DESKTOP ? 10u : 6u;
     egui_draw_rrect(buf, stride, &tile, &bclip, box, rad, bg);
 
     /* Query input header band */
@@ -1364,6 +1366,8 @@ void egui__autocomplete_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, in
     int16_t row_h = 0;
     uint16_t vis = 0u;
     if (!ac_geom(ctx, &box, &hdr_r, &list_r, &row_h, &vis)) return;
+
+    egui_draw_shadow_rrect(buf, stride, &tile, &tile, box, 6u, 2u);
 
     GuiRect bclip;
     if (!egui__rect_intersect(box, tile, &bclip)) return;
