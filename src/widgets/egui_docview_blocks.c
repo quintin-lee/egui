@@ -123,9 +123,9 @@ DvWalkRes egui__dv_diff_walk(const GuiCtx *ctx, DvWalkMode mode,
         return res;
     }
 
-    GuiColor diff_sel_bg = dv_col(0x6638BDF8u, 0x35FFu);
-    GuiColor div_c = dv_col(0xFF1E293Bu, 0x1947u);
-    GuiColor ln_fg = dv_col(0xFF64748Bu, 0x632Cu);
+    GuiColor diff_sel_bg = EGUI_COL(0x38u, 0xBDu, 0xF8u, 0x66u);
+    GuiColor div_c = EGUI_COL(0x1Eu, 0x29u, 0x3Bu);
+    GuiColor ln_fg = EGUI_COL(0x64u, 0x74u, 0x8Bu);
 
     uint32_t old_ln = 1u;
     uint32_t new_ln = 1u;
@@ -172,29 +172,29 @@ DvWalkRes egui__dv_diff_walk(const GuiCtx *ctx, DvWalkMode mode,
             GuiColor row_bg, gut_bg, bar_c = 0u, line_fg;
             bool has_bar = false;
             if (kind == DV_DIFF_ADD) {
-                row_bg = dv_col(0xFF123124u, 0x1184u);
-                gut_bg = dv_col(0xFF0F2A1Eu, 0x0943u);
-                bar_c = dv_col(0xFF22C55Eu, 0x262Bu);
-                line_fg = dv_col(0xFFBBF7D0u, 0xBFBAu);
+                row_bg = EGUI_COL(0x12u, 0x31u, 0x24u);
+                gut_bg = EGUI_COL(0x0Fu, 0x2Au, 0x1Eu);
+                bar_c = EGUI_COL(0x22u, 0xC5u, 0x5Eu);
+                line_fg = EGUI_COL(0xBBu, 0xF7u, 0xD0u);
                 has_bar = true;
             } else if (kind == DV_DIFF_DEL) {
-                row_bg = dv_col(0xFF35161Bu, 0x30A3u);
-                gut_bg = dv_col(0xFF2D1317u, 0x2882u);
-                bar_c = dv_col(0xFFEF4444u, 0xEA28u);
-                line_fg = dv_col(0xFFFECACAu, 0xFE59u);
+                row_bg = EGUI_COL(0x35u, 0x16u, 0x1Bu);
+                gut_bg = EGUI_COL(0x2Du, 0x13u, 0x17u);
+                bar_c = EGUI_COL(0xEFu, 0x44u, 0x44u);
+                line_fg = EGUI_COL(0xFEu, 0xCAu, 0xCAu);
                 has_bar = true;
             } else if (kind == DV_DIFF_HUNK) {
-                row_bg = dv_col(0xFF172554u, 0x112Au);
-                gut_bg = dv_col(0xFF141F45u, 0x10E8u);
-                line_fg = dv_col(0xFF93C5FDu, 0x963Fu);
+                row_bg = EGUI_COL(0x17u, 0x25u, 0x54u);
+                gut_bg = EGUI_COL(0x14u, 0x1Fu, 0x45u);
+                line_fg = EGUI_COL(0x93u, 0xC5u, 0xFDu);
             } else if (kind == DV_DIFF_META) {
-                row_bg = dv_col(0xFF162032u, 0x1106u);
-                gut_bg = dv_col(0xFF162032u, 0x1106u);
-                line_fg = dv_col(0xFF94A3B8u, 0x9517u);
+                row_bg = EGUI_COL(0x16u, 0x20u, 0x32u);
+                gut_bg = EGUI_COL(0x16u, 0x20u, 0x32u);
+                line_fg = EGUI_COL(0x94u, 0xA3u, 0xB8u);
             } else {
-                row_bg = dv_col(0xFF0F172Au, 0x0841u);
-                gut_bg = dv_col(0xFF0F172Au, 0x0841u);
-                line_fg = dv_col(0xFFE2E8F0u, 0xE73Cu);
+                row_bg = EGUI_COL(0x0Fu, 0x17u, 0x2Au);
+                gut_bg = EGUI_COL(0x0Fu, 0x17u, 0x2Au);
+                line_fg = EGUI_COL(0xE2u, 0xE8u, 0xF0u);
             }
 
             int16_t ry1 = dv_clamp_i16(cur_y64);
@@ -495,11 +495,11 @@ DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
         return res;
     }
 
-    GuiColor hdr_bg = is_dark ? dv_col(0xFF1E293Bu, 0x1947u) : dv_col(0xFFF1F5F9u, 0xF79Eu);
-    GuiColor even_bg = is_dark ? dv_col(0xFF0F172Au, 0x0841u) : dv_col(0xFFFFFFFFu, 0xFFFFu);
-    GuiColor odd_bg = is_dark ? dv_col(0xFF162032u, 0x1106u) : dv_col(0xFFF8FAFCu, 0xF7DFu);
-    GuiColor grid_c = is_dark ? dv_col(0xFF334155u, 0x320Au) : dv_col(0xFFCBD5E1u, 0xCE79u);
-    GuiColor hdr_fg = is_dark ? dv_col(0xFFF8FAFCu, 0xF7DFu) : dv_col(0xFF0F172Au, 0x0841u);
+    GuiColor hdr_bg = is_dark ? EGUI_COL(0x1Eu, 0x29u, 0x3Bu) : EGUI_COL(0xF1u, 0xF5u, 0xF9u);
+    GuiColor even_bg = is_dark ? EGUI_COL(0x0Fu, 0x17u, 0x2Au) : EGUI_COL(0xFFu, 0xFFu, 0xFFu);
+    GuiColor odd_bg = is_dark ? EGUI_COL(0x16u, 0x20u, 0x32u) : EGUI_COL(0xF8u, 0xFAu, 0xFCu);
+    GuiColor grid_c = is_dark ? EGUI_COL(0x33u, 0x41u, 0x55u) : EGUI_COL(0xCBu, 0xD5u, 0xE1u);
+    GuiColor hdr_fg = is_dark ? EGUI_COL(0xF8u, 0xFAu, 0xFCu) : EGUI_COL(0x0Fu, 0x17u, 0x2Au);
 
     uint32_t pos = 0u;
     uint32_t line_no = 0u;
@@ -812,12 +812,12 @@ void egui__dv_paint_code_line(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
                               bool *io_in_block_comment)
 {
     if (!ctx || !line || len == 0u) return;
-    GuiColor c_kw   = dv_col(0xFFC084FCu, 0xC43Fu); /* purple */
-    GuiColor c_type = dv_col(0xFF38BDF8u, 0x3DFEu); /* cyan */
-    GuiColor c_str  = dv_col(0xFF4ADE80u, 0x4EEFu); /* green */
-    GuiColor c_num  = dv_col(0xFFFB923Cu, 0xFC87u); /* orange */
-    GuiColor c_cmt  = dv_col(0xFF64748Bu, 0x6391u); /* muted slate */
-    GuiColor c_prep = dv_col(0xFFF472B6u, 0xF396u); /* pink */
+    GuiColor c_kw   = EGUI_COL(0xC0u, 0x84u, 0xFCu); /* purple */
+    GuiColor c_type = EGUI_COL(0x38u, 0xBDu, 0xF8u); /* cyan */
+    GuiColor c_str  = EGUI_COL(0x4Au, 0xDEu, 0x80u); /* green */
+    GuiColor c_num  = EGUI_COL(0xFBu, 0x92u, 0x3Cu); /* orange */
+    GuiColor c_cmt  = EGUI_COL(0x64u, 0x74u, 0x8Bu); /* muted slate */
+    GuiColor c_prep = EGUI_COL(0xF4u, 0x72u, 0xB6u); /* pink */
 
     bool c_like = (lang == DV_LANG_C || lang == DV_LANG_JS || lang == DV_LANG_RUST);
     bool hash_cmt = (lang == DV_LANG_PY || lang == DV_LANG_SH);

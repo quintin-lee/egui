@@ -345,7 +345,7 @@ void egui__dv_md_scan_range(const char *text, uint32_t start, uint32_t end,
 }
 static GuiColor dv_code_pill_bg(void)
 {
-    return dv_col(0x2E64748Bu, 0xE73Cu);
+    return EGUI_COL(0x64u, 0x74u, 0x8Bu, 0x2Eu);
 }
 
 static void dv_code_open_line(DvWalkMode mode, GuiColor *buf, int16_t stride,
@@ -531,9 +531,9 @@ static void dv_md_paint_chunk(DvMdWalkCtx *w, const DvInlineRun *run, uint32_t c
     GuiColor fg = w->fg;
     if (is_link) {
         if (w->is_dark_bg) {
-            fg = is_hov_link ? dv_col(0xFF93C5FDu, 0x231Du) : dv_col(0xFF60A5FAu, 0x231Du);
+            fg = is_hov_link ? EGUI_COL(0x93u, 0xC5u, 0xFDu) : EGUI_COL(0x60u, 0xA5u, 0xFAu);
         } else {
-            fg = is_hov_link ? dv_col(0xFF1D4ED8u, 0x1A7Bu) : dv_col(0xFF2563EBu, 0x231Du);
+            fg = is_hov_link ? EGUI_COL(0x1Du, 0x4Eu, 0xD8u) : EGUI_COL(0x25u, 0x63u, 0xEBu);
         }
     }
 

@@ -84,17 +84,6 @@ typedef enum {
     DV_ALIGN_RIGHT = 2
 } DvColAlign;
 
-static inline GuiColor dv_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return (GuiColor)argb;
-#else
-    (void)argb;
-    return (GuiColor)rgb565;
-#endif
-}
-
 static inline int16_t dv_clamp_i16(int64_t v)
 {
     if (v < -32768) return -32768;
