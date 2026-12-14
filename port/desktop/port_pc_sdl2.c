@@ -10,6 +10,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__linux__) || defined(__APPLE__)
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#elif defined(_WIN32)
+#include <windows.h>
+#include <commdlg.h>
+#endif
 
 typedef struct {
     SDL_Window *win;
@@ -308,30 +317,107 @@ void pc_window_toggle_max(void)
     }
 }
 
+#if defined(__linux__) || defined(__APPLE__)
+static int run_dialog_exec(char *const argv[], char *out_path, size_t cap)
+{
+    int pfd[2];
+    if (pipe(pfd) != 0) return -1;
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pfd[0]);
+        close(pfd[1]);
+        return -1;
+    }
+    if (pid == 0) {
+        close(pfd[0]);
+        if (dup2(pfd[1], STDOUT_FILENO) < 0) _exit(127);
+        close(pfd[1]);
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            (void)dup2(devnull, STDERR_FILENO);
+            close(devnull);
+        } else {
+            close(STDERR_FILENO);
+        }
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(pfd[1]);
+    size_t total = 0u;
+    while (total + 1u < cap) {
+        ssize_t n = read(pfd[0], out_path + total, cap - 1u - total);
+        if (n > 0) {
+            total += (size_t)n;
+        } else if (n < 0 && errno == EINTR) {
+            continue;
+        } else {
+            break;
+        }
+    }
+    close(pfd[0]);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    out_path[total] = '\0';
+    while (total > 0u && (out_path[total - 1u] == '\n' || out_path[total - 1u] == '\r')) {
+        out_path[--total] = '\0';
+    }
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    return -1;
+}
+#endif
+
 bool pc_open_file_dialog(const char *title, char *out_path, size_t cap)
 {
     if (!out_path || cap == 0u || g_pc.headless) return false;
     out_path[0] = '\0';
-#if defined(__linux__)
-    char cmd[256];
     const char *t = (title && title[0]) ? title : "Select File";
-    snprintf(cmd, sizeof(cmd),
-             "zenity --file-selection --title=\"%s\" 2>/dev/null || "
-             "kdialog --getopenfilename . 2>/dev/null", t);
-    FILE *fp = popen(cmd, "r");
-    if (!fp) return false;
-    bool ok = false;
-    if (fgets(out_path, (int)cap, fp)) {
-        size_t len = strlen(out_path);
-        while (len > 0u && (out_path[len - 1u] == '\n' || out_path[len - 1u] == '\r')) {
-            out_path[--len] = '\0';
-        }
-        ok = (len > 0u);
+#if defined(__linux__)
+    char title_buf[160];
+    snprintf(title_buf, sizeof(title_buf), "%s", t);
+    char *zen_argv[] = {
+        (char *)"zenity", (char *)"--file-selection",
+        (char *)"--title", title_buf, NULL
+    };
+    int rc = run_dialog_exec(zen_argv, out_path, cap);
+    if (rc == 0 && out_path[0] != '\0') return true;
+    if (rc == 127) {
+        char *kdg_argv[] = {
+            (char *)"kdialog", (char *)"--getopenfilename", (char *)".",
+            (char *)"--title", title_buf, NULL
+        };
+        rc = run_dialog_exec(kdg_argv, out_path, cap);
+        if (rc == 0 && out_path[0] != '\0') return true;
     }
-    pclose(fp);
-    return ok;
+    out_path[0] = '\0';
+    return false;
+#elif defined(__APPLE__)
+    char title_buf[160];
+    snprintf(title_buf, sizeof(title_buf), "%s", t);
+    char *osa_argv[] = {
+        (char *)"osascript",
+        (char *)"-e",
+        (char *)"on run argv\nreturn POSIX path of (choose file with prompt (item 1 of argv))\nend run",
+        title_buf,
+        NULL
+    };
+    int rc = run_dialog_exec(osa_argv, out_path, cap);
+    if (rc == 0 && out_path[0] != '\0') return true;
+    out_path[0] = '\0';
+    return false;
+#elif defined(_WIN32)
+    OPENFILENAMEA ofn;
+    memset(&ofn, 0, sizeof(ofn));
+    ofn.lStructSize = (DWORD)sizeof(ofn);
+    ofn.lpstrFile = out_path;
+    ofn.nMaxFile = (DWORD)cap;
+    ofn.lpstrTitle = t;
+    ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+    if (GetOpenFileNameA(&ofn)) return out_path[0] != '\0';
+    out_path[0] = '\0';
+    return false;
 #else
-    (void)title;
+    (void)t;
     return false;
 #endif
 }

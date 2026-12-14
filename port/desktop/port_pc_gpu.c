@@ -17,7 +17,7 @@
 #define GPU_ATLAS_W    1024
 #define GPU_ATLAS_H    1024
 #define GPU_GLYPH_CAP  2048u
-#define GPU_IMG_CAP    8u
+#define GPU_IMG_CAP    32u
 #define GPU_MAX_VERTS  4096u
 
 typedef struct {
@@ -40,6 +40,7 @@ typedef struct {
     const void *pixels;
     uint16_t w, h;
     uint8_t fmt;
+    uint32_t last_used;
     GLuint tex;
 } GpuImgEntry;
 
@@ -62,7 +63,7 @@ struct PcGpuCtx {
     int shelf_h;
     GpuGlyphEntry glyphs[GPU_GLYPH_CAP];
     GpuImgEntry imgs[GPU_IMG_CAP];
-    uint8_t img_next;
+    uint32_t use_seq;
 
     GpuVert verts[GPU_MAX_VERTS];
     uint32_t vert_count;
@@ -395,48 +396,63 @@ static void gpu_draw_shadow(void *user, GuiRect clip, GuiRect box, uint8_t radiu
               0.0f, 0.0f, 0.0f, 0.0f, cx, cy, hw, hh, rad, 0.0f, 1.0f, sp, fc, bc);
 }
 
+static void gpu_flush(PcGpuCtx *g);
+
 static const GpuGlyphEntry *atlas_get_glyph(PcGpuCtx *g, uint64_t key, uint16_t w, uint16_t h,
                                             const uint8_t *alpha)
 {
     uint32_t mask = GPU_GLYPH_CAP - 1u;
     uint32_t idx = (uint32_t)((key * 11400714819323198485ull) >> 53) & mask;
+    GpuGlyphEntry *target = NULL;
     for (uint32_t probe = 0u; probe < GPU_GLYPH_CAP; probe++) {
         GpuGlyphEntry *e = &g->glyphs[(idx + probe) & mask];
         if (!e->valid) {
-            if (g->shelf_x + (int)w + 1 > GPU_ATLAS_W) {
-                g->shelf_x = 0;
-                g->shelf_y += g->shelf_h + 1;
-                g->shelf_h = 0;
-            }
-            if (g->shelf_y + (int)h + 1 > GPU_ATLAS_H) {
-                memset(g->glyphs, 0, sizeof(g->glyphs));
-                g->shelf_x = 0;
-                g->shelf_y = 0;
-                g->shelf_h = 0;
-                e = &g->glyphs[idx];
-            }
-            int gx = g->shelf_x;
-            int gy = g->shelf_y;
-            g->shelf_x += (int)w + 1;
-            if ((int)h > g->shelf_h) g->shelf_h = (int)h;
-
-            glBindTexture(GL_TEXTURE_2D, g->atlas_tex);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, gx, gy, (GLsizei)w, (GLsizei)h,
-                            GL_RED, GL_UNSIGNED_BYTE, alpha);
-            e->key = key;
-            e->w = w;
-            e->h = h;
-            e->u0 = (float)gx / (float)GPU_ATLAS_W;
-            e->v0 = (float)gy / (float)GPU_ATLAS_H;
-            e->u1 = (float)(gx + (int)w) / (float)GPU_ATLAS_W;
-            e->v1 = (float)(gy + (int)h) / (float)GPU_ATLAS_H;
-            e->valid = true;
-            return e;
+            target = e;
+            break;
         }
         if (e->key == key) return e;
     }
-    return NULL;
+    if (!target) {
+        /* Hash table is full: flush pending quads before resetting the glyph cache. */
+        gpu_flush(g);
+        memset(g->glyphs, 0, sizeof(g->glyphs));
+        g->shelf_x = 0;
+        g->shelf_y = 0;
+        g->shelf_h = 0;
+        target = &g->glyphs[idx];
+    }
+    if (g->shelf_x + (int)w + 1 > GPU_ATLAS_W) {
+        g->shelf_x = 0;
+        g->shelf_y += g->shelf_h + 1;
+        g->shelf_h = 0;
+    }
+    if (g->shelf_y + (int)h + 1 > GPU_ATLAS_H) {
+        /* Atlas is full: flush pending vertices using old UVs before clearing. */
+        gpu_flush(g);
+        memset(g->glyphs, 0, sizeof(g->glyphs));
+        g->shelf_x = 0;
+        g->shelf_y = 0;
+        g->shelf_h = 0;
+        target = &g->glyphs[idx];
+    }
+    int gx = g->shelf_x;
+    int gy = g->shelf_y;
+    g->shelf_x += (int)w + 1;
+    if ((int)h > g->shelf_h) g->shelf_h = (int)h;
+
+    glBindTexture(GL_TEXTURE_2D, g->atlas_tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, gx, gy, (GLsizei)w, (GLsizei)h,
+                    GL_RED, GL_UNSIGNED_BYTE, alpha);
+    target->key = key;
+    target->w = w;
+    target->h = h;
+    target->u0 = (float)gx / (float)GPU_ATLAS_W;
+    target->v0 = (float)gy / (float)GPU_ATLAS_H;
+    target->u1 = (float)(gx + (int)w) / (float)GPU_ATLAS_W;
+    target->v1 = (float)(gy + (int)h) / (float)GPU_ATLAS_H;
+    target->valid = true;
+    return target;
 }
 
 static void gpu_draw_glyph(void *user, GuiRect clip, int16_t x, int16_t y, uint16_t w, uint16_t h,
@@ -456,15 +472,29 @@ static void gpu_draw_glyph(void *user, GuiRect clip, int16_t x, int16_t y, uint1
 
 static GLuint get_image_tex(PcGpuCtx *g, const GuiImage *img)
 {
+    GpuImgEntry *empty = NULL;
+    GpuImgEntry *lru = &g->imgs[0];
     for (uint8_t i = 0u; i < GPU_IMG_CAP; i++) {
-        if (g->imgs[i].pixels == img->pixels && g->imgs[i].w == img->w &&
-            g->imgs[i].h == img->h && g->imgs[i].fmt == img->format) {
-            return g->imgs[i].tex;
+        GpuImgEntry *e = &g->imgs[i];
+        if (e->tex && e->pixels == img->pixels && e->w == img->w &&
+            e->h == img->h && e->fmt == img->format) {
+            e->last_used = ++g->use_seq;
+            return e->tex;
+        }
+        if (!e->tex && !empty) {
+            empty = e;
+        } else if (e->tex && e->last_used < lru->last_used) {
+            lru = e;
         }
     }
-    GpuImgEntry *slot = &g->imgs[g->img_next];
-    g->img_next = (uint8_t)((g->img_next + 1u) % GPU_IMG_CAP);
-    if (slot->tex) glDeleteTextures(1, &slot->tex);
+    GpuImgEntry *slot = empty ? empty : lru;
+    if (slot->tex) {
+        /* Flush queued quads referencing the soon-to-be-deleted texture. */
+        gpu_flush(g);
+        if (g->cur_tex == slot->tex) g->cur_tex = g->atlas_tex;
+        glDeleteTextures(1, &slot->tex);
+        slot->tex = 0u;
+    }
     glGenTextures(1, &slot->tex);
     glBindTexture(GL_TEXTURE_2D, slot->tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -484,6 +514,7 @@ static GLuint get_image_tex(PcGpuCtx *g, const GuiImage *img)
     slot->w = img->w;
     slot->h = img->h;
     slot->fmt = img->format;
+    slot->last_used = ++g->use_seq;
     return slot->tex;
 }
 
