@@ -17,6 +17,92 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_COLOR_DEPTH == 32 && EGUI_DESKTOP
+#include "core/egui_gamma_lut.h"
+
+static GuiColor blend_a8_gamma(GuiColor dst, GuiColor src, uint8_t cov)
+{
+    uint32_t src_a = (src >> 24) & 0xFFu;
+    uint32_t eff_a = (src_a * (uint32_t)cov + 127u) / 255u;
+    if (eff_a == 0u) return dst;
+    if (eff_a >= 255u) return src | 0xFF000000u;
+    uint32_t inv_a = 255u - eff_a;
+    uint32_t sr = egui__srgb_to_lin[(src >> 16) & 0xFFu];
+    uint32_t sg = egui__srgb_to_lin[(src >> 8) & 0xFFu];
+    uint32_t sb = egui__srgb_to_lin[src & 0xFFu];
+    uint32_t dr = egui__srgb_to_lin[(dst >> 16) & 0xFFu];
+    uint32_t dg = egui__srgb_to_lin[(dst >> 8) & 0xFFu];
+    uint32_t db = egui__srgb_to_lin[dst & 0xFFu];
+    uint32_t r = egui__lin_to_srgb[(sr * eff_a + dr * inv_a + 127u) / 255u];
+    uint32_t g = egui__lin_to_srgb[(sg * eff_a + dg * inv_a + 127u) / 255u];
+    uint32_t b = egui__lin_to_srgb[(sb * eff_a + db * inv_a + 127u) / 255u];
+    return 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+#endif
+
+#if EGUI_DESKTOP
+static struct {
+    uint16_t scale_q8;
+    GuiRect phys_tile;
+    int16_t phys_stride;
+} g_dpi;
+
+void egui__dpi_begin_tile(uint16_t scale_q8, const GuiRect *phys_tile, int16_t phys_stride)
+{
+    g_dpi.scale_q8 = scale_q8;
+    g_dpi.phys_tile = *phys_tile;
+    g_dpi.phys_stride = phys_stride;
+}
+
+void egui__dpi_end_tile(void)
+{
+    g_dpi.scale_q8 = 0u;
+}
+
+uint16_t egui__dpi_scale_q8(void)
+{
+    return (g_dpi.scale_q8 > 256u) ? g_dpi.scale_q8 : 256u;
+}
+
+GuiRect egui__dpi_phys_tile(void)
+{
+    return g_dpi.phys_tile;
+}
+
+int16_t egui__dpi_phys_stride(void)
+{
+    return g_dpi.phys_stride;
+}
+
+static inline bool dpi_active(void)
+{
+    return g_dpi.scale_q8 > 256u;
+}
+
+static inline GuiRect dpi_rect(GuiRect r)
+{
+    int32_t s = (int32_t)g_dpi.scale_q8;
+    return (GuiRect){
+        (int16_t)(((int32_t)r.x1 * s + 128) >> 8),
+        (int16_t)(((int32_t)r.y1 * s + 128) >> 8),
+        (int16_t)((((int32_t)(r.x2 + 1) * s + 128) >> 8) - 1),
+        (int16_t)((((int32_t)(r.y2 + 1) * s + 128) >> 8) - 1)
+    };
+}
+
+static inline int16_t dpi_pt(int16_t v)
+{
+    return (int16_t)(((int32_t)v * (int32_t)g_dpi.scale_q8 + 128) >> 8);
+}
+
+static inline int16_t dpi_dim(int16_t v)
+{
+    if (v <= 0) return 0;
+    int32_t d = ((int32_t)v * (int32_t)g_dpi.scale_q8 + 128) >> 8;
+    return (d < 1) ? 1 : (int16_t)d;
+}
+#endif
+
 /* ----------------------------------------------------------- HAL helpers */
 
 /*
@@ -502,26 +588,38 @@ void egui__paint_background(GuiCtx *ctx, GuiColor *buf, int16_t stride, const Gu
                              const GuiRect *box, const CssComputed *st, const GuiRect *tile)
 {
     GuiHal *hal = &ctx->hal;
-    GuiRect r = egui__to_local(*clip, tile);
+    GuiRect sclip = *clip, sbox = *box;
+    int16_t srad = st->radius;
+#if EGUI_DESKTOP
+    if (dpi_active()) {
+        sclip = dpi_rect(*clip);
+        sbox = dpi_rect(*box);
+        srad = dpi_dim(st->radius);
+        tile = &g_dpi.phys_tile;
+        stride = g_dpi.phys_stride;
+        if (!egui__rect_intersect(sclip, *tile, &sclip)) return;
+    }
+#endif
+    GuiRect r = egui__to_local(sclip, tile);
 #if EGUI_COLOR_DEPTH == 32
     uint32_t alpha = (st->bg_color >> 24) & 0xFFu;
     if (alpha == 0u) return;
-    if (st->radius == 0) {
+    if (srad == 0) {
         if (alpha == 255u && hal->fill_rect_cb) {
             hal->fill_rect_cb(buf, stride, &r, st->bg_color);
         } else {
             egui__blend_fill_rect(buf, stride, r, st->bg_color);
         }
     } else {
-        egui__fill_rounded_rect(buf, stride, r, egui__to_local(*box, tile), st->radius, st->bg_color);
+        egui__fill_rounded_rect(buf, stride, r, egui__to_local(sbox, tile), srad, st->bg_color);
     }
 #else
-    if (st->radius == 0 && hal->fill_rect_cb) {
+    if (srad == 0 && hal->fill_rect_cb) {
         hal->fill_rect_cb(buf, stride, &r, st->bg_color);
-    } else if (st->radius == 0) {
+    } else if (srad == 0) {
         egui_hal_fill_rect(buf, stride, r, st->bg_color);
     } else {
-        egui__fill_rounded_rect(buf, stride, r, egui__to_local(*box, tile), st->radius, st->bg_color);
+        egui__fill_rounded_rect(buf, stride, r, egui__to_local(sbox, tile), srad, st->bg_color);
     }
 #endif
 }
@@ -539,8 +637,21 @@ void egui__paint_border(GuiColor *buf, int16_t stride, const GuiRect *clip,
                          const GuiRect *box, const CssComputed *st, const GuiRect *tile)
 {
     if (st->border_w == 0) return;
-    fill_rounded_ring(buf, stride, egui__to_local(*clip, tile), egui__to_local(*box, tile),
-                      st->radius, st->border_w, st->border_color);
+    GuiRect sclip = *clip, sbox = *box;
+    int16_t srad = st->radius, sbw = st->border_w;
+#if EGUI_DESKTOP
+    if (dpi_active()) {
+        sclip = dpi_rect(*clip);
+        sbox = dpi_rect(*box);
+        srad = dpi_dim(st->radius);
+        sbw = dpi_dim(st->border_w);
+        tile = &g_dpi.phys_tile;
+        stride = g_dpi.phys_stride;
+        if (!egui__rect_intersect(sclip, *tile, &sclip)) return;
+    }
+#endif
+    fill_rounded_ring(buf, stride, egui__to_local(sclip, tile), egui__to_local(sbox, tile),
+                      srad, sbw, st->border_color);
 }
 
 /*
@@ -564,8 +675,20 @@ void egui__draw_box_with_border(GuiColor *buf, int16_t stride, const GuiRect *ti
                                  const GuiRect *clip, GuiRect box, int16_t radius,
                                  GuiColor fill_c, bool draw_fill, int16_t bw, GuiColor border_c)
 {
+    GuiRect sclip = *clip;
+#if EGUI_DESKTOP
+    if (dpi_active()) {
+        box = dpi_rect(box);
+        sclip = dpi_rect(*clip);
+        radius = dpi_dim(radius);
+        bw = dpi_dim(bw);
+        tile = &g_dpi.phys_tile;
+        stride = g_dpi.phys_stride;
+        if (!egui__rect_intersect(sclip, *tile, &sclip)) return;
+    }
+#endif
     GuiRect c;
-    if (!egui__rect_intersect(box, *clip, &c)) return;
+    if (!egui__rect_intersect(box, sclip, &c)) return;
     if (draw_fill) {
 #if EGUI_COLOR_DEPTH == 32
         if (radius == 0) egui__blend_fill_rect(buf, stride, egui__to_local(c, tile), fill_c);
@@ -578,6 +701,18 @@ void egui__draw_box_with_border(GuiColor *buf, int16_t stride, const GuiRect *ti
     if (bw > 0) {
         fill_rounded_ring(buf, stride, egui__to_local(c, tile), egui__to_local(box, tile), radius, bw, border_c);
     }
+}
+
+static void put_px_raw(GuiColor *buf, int16_t stride, const GuiRect *tile,
+                       const GuiRect *clip, int16_t x, int16_t y, GuiColor c)
+{
+    if (x < clip->x1 || x > clip->x2 || y < clip->y1 || y > clip->y2) return;
+    GuiColor *dst = buf + (int32_t)(y - tile->y1) * stride + (x - tile->x1);
+#if EGUI_COLOR_DEPTH == 32
+    *dst = blend_argb(*dst, c, 255u);
+#else
+    *dst = c;
+#endif
 }
 
 /*
@@ -593,13 +728,21 @@ void egui__draw_box_with_border(GuiColor *buf, int16_t stride, const GuiRect *ti
 void egui__put_px_clipped(GuiColor *buf, int16_t stride, const GuiRect *tile,
                            const GuiRect *clip, int16_t x, int16_t y, GuiColor c)
 {
-    if (x < clip->x1 || x > clip->x2 || y < clip->y1 || y > clip->y2) return;
-    GuiColor *dst = buf + (int32_t)(y - tile->y1) * stride + (x - tile->x1);
-#if EGUI_COLOR_DEPTH == 32
-    *dst = blend_argb(*dst, c, 255u);
-#else
-    *dst = c;
+#if EGUI_DESKTOP
+    if (dpi_active()) {
+        GuiRect pr = dpi_rect((GuiRect){ x, y, x, y });
+        GuiRect sclip = dpi_rect(*clip);
+        GuiRect eff;
+        if (!egui__rect_intersect(sclip, g_dpi.phys_tile, &eff)) return;
+        for (int16_t py = pr.y1; py <= pr.y2; py++) {
+            for (int16_t px = pr.x1; px <= pr.x2; px++) {
+                put_px_raw(buf, g_dpi.phys_stride, &g_dpi.phys_tile, &eff, px, py, c);
+            }
+        }
+        return;
+    }
 #endif
+    put_px_raw(buf, stride, tile, clip, x, y, c);
 }
 
 /*
@@ -636,7 +779,7 @@ static void draw_disk(GuiColor *buf, int16_t stride, const GuiRect *tile, const 
                       int16_t cx, int16_t cy, int16_t r, GuiColor c)
 {
     if (r <= 0) {
-        egui__put_px_clipped(buf, stride, tile, clip, cx, cy, c);
+        put_px_raw(buf, stride, tile, clip, cx, cy, c);
         return;
     }
     int16_t x1 = (int16_t)(cx - r);
@@ -653,7 +796,7 @@ static void draw_disk(GuiColor *buf, int16_t stride, const GuiRect *tile, const 
         for (int16_t x = x1; x <= x2; x++) {
             int32_t dx = (int32_t)x - cx;
             if (dx * dx + dy * dy <= r2) {
-                egui__put_px_clipped(buf, stride, tile, clip, x, y, c);
+                put_px_raw(buf, stride, tile, clip, x, y, c);
             }
         }
     }
@@ -674,8 +817,17 @@ void egui_draw_rect(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gu
                     GuiRect r, GuiColor color)
 {
     if (!buf || !tile || !clip) return;
+    GuiRect sclip = *clip;
+#if EGUI_DESKTOP
+    if (dpi_active()) {
+        r = dpi_rect(r);
+        sclip = dpi_rect(*clip);
+        tile = &g_dpi.phys_tile;
+        stride = g_dpi.phys_stride;
+    }
+#endif
     GuiRect c;
-    if (!egui__rect_intersect(r, *clip, &c) || !egui__rect_intersect(c, *tile, &c)) return;
+    if (!egui__rect_intersect(r, sclip, &c) || !egui__rect_intersect(c, *tile, &c)) return;
 #if EGUI_COLOR_DEPTH == 32
     egui__blend_fill_rect(buf, stride, egui__to_local(c, tile), color);
 #else
@@ -696,13 +848,28 @@ void egui_draw_rrect(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
                      GuiRect r, uint8_t radius, GuiColor color)
 {
     if (!buf || !tile || !clip) return;
+    GuiRect sclip = *clip;
+    int16_t srad = (int16_t)radius;
+#if EGUI_DESKTOP
+    if (dpi_active()) {
+        r = dpi_rect(r);
+        sclip = dpi_rect(*clip);
+        srad = dpi_dim((int16_t)radius);
+        tile = &g_dpi.phys_tile;
+        stride = g_dpi.phys_stride;
+    }
+#endif
     GuiRect c;
-    if (!egui__rect_intersect(r, *clip, &c) || !egui__rect_intersect(c, *tile, &c)) return;
-    if (radius == 0u) {
-        egui_draw_rect(buf, stride, tile, &c, r, color);
+    if (!egui__rect_intersect(r, sclip, &c) || !egui__rect_intersect(c, *tile, &c)) return;
+    if (srad == 0) {
+#if EGUI_COLOR_DEPTH == 32
+        egui__blend_fill_rect(buf, stride, egui__to_local(c, tile), color);
+#else
+        egui_hal_fill_rect(buf, stride, egui__to_local(c, tile), color);
+#endif
         return;
     }
-    egui__fill_rounded_rect(buf, stride, egui__to_local(c, tile), egui__to_local(r, tile), (int16_t)radius, color);
+    egui__fill_rounded_rect(buf, stride, egui__to_local(c, tile), egui__to_local(r, tile), srad, color);
 }
 
 /*
@@ -720,32 +887,32 @@ void egui_draw_rrect_border(GuiColor *buf, int16_t stride, const GuiRect *tile, 
                             GuiRect r, uint8_t radius, uint8_t border_w, GuiColor color)
 {
     if (!buf || !tile || !clip || border_w == 0u) return;
+    GuiRect sclip = *clip;
+    int16_t srad = (int16_t)radius, sbw = (int16_t)border_w;
+#if EGUI_DESKTOP
+    if (dpi_active()) {
+        r = dpi_rect(r);
+        sclip = dpi_rect(*clip);
+        srad = dpi_dim((int16_t)radius);
+        sbw = dpi_dim((int16_t)border_w);
+        tile = &g_dpi.phys_tile;
+        stride = g_dpi.phys_stride;
+    }
+#endif
     GuiRect c;
-    if (!egui__rect_intersect(r, *clip, &c) || !egui__rect_intersect(c, *tile, &c)) return;
-    fill_rounded_ring(buf, stride, egui__to_local(c, tile), egui__to_local(r, tile), (int16_t)radius,
-                      (int16_t)border_w, color);
+    if (!egui__rect_intersect(r, sclip, &c) || !egui__rect_intersect(c, *tile, &c)) return;
+    fill_rounded_ring(buf, stride, egui__to_local(c, tile), egui__to_local(r, tile), srad,
+                      sbw, color);
 }
 
-/*
- * egui_draw_line - Bresenham line with an optional disk brush (public API).
- *
- * buf, stride, tile, clip: as egui_draw_rect; the effective window is the
- *      intersection of clip and tile.
- * x0, y0, x1, y1: endpoints in global coordinates.
- * thickness: brush diameter in pixels; 1 (or 0 -> no-op) stamps a single
- *      pixel per step, >= 2 stamps a draw_disk of radius thickness/2 so the
- *      line gets round caps/joins.
- * color: stroke color.
- */
-void egui_draw_line(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
-                    int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t thickness,
-                    GuiColor color)
+static void draw_line_raw(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                          int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t thickness,
+                          GuiColor color)
 {
-    if (!buf || !tile || !clip || thickness == 0u) return;
     GuiRect eff;
     if (!egui__rect_intersect(*clip, *tile, &eff)) return;
 
-    int16_t r_brush = (thickness > 1u) ? (int16_t)(thickness / 2u) : 0;
+    int16_t r_brush = (int16_t)((thickness > 1) ? (thickness / 2) : 0);
     int32_t dx = (x1 >= x0) ? ((int32_t)x1 - x0) : ((int32_t)x0 - x1);
     int32_t sx = (x0 < x1) ? 1 : -1;
     int32_t dy = (y1 >= y0) ? -((int32_t)y1 - y0) : -((int32_t)y0 - y1);
@@ -755,7 +922,7 @@ void egui_draw_line(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gu
 
     for (;;) {
         if (r_brush == 0) {
-            egui__put_px_clipped(buf, stride, tile, &eff, (int16_t)cx, (int16_t)cy, color);
+            put_px_raw(buf, stride, tile, &eff, (int16_t)cx, (int16_t)cy, color);
         } else {
             draw_disk(buf, stride, tile, &eff, (int16_t)cx, (int16_t)cy, r_brush, color);
         }
@@ -770,6 +937,28 @@ void egui_draw_line(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gu
             cy += sy;
         }
     }
+}
+
+void egui_draw_line(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                    int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t thickness,
+                    GuiColor color)
+{
+    if (!buf || !tile || !clip || thickness == 0u) return;
+    GuiRect sclip = *clip;
+    int16_t sth = (int16_t)thickness;
+#if EGUI_DESKTOP
+    if (dpi_active()) {
+        x0 = dpi_pt(x0);
+        y0 = dpi_pt(y0);
+        x1 = dpi_pt(x1);
+        y1 = dpi_pt(y1);
+        sth = dpi_dim((int16_t)thickness);
+        sclip = dpi_rect(*clip);
+        tile = &g_dpi.phys_tile;
+        stride = g_dpi.phys_stride;
+    }
+#endif
+    draw_line_raw(buf, stride, tile, &sclip, x0, y0, x1, y1, sth, color);
 }
 
 /*
@@ -792,8 +981,19 @@ void egui_draw_circle(GuiColor *buf, int16_t stride, const GuiRect *tile, const 
                       int16_t cx, int16_t cy, int16_t radius, GuiColor color, bool filled)
 {
     if (!buf || !tile || !clip || radius < 0) return;
+    GuiRect sclip = *clip;
+#if EGUI_DESKTOP
+    if (dpi_active()) {
+        cx = dpi_pt(cx);
+        cy = dpi_pt(cy);
+        radius = dpi_dim(radius);
+        sclip = dpi_rect(*clip);
+        tile = &g_dpi.phys_tile;
+        stride = g_dpi.phys_stride;
+    }
+#endif
     GuiRect eff;
-    if (!egui__rect_intersect(*clip, *tile, &eff)) return;
+    if (!egui__rect_intersect(sclip, *tile, &eff)) return;
 
     int16_t x1 = (int16_t)(cx - radius);
     int16_t y1 = (int16_t)(cy - radius);
@@ -839,7 +1039,7 @@ void egui_draw_circle(GuiColor *buf, int16_t stride, const GuiRect *tile, const 
             int32_t dx = (int32_t)x - cx;
             int32_t d2 = dx * dx + dy * dy;
             if (d2 <= r2 && (filled || radius == 0 || d2 > ir2)) {
-                egui__put_px_clipped(buf, stride, tile, &eff, x, y, color);
+                put_px_raw(buf, stride, tile, &eff, x, y, color);
             }
         }
     }
@@ -944,6 +1144,19 @@ void egui_draw_arc(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gui
                    int16_t start_deg, int16_t sweep_deg, GuiColor color)
 {
     if (!buf || !tile || !clip || radius <= 0 || thickness == 0u || sweep_deg == 0) return;
+    GuiRect sclip = *clip;
+    int16_t sth = (int16_t)thickness;
+#if EGUI_DESKTOP
+    if (dpi_active()) {
+        cx = dpi_pt(cx);
+        cy = dpi_pt(cy);
+        radius = dpi_dim(radius);
+        sth = dpi_dim((int16_t)thickness);
+        sclip = dpi_rect(*clip);
+        tile = &g_dpi.phys_tile;
+        stride = g_dpi.phys_stride;
+    }
+#endif
     int32_t sw = sweep_deg;
     if (sw > 360) sw = 360;
     if (sw < -360) sw = -360;
@@ -957,7 +1170,7 @@ void egui_draw_arc(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gui
         if ((dir > 0 && next > end_deg) || (dir < 0 && next < end_deg)) next = end_deg;
         int16_t nx, ny;
         arc_pt(cx, cy, radius, next, &nx, &ny);
-        egui_draw_line(buf, stride, tile, clip, px, py, nx, ny, thickness, color);
+        draw_line_raw(buf, stride, tile, &sclip, px, py, nx, ny, sth, color);
         px = nx;
         py = ny;
         cur = next;
@@ -981,20 +1194,29 @@ void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
                          const GuiRect *clip, int16_t x0, int16_t y0,
                          int16_t x1, int16_t y1, GuiColor c)
 {
+#if EGUI_DESKTOP
+    if (dpi_active()) {
+        GuiRect sclip = dpi_rect(*clip);
+        draw_line_raw(buf, g_dpi.phys_stride, &g_dpi.phys_tile, &sclip,
+                      dpi_pt(x0), dpi_pt(y0), dpi_pt(x1), dpi_pt(y1),
+                      dpi_dim(2), c);
+        return;
+    }
+#endif
     int16_t dx = (int16_t)(x1 - x0);
     int16_t dy = (int16_t)(y1 - y0);
     int16_t adx = dx < 0 ? (int16_t)(-dx) : dx;
     int16_t ady = dy < 0 ? (int16_t)(-dy) : dy;
     int16_t steps = adx > ady ? adx : ady;
     if (steps <= 0) {
-        egui__put_px_clipped(buf, stride, tile, clip, x0, y0, c);
+        put_px_raw(buf, stride, tile, clip, x0, y0, c);
         return;
     }
     for (int16_t i = 0; i <= steps; i++) {
         int16_t px = (int16_t)(x0 + (int32_t)dx * i / steps);
         int16_t py = (int16_t)(y0 + (int32_t)dy * i / steps);
-        egui__put_px_clipped(buf, stride, tile, clip, px, py, c);
-        egui__put_px_clipped(buf, stride, tile, clip, px, (int16_t)(py + 1), c);
+        put_px_raw(buf, stride, tile, clip, px, py, c);
+        put_px_raw(buf, stride, tile, clip, px, (int16_t)(py + 1), c);
     }
 }
 
@@ -1018,6 +1240,56 @@ void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
                      int16_t dst_x, int16_t dst_y, const GuiImage *img, GuiColor tint)
 {
     if (!buf || !tile || !clip || !img || !img->pixels || img->w == 0 || img->h == 0) return;
+#if EGUI_DESKTOP
+    if (dpi_active()) {
+        int32_t s = (int32_t)g_dpi.scale_q8;
+        GuiRect dr = dpi_rect((GuiRect){ dst_x, dst_y,
+                                         (int16_t)(dst_x + (int16_t)img->w - 1),
+                                         (int16_t)(dst_y + (int16_t)img->h - 1) });
+        GuiRect sclip = dpi_rect(*clip);
+        GuiRect pt = g_dpi.phys_tile;
+        int16_t pstride = g_dpi.phys_stride;
+        int32_t x1 = dr.x1, y1 = dr.y1, x2 = dr.x2, y2 = dr.y2;
+        if ((int32_t)sclip.x1 > x1) x1 = sclip.x1;
+        if ((int32_t)sclip.y1 > y1) y1 = sclip.y1;
+        if ((int32_t)sclip.x2 < x2) x2 = sclip.x2;
+        if ((int32_t)sclip.y2 < y2) y2 = sclip.y2;
+        if ((int32_t)pt.x1 > x1) x1 = pt.x1;
+        if ((int32_t)pt.y1 > y1) y1 = pt.y1;
+        if ((int32_t)pt.x2 < x2) x2 = pt.x2;
+        if ((int32_t)pt.y2 < y2) y2 = pt.y2;
+        if (x1 > x2 || y1 > y2) return;
+        int32_t lx0 = x1 - (int32_t)pt.x1;
+        int32_t count = x2 - x1 + 1;
+        for (int32_t y = y1; y <= y2; y++) {
+            int32_t sy = ((y - (int32_t)dr.y1) * 256) / s;
+            if (sy >= (int32_t)img->h) sy = (int32_t)img->h - 1;
+            GuiColor *dst_row = buf + (y - (int32_t)pt.y1) * (int32_t)pstride + lx0;
+            for (int32_t i = 0; i < count; i++) {
+                int32_t sx = (((x1 + i) - (int32_t)dr.x1) * 256) / s;
+                if (sx >= (int32_t)img->w) sx = (int32_t)img->w - 1;
+                int32_t src_off = sy * (int32_t)img->w + sx;
+                if (img->format == EGUI_IMG_ARGB8888) {
+                    uint32_t p = ((const uint32_t *)img->pixels)[src_off];
+                    uint32_t a = (p >> 24) & 0xFFu;
+                    if (a == 255u) dst_row[i] = p;
+                    else if (a > 0u) dst_row[i] = blend_argb(dst_row[i], p, 255u);
+                } else if (img->format == EGUI_IMG_RGB565) {
+                    uint16_t p = ((const uint16_t *)img->pixels)[src_off];
+                    uint32_t r5 = (uint32_t)((p >> 11) & 0x1Fu);
+                    uint32_t g6 = (uint32_t)((p >> 5) & 0x3Fu);
+                    uint32_t b5 = (uint32_t)(p & 0x1Fu);
+                    dst_row[i] = 0xFF000000u | (((r5 << 3) | (r5 >> 2)) << 16) |
+                                 (((g6 << 2) | (g6 >> 4)) << 8) | ((b5 << 3) | (b5 >> 2));
+                } else if (img->format == EGUI_IMG_A8) {
+                    uint8_t a = ((const uint8_t *)img->pixels)[src_off];
+                    if (a > 0u) dst_row[i] = blend_a8_gamma(dst_row[i], tint, a);
+                }
+            }
+        }
+        return;
+    }
+#endif
     int32_t x1 = (int32_t)dst_x;
     int32_t y1 = (int32_t)dst_y;
     int32_t x2 = x1 + (int32_t)img->w - 1;
@@ -1077,7 +1349,9 @@ void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
             for (int32_t i = 0; i < count; i++) {
                 uint8_t a = src[i];
                 if (a == 0u) continue;
-#if EGUI_COLOR_DEPTH == 32
+#if EGUI_COLOR_DEPTH == 32 && EGUI_DESKTOP
+                dst_row[i] = blend_a8_gamma(dst_row[i], tint, a);
+#elif EGUI_COLOR_DEPTH == 32
                 dst_row[i] = blend_argb(dst_row[i], tint, a);
 #else
                 dst_row[i] = blend_rgb565(dst_row[i], tint, a);

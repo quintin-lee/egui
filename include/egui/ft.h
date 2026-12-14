@@ -66,6 +66,9 @@ void egui_ft_destroy(EguiFtEngine *eng);
  * the engine's entire lifetime. Pass it to egui_set_font_backend(). */
 const GuiFontBackend *egui_ft_backend(EguiFtEngine *eng);
 
+/* Set HiDPI scale factor in Q8 fixed-point (256 = 1.0x, 512 = 2.0x). */
+void egui_ft_set_dpi_scale(EguiFtEngine *eng, uint16_t scale_q8);
+
 #ifdef __cplusplus
 }
 #endif

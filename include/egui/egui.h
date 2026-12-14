@@ -1655,6 +1655,7 @@ typedef struct GuiCtx {
 #if EGUI_DESKTOP
     const GuiFontBackend *font_backend; /* optional dynamic backend (FreeType) */
     char ime_comp[128];          /* IME composition buffer (desktop) */
+    uint16_t dpi_scale_q8;       /* HiDPI scale in Q8 (256 = 1.0x; 0 = 1.0x) */
 #endif
     GuiInputSlot inputs[EGUI_MAX_INPUTS];
     GuiRangeSlot ranges[EGUI_MAX_RANGES];
@@ -1776,6 +1777,7 @@ void egui_set_theme(GuiCtx *ctx, const GuiStylesheet *sheet);
 void egui_set_font(GuiCtx *ctx, const GuiFont *font);
 #if EGUI_DESKTOP
 void egui_set_font_backend(GuiCtx *ctx, const GuiFontBackend *backend);
+void egui_set_dpi_scale(GuiCtx *ctx, uint16_t scale_q8);
 #endif
 void egui_set_user_data(GuiCtx *ctx, void *user);
 GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, GuiClassMask class_mask);

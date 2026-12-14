@@ -29,6 +29,10 @@ typedef struct {
     bool mouse_down;
     int width;
     int height;
+    int win_w;
+    int win_h;
+    uint16_t dpi_scale_q8;
+    EguiFtEngine *ft_eng;
     int headless;
     uint32_t last_tick_ms;
     Uint32 wake_event;
@@ -105,6 +109,15 @@ static void pc_flush(const GuiRect *area, const GuiColor *pixels)
     }
 }
 
+static uint16_t compute_scale_q8(int win_w, int out_w)
+{
+    if (win_w <= 0 || out_w <= win_w) return 256u;
+    uint32_t sq = ((uint32_t)out_w * 256u + (uint32_t)(win_w / 2)) / (uint32_t)win_w;
+    if (sq < 256u) sq = 256u;
+    if (sq > 768u) sq = 768u;
+    return (uint16_t)sq;
+}
+
 int pc_init(const PcPortConfig *cfg)
 {
     memset(&g_pc, 0, sizeof(g_pc));
@@ -115,9 +128,21 @@ int pc_init(const PcPortConfig *cfg)
     int mh = (cfg && cfg->min_height > 0) ? cfg->min_height : 320;
     const char *title = (cfg && cfg->title) ? cfg->title : "eGUI Desktop";
     g_pc.headless = (cfg && cfg->headless) ? 1 : 0;
+    g_pc.win_w = w;
+    g_pc.win_h = h;
+    g_pc.dpi_scale_q8 = 256u;
 
     if (g_pc.headless) {
-        return create_backing(w, h);
+        const char *env_scale = getenv("EGUI_DPI_SCALE");
+        if (env_scale && env_scale[0]) {
+            double sc = atof(env_scale);
+            if (sc >= 1.0 && sc <= 3.0) {
+                g_pc.dpi_scale_q8 = (uint16_t)(sc * 256.0 + 0.5);
+            }
+        }
+        int bw = (int)(((int32_t)w * (int32_t)g_pc.dpi_scale_q8 + 128) >> 8);
+        int bh = (int)(((int32_t)h * (int32_t)g_pc.dpi_scale_q8 + 128) >> 8);
+        return create_backing(bw, bh);
     }
 
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
@@ -148,7 +173,14 @@ int pc_init(const PcPortConfig *cfg)
 
     int real_w = w, real_h = h;
     SDL_GetWindowSize(g_pc.win, &real_w, &real_h);
-    if (create_backing(real_w, real_h) != 0) return -1;
+    int out_w = real_w, out_h = real_h;
+    SDL_GetRendererOutputSize(g_pc.ren, &out_w, &out_h);
+    if (out_w < 1) out_w = real_w;
+    if (out_h < 1) out_h = real_h;
+    g_pc.win_w = real_w;
+    g_pc.win_h = real_h;
+    g_pc.dpi_scale_q8 = compute_scale_q8(real_w, out_w);
+    if (create_backing(out_w, out_h) != 0) return -1;
 
     g_pc.cur_default = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
     g_pc.cur_pointer = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
@@ -164,11 +196,24 @@ int pc_init(const PcPortConfig *cfg)
 GuiHal pc_hal(void)
 {
     GuiHal hal;
-    hal.screen_w = (int16_t)g_pc.width;
-    hal.screen_h = (int16_t)g_pc.height;
+    hal.screen_w = (int16_t)(g_pc.win_w > 0 ? g_pc.win_w : g_pc.width);
+    hal.screen_h = (int16_t)(g_pc.win_h > 0 ? g_pc.win_h : g_pc.height);
     hal.flush_cb = pc_flush;
     hal.fill_rect_cb = NULL;
     return hal;
+}
+
+uint16_t pc_dpi_scale_q8(void)
+{
+    return (g_pc.dpi_scale_q8 > 256u) ? g_pc.dpi_scale_q8 : 256u;
+}
+
+void pc_sync_dpi(GuiCtx *ctx, EguiFtEngine *ft)
+{
+    g_pc.ft_eng = ft;
+    uint16_t s = pc_dpi_scale_q8();
+    if (ft) egui_ft_set_dpi_scale(ft, s);
+    if (ctx) egui_set_dpi_scale(ctx, s);
 }
 
 GuiColor **pc_tile_bufs(void)
@@ -180,9 +225,26 @@ int pc_resize_surface(GuiCtx *ctx, int w, int h)
 {
     if (w < 1) w = 1;
     if (h < 1) h = 1;
-    if (w == g_pc.width && h == g_pc.height) return 0;
-    if (create_backing(w, h) != 0) return -1;
-    if (ctx) egui_resize(ctx, (int16_t)w, (int16_t)h);
+    g_pc.win_w = w;
+    g_pc.win_h = h;
+    int out_w = w, out_h = h;
+    if (!g_pc.headless && g_pc.ren) {
+        SDL_GetRendererOutputSize(g_pc.ren, &out_w, &out_h);
+        if (out_w < 1) out_w = w;
+        if (out_h < 1) out_h = h;
+        g_pc.dpi_scale_q8 = compute_scale_q8(w, out_w);
+    } else {
+        out_w = (int)(((int32_t)w * (int32_t)pc_dpi_scale_q8() + 128) >> 8);
+        out_h = (int)(((int32_t)h * (int32_t)pc_dpi_scale_q8() + 128) >> 8);
+    }
+    if (out_w != g_pc.width || out_h != g_pc.height) {
+        if (create_backing(out_w, out_h) != 0) return -1;
+    }
+    if (g_pc.ft_eng) egui_ft_set_dpi_scale(g_pc.ft_eng, pc_dpi_scale_q8());
+    if (ctx) {
+        egui_set_dpi_scale(ctx, pc_dpi_scale_q8());
+        egui_resize(ctx, (int16_t)w, (int16_t)h);
+    }
     return 0;
 }
 

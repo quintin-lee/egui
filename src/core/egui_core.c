@@ -288,6 +288,9 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->relayout = true;
     ctx->touch_active = false;
     ctx->key_mods = EGUI_MOD_NONE;
+#if EGUI_DESKTOP
+    ctx->dpi_scale_q8 = 256u;
+#endif
 }
 
 /**
@@ -307,12 +310,14 @@ void egui_clear(GuiCtx *ctx)
     const GuiFont *font = ctx->font;
 #if EGUI_DESKTOP
     const GuiFontBackend *fb = ctx->font_backend;
+    uint16_t dpi = ctx->dpi_scale_q8;
 #endif
     void *user = ctx->user_data;
     egui_init(ctx, hal, sheet);
     ctx->font = font;
 #if EGUI_DESKTOP
     ctx->font_backend = fb;
+    ctx->dpi_scale_q8 = dpi;
 #endif
     ctx->user_data = user;
 }
@@ -366,6 +371,19 @@ void egui_set_font_backend(GuiCtx *ctx, const GuiFontBackend *backend)
 {
     ctx->font_backend = backend;
     egui_request_relayout(ctx);
+}
+
+void egui_set_dpi_scale(GuiCtx *ctx, uint16_t scale_q8)
+{
+    if (!ctx) return;
+    if (scale_q8 < 256u) scale_q8 = 256u;
+    if (scale_q8 > 768u) scale_q8 = 768u;
+    if (ctx->dpi_scale_q8 == scale_q8) return;
+    ctx->dpi_scale_q8 = scale_q8;
+    if (ctx->hal.screen_w > 0 && ctx->hal.screen_h > 0) {
+        egui_invalidate(ctx, (GuiRect){ 0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                        (int16_t)(ctx->hal.screen_h - 1) });
+    }
 }
 #endif
 

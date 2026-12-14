@@ -24,6 +24,7 @@
  *    unrenderable codepoints.
  */
 #include "egui/ft.h"
+#include "core/egui_internal.h"
 
 #if EGUI_DESKTOP && defined(EGUI_USE_FREETYPE)
 
@@ -78,7 +79,7 @@
  */
 typedef struct {
     uint32_t cp;
-    uint8_t size;
+    uint16_t size;
     bool valid;
     uint8_t lru;
     uint8_t *alpha;
@@ -112,9 +113,10 @@ struct EguiFtEngine {
     FT_Face primary;
     FT_Face cjk;
     FT_Face mono;
-    uint8_t primary_px;
-    uint8_t cjk_px;
-    uint8_t mono_px;
+    uint16_t primary_px;
+    uint16_t cjk_px;
+    uint16_t mono_px;
+    uint16_t dpi_scale_q8;
     char *primary_path;
     char *cjk_path;
     char *mono_path;
@@ -288,10 +290,24 @@ static uint32_t utf8_next(const char **p)
  * size is unchanged.  A failed resize leaves *cur_px alone so the next
  * call retries.
  */
-static void ensure_face_px(FT_Face face, uint8_t *cur_px, uint8_t px)
+static void ensure_face_px(FT_Face face, uint16_t *cur_px, uint16_t px)
 {
     if (!face || *cur_px == px) return;
     if (FT_Set_Pixel_Sizes(face, 0, px) == 0) *cur_px = px;
+}
+
+static uint16_t ft_dpi_q8(const EguiFtEngine *eng)
+{
+    return (eng && eng->dpi_scale_q8 > 256u) ? eng->dpi_scale_q8 : 256u;
+}
+
+static uint16_t scale_px(uint8_t px, uint16_t s)
+{
+    if (s <= 256u) return (uint16_t)px;
+    uint32_t v = ((uint32_t)px * (uint32_t)s + 128u) >> 8;
+    if (v < 8u) v = 8u;
+    if (v > 192u) v = 192u;
+    return (uint16_t)v;
 }
 
 /*
@@ -330,9 +346,9 @@ static void ensure_face_px(FT_Face face, uint8_t *cur_px, uint8_t px)
  * bottom-up so the copy flips them); w/h/advance are recorded and the
  * entry is returned.
  */
-static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t px, bool mono)
+static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint16_t px, bool mono)
 {
-    uint8_t key_size = (uint8_t)(px | (mono ? EGUI_FONT_MONO : 0u));
+    uint16_t key_size = (uint16_t)(px | (mono ? 0x8000u : 0u));
     uint32_t b = ((cp * 2654435761u) ^ (uint32_t)key_size) & (FT_CACHE_BUCKETS - 1u);
     FtGlyphEntry *slot0 = &eng->cache[b * FT_CACHE_WAYS];
     FtGlyphEntry *slot1 = slot0 + 1;
@@ -423,7 +439,7 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t p
     // Load the glyph (hinted) and rasterize to 8-bit grayscale.  Some
     // glyph slots come pre-rasterized (FT_GLYPH_FORMAT_BITMAP), in
     // which case the render call is skipped.
-    if (FT_Load_Glyph(face, gi, FT_LOAD_DEFAULT | FT_LOAD_TARGET_NORMAL) != 0) {
+    if (FT_Load_Glyph(face, gi, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) != 0) {
         dst->advance = (int16_t)(px / 2);
         return dst;
     }
@@ -494,7 +510,7 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint8_t p
  * height >= px + 4) so a face with degenerate metrics does not
  * produce zero-height lines.
  */
-static void face_metrics(EguiFtEngine *eng, uint8_t px, bool mono, int16_t *ascender,
+static void face_metrics(EguiFtEngine *eng, uint16_t px, bool mono, int16_t *ascender,
                          int16_t *line_h)
 {
     FT_Face ref = (mono && eng->mono) ? eng->mono : (eng->primary ? eng->primary : eng->cjk);
@@ -517,16 +533,20 @@ static void face_metrics(EguiFtEngine *eng, uint8_t px, bool mono, int16_t *asce
 static int16_t ft_line_height_cb(void *user, uint8_t font_size)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
+    uint16_t s = ft_dpi_q8(eng);
+    uint16_t phys_px = scale_px(norm_px(font_size), s);
     int16_t asc = 0, lh = 0;
-    face_metrics(eng, norm_px(font_size), is_mono_size(font_size), &asc, &lh);
-    return lh;
+    face_metrics(eng, phys_px, is_mono_size(font_size), &asc, &lh);
+    if (s <= 256u) return lh;
+    return (int16_t)(((int32_t)lh * 256 + (int32_t)s / 2) / (int32_t)s);
 }
 
 static void ft_measure_cb(void *user, const char *utf8, uint8_t font_size, int16_t *w, int16_t *h)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
     bool mono = is_mono_size(font_size);
-    uint8_t px = norm_px(font_size);
+    uint16_t s = ft_dpi_q8(eng);
+    uint16_t px = scale_px(norm_px(font_size), s);
     int16_t asc = 0, lh = 0;
     face_metrics(eng, px, mono, &asc, &lh);
     int32_t total = 0;
@@ -535,6 +555,10 @@ static void ft_measure_cb(void *user, const char *utf8, uint8_t font_size, int16
         uint32_t cp = utf8_next(&p);
         const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono);
         total += g->advance;
+    }
+    if (s > 256u) {
+        total = (total * 256 + (int32_t)s - 1) / (int32_t)s;
+        lh = (int16_t)(((int32_t)lh * 256 + (int32_t)s / 2) / (int32_t)s);
     }
     if (total > 32767) total = 32767;
     if (w) *w = (int16_t)total;
@@ -546,7 +570,8 @@ static int16_t ft_caret_x_cb(void *user, const char *utf8, uint16_t byte_pos, ui
     EguiFtEngine *eng = (EguiFtEngine *)user;
     if (!utf8 || byte_pos == 0) return 0;
     bool mono = is_mono_size(font_size);
-    uint8_t px = norm_px(font_size);
+    uint16_t s = ft_dpi_q8(eng);
+    uint16_t px = scale_px(norm_px(font_size), s);
     int32_t total = 0;
     const char *p = utf8;
     const char *end = utf8 + byte_pos;
@@ -560,6 +585,7 @@ static int16_t ft_caret_x_cb(void *user, const char *utf8, uint16_t byte_pos, ui
         const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono);
         total += g->advance;
     }
+    if (s > 256u) total = (total * 256 + (int32_t)s / 2) / (int32_t)s;
     if (total > 32767) total = 32767;
     return (int16_t)total;
 }
@@ -569,14 +595,16 @@ static uint16_t ft_hit_byte_cb(void *user, const char *utf8, int16_t target_x, u
     EguiFtEngine *eng = (EguiFtEngine *)user;
     if (!utf8 || target_x <= 0) return 0;
     bool mono = is_mono_size(font_size);
-    uint8_t px = norm_px(font_size);
+    uint16_t s = ft_dpi_q8(eng);
+    uint16_t px = scale_px(norm_px(font_size), s);
+    int32_t phys_target = (s > 256u) ? (((int32_t)target_x * (int32_t)s + 128) >> 8) : target_x;
     int32_t cur_x = 0;
     const char *p = utf8;
     while (*p) {
         const char *char_start = p;
         uint32_t cp = utf8_next(&p);
         const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono);
-        if (target_x < cur_x + g->advance / 2) return (uint16_t)(char_start - utf8);
+        if (phys_target < cur_x + g->advance / 2) return (uint16_t)(char_start - utf8);
         cur_x += g->advance;
     }
     return (uint16_t)(p - utf8);
@@ -604,12 +632,25 @@ static GuiColor blend_text_px(GuiColor dst, GuiColor src, uint8_t cov)
     if (eff_a == 0u) return dst;
     if (eff_a >= 255u) return src | 0xFF000000u;
     uint32_t inv_a = 255u - eff_a;
+#if EGUI_COLOR_DEPTH == 32
+    uint32_t sr = egui__srgb_to_lin[(src >> 16) & 0xFFu];
+    uint32_t sg = egui__srgb_to_lin[(src >> 8) & 0xFFu];
+    uint32_t sb = egui__srgb_to_lin[src & 0xFFu];
+    uint32_t dr = egui__srgb_to_lin[(dst >> 16) & 0xFFu];
+    uint32_t dg = egui__srgb_to_lin[(dst >> 8) & 0xFFu];
+    uint32_t db = egui__srgb_to_lin[dst & 0xFFu];
+    uint32_t r = egui__lin_to_srgb[(sr * eff_a + dr * inv_a + 127u) / 255u];
+    uint32_t g = egui__lin_to_srgb[(sg * eff_a + dg * inv_a + 127u) / 255u];
+    uint32_t b = egui__lin_to_srgb[(sb * eff_a + db * inv_a + 127u) / 255u];
+    return 0xFF000000u | (r << 16) | (g << 8) | b;
+#else
     uint32_t sr = (src >> 16) & 0xFFu, sg = (src >> 8) & 0xFFu, sb = src & 0xFFu;
     uint32_t dr = (dst >> 16) & 0xFFu, dg = (dst >> 8) & 0xFFu, db = dst & 0xFFu;
     uint32_t r = (sr * eff_a + dr * inv_a + 127u) / 255u;
     uint32_t g = (sg * eff_a + dg * inv_a + 127u) / 255u;
     uint32_t b = (sb * eff_a + db * inv_a + 127u) / 255u;
     return 0xFF000000u | (r << 16) | (g << 8) | b;
+#endif
 }
 
 /*
@@ -639,7 +680,59 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
     if (((color >> 24) & 0xFFu) == 0u) return;
 
     bool mono = is_mono_size(font_size);
-    uint8_t px = norm_px(font_size);
+    uint16_t s = ft_dpi_q8(eng);
+    uint16_t px = scale_px(norm_px(font_size), s);
+    GuiRect eff_clip = *clip;
+    if (s > 256u && egui__dpi_scale_q8() > 256u) {
+        int32_t ds = (int32_t)s;
+        eff_clip = (GuiRect){
+            (int16_t)(((int32_t)clip->x1 * ds + 128) >> 8),
+            (int16_t)(((int32_t)clip->y1 * ds + 128) >> 8),
+            (int16_t)((((int32_t)(clip->x2 + 1) * ds + 128) >> 8) - 1),
+            (int16_t)((((int32_t)(clip->y2 + 1) * ds + 128) >> 8) - 1)
+        };
+        pen_x = (int16_t)(((int32_t)pen_x * ds + 128) >> 8);
+        pen_y = (int16_t)(((int32_t)pen_y * ds + 128) >> 8);
+        GuiRect pt = egui__dpi_phys_tile();
+        tile = &pt;
+        stride = egui__dpi_phys_stride();
+        int16_t asc = 0, lh = 0;
+        face_metrics(eng, px, mono, &asc, &lh);
+        int16_t base_y = (int16_t)(pen_y + asc);
+        int32_t cur_x = pen_x;
+        const char *p = utf8;
+        while (*p) {
+            uint32_t cp = utf8_next(&p);
+            const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono);
+            if (cur_x > eff_clip.x2 + (int32_t)px) break;
+            if (g->alpha && g->w > 0 && g->h > 0) {
+                int16_t gx1 = (int16_t)(cur_x + g->left);
+                int16_t gy1 = (int16_t)(base_y - g->top);
+                int16_t gx2 = (int16_t)(gx1 + (int16_t)g->w - 1);
+                int16_t gy2 = (int16_t)(gy1 + (int16_t)g->h - 1);
+                int16_t rx1 = gx1 > eff_clip.x1 ? gx1 : eff_clip.x1;
+                int16_t ry1 = gy1 > eff_clip.y1 ? gy1 : eff_clip.y1;
+                int16_t rx2 = gx2 < eff_clip.x2 ? gx2 : eff_clip.x2;
+                int16_t ry2 = gy2 < eff_clip.y2 ? gy2 : eff_clip.y2;
+                if (rx1 < pt.x1) rx1 = pt.x1;
+                if (ry1 < pt.y1) ry1 = pt.y1;
+                if (rx2 > pt.x2) rx2 = pt.x2;
+                if (ry2 > pt.y2) ry2 = pt.y2;
+                if (rx1 <= rx2 && ry1 <= ry2) {
+                    for (int16_t sy = ry1; sy <= ry2; sy++) {
+                        const uint8_t *arow = g->alpha + (size_t)(sy - gy1) * g->w;
+                        GuiColor *drow = buf + (int32_t)(sy - pt.y1) * stride;
+                        for (int16_t sx = rx1; sx <= rx2; sx++) {
+                            uint8_t cov = arow[sx - gx1];
+                            if (cov) drow[sx - pt.x1] = blend_text_px(drow[sx - pt.x1], color, cov);
+                        }
+                    }
+                }
+            }
+            cur_x += g->advance;
+        }
+        return;
+    }
     int16_t asc = 0, lh = 0;
     face_metrics(eng, px, mono, &asc, &lh);
     int16_t base_y = (int16_t)(pen_y + asc);
@@ -649,7 +742,7 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
     while (*p) {
         uint32_t cp = utf8_next(&p);
         const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono);
-        if (cur_x > clip->x2 + px) break;
+        if (cur_x > clip->x2 + (int32_t)px) break;
         if (g->alpha && g->w > 0 && g->h > 0) {
             int16_t gx1 = (int16_t)(cur_x + g->left);
             int16_t gy1 = (int16_t)(base_y - g->top);
@@ -816,6 +909,14 @@ const GuiFontBackend *egui_ft_backend(EguiFtEngine *eng)
     return eng ? &eng->backend : NULL;
 }
 
+void egui_ft_set_dpi_scale(EguiFtEngine *eng, uint16_t scale_q8)
+{
+    if (!eng) return;
+    if (scale_q8 < 256u) scale_q8 = 256u;
+    if (scale_q8 > 768u) scale_q8 = 768u;
+    eng->dpi_scale_q8 = scale_q8;
+}
+
 /*
  * #else block: embedded / no-FT builds.
  *
@@ -859,6 +960,12 @@ const GuiFontBackend *egui_ft_backend(EguiFtEngine *eng)
 {
     (void)eng;
     return NULL;
+}
+
+void egui_ft_set_dpi_scale(EguiFtEngine *eng, uint16_t scale_q8)
+{
+    (void)eng;
+    (void)scale_q8;
 }
 
 #endif

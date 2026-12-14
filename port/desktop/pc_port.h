@@ -6,6 +6,7 @@
 #define EGUI_PC_PORT_H
 
 #include "egui/egui.h"
+#include "egui/ft.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,6 +34,8 @@ typedef void (*PcDropFileFn)(const char *path, void *user);
 void pc_wake(void);
 void pc_set_drop_file_cb(PcDropFileFn cb, void *user);
 void pc_set_clipboard_text(const char *utf8);
+uint16_t pc_dpi_scale_q8(void);
+void pc_sync_dpi(GuiCtx *ctx, EguiFtEngine *ft);
 
 /* application hook toggled on F2 / Ctrl+D */
 void egui_pc_toggle_theme(void);

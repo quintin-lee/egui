@@ -531,29 +531,25 @@ static void paint_scrollbar(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
     if (egui_scrollbar_rects(ctx, idx, &track, &thumb, &max_s)) {
         GuiRect tr_clip;
         if (egui__rect_intersect(track, *clip_bounds, &tr_clip)) {
-            egui__fill_rounded_rect(buf, stride, egui__to_local(tr_clip, tile), egui__to_local(track, tile),
-                              2, 0x2664748Bu);
+            egui_draw_rrect(buf, stride, tile, &tr_clip, track, 2, 0x2664748Bu);
         }
         GuiRect th_clip;
         if (egui__rect_intersect(thumb, *clip_bounds, &th_clip)) {
             bool hot = ((ctx->sb_hover_node == idx && ctx->sb_hover_axis == 0u) ||
                         (ctx->sb_drag_node == idx && ctx->sb_drag_axis == 0u));
-            egui__fill_rounded_rect(buf, stride, egui__to_local(th_clip, tile), egui__to_local(thumb, tile),
-                              2, hot ? 0xCC2563EBu : 0x9964748Bu);
+            egui_draw_rrect(buf, stride, tile, &th_clip, thumb, 2, hot ? 0xCC2563EBu : 0x9964748Bu);
         }
     }
     if (egui_scrollbar_h_rects(ctx, idx, &track, &thumb, &max_s)) {
         GuiRect tr_clip;
         if (egui__rect_intersect(track, *clip_bounds, &tr_clip)) {
-            egui__fill_rounded_rect(buf, stride, egui__to_local(tr_clip, tile), egui__to_local(track, tile),
-                              2, 0x2664748Bu);
+            egui_draw_rrect(buf, stride, tile, &tr_clip, track, 2, 0x2664748Bu);
         }
         GuiRect th_clip;
         if (egui__rect_intersect(thumb, *clip_bounds, &th_clip)) {
             bool hot = ((ctx->sb_hover_node == idx && ctx->sb_hover_axis == 1u) ||
                         (ctx->sb_drag_node == idx && ctx->sb_drag_axis == 1u));
-            egui__fill_rounded_rect(buf, stride, egui__to_local(th_clip, tile), egui__to_local(thumb, tile),
-                              2, hot ? 0xCC2563EBu : 0x9964748Bu);
+            egui_draw_rrect(buf, stride, tile, &th_clip, thumb, 2, hot ? 0xCC2563EBu : 0x9964748Bu);
         }
     }
 }
@@ -1461,11 +1457,10 @@ static void paint_list(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
             GuiColor th_c = hot
                                 ? (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xCC2563EBu : 0x1A7Bu)
                                 : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x9964748Bu : 0x7BEFu);
-            egui__fill_rounded_rect(buf, stride, egui__to_local(tclip, tile), egui__to_local(sb_tr, tile), 2, tr_c);
+            egui_draw_rrect(buf, stride, tile, &tclip, sb_tr, 2, tr_c);
             GuiRect hclip;
             if (egui__rect_intersect(sb_th, *clip, &hclip)) {
-                egui__fill_rounded_rect(buf, stride, egui__to_local(hclip, tile), egui__to_local(sb_th, tile),
-                                  2, th_c);
+                egui_draw_rrect(buf, stride, tile, &hclip, sb_th, 2, th_c);
             }
         }
     }
@@ -1682,11 +1677,44 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
                              rnode->x + rnode->w - 1 >= r.x2 && rnode->y + rnode->h - 1 >= r.y2);
 
     int16_t stride = (int16_t)(r.x2 - r.x1 + 1);
+    GuiRect loop_r = r;
+#if EGUI_DESKTOP
+    uint16_t scale_q8 = (ctx->dpi_scale_q8 > 256u) ? ctx->dpi_scale_q8 : 256u;
+    if (scale_q8 > 256u) {
+        int16_t phys_w = (int16_t)(((int32_t)ctx->hal.screen_w * scale_q8 + 128) >> 8);
+        int16_t phys_h = (int16_t)(((int32_t)ctx->hal.screen_h * scale_q8 + 128) >> 8);
+        loop_r.x1 = (int16_t)(((int32_t)r.x1 * scale_q8 + 128) >> 8);
+        loop_r.y1 = (int16_t)(((int32_t)r.y1 * scale_q8 + 128) >> 8);
+        loop_r.x2 = (int16_t)((((int32_t)(r.x2 + 1) * scale_q8 + 128) >> 8) - 1);
+        loop_r.y2 = (int16_t)((((int32_t)(r.y2 + 1) * scale_q8 + 128) >> 8) - 1);
+        if (loop_r.x1 < 0) loop_r.x1 = 0;
+        if (loop_r.y1 < 0) loop_r.y1 = 0;
+        if (loop_r.x2 >= phys_w) loop_r.x2 = (int16_t)(phys_w - 1);
+        if (loop_r.y2 >= phys_h) loop_r.y2 = (int16_t)(phys_h - 1);
+        if (loop_r.x1 > loop_r.x2 || loop_r.y1 > loop_r.y2) return;
+        stride = (int16_t)(loop_r.x2 - loop_r.x1 + 1);
+    }
+#endif
     int buf_idx = 0;
-    for (int16_t ty = r.y1; ty <= r.y2; ty += EGUI_TILE_H) {
+    for (int16_t ty = loop_r.y1; ty <= loop_r.y2; ty += EGUI_TILE_H) {
         int16_t ty2 = (int16_t)(ty + EGUI_TILE_H - 1);
-        if (ty2 > r.y2) ty2 = r.y2;
-        GuiRect tile = { r.x1, ty, r.x2, ty2 };
+        if (ty2 > loop_r.y2) ty2 = loop_r.y2;
+        GuiRect phys_tile = { loop_r.x1, ty, loop_r.x2, ty2 };
+        GuiRect tile = phys_tile;
+#if EGUI_DESKTOP
+        if (scale_q8 > 256u) {
+            int16_t lx1 = (int16_t)(((int32_t)phys_tile.x1 * 256) / scale_q8);
+            int16_t ly1 = (int16_t)(((int32_t)phys_tile.y1 * 256) / scale_q8);
+            int16_t lx2 = (int16_t)(((int32_t)(phys_tile.x2 + 1) * 256 + scale_q8 - 1) / scale_q8);
+            int16_t ly2 = (int16_t)(((int32_t)(phys_tile.y2 + 1) * 256 + scale_q8 - 1) / scale_q8);
+            if (lx1 < 0) lx1 = 0;
+            if (ly1 < 0) ly1 = 0;
+            if (lx2 >= ctx->hal.screen_w) lx2 = (int16_t)(ctx->hal.screen_w - 1);
+            if (ly2 >= ctx->hal.screen_h) ly2 = (int16_t)(ctx->hal.screen_h - 1);
+            tile = (GuiRect){ lx1, ly1, lx2, ly2 };
+            egui__dpi_begin_tile(scale_q8, &phys_tile, stride);
+        }
+#endif
         if (!root_opaque_full) {
             GuiRect local_tile = { 0, 0, (int16_t)(stride - 1), (int16_t)(ty2 - ty) };
             egui_hal_fill_rect(tile_bufs[buf_idx], stride, local_tile, EGUI_COLOR_BLACK);
@@ -1725,7 +1753,12 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
         if (egui_toast_is_visible(ctx)) {
             paint_toast(ctx, tile, tile_bufs[buf_idx], stride);
         }
-        ctx->hal.flush_cb(&tile, tile_bufs[buf_idx]);
+#if EGUI_DESKTOP
+        if (scale_q8 > 256u) {
+            egui__dpi_end_tile();
+        }
+#endif
+        ctx->hal.flush_cb(&phys_tile, tile_bufs[buf_idx]);
         buf_idx ^= 1;
     }
 }

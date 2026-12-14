@@ -1785,6 +1785,7 @@ static void build_desktop_ui(void)
     g_ft = egui_ft_create(NULL, NULL);
     if (g_ft) egui_set_font_backend(&g_ctx, egui_ft_backend(g_ft));
 #endif
+    pc_sync_dpi(&g_ctx, g_ft);
     egui_set_user_data(&g_ctx, &g_level);
     egui_set_on_context_menu(&g_ctx, on_context_menu);
     egui_set_on_shortcut(&g_ctx, on_pc_shortcut);

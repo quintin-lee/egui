@@ -549,4 +549,17 @@ void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
                         const GuiRect *clip, int16_t x0, int16_t y0,
                         int16_t x1, int16_t y1, GuiColor c);
 
+#if EGUI_DESKTOP
+void egui__dpi_begin_tile(uint16_t scale_q8, const GuiRect *phys_tile, int16_t phys_stride);
+void egui__dpi_end_tile(void);
+uint16_t egui__dpi_scale_q8(void);
+GuiRect egui__dpi_phys_tile(void);
+int16_t egui__dpi_phys_stride(void);
+#endif
+
+#if EGUI_COLOR_DEPTH == 32 && EGUI_DESKTOP
+extern const uint16_t egui__srgb_to_lin[256];
+extern const uint8_t egui__lin_to_srgb[4096];
+#endif
+
 #endif /* EGUI_INTERNAL_H */

@@ -949,6 +949,7 @@ static void build_ui(void)
     g_ft = egui_ft_create(NULL, NULL);
     if (g_ft) egui_set_font_backend(&g_ctx, egui_ft_backend(g_ft));
 #endif
+    pc_sync_dpi(&g_ctx, g_ft);
     egui_set_user_data(&g_ctx, NULL);
     egui_set_on_shortcut(&g_ctx, on_shortcut);
     pc_set_drop_file_cb(on_drop_file, NULL);
