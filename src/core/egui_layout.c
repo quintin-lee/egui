@@ -300,6 +300,7 @@ static bool measure_accordion(const GuiCtx *ctx, GuiIdx idx, const CssComputed *
     return true;
 }
 
+#if EGUI_USE_TEXTAREA
 static bool measure_textarea(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                              int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -310,6 +311,7 @@ static bool measure_textarea(const GuiCtx *ctx, GuiIdx idx, const CssComputed *s
     if (*ch < min_h) *ch = min_h;
     return false;
 }
+#endif
 
 static bool measure_pageview(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                              int16_t avail_w, int32_t *cw, int32_t *ch)
@@ -373,6 +375,7 @@ static bool measure_pagination(const GuiCtx *ctx, GuiIdx idx, const CssComputed 
     return false;
 }
 
+#if EGUI_USE_RICHTEXT
 static bool measure_richtext(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                              int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -382,6 +385,7 @@ static bool measure_richtext(const GuiCtx *ctx, GuiIdx idx, const CssComputed *s
     if (*ch < rh) *ch = rh;
     return false;
 }
+#endif
 
 /* O(1) intrinsic-size spec table indexed by GuiTag. */
 static const LayoutTagSpec k_layout_specs[TAG_DOCVIEW + 1u] = {
@@ -403,7 +407,9 @@ static const LayoutTagSpec k_layout_specs[TAG_DOCVIEW + 1u] = {
     [TAG_SPLITTER]    = { EGUI_DESKTOP ? 200 : 140, EGUI_DESKTOP ? 120 : 80, (LayoutMeasureFn)0 },
     [TAG_ACCORDION]   = {   0,   0, measure_accordion   },
     [TAG_TREE]        = { EGUI_DESKTOP ? 220 : 150, EGUI_DESKTOP ? 160 : 100, (LayoutMeasureFn)0 },
+#if EGUI_USE_TEXTAREA
     [TAG_TEXTAREA]    = {   0,   0, measure_textarea    },
+#endif
     [TAG_KEYBOARD]    = { EGUI_DESKTOP ? 320 : 220, EGUI_DESKTOP ? 160 : 108, (LayoutMeasureFn)0 },
     [TAG_ROLLER]      = {   0,   0, measure_roller      },
     [TAG_PAGEVIEW]    = {   0,   0, measure_pageview    },
@@ -419,7 +425,9 @@ static const LayoutTagSpec k_layout_specs[TAG_DOCVIEW + 1u] = {
     [TAG_BREADCRUMB]  = {   0,   0, measure_breadcrumb  },
     [TAG_PAGINATION]  = {   0,   0, measure_pagination  },
     [TAG_GRIDVIEW]    = { EGUI_DESKTOP ? 260 : 180, EGUI_DESKTOP ? 180 : 120, (LayoutMeasureFn)0 },
+#if EGUI_USE_RICHTEXT
     [TAG_RICHTEXT]    = {   0,   0, measure_richtext    },
+#endif
     [TAG_DOCVIEW]     = { EGUI_DESKTOP ? 320 : 180, EGUI_DESKTOP ? 200 : 120, (LayoutMeasureFn)0 },
 };
 
@@ -1001,7 +1009,9 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
     n->x = x; n->y = y;
     n->w = w < 0 ? 0 : w;
     n->h = h < 0 ? 0 : h;
+#if EGUI_USE_DOCVIEW
     if (n->tag == TAG_DOCVIEW) egui__docview_on_layout(ctx, idx);
+#endif
 
     /* inset is the padding+border width on ONE side; the content box is
      * the border box minus the inset on all four sides */

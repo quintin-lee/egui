@@ -131,22 +131,30 @@ void egui__scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, uint8_t axis, int16_t po
         egui_list_set_scroll(ctx, idx, scroll);
         return;
     }
+#if EGUI_USE_TREE
     if (ctx->nodes[idx].tag == TAG_TREE) {
         egui_tree_set_scroll(ctx, idx, scroll);
         return;
     }
+#endif
+#if EGUI_USE_TEXTAREA
     if (ctx->nodes[idx].tag == TAG_TEXTAREA) {
         egui_textarea_set_scroll(ctx, idx, scroll);
         return;
     }
+#endif
+#if EGUI_USE_GRIDVIEW
     if (ctx->nodes[idx].tag == TAG_GRIDVIEW) {
         egui_gridview_set_scroll(ctx, idx, scroll);
         return;
     }
+#endif
+#if EGUI_USE_DOCVIEW
     if (ctx->nodes[idx].tag == TAG_DOCVIEW) {
         egui_docview_set_scroll(ctx, idx, scroll);
         return;
     }
+#endif
 #if EGUI_DESKTOP
     GuiNode *n = &ctx->nodes[idx];
     if (scroll > 32767) scroll = 32767;
@@ -299,8 +307,10 @@ GuiIdx egui__find_first_scrollable(const GuiCtx *ctx, GuiIdx idx)
 void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
 {
     if (ctx->root == EGUI_NULL_IDX || (dx == 0 && dy == 0)) return;
+#if EGUI_USE_OVERLAYS
     if (egui__cmdpalette_wheel(ctx, x, y, dy)) return;
     if (egui__autocomplete_wheel(ctx, x, y, dy)) return;
+#endif
     if (egui__combobox_popup_wheel(ctx, x, y, dy)) return;
     GuiIdx cur = egui_hit_test(ctx, x, y);
     GuiIdx act = egui__pressable_from(ctx, cur);
@@ -335,21 +345,28 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
                 if (ls->scroll_y != prev) { egui__scrollbar_poke(ctx, cur); return; }
             }
         }
+#if EGUI_USE_TREE
         if (ctx->nodes[cur].tag == TAG_TREE && dy != 0) {
             int32_t prev = egui_tree_get_scroll(ctx, cur);
             egui_tree_set_scroll(ctx, cur, prev + dy);
             if (egui_tree_get_scroll(ctx, cur) != prev) { egui__scrollbar_poke(ctx, cur); return; }
         }
+#endif
+#if EGUI_USE_TEXTAREA
         if (ctx->nodes[cur].tag == TAG_TEXTAREA && dy != 0) {
             int32_t prev = egui_textarea_get_scroll(ctx, cur);
             egui_textarea_set_scroll(ctx, cur, prev + dy);
             if (egui_textarea_get_scroll(ctx, cur) != prev) { egui__scrollbar_poke(ctx, cur); return; }
         }
+#endif
+#if EGUI_USE_GRIDVIEW
         if (ctx->nodes[cur].tag == TAG_GRIDVIEW && dy != 0) {
             int32_t prev = egui_gridview_get_scroll(ctx, cur);
             egui_gridview_set_scroll(ctx, cur, prev + dy);
             if (egui_gridview_get_scroll(ctx, cur) != prev) { egui__scrollbar_poke(ctx, cur); return; }
         }
+#endif
+#if EGUI_USE_DOCVIEW
         if (ctx->nodes[cur].tag == TAG_DOCVIEW && dy != 0) {
             int32_t prev = egui_docview_get_scroll(ctx, cur);
             GuiDocViewSlot *dvs = (GuiDocViewSlot *)0;
@@ -366,6 +383,7 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
             egui_docview_set_scroll(ctx, cur, prev + dy);
             if (egui_docview_get_scroll(ctx, cur) != prev) { egui__scrollbar_poke(ctx, cur); return; }
         }
+#endif
         if (ctx->nodes[cur].tag == TAG_ROLLER && dy != 0) {
             if (egui__roller_wheel(ctx, cur, dy)) return;
         }
@@ -422,6 +440,7 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
         if (thumb_h < 16) thumb_h = 16;
         if (thumb_h > track_h) thumb_h = track_h;
         cur_scroll = ls->scroll_y;
+#if EGUI_USE_TREE
     } else if (n->tag == TAG_TREE) {
         GuiRect body;
         int64_t total_h = 0;
@@ -439,6 +458,8 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
         thumb_h = (int32_t)((int64_t)track_h * body_h / (total_h > 0 ? total_h : 1));
         if (thumb_h < 16) thumb_h = 16;
         if (thumb_h > track_h) thumb_h = track_h;
+#endif
+#if EGUI_USE_TEXTAREA
     } else if (n->tag == TAG_TEXTAREA) {
         GuiRect body;
         int64_t total_h = 0;
@@ -456,6 +477,8 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
         thumb_h = (int32_t)((int64_t)track_h * body_h / (total_h > 0 ? total_h : 1));
         if (thumb_h < 16) thumb_h = 16;
         if (thumb_h > track_h) thumb_h = track_h;
+#endif
+#if EGUI_USE_GRIDVIEW
     } else if (n->tag == TAG_GRIDVIEW) {
         GuiRect body;
         int64_t total_h = 0;
@@ -473,6 +496,8 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
         thumb_h = (int32_t)((int64_t)track_h * body_h / (total_h > 0 ? total_h : 1));
         if (thumb_h < 16) thumb_h = 16;
         if (thumb_h > track_h) thumb_h = track_h;
+#endif
+#if EGUI_USE_DOCVIEW
     } else if (n->tag == TAG_DOCVIEW) {
         GuiRect body;
         int64_t total_h = 0;
@@ -490,6 +515,7 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
         thumb_h = (int32_t)((int64_t)track_h * body_h / (total_h > 0 ? total_h : 1));
         if (thumb_h < 16) thumb_h = 16;
         if (thumb_h > track_h) thumb_h = track_h;
+#endif
     } else {
 #if EGUI_DESKTOP
         CssComputed st;

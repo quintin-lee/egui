@@ -36,6 +36,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_CHART
+
 /* ----- color helpers ----- */
 
 /*
@@ -951,3 +953,7 @@ void egui_chart_set_on_select(GuiCtx *ctx, GuiIdx idx,
     GuiChartSlot *s = ensure_chart_slot(ctx, idx);
     if (s) s->on_select = on_select;
 }
+
+#else
+typedef int egui_disabled_tu_chart_t;
+#endif /* EGUI_USE_CHART */

@@ -4,6 +4,8 @@
  */
 #include "widgets/egui_docview_internal.h"
 
+#if EGUI_USE_DOCVIEW
+
 EGUI_STATIC_ASSERT(EGUI_DOCVIEW_CHECKPOINTS <= (EGUI_DESKTOP ? 64u : 16u),
                    "docview checkpoints budget exceeded");
 EGUI_STATIC_ASSERT(sizeof(((GuiDocViewSlot *)0)->cp_y) <= (EGUI_DESKTOP ? 256u : 64u),
@@ -2148,3 +2150,7 @@ uint32_t egui_docview_copy_selection(const GuiCtx *ctx, GuiIdx idx, char *out, u
     out[written] = '\0';
     return written;
 }
+
+#else
+typedef int egui_disabled_tu_docview_t;
+#endif /* EGUI_USE_DOCVIEW */

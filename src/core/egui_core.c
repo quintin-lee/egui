@@ -234,22 +234,40 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->list_resize_start_w = 0u;
     egui__splitter_init(ctx);
     egui__accordion_init(ctx);
+#if EGUI_USE_TREE
     egui__tree_init(ctx);
+#endif
+#if EGUI_USE_TEXTAREA
     egui__textarea_init(ctx);
+#endif
+#if EGUI_USE_KEYBOARD
     egui__keyboard_init(ctx);
+#endif
     egui__roller_init(ctx);
     egui__pageview_init(ctx);
     egui__arc_led_init(ctx);
+#if EGUI_USE_CHART
     egui__chart_init(ctx);
+#endif
+#if EGUI_USE_GAUGE
     egui__gauge_init(ctx);
+#endif
     egui__combobox_init(ctx);
+#if EGUI_USE_PICKERS
     egui__pickers_init(ctx);
+#endif
     egui__overlays_init(ctx);
+#if EGUI_USE_OVERLAYS
     egui__palette_init(ctx);
+#endif
     egui__nav_init(ctx);
+#if EGUI_USE_GRIDVIEW
     egui__gridview_init(ctx);
+#endif
     egui__richtext_init(ctx);
+#if EGUI_USE_DOCVIEW
     egui__docview_init(ctx);
+#endif
     ctx->modal.node = EGUI_NULL_IDX;
     ctx->modal.prev_focus = EGUI_NULL_IDX;
     ctx->modal.dismiss_backdrop = true;
@@ -649,22 +667,40 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     }
     egui__splitter_free(ctx, idx);
     egui__accordion_free(ctx, idx);
+#if EGUI_USE_TREE
     egui__tree_free(ctx, idx);
+#endif
+#if EGUI_USE_TEXTAREA
     egui__textarea_free(ctx, idx);
+#endif
+#if EGUI_USE_KEYBOARD
     egui__keyboard_free(ctx, idx);
+#endif
     egui__roller_free(ctx, idx);
     egui__pageview_free(ctx, idx);
     egui__arc_led_free(ctx, idx);
+#if EGUI_USE_CHART
     egui__chart_free(ctx, idx);
+#endif
+#if EGUI_USE_GAUGE
     egui__gauge_free(ctx, idx);
+#endif
     egui__combobox_free(ctx, idx);
+#if EGUI_USE_PICKERS
     egui__pickers_free(ctx, idx);
+#endif
     egui__overlays_free(ctx, idx);
+#if EGUI_USE_OVERLAYS
     egui__palette_free_node(ctx, idx);
+#endif
     egui__nav_free(ctx, idx);
+#if EGUI_USE_GRIDVIEW
     egui__gridview_free(ctx, idx);
+#endif
     egui__richtext_free(ctx, idx);
+#if EGUI_USE_DOCVIEW
     egui__docview_free(ctx, idx);
+#endif
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {

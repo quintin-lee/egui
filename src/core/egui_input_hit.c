@@ -225,18 +225,26 @@ void egui__set_hover(GuiCtx *ctx, GuiIdx idx)
         if (ctx->nodes[ctx->hovered_node].tag == TAG_ACCORDION) {
             egui__accordion_clear_hover(ctx, ctx->hovered_node);
         }
+#if EGUI_USE_TREE
         if (ctx->nodes[ctx->hovered_node].tag == TAG_TREE) {
             egui__tree_clear_hover(ctx, ctx->hovered_node);
         }
+#endif
+#if EGUI_USE_KEYBOARD
         if (ctx->nodes[ctx->hovered_node].tag == TAG_KEYBOARD) {
             egui__keyboard_clear_hover(ctx, ctx->hovered_node);
         }
+#endif
+#if EGUI_USE_CHART
         if (ctx->nodes[ctx->hovered_node].tag == TAG_CHART) {
             egui__chart_clear_hover(ctx, ctx->hovered_node);
         }
+#endif
+#if EGUI_USE_PICKERS
         if (ctx->nodes[ctx->hovered_node].tag == TAG_DATEPICKER) {
             egui__datepicker_clear_hover(ctx, ctx->hovered_node);
         }
+#endif
         if (ctx->nodes[ctx->hovered_node].tag == TAG_SEGMENTED) {
             egui__segmented_clear_hover(ctx, ctx->hovered_node);
         }
@@ -249,15 +257,21 @@ void egui__set_hover(GuiCtx *ctx, GuiIdx idx)
         if (ctx->nodes[ctx->hovered_node].tag == TAG_PAGINATION) {
             egui__pagination_clear_hover(ctx, ctx->hovered_node);
         }
+#if EGUI_USE_GRIDVIEW
         if (ctx->nodes[ctx->hovered_node].tag == TAG_GRIDVIEW) {
             egui__gridview_clear_hover(ctx, ctx->hovered_node);
         }
+#endif
+#if EGUI_USE_RICHTEXT
         if (ctx->nodes[ctx->hovered_node].tag == TAG_RICHTEXT) {
             egui__richtext_clear_hover(ctx, ctx->hovered_node);
         }
+#endif
+#if EGUI_USE_DOCVIEW
         if (ctx->nodes[ctx->hovered_node].tag == TAG_DOCVIEW) {
             egui__docview_clear_hover(ctx, ctx->hovered_node);
         }
+#endif
         ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
         egui_invalidate_node(ctx, ctx->hovered_node);
     }

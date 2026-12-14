@@ -107,25 +107,43 @@ static const EguiWidgetPaintFn k_widget_paint_ops[TAG_DOCVIEW + 1u] = {
     [TAG_MENUBAR]     = egui__menubar_paint,
     [TAG_SPLITTER]    = egui__splitter_paint,
     [TAG_ACCORDION]   = egui__accordion_paint,
+#if EGUI_USE_TREE
     [TAG_TREE]        = egui__tree_paint,
+#endif
+#if EGUI_USE_TEXTAREA
     [TAG_TEXTAREA]    = egui__textarea_paint,
+#endif
+#if EGUI_USE_KEYBOARD
     [TAG_KEYBOARD]    = egui__keyboard_paint,
+#endif
     [TAG_ROLLER]      = egui__roller_paint,
     [TAG_PAGEVIEW]    = egui__pageview_paint,
     [TAG_ARC]         = egui__arc_paint,
     [TAG_LED]         = egui__led_paint,
+#if EGUI_USE_CHART
     [TAG_CHART]       = egui__chart_paint,
+#endif
+#if EGUI_USE_GAUGE
     [TAG_GAUGE]       = egui__gauge_paint,
+#endif
     [TAG_COMBOBOX]    = egui__combobox_paint,
+#if EGUI_USE_PICKERS
     [TAG_DATEPICKER]  = egui__datepicker_paint,
     [TAG_COLORPICKER] = egui__colorpicker_paint,
+#endif
     [TAG_SEGMENTED]   = egui__segmented_paint,
     [TAG_CHIP]        = egui__chip_paint,
     [TAG_BREADCRUMB]  = egui__breadcrumb_paint,
     [TAG_PAGINATION]  = egui__pagination_paint,
+#if EGUI_USE_GRIDVIEW
     [TAG_GRIDVIEW]    = egui__gridview_paint,
+#endif
+#if EGUI_USE_RICHTEXT
     [TAG_RICHTEXT]    = egui__richtext_paint,
+#endif
+#if EGUI_USE_DOCVIEW
     [TAG_DOCVIEW]     = egui__docview_paint,
+#endif
 };
 
 EGUI_STATIC_ASSERT(TAG_DOCVIEW + 1u == TAG_COUNT,
@@ -303,9 +321,13 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
                 egui__select_popup_paint(ctx, ctx->open_select, full, &gpu_dummy_px, 1);
             }
             if (egui__combobox_has_popup(ctx)) egui__combobox_paint_popup(ctx, full, &gpu_dummy_px, 1);
+#if EGUI_USE_OVERLAYS
             if (egui_autocomplete_is_open(ctx)) egui__autocomplete_paint(ctx, full, &gpu_dummy_px, 1);
+#endif
             if (egui_menu_is_open(ctx)) egui__menu_paint(ctx, full, &gpu_dummy_px, 1);
+#if EGUI_USE_OVERLAYS
             if (egui_cmdpalette_is_open(ctx)) egui__cmdpalette_paint(ctx, full, &gpu_dummy_px, 1);
+#endif
             if (ctx->tooltip_node != EGUI_NULL_IDX) egui__tooltip_paint(ctx, full, &gpu_dummy_px, 1);
             if (egui_toast_is_visible(ctx)) egui__toast_paint(ctx, full, &gpu_dummy_px, 1);
             egui__gpu_end_frame();
@@ -373,15 +395,19 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
         if (egui__combobox_has_popup(ctx)) {
             egui__combobox_paint_popup(ctx, tile, tile_bufs[buf_idx], stride);
         }
+#if EGUI_USE_OVERLAYS
         if (egui_autocomplete_is_open(ctx)) {
             egui__autocomplete_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
+#endif
         if (egui_menu_is_open(ctx)) {
             egui__menu_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
+#if EGUI_USE_OVERLAYS
         if (egui_cmdpalette_is_open(ctx)) {
             egui__cmdpalette_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
+#endif
         if (ctx->tooltip_node != EGUI_NULL_IDX) {
             egui__tooltip_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }

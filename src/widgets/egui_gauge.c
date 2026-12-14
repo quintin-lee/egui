@@ -3,6 +3,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_GAUGE
+
 #define EGUI_GAUGE_ANIM_TAG 0x4201u
 
 static void gauge_fmt_val_unit(int16_t val, const char *unit, char *buf, uint16_t cap)
@@ -437,3 +439,7 @@ uint8_t egui_gauge_get_flags(const GuiCtx *ctx, GuiIdx idx)
     const GuiGaugeSlot *s = find_gauge_slot_c(ctx, idx);
     return s ? s->flags : 0u;
 }
+
+#else
+typedef int egui_disabled_tu_gauge_t;
+#endif /* EGUI_USE_GAUGE */

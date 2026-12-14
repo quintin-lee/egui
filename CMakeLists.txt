@@ -178,6 +178,32 @@ if(EGUI_BUILD_TESTS)
   target_link_libraries(egui_tests PRIVATE egui_core)
   target_compile_options(egui_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   add_test(NAME egui_tests COMMAND egui_tests)
+
+  set(EGUI_MIN_DEFS
+    EGUI_USE_DOCVIEW=0
+    EGUI_USE_RICHTEXT=0
+    EGUI_USE_TEXTAREA=0
+    EGUI_USE_CHART=0
+    EGUI_USE_GAUGE=0
+    EGUI_USE_KEYBOARD=0
+    EGUI_USE_PICKERS=0
+    EGUI_USE_GRIDVIEW=0
+    EGUI_USE_TREE=0
+    EGUI_USE_OVERLAYS=0)
+  add_library(egui_core_min STATIC ${EGUI_COMMON_SRCS})
+  target_include_directories(egui_core_min
+    PUBLIC include ${GEN_DIR}
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_definitions(egui_core_min PUBLIC ${EGUI_MIN_DEFS})
+  target_compile_options(egui_core_min PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+  target_link_options(egui_core_min PUBLIC ${EGUI_SAN_FLAGS})
+  add_dependencies(egui_core_min egui_gen)
+
+  add_executable(egui_mcu_minimal tests/mcu/test_mcu_minimal.c)
+  target_link_libraries(egui_mcu_minimal PRIVATE egui_core_min)
+  target_compile_options(egui_mcu_minimal PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+  add_test(NAME egui_mcu_minimal COMMAND egui_mcu_minimal)
+
   add_test(NAME egui_tools_tests
            COMMAND ${Python3_EXECUTABLE} -m unittest discover
                    -s ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools -p "test_*.py" -v)

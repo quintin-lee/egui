@@ -14,6 +14,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_TREE
+
 /* ----- Slot lookup ----- */
 
 /*
@@ -1002,3 +1004,7 @@ bool egui_tree_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t item_index,
     }
     return true;
 }
+
+#else
+typedef int egui_disabled_tu_tree_t;
+#endif /* EGUI_USE_TREE */

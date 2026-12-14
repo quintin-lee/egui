@@ -4,6 +4,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_OVERLAYS
+
 EGUI_STATIC_ASSERT(sizeof(((GuiCmdPaletteState *)0)->scores) <= 128u,
                    "cmd palette scores exceeds 128B budget");
 EGUI_STATIC_ASSERT(sizeof(((GuiAutoCompleteState *)0)->scores) <= 64u,
@@ -1443,3 +1445,7 @@ void egui__autocomplete_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, in
 
     egui_draw_rrect_border(buf, stride, &tile, &bclip, box, 6u, 1u, bd);
 }
+
+#else
+typedef int egui_disabled_tu_palette_t;
+#endif /* EGUI_USE_OVERLAYS */

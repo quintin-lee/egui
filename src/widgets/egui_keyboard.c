@@ -30,6 +30,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_KEYBOARD
+
 /* ----- Key layout tables ----- */
 
 /* Semantics of a physical key position.  A plain KB_KEY_CHAR key inserts its
@@ -796,3 +798,7 @@ bool egui_keyboard_key_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t row, uint8_t 
     out_rect->y2 = (int16_t)y2;
     return true;
 }
+
+#else
+typedef int egui_disabled_tu_keyboard_t;
+#endif /* EGUI_USE_KEYBOARD */

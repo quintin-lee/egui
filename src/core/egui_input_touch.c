@@ -7,7 +7,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
     if (egui__msgbox_touch(ctx, x, y, pressed)) return;
+#if EGUI_USE_OVERLAYS
     if (egui__cmdpalette_touch(ctx, x, y, pressed)) return;
+#endif
     if (egui_menu_is_open(ctx)) {
         uint8_t depth = egui_menu_depth(ctx);
         int16_t hit_lv = -1;
@@ -75,7 +77,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         egui_menu_close(ctx);
         return;
     }
+#if EGUI_USE_OVERLAYS
     if (egui__autocomplete_touch(ctx, x, y, pressed)) return;
+#endif
     if (egui__combobox_popup_touch(ctx, x, y, pressed)) return;
     if (ctx->open_select != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->open_select)) {
         GuiRect pr;
@@ -265,20 +269,30 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                     egui__input_sync_scroll(ctx, in, slot);
                     egui_invalidate_node(ctx, hit);
                 }
+#if EGUI_USE_TEXTAREA
             } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_TEXTAREA) {
                 egui__textarea_touch_down(ctx, hit, x, y);
+#endif
+#if EGUI_USE_KEYBOARD
             } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_KEYBOARD) {
                 egui__keyboard_touch_down(ctx, hit, x, y);
+#endif
             } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_ROLLER) {
                 egui__roller_touch_down(ctx, hit, x, y);
             } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_COMBOBOX) {
                 egui__combobox_touch_down(ctx, hit, x, y);
+#if EGUI_USE_PICKERS
             } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_COLORPICKER) {
                 egui__colorpicker_touch_down(ctx, hit, x, y);
+#endif
+#if EGUI_USE_RICHTEXT
             } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_RICHTEXT) {
                 egui__richtext_touch_down(ctx, hit, x, y);
+#endif
+#if EGUI_USE_DOCVIEW
             } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_DOCVIEW) {
                 egui__docview_touch_down(ctx, hit, x, y);
+#endif
             }
         } else {
             if (ctx->list_resize_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->list_resize_node)) {
@@ -311,12 +325,14 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 egui__slider_update_from_x(ctx, ctx->touch_node, x, false);
                 return;
             }
+#if EGUI_USE_PICKERS
             if (ctx->touch_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->touch_node) &&
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_COLORPICKER) {
                 egui__colorpicker_touch_drag(ctx, ctx->touch_node, x, y);
                 return;
             }
+#endif
             if (ctx->touch_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->touch_node) &&
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_ARC) {
@@ -345,12 +361,15 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 }
                 return;
             }
+#if EGUI_USE_TEXTAREA
             if (ctx->touch_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->touch_node) &&
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_TEXTAREA) {
                 egui__textarea_touch_drag(ctx, ctx->touch_node, x, y);
                 return;
             }
+#endif
+#if EGUI_USE_RICHTEXT
             if (ctx->touch_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->touch_node) &&
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_RICHTEXT) {
@@ -358,6 +377,8 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                     return;
                 }
             }
+#endif
+#if EGUI_USE_DOCVIEW
             if (ctx->touch_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->touch_node) &&
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_DOCVIEW) {
@@ -365,12 +386,15 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                     return;
                 }
             }
+#endif
+#if EGUI_USE_KEYBOARD
             if (ctx->touch_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->touch_node) &&
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_KEYBOARD) {
                 egui__keyboard_touch_drag(ctx, ctx->touch_node, x, y);
                 return;
             }
+#endif
             if (ctx->touch_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->touch_node) &&
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_ROLLER) {
@@ -453,7 +477,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
     if (target != EGUI_NULL_IDX && egui__node_alive(ctx, target) &&
         !(ctx->nodes[target].state & ST_DISABLED) &&
         ctx->nodes[target].tag == TAG_KEYBOARD) {
+#if EGUI_USE_KEYBOARD
         egui__keyboard_touch_up(ctx, target, x, y, hit == target);
+#endif
         if (hit == target && ctx->nodes[target].on_click) {
             ctx->nodes[target].on_click(target, ctx->user_data);
         }
@@ -467,7 +493,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
     } else if (target != EGUI_NULL_IDX && egui__node_alive(ctx, target) &&
         !(ctx->nodes[target].state & ST_DISABLED) &&
         ctx->nodes[target].tag == TAG_COLORPICKER) {
+#if EGUI_USE_PICKERS
         egui__colorpicker_touch_up(ctx, target);
+#endif
         if (hit == target && ctx->nodes[target].on_click) {
             ctx->nodes[target].on_click(target, ctx->user_data);
         }
@@ -545,18 +573,24 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         } else if (ctx->nodes[target].tag == TAG_ACCORDION) {
             egui__accordion_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+#if EGUI_USE_TREE
         } else if (ctx->nodes[target].tag == TAG_TREE) {
             egui__tree_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+#endif
         } else if (ctx->nodes[target].tag == TAG_PAGEVIEW) {
             egui__pageview_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+#if EGUI_USE_CHART
         } else if (ctx->nodes[target].tag == TAG_CHART) {
             egui__chart_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+#endif
+#if EGUI_USE_PICKERS
         } else if (ctx->nodes[target].tag == TAG_DATEPICKER) {
             egui__datepicker_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+#endif
         } else if (ctx->nodes[target].tag == TAG_SEGMENTED) {
             egui__segmented_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
@@ -570,15 +604,21 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         } else if (ctx->nodes[target].tag == TAG_PAGINATION) {
             egui__pagination_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+#if EGUI_USE_GRIDVIEW
         } else if (ctx->nodes[target].tag == TAG_GRIDVIEW) {
             egui__gridview_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+#endif
+#if EGUI_USE_RICHTEXT
         } else if (ctx->nodes[target].tag == TAG_RICHTEXT) {
             egui__richtext_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+#endif
+#if EGUI_USE_DOCVIEW
         } else if (ctx->nodes[target].tag == TAG_DOCVIEW) {
             egui__docview_click(ctx, target, x, y);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+#endif
         } else {
             egui__activate_toggle_or_radio(ctx, target);
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);

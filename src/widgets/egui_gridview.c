@@ -38,6 +38,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_GRIDVIEW
+
 /* gv_fmt_hash - format \#\ + decimal into buf (capacity cap). */
 static void gv_fmt_hash(uint32_t v, char *buf, uint16_t cap)
 {
@@ -702,3 +704,7 @@ void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
         egui__paint_scrollbar_box(ctx, idx, buf, stride, tile, clip, sb_tr, sb_th, 0u);
     }
 }
+
+#else
+typedef int egui_disabled_tu_gridview_t;
+#endif /* EGUI_USE_GRIDVIEW */

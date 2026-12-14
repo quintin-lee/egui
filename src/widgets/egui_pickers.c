@@ -28,6 +28,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_PICKERS
+
 /* ================================================================ DatePicker */
 
 /**
@@ -1406,3 +1408,7 @@ void egui__pickers_free(GuiCtx *ctx, GuiIdx idx)
         if (ctx->colorpickers[i].node == idx) cp_reset_slot(&ctx->colorpickers[i]);
     }
 }
+
+#else
+typedef int egui_disabled_tu_pickers_t;
+#endif /* EGUI_USE_PICKERS */

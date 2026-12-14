@@ -386,6 +386,9 @@ static void test_no_float_deps(void)
     EGUI_STATIC_ASSERT(sizeof(CssComputed) <= 32u, "CssComputed exceeds 32B budget");
     EGUI_STATIC_ASSERT(sizeof(CssProp) == 4u, "CssProp must be 4B");
     EGUI_STATIC_ASSERT(sizeof(CssRule) == 10u, "CssRule must be 10B");
+#if !EGUI_DESKTOP
+    EGUI_STATIC_ASSERT(sizeof(GuiCtx) <= 16384u, "full MCU GuiCtx exceeds 16KB budget");
+#endif
     EGUI_STATIC_ASSERT(EGUI_DOCVIEW_CHECKPOINTS <= (EGUI_DESKTOP ? 64u : 16u),
                        "docview checkpoints budget exceeded");
     EGUI_STATIC_ASSERT(EGUI_TEXTAREA_UNDO_MAX <= (EGUI_DESKTOP ? 64u : 8u),

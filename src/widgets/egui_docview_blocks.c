@@ -4,6 +4,8 @@
  */
 #include "widgets/egui_docview_internal.h"
 
+#if EGUI_USE_DOCVIEW
+
 typedef enum {
     DV_DIFF_CTX = 0,
     DV_DIFF_ADD = 1,
@@ -1377,5 +1379,9 @@ uint32_t egui__dv_ansi_copy_clean(const char *src, uint32_t start, uint32_t end,
     }
     return out;
 }
+
+#else
+typedef int egui_disabled_tu_docview_blocks_t;
+#endif /* EGUI_USE_DOCVIEW */
 
 

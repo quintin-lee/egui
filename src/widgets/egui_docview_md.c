@@ -4,6 +4,8 @@
  */
 #include "widgets/egui_docview_internal.h"
 
+#if EGUI_USE_DOCVIEW
+
 /* ================================================================ Inline MD */
 
 bool egui__dv_use_inline_md(const GuiDocViewSlot *s, const GuiDocBlock *b)
@@ -1216,3 +1218,7 @@ uint32_t egui_md_parse_blocks(const char *src, uint32_t len, GuiDocBlock *out_bl
     }
     return count;
 }
+
+#else
+typedef int egui_disabled_tu_docview_md_t;
+#endif /* EGUI_USE_DOCVIEW */

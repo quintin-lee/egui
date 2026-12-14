@@ -16,10 +16,12 @@
 void egui__set_focus(GuiCtx *ctx, GuiIdx idx)
 {
     if (ctx->focused_node == idx) return;
+#if EGUI_USE_OVERLAYS
     if (ctx->autocomplete.open && ctx->autocomplete.owner_node != EGUI_NULL_IDX &&
         idx != ctx->autocomplete.owner_node) {
         egui_autocomplete_close(ctx);
     }
+#endif
 #if EGUI_DESKTOP
     ctx->ime_comp[0] = '\0';
 #endif

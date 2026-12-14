@@ -14,6 +14,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_TEXTAREA
+
 EGUI_STATIC_ASSERT(EGUI_TEXTAREA_UNDO_MAX <= (EGUI_DESKTOP ? 64u : 8u),
                    "textarea undo op ring exceeds budget");
 EGUI_STATIC_ASSERT(EGUI_TEXTAREA_UNDO_BYTES <= (EGUI_DESKTOP ? 2048u : 256u),
@@ -1809,3 +1811,7 @@ bool egui_textarea_replace_range(GuiCtx *ctx, GuiIdx idx, uint16_t start, uint16
     if (ta->on_change) ta->on_change(idx, ta->buf, ctx->user_data);
     return true;
 }
+
+#else
+typedef int egui_disabled_tu_textarea_t;
+#endif /* EGUI_USE_TEXTAREA */

@@ -24,6 +24,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_RICHTEXT
+
 /* ================================================================ RichText */
 
 /*
@@ -902,6 +904,8 @@ void egui__richtext_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
             (int16_t *)0, (int16_t *)0, (int32_t *)0, (uint32_t *)0);
 }
 
+#endif /* EGUI_USE_RICHTEXT */
+
 /* ================================================================ MessageBox */
 
 /*
@@ -1340,7 +1344,9 @@ bool egui_open_file_dialog(GuiCtx *ctx, const GuiFileDialogOpts *opts,
  */
 void egui__richtext_init(GuiCtx *ctx)
 {
+#if EGUI_USE_RICHTEXT
     for (uint16_t i = 0u; i < EGUI_MAX_RICHTEXTS; i++) rt_reset(&ctx->richtexts[i]);
+#endif
     ctx->msgbox.open = false;
     ctx->msgbox.title = (const char *)0;
     ctx->msgbox.message = (const char *)0;
@@ -1361,7 +1367,12 @@ void egui__richtext_init(GuiCtx *ctx)
  */
 void egui__richtext_free(GuiCtx *ctx, GuiIdx idx)
 {
+#if EGUI_USE_RICHTEXT
     for (uint16_t i = 0u; i < EGUI_MAX_RICHTEXTS; i++) {
         if (ctx->richtexts[i].node == idx) rt_reset(&ctx->richtexts[i]);
     }
+#else
+    (void)ctx;
+    (void)idx;
+#endif
 }

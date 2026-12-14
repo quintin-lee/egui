@@ -27,7 +27,9 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
     ctx->pointer_x = x;
     ctx->pointer_y = y;
     if (egui__msgbox_move(ctx, x, y)) return;
+#if EGUI_USE_OVERLAYS
     if (egui__cmdpalette_move(ctx, x, y)) return;
+#endif
     if (egui_menu_is_open(ctx)) {
         uint8_t depth = egui_menu_depth(ctx);
         bool in_any = false;
@@ -76,12 +78,14 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
         egui__set_hover(ctx, EGUI_NULL_IDX);
         return;
     }
+#if EGUI_USE_OVERLAYS
     if (egui__autocomplete_move(ctx, x, y)) {
         egui__set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
         egui__set_split_hover(ctx, EGUI_NULL_IDX);
         egui__set_hover(ctx, EGUI_NULL_IDX);
         return;
     }
+#endif
     if (ctx->list_resize_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->list_resize_node)) {
         egui__list_apply_resize(ctx, x);
         return;
@@ -168,14 +172,22 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
         }
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_ACCORDION) {
         egui__accordion_hover(ctx, hit, x, y);
+#if EGUI_USE_TREE
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_TREE) {
         egui__tree_hover(ctx, hit, x, y);
+#endif
+#if EGUI_USE_KEYBOARD
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_KEYBOARD) {
         egui__keyboard_hover(ctx, hit, x, y);
+#endif
+#if EGUI_USE_CHART
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_CHART) {
         egui__chart_hover(ctx, hit, x, y);
+#endif
+#if EGUI_USE_PICKERS
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_DATEPICKER) {
         egui__datepicker_hover(ctx, hit, x, y);
+#endif
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_SEGMENTED) {
         egui__segmented_hover(ctx, hit, x, y);
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_CHIP) {
@@ -184,12 +196,18 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
         egui__breadcrumb_hover(ctx, hit, x, y);
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_PAGINATION) {
         egui__pagination_hover(ctx, hit, x, y);
+#if EGUI_USE_GRIDVIEW
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_GRIDVIEW) {
         egui__gridview_hover(ctx, hit, x, y);
+#endif
+#if EGUI_USE_RICHTEXT
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_RICHTEXT) {
         egui__richtext_hover(ctx, hit, x, y);
+#endif
+#if EGUI_USE_DOCVIEW
     } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_DOCVIEW) {
         egui__docview_hover(ctx, hit, x, y);
+#endif
     }
 }
 
@@ -226,11 +244,13 @@ void egui_input_pointer_leave(GuiCtx *ctx)
  */
 GuiCursor egui_get_cursor(const GuiCtx *ctx)
 {
+#if EGUI_USE_OVERLAYS
     if (egui_cmdpalette_is_open(ctx)) return egui__cmdpalette_cursor(ctx);
     if (egui_autocomplete_is_open(ctx)) {
         GuiCursor ac_cur = egui__autocomplete_cursor(ctx);
         if (ac_cur != EGUI_CURSOR_DEFAULT) return ac_cur;
     }
+#endif
     if (ctx->list_resize_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->list_resize_node)) {
         return EGUI_CURSOR_RESIZE_H;
     }
@@ -264,16 +284,20 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
     if (n->tag == TAG_GRIDVIEW) {
         return (ctx->sb_hover_node == ctx->hovered_node) ? EGUI_CURSOR_DEFAULT : EGUI_CURSOR_POINTER;
     }
+#if EGUI_USE_RICHTEXT
     if (n->tag == TAG_RICHTEXT) {
         if (egui__richtext_has_hover_link(ctx, ctx->hovered_node)) return EGUI_CURSOR_POINTER;
         return egui__richtext_is_selectable(ctx, ctx->hovered_node) ? EGUI_CURSOR_TEXT
                                                                    : EGUI_CURSOR_DEFAULT;
     }
+#endif
+#if EGUI_USE_DOCVIEW
     if (n->tag == TAG_DOCVIEW) {
         return (ctx->sb_hover_node == ctx->hovered_node)
                    ? EGUI_CURSOR_DEFAULT
                    : egui__docview_cursor(ctx, ctx->hovered_node);
     }
+#endif
     if (n->tag == TAG_ACCORDION) {
         return egui__accordion_is_header_hovered(ctx, ctx->hovered_node)
                    ? EGUI_CURSOR_POINTER
