@@ -411,7 +411,7 @@ void egui__dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t
 
     int16_t eff_cw = cw;
     if ((b->flags & EGUI_DOC_ROLE_ASSISTANT) != 0u && cw >= 480) {
-        eff_cw = (int16_t)((cw * 86) / 100);
+        eff_cw = (int16_t)(((int32_t)cw * 86) / 100);
     }
     out->box_x1_rel = 0;
     out->box_x2_rel = (eff_cw > 0) ? (int16_t)(eff_cw - 1) : 0;
@@ -644,7 +644,8 @@ void egui__dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t
         if (is_user) {
             int16_t pad_x = EGUI_DESKTOP ? 14 : 8;
             int16_t pad_y = EGUI_DESKTOP ? 9 : 6;
-            int16_t max_bw = (cw >= 220) ? (int16_t)((cw * 72) / 100) : cw;
+            int16_t max_bw = cw;
+            if (cw >= 220) max_bw = (int16_t)(((int32_t)cw * 72) / 100);
             int16_t max_tw = (int16_t)(max_bw - pad_x * 2);
             if (max_tw < 8) max_tw = 8;
             DvWalkRes wr = egui__dv_walk_block_text(ctx, s, b, DV_WALK_MEASURE, b->text, tlen, fs,

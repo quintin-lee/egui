@@ -1785,7 +1785,8 @@ static int16_t sidebar_target_h(const GuiCtx *ctx, GuiIdx node)
     if (parent != EGUI_NULL_IDX && ctx->nodes[parent].h > 0) {
         return ctx->nodes[parent].h;
     }
-    return ctx->nodes[node].h > 0 ? ctx->nodes[node].h : (int16_t)(ctx->hal.screen_h - 46);
+    if (ctx->nodes[node].h > 0) return ctx->nodes[node].h;
+    return (int16_t)(ctx->hal.screen_h - 46);
 }
 
 static void on_sidebar_anim_step(GuiCtx *ctx, GuiIdx node, int32_t val, void *user)
