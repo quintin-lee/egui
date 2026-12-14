@@ -1092,6 +1092,22 @@ static void ai_set_streaming_ui(bool streaming)
     }
 }
 
+static void on_ai_block_action(GuiIdx node, uint32_t block_idx, uint32_t block_id,
+                               uint32_t action_id, void *user)
+{
+    (void)node;
+    (void)block_idx;
+    (void)block_id;
+    (void)user;
+    if (action_id == 1u) {
+        ai_set_status("Approved · 已批准执行并应用更改");
+        egui_toast_show(&g_ctx, "Action approved", EGUI_TOAST_SUCCESS, 1400u);
+    } else if (action_id == 2u) {
+        ai_set_status("Rejected · 已拒绝操作");
+        egui_toast_show(&g_ctx, "Action rejected", EGUI_TOAST_WARN, 1400u);
+    }
+}
+
 static void ai_rebuild_blocks(bool follow_bottom)
 {
     if (g_ai_docview == EGUI_NULL_IDX) return;
@@ -1112,15 +1128,23 @@ static void ai_rebuild_blocks(bool follow_bottom)
             b->text_len = (uint32_t)strlen(turn->user_prompt);
         }
         if (turn->tool_title[0] && n < AI_MAX_BLOCKS) {
+            static const GuiDocAction k_tool_acts[2] = {
+                { "Reject",  2u, EGUI_DOC_ACT_DANGER,  0u },
+                { "Approve", 1u, EGUI_DOC_ACT_PRIMARY, 0u }
+            };
             GuiDocBlock *b = &g_ai_blocks[n++];
             memset(b, 0, sizeof(*b));
             b->kind = EGUI_DOC_TOOL_CALL;
-            b->flags = (uint16_t)(turn->tool_status |
+            b->flags = (uint16_t)(turn->tool_status | EGUI_DOC_ANSI |
                                   (turn->tool_collapsed_default ? EGUI_DOC_COLLAPSED : 0u));
             b->title = turn->tool_title;
             b->title_len = (uint16_t)strlen(turn->tool_title);
             b->text = turn->tool_output;
             b->text_len = (uint32_t)strlen(turn->tool_output);
+            if (t + 1u == g_ai_turn_count) {
+                b->actions = k_tool_acts;
+                b->action_count = 2u;
+            }
         }
         if (turn->reply_visible_len > 0u && n < AI_MAX_BLOCKS) {
             uint32_t parsed = egui_md_parse_blocks(turn->reply_md, turn->reply_visible_len,
@@ -2252,12 +2276,14 @@ static void build_desktop_ui(void)
     egui_docview_set_on_copy_code(&g_ctx, g_ai_docview, on_ai_copy_code);
     egui_docview_set_on_toggle_block(&g_ctx, g_ai_docview, on_ai_toggle_block);
     egui_docview_set_on_link_click(&g_ctx, g_ai_docview, on_ai_link_click);
+    egui_docview_set_on_block_action(&g_ctx, g_ai_docview, on_ai_block_action);
 
     GuiIdx ai_comp = egui_add_node(&g_ctx, g_panel_ai, TAG_BOX, CLS_ROW);
     g_ai_prompt = egui_add_node(&g_ctx, ai_comp, TAG_TEXTAREA, CLS_GROW);
     egui_textarea_bind(&g_ctx, g_ai_prompt, g_ai_prompt_buf, (uint16_t)sizeof(g_ai_prompt_buf),
                        "Ask AI Worker... (/ commands, @ files, Ctrl+K Palette, Enter=Send)");
     egui_textarea_set_flags(&g_ctx, g_ai_prompt, EGUI_TEXTAREA_ENTER_SUBMIT);
+    egui_textarea_set_auto_grow(&g_ctx, g_ai_prompt, true, 2u, 5u);
     egui_textarea_set_on_change(&g_ctx, g_ai_prompt, on_ai_prompt_change);
     egui_textarea_set_on_submit(&g_ctx, g_ai_prompt, on_ai_prompt_submit);
 
