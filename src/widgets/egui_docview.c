@@ -1848,6 +1848,52 @@ void egui_docview_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
     if (scroll_y < 0) scroll_y = 0;
     if (scroll_y > max_s) scroll_y = max_s;
     s->scroll_y = scroll_y;
+#if EGUI_DESKTOP
+    s->target_scroll_y = scroll_y;
+#endif
+    s->sticky_bottom = (max_s <= 0 || scroll_y >= max_s - 4);
+    egui_invalidate_node(ctx, idx);
+}
+
+#if EGUI_DESKTOP
+static void dv_smooth_step(GuiCtx *ctx, GuiIdx node, int32_t val, void *user)
+{
+    (void)user;
+    GuiDocViewSlot *s = find_dv(ctx, node);
+    if (!s) return;
+    GuiRect body;
+    int32_t total_h = 0;
+    int32_t max_s = dv_max_scroll_c(ctx, node, s, &body, &total_h);
+    (void)body;
+    (void)total_h;
+    if (val < 0) val = 0;
+    if (val > max_s) val = max_s;
+    s->scroll_y = val;
+    s->sticky_bottom = (max_s <= 0 || val >= max_s - 4);
+    egui_invalidate_node(ctx, node);
+}
+#endif
+
+void egui_docview_scroll_to(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
+{
+    GuiDocViewSlot *s = ensure_dv(ctx, idx);
+    if (!s) return;
+    GuiRect body;
+    int32_t total_h = 0;
+    int32_t max_s = dv_max_scroll_c(ctx, idx, s, &body, &total_h);
+    (void)body;
+    (void)total_h;
+    if (scroll_y < 0) scroll_y = 0;
+    if (scroll_y > max_s) scroll_y = max_s;
+#if EGUI_DESKTOP
+    s->target_scroll_y = scroll_y;
+    if ((s->flags & EGUI_DOCVIEW_SMOOTH_SCROLL) != 0u && s->scroll_y != scroll_y) {
+        (void)egui_anim_start(ctx, idx, 0xD001u, s->scroll_y, scroll_y, 140u,
+                              EGUI_EASE_OUT_QUAD, dv_smooth_step, NULL);
+        return;
+    }
+#endif
+    s->scroll_y = scroll_y;
     s->sticky_bottom = (max_s <= 0 || scroll_y >= max_s - 4);
     egui_invalidate_node(ctx, idx);
 }

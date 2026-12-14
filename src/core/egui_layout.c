@@ -163,6 +163,12 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         cw = tw;
         ch = th;
     }
+#if EGUI_DESKTOP
+    if (n->icon != EGUI_ICON_NONE) {
+        cw += (cw > 0) ? 18 : 16;
+        if (ch < 16) ch = 16;
+    }
+#endif
     /* Per-tag minimums: guarantee the control stays usable even when its
      * text content is short or empty. EGUI_DESKTOP selects larger minimums
      * than the embedded profile. */

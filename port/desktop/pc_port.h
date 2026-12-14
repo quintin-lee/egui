@@ -7,6 +7,7 @@
 
 #include "egui/egui.h"
 #include "egui/ft.h"
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -19,6 +20,7 @@ typedef struct {
     int min_width;
     int min_height;
     int headless;
+    int borderless;
 } PcPortConfig;
 
 int pc_init(const PcPortConfig *cfg);
@@ -36,6 +38,9 @@ void pc_set_drop_file_cb(PcDropFileFn cb, void *user);
 void pc_set_clipboard_text(const char *utf8);
 uint16_t pc_dpi_scale_q8(void);
 void pc_sync_dpi(GuiCtx *ctx, EguiFtEngine *ft);
+bool pc_open_file_dialog(const char *title, char *out_path, size_t cap);
+void pc_window_minimize(void);
+void pc_window_toggle_max(void);
 
 /* application hook toggled on F2 / Ctrl+D */
 void egui_pc_toggle_theme(void);

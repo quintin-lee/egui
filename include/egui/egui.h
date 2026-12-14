@@ -421,6 +421,7 @@ extern "C" {
 #define EGUI_DOCVIEW_SELECTABLE    0x01u /* GuiDocViewSlot.flags: cross-block selection & Ctrl+A */
 #define EGUI_DOCVIEW_FOLLOW_BOTTOM 0x02u /* GuiDocViewSlot.flags: auto-stick to bottom on stream updates */
 #define EGUI_DOCVIEW_PLAIN_TEXT    0x04u /* GuiDocViewSlot.flags: disable inline Markdown parsing */
+#define EGUI_DOCVIEW_SMOOTH_SCROLL 0x08u /* GuiDocViewSlot.flags: ease scroll_y via egui_anim */
 
 #define EGUI_MSGBOX_OK     0x01u /* button mask: OK button */
 #define EGUI_MSGBOX_CANCEL 0x02u /* button mask: Cancel button */
@@ -944,6 +945,8 @@ typedef struct {
     char text[96];            /* message text */
     uint8_t kind;            /* GuiToastKind */
     uint32_t remaining_ms;   /* time left before auto-hide */
+    uint16_t elapsed_ms;     /* time since shown (for entrance slide/fade) */
+    uint16_t total_ms;       /* initial duration_ms */
     bool visible;            /* currently on screen */
 } GuiToastState;
 
@@ -1498,6 +1501,9 @@ typedef struct {
     uint32_t sel_anchor_off;
     uint32_t sel_caret_block;
     uint32_t sel_caret_off;
+#if EGUI_DESKTOP
+    int32_t target_scroll_y;
+#endif
     void (*on_copy_code)(GuiIdx node, uint32_t block_idx, const char *code, uint32_t len,
                          void *user);
     void (*on_toggle_block)(GuiIdx node, uint32_t block_idx, bool collapsed, void *user);
@@ -1630,6 +1636,7 @@ typedef struct {
     int16_t scroll_x, scroll_y;
     int16_t content_w, content_h;
     GuiIdx input_slot;
+    uint8_t icon;
 #endif
     const char *text;
     void (*on_click)(GuiIdx node, void *user);
@@ -1789,6 +1796,27 @@ void egui_set_font(GuiCtx *ctx, const GuiFont *font);
 #if EGUI_DESKTOP
 void egui_set_font_backend(GuiCtx *ctx, const GuiFontBackend *backend);
 void egui_set_dpi_scale(GuiCtx *ctx, uint16_t scale_q8);
+#endif
+typedef enum {
+    EGUI_ICON_NONE = 0,
+    EGUI_ICON_SIDEBAR,
+    EGUI_ICON_PLUS,
+    EGUI_ICON_SEND,
+    EGUI_ICON_STOP,
+    EGUI_ICON_COPY,
+    EGUI_ICON_CHECK,
+    EGUI_ICON_CLOSE,
+    EGUI_ICON_PAPERCLIP,
+    EGUI_ICON_SUN,
+    EGUI_ICON_MOON,
+    EGUI_ICON_COMMAND,
+    EGUI_ICON_ARROW_DOWN,
+    EGUI_ICON_FOLDER,
+    EGUI_ICON_FILE,
+    EGUI_ICON_SEARCH
+} GuiIconId;
+#if EGUI_DESKTOP
+void egui_set_icon(GuiCtx *ctx, GuiIdx idx, GuiIconId icon);
 #endif
 void egui_set_user_data(GuiCtx *ctx, void *user);
 GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, GuiClassMask class_mask);
@@ -2135,6 +2163,8 @@ void egui_draw_rrect_border(GuiColor *buf, int16_t stride, const GuiRect *tile, 
                             GuiRect r, uint8_t radius, uint8_t border_w, GuiColor color);
 void egui_draw_shadow_rrect(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                             GuiRect r, uint8_t radius, uint8_t elevation);
+void egui_paint_icon(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                     GuiRect box, GuiIconId icon, GuiColor color);
 void egui_draw_line(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                     int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t thickness,
                     GuiColor color);
@@ -2856,6 +2886,7 @@ void egui_docview_set_on_block_action(GuiCtx *ctx, GuiIdx idx,
 bool egui_docview_action_btn_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t block_idx,
                                   uint8_t action_idx, GuiRect *out_rect);
 void egui_docview_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
+void egui_docview_scroll_to(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
 int32_t egui_docview_get_scroll(const GuiCtx *ctx, GuiIdx idx);
 void egui_docview_scroll_to_bottom(GuiCtx *ctx, GuiIdx idx);
 bool egui_docview_is_at_bottom(const GuiCtx *ctx, GuiIdx idx);

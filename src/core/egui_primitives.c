@@ -1500,3 +1500,120 @@ void egui__paint_scrollbar_box(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int
 #endif
 }
 
+void egui_paint_icon(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                     GuiRect box, GuiIconId icon, GuiColor color)
+{
+    if (!buf || !tile || !clip || icon == EGUI_ICON_NONE) return;
+    int16_t bw = (int16_t)(box.x2 - box.x1 + 1);
+    int16_t bh = (int16_t)(box.y2 - box.y1 + 1);
+    int16_t sz = (bw < bh) ? bw : bh;
+    if (sz < 8) return;
+    if (sz > 18) sz = 18;
+    int16_t x = (int16_t)(box.x1 + (bw - sz) / 2);
+    int16_t y = (int16_t)(box.y1 + (bh - sz) / 2);
+    int16_t x2 = (int16_t)(x + sz - 1);
+    int16_t y2 = (int16_t)(y + sz - 1);
+    int16_t cx = (int16_t)(x + sz / 2);
+    int16_t cy = (int16_t)(y + sz / 2);
+    int16_t p = (sz >= 14) ? 2 : 1;
+
+    switch (icon) {
+    case EGUI_ICON_SIDEBAR: {
+        GuiRect fr = { (int16_t)(x + p), (int16_t)(y + p), (int16_t)(x2 - p), (int16_t)(y2 - p) };
+        egui_draw_rrect_border(buf, stride, tile, clip, fr, 2u, 1u, color);
+        int16_t div_x = (int16_t)(fr.x1 + (fr.x2 - fr.x1) / 3);
+        egui_draw_line(buf, stride, tile, clip, div_x, fr.y1, div_x, fr.y2, 1u, color);
+        break;
+    }
+    case EGUI_ICON_PLUS:
+        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + p + 1), cx, (int16_t)(y2 - p - 1), 2u, color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(x + p + 1), cy, (int16_t)(x2 - p - 1), cy, 2u, color);
+        break;
+    case EGUI_ICON_SEND:
+        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y2 - p - 1), cx, (int16_t)(y + p + 1), 2u, color);
+        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + p + 1), (int16_t)(x + p + 1), cy, 2u, color);
+        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + p + 1), (int16_t)(x2 - p - 1), cy, 2u, color);
+        break;
+    case EGUI_ICON_STOP: {
+        GuiRect sq = { (int16_t)(x + p + 2), (int16_t)(y + p + 2),
+                       (int16_t)(x2 - p - 2), (int16_t)(y2 - p - 2) };
+        egui_draw_rrect(buf, stride, tile, clip, sq, 2u, color);
+        break;
+    }
+    case EGUI_ICON_COPY: {
+        GuiRect back = { (int16_t)(x + p), (int16_t)(y + p), (int16_t)(x2 - p - 3), (int16_t)(y2 - p - 3) };
+        GuiRect front = { (int16_t)(x + p + 3), (int16_t)(y + p + 3), (int16_t)(x2 - p), (int16_t)(y2 - p) };
+        egui_draw_rrect_border(buf, stride, tile, clip, back, 2u, 1u, color);
+        egui_draw_rrect_border(buf, stride, tile, clip, front, 2u, 1u, color);
+        break;
+    }
+    case EGUI_ICON_CHECK:
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(x + p + 1), cy,
+                       (int16_t)(cx - 1), (int16_t)(y2 - p - 2), 2u, color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(cx - 1), (int16_t)(y2 - p - 2),
+                       (int16_t)(x2 - p - 1), (int16_t)(y + p + 2), 2u, color);
+        break;
+    case EGUI_ICON_CLOSE:
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(x + p + 2), (int16_t)(y + p + 2),
+                       (int16_t)(x2 - p - 2), (int16_t)(y2 - p - 2), 2u, color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(x2 - p - 2), (int16_t)(y + p + 2),
+                       (int16_t)(x + p + 2), (int16_t)(y2 - p - 2), 2u, color);
+        break;
+    case EGUI_ICON_PAPERCLIP: {
+        GuiRect r1 = { (int16_t)(cx - 3), (int16_t)(y + p + 1), (int16_t)(cx + 3), (int16_t)(y2 - p - 1) };
+        egui_draw_rrect_border(buf, stride, tile, clip, r1, 3u, 1u, color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(cx - 1), (int16_t)(y + p + 4),
+                       (int16_t)(cx - 1), (int16_t)(y2 - p - 3), 1u, color);
+        break;
+    }
+    case EGUI_ICON_SUN:
+        egui_draw_circle(buf, stride, tile, clip, cx, cy, (int16_t)(sz / 4), color, false);
+        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + 1), cx, (int16_t)(y + 2), 1u, color);
+        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y2 - 2), cx, (int16_t)(y2 - 1), 1u, color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(x + 1), cy, (int16_t)(x + 2), cy, 1u, color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(x2 - 2), cy, (int16_t)(x2 - 1), cy, 1u, color);
+        break;
+    case EGUI_ICON_MOON:
+        egui_draw_arc(buf, stride, tile, clip, cx, cy, (int16_t)(sz / 3), 2u, 40, 240, color);
+        break;
+    case EGUI_ICON_COMMAND: {
+        GuiRect cbox = { (int16_t)(cx - 3), (int16_t)(cy - 3), (int16_t)(cx + 3), (int16_t)(cy + 3) };
+        egui_draw_rrect_border(buf, stride, tile, clip, cbox, 1u, 1u, color);
+        egui_draw_circle(buf, stride, tile, clip, (int16_t)(cx - 4), (int16_t)(cy - 4), 2, color, false);
+        egui_draw_circle(buf, stride, tile, clip, (int16_t)(cx + 4), (int16_t)(cy - 4), 2, color, false);
+        egui_draw_circle(buf, stride, tile, clip, (int16_t)(cx - 4), (int16_t)(cy + 4), 2, color, false);
+        egui_draw_circle(buf, stride, tile, clip, (int16_t)(cx + 4), (int16_t)(cy + 4), 2, color, false);
+        break;
+    }
+    case EGUI_ICON_ARROW_DOWN:
+        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + p + 1), cx, (int16_t)(y2 - p - 1), 2u, color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(x + p + 1), cy, cx, (int16_t)(y2 - p - 1), 2u, color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(x2 - p - 1), cy, cx, (int16_t)(y2 - p - 1), 2u, color);
+        break;
+    case EGUI_ICON_FOLDER: {
+        GuiRect tab = { (int16_t)(x + p), (int16_t)(y + p + 1), (int16_t)(cx - 1), (int16_t)(y + p + 3) };
+        GuiRect body = { (int16_t)(x + p), (int16_t)(y + p + 3), (int16_t)(x2 - p), (int16_t)(y2 - p) };
+        egui_draw_rrect(buf, stride, tile, clip, tab, 1u, color);
+        egui_draw_rrect_border(buf, stride, tile, clip, body, 2u, 1u, color);
+        break;
+    }
+    case EGUI_ICON_FILE: {
+        GuiRect page = { (int16_t)(x + p + 1), (int16_t)(y + p), (int16_t)(x2 - p - 1), (int16_t)(y2 - p) };
+        egui_draw_rrect_border(buf, stride, tile, clip, page, 2u, 1u, color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(page.x1 + 3), (int16_t)(cy - 1),
+                       (int16_t)(page.x2 - 3), (int16_t)(cy - 1), 1u, color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(page.x1 + 3), (int16_t)(cy + 2),
+                       (int16_t)(page.x2 - 3), (int16_t)(cy + 2), 1u, color);
+        break;
+    }
+    case EGUI_ICON_SEARCH:
+        egui_draw_circle(buf, stride, tile, clip, (int16_t)(cx - 1), (int16_t)(cy - 1),
+                         (int16_t)(sz / 4), color, false);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(cx + 2), (int16_t)(cy + 2),
+                       (int16_t)(x2 - p), (int16_t)(y2 - p), 2u, color);
+        break;
+    default:
+        break;
+    }
+}
+

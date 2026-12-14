@@ -33,7 +33,10 @@ typedef struct {
     int win_h;
     uint16_t dpi_scale_q8;
     EguiFtEngine *ft_eng;
+    GuiCtx *hit_ctx;
     int headless;
+    int borderless;
+    int maximized;
     uint32_t last_tick_ms;
     Uint32 wake_event;
     SDL_atomic_t wake_pending;
@@ -128,6 +131,7 @@ int pc_init(const PcPortConfig *cfg)
     int mh = (cfg && cfg->min_height > 0) ? cfg->min_height : 320;
     const char *title = (cfg && cfg->title) ? cfg->title : "eGUI Desktop";
     g_pc.headless = (cfg && cfg->headless) ? 1 : 0;
+    g_pc.borderless = (cfg && cfg->borderless) ? 1 : 0;
     g_pc.win_w = w;
     g_pc.win_h = h;
     g_pc.dpi_scale_q8 = 256u;
@@ -153,6 +157,7 @@ int pc_init(const PcPortConfig *cfg)
     SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
 
     Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+    if (g_pc.borderless) flags |= SDL_WINDOW_BORDERLESS;
     g_pc.win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                 w, h, flags);
     if (!g_pc.win) {
@@ -208,12 +213,89 @@ uint16_t pc_dpi_scale_q8(void)
     return (g_pc.dpi_scale_q8 > 256u) ? g_pc.dpi_scale_q8 : 256u;
 }
 
+static SDL_HitTestResult SDLCALL pc_hit_test(SDL_Window *win, const SDL_Point *pt, void *data)
+{
+    (void)win;
+    (void)data;
+    if (!g_pc.borderless || !g_pc.hit_ctx) return SDL_HITTEST_NORMAL;
+    int ww = g_pc.win_w, wh = g_pc.win_h;
+    const int edge = 6;
+    bool l = pt->x < edge, r = pt->x >= ww - edge;
+    bool t = pt->y < edge, b = pt->y >= wh - edge;
+    if (t && l) return SDL_HITTEST_RESIZE_TOPLEFT;
+    if (t && r) return SDL_HITTEST_RESIZE_TOPRIGHT;
+    if (b && l) return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+    if (b && r) return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+    if (l) return SDL_HITTEST_RESIZE_LEFT;
+    if (r) return SDL_HITTEST_RESIZE_RIGHT;
+    if (t) return SDL_HITTEST_RESIZE_TOP;
+    if (b) return SDL_HITTEST_RESIZE_BOTTOM;
+    if (pt->y < 46) {
+        GuiIdx hit = egui_hit_test(g_pc.hit_ctx, (int16_t)pt->x, (int16_t)pt->y);
+        if (hit == EGUI_NULL_IDX ||
+            g_pc.hit_ctx->nodes[hit].tag == TAG_BOX ||
+            g_pc.hit_ctx->nodes[hit].tag == TAG_LABEL) {
+            return SDL_HITTEST_DRAGGABLE;
+        }
+    }
+    return SDL_HITTEST_NORMAL;
+}
+
 void pc_sync_dpi(GuiCtx *ctx, EguiFtEngine *ft)
 {
     g_pc.ft_eng = ft;
+    g_pc.hit_ctx = ctx;
+    if (g_pc.win && g_pc.borderless) {
+        SDL_SetWindowHitTest(g_pc.win, pc_hit_test, NULL);
+    }
     uint16_t s = pc_dpi_scale_q8();
     if (ft) egui_ft_set_dpi_scale(ft, s);
     if (ctx) egui_set_dpi_scale(ctx, s);
+}
+
+void pc_window_minimize(void)
+{
+    if (!g_pc.headless && g_pc.win) SDL_MinimizeWindow(g_pc.win);
+}
+
+void pc_window_toggle_max(void)
+{
+    if (g_pc.headless || !g_pc.win) return;
+    if (g_pc.maximized) {
+        SDL_RestoreWindow(g_pc.win);
+        g_pc.maximized = 0;
+    } else {
+        SDL_MaximizeWindow(g_pc.win);
+        g_pc.maximized = 1;
+    }
+}
+
+bool pc_open_file_dialog(const char *title, char *out_path, size_t cap)
+{
+    if (!out_path || cap == 0u || g_pc.headless) return false;
+    out_path[0] = '\0';
+#if defined(__linux__)
+    char cmd[256];
+    const char *t = (title && title[0]) ? title : "Select File";
+    snprintf(cmd, sizeof(cmd),
+             "zenity --file-selection --title=\"%s\" 2>/dev/null || "
+             "kdialog --getopenfilename . 2>/dev/null", t);
+    FILE *fp = popen(cmd, "r");
+    if (!fp) return false;
+    bool ok = false;
+    if (fgets(out_path, (int)cap, fp)) {
+        size_t len = strlen(out_path);
+        while (len > 0u && (out_path[len - 1u] == '\n' || out_path[len - 1u] == '\r')) {
+            out_path[--len] = '\0';
+        }
+        ok = (len > 0u);
+    }
+    pclose(fp);
+    return ok;
+#else
+    (void)title;
+    return false;
+#endif
 }
 
 GuiColor **pc_tile_bufs(void)
@@ -476,6 +558,15 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
         if (ctrl && sym == SDLK_k) {
             if (!e->key.repeat) {
                 egui_input_key_mod(ctx, EGUI_KEY_CMD_PALETTE, emods, true);
+                *redraw = 1;
+            }
+            break;
+        }
+        if (ctrl && (sym == SDLK_b || sym == SDLK_n || sym == SDLK_SLASH)) {
+            if (!e->key.repeat) {
+                GuiKey gk = (sym == SDLK_b) ? (GuiKey)'b'
+                            : (sym == SDLK_n) ? (GuiKey)'n' : (GuiKey)'/';
+                egui_input_key_mod(ctx, gk, emods, true);
                 *redraw = 1;
             }
             break;

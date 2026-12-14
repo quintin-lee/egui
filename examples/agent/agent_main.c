@@ -38,6 +38,10 @@
 static GuiCtx g_ctx;
 static EguiFtEngine *g_ft;
 static bool g_dark;
+static bool g_headless_mode;
+static bool g_borderless_mode;
+static GuiIdx g_theme_btn = EGUI_NULL_IDX;
+static GuiIdx g_attach_btn = EGUI_NULL_IDX;
 
 /* composer / palette / status buffers (caller-owned, zero heap) */
 static char g_prompt_buf[1024];
@@ -770,15 +774,60 @@ static void on_open_cmd_btn(GuiIdx node, void *user)
     open_cmd_palette();
 }
 
+static void on_sidebar_toggle(GuiIdx node, void *user);
+
 static bool on_shortcut(GuiKey key, uint8_t mods, void *user)
 {
-    (void)mods;
     (void)user;
     if (key == EGUI_KEY_CMD_PALETTE) {
         open_cmd_palette();
         return true;
     }
+    if ((mods & EGUI_MOD_CTRL) != 0u) {
+        if ((int)key == 'b') {
+            on_sidebar_toggle(EGUI_NULL_IDX, NULL);
+            return true;
+        }
+        if ((int)key == 'n') {
+            on_newtask_click(EGUI_NULL_IDX, NULL);
+            return true;
+        }
+        if ((int)key == '/') {
+            egui_toast_show(&g_ctx,
+                            "Ctrl+K 面板 · Ctrl+B 侧栏 · Ctrl+N 新任务 · Ctrl+D 主题",
+                            EGUI_TOAST_INFO, 2600u);
+            return true;
+        }
+    }
     return false;
+}
+
+static void on_attach_btn(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    char path[256];
+    if (pc_open_file_dialog("Attach file to Codex", path, sizeof(path))) {
+        on_drop_file(path, NULL);
+    }
+}
+
+static void on_win_min_btn(GuiIdx node, void *user)
+{
+    (void)node; (void)user;
+    pc_window_minimize();
+}
+
+static void on_win_max_btn(GuiIdx node, void *user)
+{
+    (void)node; (void)user;
+    pc_window_toggle_max();
+}
+
+static void on_win_close_btn(GuiIdx node, void *user)
+{
+    (void)node; (void)user;
+    exit(0);
 }
 
 /* ============================ theme + build ============================ */
@@ -787,6 +836,9 @@ static void toggle_theme(void)
 {
     g_dark = !g_dark;
     egui_set_theme(&g_ctx, g_dark ? &g_agent_dark_sheet : &g_agent_light_sheet);
+    if (g_theme_btn != EGUI_NULL_IDX) {
+        egui_set_icon(&g_ctx, g_theme_btn, g_dark ? EGUI_ICON_SUN : EGUI_ICON_MOON);
+    }
     egui_toast_show(&g_ctx, g_dark ? "Dark theme" : "Light theme", EGUI_TOAST_INFO, 1600u);
 }
 
@@ -797,13 +849,41 @@ static void on_theme_btn(GuiIdx node, void *user)
     toggle_theme();
 }
 
+static void on_sidebar_anim_step(GuiCtx *ctx, GuiIdx node, int32_t val, void *user)
+{
+    (void)user;
+    egui_set_size(ctx, node, (int16_t)val, 0);
+}
+
+static void on_sidebar_anim_done(GuiCtx *ctx, GuiIdx node, void *user)
+{
+    (void)user;
+    if (!g_sidebar_visible) {
+        egui_set_visible(ctx, node, false);
+    }
+}
+
 static void on_sidebar_toggle(GuiIdx node, void *user)
 {
     (void)node;
     (void)user;
     g_sidebar_visible = !g_sidebar_visible;
-    if (g_sidebar != EGUI_NULL_IDX) {
+    if (g_sidebar == EGUI_NULL_IDX) return;
+    if (g_headless_mode) {
+        egui_set_size(&g_ctx, g_sidebar, g_sidebar_visible ? 244 : 0, 0);
         egui_set_visible(&g_ctx, g_sidebar, g_sidebar_visible);
+        return;
+    }
+    if (g_sidebar_visible) {
+        egui_set_visible(&g_ctx, g_sidebar, true);
+        int16_t cur_w = g_ctx.nodes[g_sidebar].w;
+        if (cur_w < 0 || cur_w > 244) cur_w = 0;
+        (void)egui_anim_start(&g_ctx, g_sidebar, 0x5B01u, cur_w, 244, 180u,
+                              EGUI_EASE_OUT_QUAD, on_sidebar_anim_step, NULL);
+    } else {
+        int16_t cur_w = g_ctx.nodes[g_sidebar].w > 0 ? g_ctx.nodes[g_sidebar].w : 244;
+        (void)egui_anim_start(&g_ctx, g_sidebar, 0x5B01u, cur_w, 0, 180u,
+                              EGUI_EASE_OUT_QUAD, on_sidebar_anim_step, on_sidebar_anim_done);
     }
 }
 
@@ -963,8 +1043,9 @@ static void build_ui(void)
 
     g_sidebar_btn = egui_add_node(&g_ctx, top, TAG_BTN, CLS_ACTION);
     egui_set_text(&g_ctx, g_sidebar_btn, "Sidebar");
+    egui_set_icon(&g_ctx, g_sidebar_btn, EGUI_ICON_SIDEBAR);
     egui_set_on_click(&g_ctx, g_sidebar_btn, on_sidebar_toggle);
-    egui_set_tooltip(&g_ctx, g_sidebar_btn, "Toggle sidebar");
+    egui_set_tooltip(&g_ctx, g_sidebar_btn, "Toggle sidebar (Ctrl+B)");
 
     g_model_sel = egui_add_node(&g_ctx, top, TAG_SELECT, 0);
     static const char *const model_opts[3] = { "GPT-5-Codex", "GPT-5-Codex-Lite", "o4-mini" };
@@ -988,13 +1069,27 @@ static void build_ui(void)
 
     g_cmd_btn = egui_add_node(&g_ctx, top, TAG_BTN, CLS_ACTION);
     egui_set_text(&g_ctx, g_cmd_btn, "Ctrl+K");
+    egui_set_icon(&g_ctx, g_cmd_btn, EGUI_ICON_COMMAND);
     egui_set_on_click(&g_ctx, g_cmd_btn, on_open_cmd_btn);
     egui_set_tooltip(&g_ctx, g_cmd_btn, "Open command palette (Ctrl+K)");
 
-    GuiIdx theme_btn = egui_add_node(&g_ctx, top, TAG_BTN, CLS_ACTION);
-    egui_set_text(&g_ctx, theme_btn, "Theme");
-    egui_set_on_click(&g_ctx, theme_btn, on_theme_btn);
-    egui_set_tooltip(&g_ctx, theme_btn, "Toggle light / dark (F2)");
+    g_theme_btn = egui_add_node(&g_ctx, top, TAG_BTN, CLS_ACTION);
+    egui_set_text(&g_ctx, g_theme_btn, "Theme");
+    egui_set_icon(&g_ctx, g_theme_btn, EGUI_ICON_MOON);
+    egui_set_on_click(&g_ctx, g_theme_btn, on_theme_btn);
+    egui_set_tooltip(&g_ctx, g_theme_btn, "Toggle light / dark (F2)");
+
+    if (g_borderless_mode) {
+        GuiIdx min_b = egui_add_node(&g_ctx, top, TAG_BTN, CLS_ACTION);
+        egui_set_text(&g_ctx, min_b, "_");
+        egui_set_on_click(&g_ctx, min_b, on_win_min_btn);
+        GuiIdx max_b = egui_add_node(&g_ctx, top, TAG_BTN, CLS_ACTION);
+        egui_set_text(&g_ctx, max_b, "[]");
+        egui_set_on_click(&g_ctx, max_b, on_win_max_btn);
+        GuiIdx cls_b = egui_add_node(&g_ctx, top, TAG_BTN, CLS_ACTION);
+        egui_set_icon(&g_ctx, cls_b, EGUI_ICON_CLOSE);
+        egui_set_on_click(&g_ctx, cls_b, on_win_close_btn);
+    }
 
     /* ---- workspace: sidebar + main conversation column ---- */
     GuiIdx workspace = egui_add_node(&g_ctx, root, TAG_BOX, CLS_WORKSPACE);
@@ -1005,9 +1100,10 @@ static void build_ui(void)
     egui_set_text(&g_ctx, sb_title, "Codex · Sessions");
     (void)egui_add_node(&g_ctx, sb_hdr, TAG_BOX, CLS_GROW);
     g_newtask_btn = egui_add_node(&g_ctx, sb_hdr, TAG_BTN, CLS_PRIMARY);
-    egui_set_text(&g_ctx, g_newtask_btn, "+ New");
+    egui_set_text(&g_ctx, g_newtask_btn, "New");
+    egui_set_icon(&g_ctx, g_newtask_btn, EGUI_ICON_PLUS);
     egui_set_on_click(&g_ctx, g_newtask_btn, on_newtask_click);
-    egui_set_tooltip(&g_ctx, g_newtask_btn, "Start a new agent task");
+    egui_set_tooltip(&g_ctx, g_newtask_btn, "Start a new agent task (Ctrl+N)");
 
     GuiIdx sb_hist = egui_add_node(&g_ctx, g_sidebar, TAG_LABEL, CLS_SECTION);
     egui_set_text(&g_ctx, sb_hist, "RECENT");
@@ -1041,6 +1137,7 @@ static void build_ui(void)
     (void)egui_add_node(&g_ctx, head, TAG_BOX, CLS_GROW);
     g_bottom_btn = egui_add_node(&g_ctx, head, TAG_BTN, CLS_ACTION);
     egui_set_text(&g_ctx, g_bottom_btn, "Bottom");
+    egui_set_icon(&g_ctx, g_bottom_btn, EGUI_ICON_ARROW_DOWN);
     egui_set_on_click(&g_ctx, g_bottom_btn, on_bottom_click);
 
     g_attach_chip = egui_add_node(&g_ctx, head, TAG_CHIP, 0);
@@ -1051,7 +1148,9 @@ static void build_ui(void)
     /* agent session stream (virtualized DocView) */
     g_docview = egui_add_node(&g_ctx, conv, TAG_DOCVIEW, CLS_GROW);
     egui_docview_set_flags(&g_ctx, g_docview,
-                           (uint8_t)(EGUI_DOCVIEW_SELECTABLE | EGUI_DOCVIEW_FOLLOW_BOTTOM));
+                           (uint8_t)(EGUI_DOCVIEW_SELECTABLE |
+                                     EGUI_DOCVIEW_FOLLOW_BOTTOM |
+                                     EGUI_DOCVIEW_SMOOTH_SCROLL));
     egui_docview_set_on_copy_code(&g_ctx, g_docview, on_copy_code);
     egui_docview_set_on_toggle_block(&g_ctx, g_docview, on_toggle_block);
     egui_docview_set_on_link_click(&g_ctx, g_docview, on_link_click);
@@ -1069,15 +1168,22 @@ static void build_ui(void)
     egui_textarea_set_on_submit(&g_ctx, g_prompt, on_prompt_submit);
 
     GuiIdx btn_row = egui_add_node(&g_ctx, comp, TAG_BOX, CLS_ROW);
+    g_attach_btn = egui_add_node(&g_ctx, btn_row, TAG_BTN, CLS_ACTION);
+    egui_set_text(&g_ctx, g_attach_btn, "Attach");
+    egui_set_icon(&g_ctx, g_attach_btn, EGUI_ICON_PAPERCLIP);
+    egui_set_on_click(&g_ctx, g_attach_btn, on_attach_btn);
+    egui_set_tooltip(&g_ctx, g_attach_btn, "Attach local file");
     GuiIdx hint = egui_add_node(&g_ctx, btn_row, TAG_LABEL, CLS_MUTED);
-    egui_set_text(&g_ctx, hint, "Enter 发送 · Shift+Enter 换行 · Ctrl+Z/Y 撤销");
+    egui_set_text(&g_ctx, hint, "Enter 发送 · Shift+Enter 换行 · Ctrl+/ 快捷键");
     (void)egui_add_node(&g_ctx, btn_row, TAG_BOX, CLS_GROW);
     g_stop_btn = egui_add_node(&g_ctx, btn_row, TAG_BTN, CLS_ACTION);
     egui_set_text(&g_ctx, g_stop_btn, "Stop");
+    egui_set_icon(&g_ctx, g_stop_btn, EGUI_ICON_STOP);
     egui_set_state(&g_ctx, g_stop_btn, ST_DISABLED, true);
     egui_set_on_click(&g_ctx, g_stop_btn, on_stop_click);
     g_send_btn = egui_add_node(&g_ctx, btn_row, TAG_BTN, CLS_PRIMARY);
     egui_set_text(&g_ctx, g_send_btn, "Send");
+    egui_set_icon(&g_ctx, g_send_btn, EGUI_ICON_SEND);
     egui_set_on_click(&g_ctx, g_send_btn, on_send_click);
 
     add_session("eGUI zero-malloc session");
@@ -1102,6 +1208,7 @@ int main(int argc, char **argv)
     int w = 0, h = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--headless")) cfg.headless = 1;
+        else if (!strcmp(argv[i], "--borderless")) cfg.borderless = 1;
         else if (!strcmp(argv[i], "--size") && i + 1 < argc &&
                  sscanf(argv[++i], "%dx%d", &w, &h) == 2) {
             cfg.width = w; cfg.height = h;
@@ -1109,6 +1216,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--ai-prompt") && i + 1 < argc) ai_prompt = argv[++i];
         else if (!strcmp(argv[i], "--drop") && i + 1 < argc) drop = argv[++i];
     }
+    g_headless_mode = (cfg.headless != 0);
+    g_borderless_mode = (cfg.borderless != 0);
     if (cfg.headless && !dump) dump = "codex_agent.ppm";
 
     if (pc_init(&cfg) != 0) return 1;

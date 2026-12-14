@@ -857,6 +857,21 @@ static void paint_toast(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t 
     case EGUI_TOAST_INFO:
     default:                 accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF38BDF8u : 0x3DFEu); break;
     }
+    GuiColor fg = EGUI_COLOR_WHITE;
+#if EGUI_COLOR_DEPTH == 32
+    uint32_t fade_a = 255u;
+    if (ctx->toast.elapsed_ms < 160u) {
+        fade_a = 64u + ((uint32_t)ctx->toast.elapsed_ms * 191u) / 160u;
+    } else if (ctx->toast.remaining_ms < 220u) {
+        fade_a = (ctx->toast.remaining_ms * 255u) / 220u;
+    }
+    if (fade_a < 255u) {
+        uint32_t ba = (((bg >> 24) & 0xFFu) * fade_a) / 255u;
+        bg = (bg & 0x00FFFFFFu) | (ba << 24);
+        accent = (accent & 0x00FFFFFFu) | (fade_a << 24);
+        fg = (fg & 0x00FFFFFFu) | (fade_a << 24);
+    }
+#endif
     egui__draw_box_with_border(buf, stride, &tile, &tclip, tr, 8, bg, true, 1, accent);
 
     GuiRect bar = { (int16_t)(tr.x1 + 5), (int16_t)(tr.y1 + 6),
@@ -868,7 +883,7 @@ static void paint_toast(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t 
     GuiRect tb = { (int16_t)(tr.x1 + 16), (int16_t)(tr.y1 + 8),
                    (int16_t)(tr.x2 - 12), (int16_t)(tr.y2 - 8) };
     egui_paint_str_wrapped(ctx, buf, stride, &tile, &tclip, tb, ctx->toast.text, 13,
-                           EGUI_COLOR_WHITE, TEXT_ALIGN_LEFT);
+                           fg, TEXT_ALIGN_LEFT);
 }
 
 /*
@@ -1567,8 +1582,36 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             if (st.border_w) egui__paint_border(buf, stride, &clip, &nb, &st, &tile);
             if (n->tag == TAG_INPUT && has_bound_input(ctx, idx, n)) {
                 egui_paint_input(ctx, buf, stride, &tile, &clip, n, &st);
-            } else if (n->text) {
-                egui_paint_text_ex(ctx, buf, stride, &tile, &clip, n, &st);
+            } else {
+#if EGUI_DESKTOP
+                if (n->icon != EGUI_ICON_NONE) {
+                    int16_t ins = (int16_t)(st.pad + st.border_w);
+                    int16_t cw = (int16_t)(n->w - ins * 2);
+                    int16_t ch = (int16_t)(n->h - ins * 2);
+                    if (n->text && n->text[0]) {
+                        GuiRect ibox = { (int16_t)(n->x + ins + 1),
+                                         (int16_t)(n->y + ins + (ch - 14) / 2),
+                                         (int16_t)(n->x + ins + 14),
+                                         (int16_t)(n->y + ins + (ch - 14) / 2 + 13) };
+                        egui_paint_icon(buf, stride, &tile, &clip, ibox,
+                                        (GuiIconId)n->icon, st.text_color);
+                        GuiNode tn = *n;
+                        tn.x = (int16_t)(n->x + 16);
+                        tn.w = (int16_t)(n->w > 16 ? n->w - 16 : 0);
+                        if (tn.w > 0) egui_paint_text_ex(ctx, buf, stride, &tile, &clip, &tn, &st);
+                    } else if (cw >= 8 && ch >= 8) {
+                        GuiRect ibox = { (int16_t)(n->x + ins), (int16_t)(n->y + ins),
+                                         (int16_t)(n->x + n->w - 1 - ins),
+                                         (int16_t)(n->y + n->h - 1 - ins) };
+                        egui_paint_icon(buf, stride, &tile, &clip, ibox,
+                                        (GuiIconId)n->icon, st.text_color);
+                    }
+                } else if (n->text) {
+                    egui_paint_text_ex(ctx, buf, stride, &tile, &clip, n, &st);
+                }
+#else
+                if (n->text) egui_paint_text_ex(ctx, buf, stride, &tile, &clip, n, &st);
+#endif
             }
         }
     }

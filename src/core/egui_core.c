@@ -97,6 +97,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         n->scroll_x = 0; n->scroll_y = 0;
         n->content_w = 0; n->content_h = 0;
         n->input_slot = EGUI_NULL_IDX;
+        n->icon = 0u;
 #endif
         n->text = (const char *)0;
         n->on_click = (void (*)(GuiIdx, void *))0;
@@ -389,6 +390,15 @@ void egui_set_dpi_scale(GuiCtx *ctx, uint16_t scale_q8)
                                         (int16_t)(ctx->hal.screen_h - 1) });
     }
 }
+
+void egui_set_icon(GuiCtx *ctx, GuiIdx idx, GuiIconId icon)
+{
+    if (!ctx || !egui__node_alive(ctx, idx)) return;
+    if (ctx->nodes[idx].icon == (uint8_t)icon) return;
+    ctx->nodes[idx].icon = (uint8_t)icon;
+    egui_request_relayout(ctx);
+    egui_invalidate_node(ctx, idx);
+}
 #endif
 
 /**
@@ -481,6 +491,7 @@ GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, GuiClassMask class
     n->scroll_x = 0; n->scroll_y = 0;
     n->content_w = 0; n->content_h = 0;
     n->input_slot = EGUI_NULL_IDX;
+    n->icon = 0u;
 #endif
     n->text = (const char *)0;
     n->on_click = (void (*)(GuiIdx, void *))0;
@@ -689,6 +700,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     n->scroll_x = 0; n->scroll_y = 0;
     n->content_w = 0; n->content_h = 0;
     n->input_slot = EGUI_NULL_IDX;
+    n->icon = 0u;
 #endif
     n->text = (const char *)0;
     n->on_click = (void (*)(GuiIdx, void *))0;

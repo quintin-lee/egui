@@ -2970,6 +2970,17 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
         }
         if (ctx->nodes[cur].tag == TAG_DOCVIEW && dy != 0) {
             int32_t prev = egui_docview_get_scroll(ctx, cur);
+            GuiDocViewSlot *dvs = (GuiDocViewSlot *)0;
+            for (uint16_t di = 0u; di < EGUI_MAX_DOCVIEWS; di++) {
+                if (ctx->docviews[di].node == cur) { dvs = &ctx->docviews[di]; break; }
+            }
+            if (dvs && (dvs->flags & EGUI_DOCVIEW_SMOOTH_SCROLL) != 0u) {
+                int32_t base = dvs->target_scroll_y;
+                if (base < 0) base = prev;
+                egui_docview_scroll_to(ctx, cur, base + dy);
+                egui__scrollbar_poke(ctx, cur);
+                return;
+            }
             egui_docview_set_scroll(ctx, cur, prev + dy);
             if (egui_docview_get_scroll(ctx, cur) != prev) { egui__scrollbar_poke(ctx, cur); return; }
         }
