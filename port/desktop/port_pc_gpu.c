@@ -95,6 +95,7 @@ struct PcGpuCtx {
     PFNGLGENBUFFERSPROC glGenBuffers;
     PFNGLBINDBUFFERPROC glBindBuffer;
     PFNGLBUFFERDATAPROC glBufferData;
+    PFNGLBUFFERSUBDATAPROC glBufferSubData;
     PFNGLDELETEBUFFERSPROC glDeleteBuffers;
     PFNGLENABLEVERTEXATTRIBARRAYPROC glEnableVertexAttribArray;
     PFNGLVERTEXATTRIBPOINTERPROC glVertexAttribPointer;
@@ -142,6 +143,12 @@ static const char *k_fs_src =
     "    vec2 q = abs(p) - b + r;\n"
     "    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;\n"
     "}\n"
+    "float sdSegment(vec2 p, vec2 a, vec2 b) {\n"
+    "    vec2 pa = p - a, ba = b - a;\n"
+    "    float denom = dot(ba, ba);\n"
+    "    float h = (denom > 1e-6) ? clamp(dot(pa, ba) / denom, 0.0, 1.0) : 0.0;\n"
+    "    return length(pa - ba * h);\n"
+    "}\n"
     "void main() {\n"
     "    int mode = int(v_meta.z + 0.5);\n"
     "    if (mode == 0) {\n"
@@ -165,8 +172,15 @@ static const char *k_fs_src =
     "        o_color = vec4(v_fill.rgb, a);\n"
     "    } else if (mode == 2) {\n"
     "        float cov = texture(u_tex, v_uv).r;\n"
-    "        float adj = mix(cov, sqrt(cov), 0.35);\n"
+    "        float lum = dot(v_fill.rgb, vec3(0.299, 0.587, 0.114));\n"
+    "        float c = max(cov, 0.0);\n"
+    "        float adj = mix(pow(c, 1.15), sqrt(c), lum);\n"
     "        float a = v_fill.a * adj;\n"
+    "        if (a <= 0.001) discard;\n"
+    "        o_color = vec4(v_fill.rgb, a);\n"
+    "    } else if (mode == 4) {\n"
+    "        float d = sdSegment(v_pos, v_box.xy, v_box.zw) - v_meta.x;\n"
+    "        float a = v_fill.a * (1.0 - smoothstep(-0.5, 0.5, d));\n"
     "        if (a <= 0.001) discard;\n"
     "        o_color = vec4(v_fill.rgb, a);\n"
     "    } else {\n"
@@ -206,6 +220,7 @@ static bool load_gl_procs(PcGpuCtx *g)
     LOAD_GL(PFNGLGENBUFFERSPROC, glGenBuffers);
     LOAD_GL(PFNGLBINDBUFFERPROC, glBindBuffer);
     LOAD_GL(PFNGLBUFFERDATAPROC, glBufferData);
+    LOAD_GL(PFNGLBUFFERSUBDATAPROC, glBufferSubData);
     LOAD_GL(PFNGLDELETEBUFFERSPROC, glDeleteBuffers);
     LOAD_GL(PFNGLENABLEVERTEXATTRIBARRAYPROC, glEnableVertexAttribArray);
     LOAD_GL(PFNGLVERTEXATTRIBPOINTERPROC, glVertexAttribPointer);
@@ -259,8 +274,10 @@ static void gpu_flush(PcGpuCtx *g)
 
     g->glBindVertexArray(g->vao);
     g->glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
-    g->glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(g->vert_count * sizeof(GpuVert)),
-                    g->verts, GL_STREAM_DRAW);
+    g->glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(GPU_MAX_VERTS * sizeof(GpuVert)),
+                    NULL, GL_STREAM_DRAW);
+    g->glBufferSubData(GL_ARRAY_BUFFER, 0,
+                       (GLsizeiptr)(g->vert_count * sizeof(GpuVert)), g->verts);
     glDrawArrays(GL_TRIANGLES, 0, (GLsizei)g->vert_count);
     g->vert_count = 0u;
 }
@@ -566,15 +583,16 @@ static void gpu_draw_line(void *user, GuiRect clip, int16_t x0, int16_t y0,
                   0.0f, 0.0f, 0.0f, 0.0f, lx1 + hw, ly1 + hh, hw, hh, 0.0f, 0.0f, 0.0f, 0.0f, fc, bc);
         return;
     }
-    int steps = (int)ceilf(len);
-    if (steps > 256) steps = 256;
     float r = th * 0.5f;
-    for (int i = 0; i <= steps; i++) {
-        float t = (float)i / (float)steps;
-        float px = fx0 + dx * t, py = fy0 + dy * t;
-        push_quad(g, pc, 0u, px - r - 1.0f, py - r - 1.0f, px + r + 1.0f, py + r + 1.0f,
-                  0.0f, 0.0f, 0.0f, 0.0f, px, py, r, r, r, 0.0f, 0.0f, 0.0f, fc, bc);
-    }
+    float min_x = fx0 < fx1 ? fx0 : fx1;
+    float min_y = fy0 < fy1 ? fy0 : fy1;
+    float max_x = fx0 > fx1 ? fx0 : fx1;
+    float max_y = fy0 > fy1 ? fy0 : fy1;
+    push_quad(g, pc, 0u,
+              min_x - r - 1.5f, min_y - r - 1.5f,
+              max_x + r + 1.5f, max_y + r + 1.5f,
+              0.0f, 0.0f, 0.0f, 0.0f,
+              fx0, fy0, fx1, fy1, r, 0.0f, 4.0f, 0.0f, fc, bc);
 }
 
 static void gpu_draw_circle(void *user, GuiRect clip, int16_t cx, int16_t cy,
@@ -642,6 +660,8 @@ PcGpuCtx *pc_gpu_create(SDL_Window *win)
     g->glBindVertexArray(g->vao);
     g->glGenBuffers(1, &g->vbo);
     g->glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
+    g->glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(GPU_MAX_VERTS * sizeof(GpuVert)),
+                    NULL, GL_STREAM_DRAW);
 
     GLsizei stride = (GLsizei)sizeof(GpuVert);
     const uint8_t *base = (const uint8_t *)0;
