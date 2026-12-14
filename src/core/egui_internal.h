@@ -536,7 +536,7 @@ void egui__blend_fill_rect(GuiColor *buf, int16_t stride, GuiRect r, GuiColor c)
 #endif
 void egui__fill_rounded_rect(GuiColor *buf, int16_t stride, GuiRect clip, GuiRect box,
                              int16_t radius, GuiColor c);
-void egui__paint_background(GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *clip,
+void egui__paint_background(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *clip,
                             const GuiRect *box, const CssComputed *st, const GuiRect *tile);
 void egui__paint_border(GuiColor *buf, int16_t stride, const GuiRect *clip,
                         const GuiRect *box, const CssComputed *st, const GuiRect *tile);
@@ -655,5 +655,63 @@ extern const uint8_t egui__lin_to_srgb[4096];
         }                                                                   \
         return (SlotType *)0;                                               \
     }
+
+/* Uniform widget vtable function signatures and split painter prototypes. */
+typedef void (*EguiWidgetPaintFn)(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                                  const GuiRect *tile, const GuiRect *clip,
+                                  const GuiNode *n, const CssComputed *st);
+typedef void (*EguiWidgetMeasureFn)(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                                    int32_t *out_w, int32_t *out_h);
+
+void egui__divider_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                         const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                         const CssComputed *st);
+void egui__image_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                       const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                       const CssComputed *st);
+void egui__checkbox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st);
+void egui__radio_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                       const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                       const CssComputed *st);
+void egui__switch_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                        const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                        const CssComputed *st);
+void egui__progress_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st);
+void egui__slider_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                        const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                        const CssComputed *st);
+void egui__canvas_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                        const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                        const CssComputed *st);
+void egui__spinner_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                         const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                         const CssComputed *st);
+void egui__scrollbar_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                           const GuiRect *tile, const GuiRect *clip_bounds);
+void egui__select_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                        const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                        const CssComputed *st);
+void egui__select_popup_paint(const GuiCtx *ctx, GuiIdx idx, GuiRect tile,
+                              GuiColor *buf, int16_t stride);
+void egui__tabs_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                      const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                      const CssComputed *st);
+void egui__spinbox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                         const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                         const CssComputed *st);
+void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                      const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                      const CssComputed *st);
+void egui__menubar_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                         const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                         const CssComputed *st);
+void egui__menu_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
+void egui__modal_overlay_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
+void egui__tooltip_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
+void egui__toast_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 
 #endif /* EGUI_INTERNAL_H */

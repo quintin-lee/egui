@@ -606,7 +606,7 @@ static void fill_rounded_ring(GuiColor *buf, int16_t stride, GuiRect clip, GuiRe
  * takes the fast fill path, otherwise egui__blend_fill_rect / egui__fill_rounded_rect.
  * 16-bit profile: HAL fill when available, else the generic fill_rect.
  */
-void egui__paint_background(GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *clip,
+void egui__paint_background(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *clip,
                              const GuiRect *box, const CssComputed *st, const GuiRect *tile)
 {
 #if EGUI_DESKTOP
@@ -617,7 +617,7 @@ void egui__paint_background(GuiCtx *ctx, GuiColor *buf, int16_t stride, const Gu
         return;
     }
 #endif
-    GuiHal *hal = &ctx->hal;
+    const GuiHal *hal = &ctx->hal;
     GuiRect sclip = *clip, sbox = *box;
     int16_t srad = st->radius;
 #if EGUI_DESKTOP

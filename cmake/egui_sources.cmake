@@ -26,16 +26,19 @@ set(EGUI_ASYNC_SRCS
 set(EGUI_OVERLAY_SRCS
   src/overlay/egui_menu.c
   src/overlay/egui_overlays.c
+  src/overlay/egui_overlay_paint.c
   src/overlay/egui_palette.c)
 
 set(EGUI_WIDGET_SRCS
   src/widgets/egui_accordion.c
   src/widgets/egui_arc_led.c
+  src/widgets/egui_basic_paint.c
   src/widgets/egui_chart.c
   src/widgets/egui_combobox.c
   src/widgets/egui_docview.c
   src/widgets/egui_docview_blocks.c
   src/widgets/egui_docview_md.c
+  src/widgets/egui_form_paint.c
   src/widgets/egui_gauge.c
   src/widgets/egui_gridview.c
   src/widgets/egui_keyboard.c
