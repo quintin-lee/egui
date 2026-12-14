@@ -11,6 +11,15 @@ Cross-platform, CSS-styled GUI core in C11 for both **embedded MCUs** (Cortex-M4
 - **AOT image asset compiler** (`tools/img2c.py`): converts binary `P6` PPMs (pure stdlib) or PNG/JPG images (via Pillow) and procedural built-in icons (`logo`/`info`/`warn`/`check`) into `const GuiImage` C headers (`RGB565`, `ARGB8888`, `A8`).
 - **Tile-based double-buffer rendering**: renders only invalidated dirty rectangles in `EGUI_TILE_H`-pixel horizontal strips through `hal.flush_cb` (with optional `hal.fill_rect_cb` hardware acceleration).
 
+## Documentation
+
+For deeper reference beyond this overview, see:
+
+- [Architecture & Internals](doc/ARCHITECTURE.md) — zero-heap model, dual profile, tile rasterizer, dispatch vtables, `sizeof` budgets
+- [Porting Guide](doc/PORTING.md) — implementing `GuiHal` on STM32 / ESP32 / RISC-V, tile buffers, event intake, PC desktop
+- [CSS Reference](doc/CSS.md) — full property subset, pseudo-classes, variables, multi-theme builds & worked examples
+- [Changelog](CHANGELOG.md) — release history & notable changes
+
 ## Built-in Widgets (42) & Unified Overlays
 
 All node types are defined in `include/egui/egui.h` (`TAG_ANY = 0`, `TAG_BOX = 1` .. `TAG_DOCVIEW = 42`):
@@ -61,12 +70,21 @@ src/
   core/
     egui_internal.h   Internal cross-module declarations
     egui_core.c       Node pool, tree topology, dirty rects & lifecycle
-    egui_input.c      Hit-testing, pointer/touch/keyboard/wheel/IME, focus & input/range/select/scrollbars
-    egui_anim.c       Tooltips, toasts, easing animations & tick loop
-    egui_style.c      Stack-only CSS rule cascade with specificity early-exit
-    egui_layout.c     Single-axis integer flexbox, wrapping, absolute overlays, scroll offsets
-    egui_primitives.c 2D raster primitives, 16/32-bit rounded-rect AA & image blit
-    egui_draw.c       Tile rasterizer, widget/overlay painters & render loops
+    egui_input_hit.c  Hit-testing, z-order & focusable-node resolution
+    egui_input_pointer.c  Pointer move/leave/drag, hover & cursor tracking
+    egui_input_touch.c    Touch down/up events, multi-touch & gesture intake
+    egui_input_scroll.c   Wheel/scroll delta, scroll offsets & scrollbar drag
+    egui_input_focus.c    Tab/Shift+Tab focus traversal & focusable policy
+    egui_input_key.c      Key dispatch via O(1) widget vtable, overlay/menu key routing
+    egui_input_edit.c     IME composition, UTF-8 editing, text/caret/selection ops
+    egui_range_api.c      input/range/select/scrollbar public value & range accessors
+    egui_utf8.c           UTF-8/IME byte-UTF-8 codepoint helpers
+    egui_gamma_lut.h      8-bit sRGB<->linear LUT tables (32-bit alpha blending)
+    egui_anim.c           Tooltips, toasts, easing animations & tick loop
+    egui_style.c          Stack-only CSS rule cascade with specificity early-exit
+    egui_layout.c         Single-axis integer flexbox, wrapping, absolute overlays, scroll offsets
+    egui_primitives.c     2D raster primitives, 16/32-bit rounded-rect AA & image blit
+    egui_draw.c           Tile rasterizer, widget/overlay painter dispatch & render loops
   font/
     egui_font.c       1bpp bitmap text, single-line input rendering, font backend dispatch
     egui_font_ft.c    FreeType2 + Fontconfig UTF-8 / CJK / Mono glyph cache (EGUI_DESKTOP)
@@ -76,6 +94,7 @@ src/
     egui_menu.c       Modal dialogs, cascading menus & menubar controller
     egui_overlays.c   Popover, drawer, msgbox & file-dialog hooks
     egui_palette.c    Command palette (Ctrl+K) & caret-anchored prompt autocomplete overlays
+    egui_overlay_paint.c  Shared painters for modal, popover, drawer, tooltip, toast, menu & palette overlays
   widgets/
     egui_tabs.c       TAG_TABS tabbed container widget
     egui_list.c       TAG_CANVAS & virtualized TAG_LIST table widget
@@ -98,6 +117,8 @@ src/
     egui_docview.c    TAG_DOCVIEW layout cache, scrolling, hit-testing & public API
     egui_docview_md.c TAG_DOCVIEW inline Markdown rich-text renderer & block parser
     egui_docview_blocks.c TAG_DOCVIEW unified diff & GFM table renderers
+    egui_basic_paint.c  Shared painters for display/input widgets (image, canvas, progress, spinner, checkbox, switch, radio, slider, divider, scrollbar)
+    egui_form_paint.c   Shared painters for list, tabs, select (dropdown) & spinbox
 port/
   mcu/
     port_stm32.c      STM32 SPI DMA + DMA2D HAL integration template (stub-checkable)
@@ -112,7 +133,15 @@ tools/
   css2c.py            AOT .css -> .h stylesheet compiler (16/32-bit colors & 16/32 classes)
   font2c.py           TTF / stdlib 5x7 -> .h 1bpp font compiler
   img2c.py            PPM / image / built-in icons -> .h GuiImage compiler (RGB565/ARGB8888/A8)
+doc/
+  ARCHITECTURE.md   Internal architecture reference (zero-heap model, dispatch vtables, budgets)
+  PORTING.md        Platform porting guide (MCU HAL & PC desktop)
+  CSS.md            Full CSS subset reference & worked examples
+scripts/
+  release.sh        Release verification (C++ header, Release/ASan CTest) & tarball packaging script
 examples/
+  agent/
+    agent_main.c      Codex-style AI coding agent desktop app (agent_light.css, agent_dark.css)
   mcu_demo/
     main.c            MCU demo UI (ui.css, ui_dark.css)
     shots/*.png       Headless simulator screenshots (light, dark, pressed, focus, dialog)
@@ -140,20 +169,21 @@ Build options:
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
-| `EGUI_BUILD_TESTS` | `ON` | Build `egui_tests`, `egui_desktop_tests`, and register all 6 `ctest` targets |
+| `EGUI_BUILD_TESTS` | `ON` | Build `egui_tests`, `egui_desktop_tests`, and register all 7 `ctest` targets |
 | `EGUI_BUILD_SIM` | `ON` | Build the 320x240 SDL2 MCU simulator (`egui_sim`) |
-| `EGUI_BUILD_DESKTOP` | `ON` | Build `egui_desktop`, `egui_pc_demo`, and `egui_desktop_tests` |
+| `EGUI_BUILD_DESKTOP` | `ON` | Build `egui_desktop`, `egui_pc_demo`, `egui_agent`, and `egui_desktop_tests` |
 | `EGUI_USE_FREETYPE` | `ON` | Enable FreeType2 + Fontconfig UTF-8 / CJK / Mono font engine for PC desktop |
 | `EGUI_ENABLE_SANITIZERS` | `OFF` | Compile & link with `-fsanitize=address,undefined` (GCC/Clang) |
 | `EGUI_CHECK_MCU_PORTS` | `ON` | Syntax/warning check `port_stm32.c` and `port_esp32.c` stub builds |
 
-Registered `ctest` suite (6 targets):
+Registered `ctest` suite (7 targets):
 - `egui_tests` — MCU core, layout, rendering, widget, Markdown/DocView, and lock-free worker queue tests
 - `egui_tools_tests` — `tools/css2c.py`, `tools/font2c.py`, and `tools/img2c.py` unit tests
 - `egui_sim_headless` — 320x240 MCU simulator headless PPM smoke test
 - `egui_desktop_tests` — PC desktop 32-bit AA, resize, scroll, FreeType2, widget, and real multi-thread async streaming tests
 - `egui_pc_demo_headless` — PC workbench headless interaction & resize smoke test
 - `egui_pc_ai_headless` — AI Worker tab (`--tab 7`), `--drop`, `--ai-prompt`, streaming `--tick`, and dark-theme PPM smoke test
+- `egui_agent_headless` — Codex-style AI agent desktop app headless smoke test (`--drop`, `--ai-prompt`, `--wait-ai`, `--toggle-sidebar`, `--cmd-palette`, `--theme dark`)
 
 Run with AddressSanitizer + UndefinedBehaviorSanitizer:
 
@@ -178,6 +208,28 @@ Headless scripted mode supports:
 
 ```bash
 ./build-sim/egui_pc_demo --headless --size 960x640 --tab 7 --drop examples/pc_workbench/pc_worker.c --ai-prompt "/diff inspect async bridge" --wait-ai --theme dark --dump pc_ai_out.ppm
+```
+
+### Run the Codex-Style AI Agent Desktop App (`egui_agent`)
+
+Standalone split-pane AI coding agent workspace (`examples/agent/agent_main.c`) featuring a collapsible session/workspace file-tree sidebar, streaming Markdown/diff/table `TAG_DOCVIEW`, elevated composer card with `/` & `@` autocomplete, `Ctrl+K` command palette, drag-and-drop attachments, and `--borderless` / `--gpu` options:
+
+```bash
+./build-sim/egui_agent
+```
+
+Headless verification & screenshot dump:
+
+```bash
+./build-sim/egui_agent --headless --size 1040x720 --ai-prompt "/diff" --wait-ai --theme dark --dump agent_out.ppm
+```
+
+### Release Verification & Packaging (`scripts/release.sh`)
+
+Run C++ header compatibility, Release + ASan/UBSan `ctest` suites, and generate source/binary tarballs + `.sha256` checksums in `dist/`:
+
+```bash
+./scripts/release.sh 0.1.0 --dry-run
 ```
 
 ### Run the 320x240 MCU Simulator (`egui_sim`)
