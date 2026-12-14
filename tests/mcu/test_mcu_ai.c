@@ -434,14 +434,14 @@ static void on_mcu_dv_link(GuiIdx node, uint32_t block_idx, const char *url, uin
 static void test_docview_and_markdown_mcu(void)
 {
     static const GuiDocBlock k_blocks[7] = {
-        { EGUI_DOC_HEADING, 0u, 1u, (const char *)0, 0u, 0u, "Session Title", 13u, 1u },
-        { EGUI_DOC_PARAGRAPH, 0u, EGUI_DOC_ROLE_USER, "User", 4u, 0u, "Summarize diff", 14u, 2u },
+        { EGUI_DOC_HEADING, 0u, 1u, (const char *)0, 0u, 0u, "Session Title", 13u, 1u, NULL, NULL },
+        { EGUI_DOC_PARAGRAPH, 0u, EGUI_DOC_ROLE_USER, "User", 4u, 0u, "Summarize diff", 14u, 2u, NULL, NULL },
         { EGUI_DOC_TOOL_CALL, 0u, EGUI_DOC_COLLAPSED | EGUI_DOC_STATUS_OK, "read_file", 9u, 0u,
-          "src/egui_docview.c lines 1-40\nok", 32u, 3u },
-        { EGUI_DOC_CODE, 0u, 0u, "c", 1u, 0u, "int x = 1;\nreturn x;", 20u, 4u },
-        { EGUI_DOC_QUOTE, 0u, 0u, (const char *)0, 0u, 0u, "Zero malloc inside src/", 23u, 5u },
-        { EGUI_DOC_LIST_ITEM, 0u, 0u, "1.", 2u, 0u, "First item in stream", 20u, 6u },
-        { EGUI_DOC_DIVIDER, 0u, 0u, (const char *)0, 0u, 0u, (const char *)0, 0u, 7u }
+          "src/egui_docview.c lines 1-40\nok", 32u, 3u, NULL, NULL },
+        { EGUI_DOC_CODE, 0u, 0u, "c", 1u, 0u, "int x = 1;\nreturn x;", 20u, 4u, NULL, NULL },
+        { EGUI_DOC_QUOTE, 0u, 0u, (const char *)0, 0u, 0u, "Zero malloc inside src/", 23u, 5u, NULL, NULL },
+        { EGUI_DOC_LIST_ITEM, 0u, 0u, "1.", 2u, 0u, "First item in stream", 20u, 6u, NULL, NULL },
+        { EGUI_DOC_DIVIDER, 0u, 0u, (const char *)0, 0u, 0u, (const char *)0, 0u, 7u, NULL, NULL }
     };
 
     GuiCtx ctx;
@@ -526,7 +526,7 @@ static void test_docview_and_markdown_mcu(void)
 
     /* UTF-8 boundary-safe copy check */
     static const GuiDocBlock k_utf8[1] = {
-        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u, "A\xE4\xB8\xAD" "B", 5u, 1u }
+        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u, "A\xE4\xB8\xAD" "B", 5u, 1u, NULL, NULL }
     };
     CHECK(egui_docview_set_blocks(&ctx, dv, k_utf8, 1u));
     egui_docview_set_selection(&ctx, dv, 0u, 0u, 0u, 5u);
@@ -540,7 +540,7 @@ static void test_docview_and_markdown_mcu(void)
     static GuiDocBlock k_big[2000];
     for (uint32_t i = 0u; i < 2000u; i++) {
         k_big[i].kind = (i % 10u == 0u) ? EGUI_DOC_HEADING : EGUI_DOC_PARAGRAPH;
-        k_big[i].reserved = 0u;
+        k_big[i].action_count = 0u;
         k_big[i].flags = (i % 10u == 0u) ? 2u : 0u;
         k_big[i].title = (const char *)0;
         k_big[i].title_len = 0u;
@@ -642,17 +642,17 @@ static void test_docview_inline_markdown_mcu(void)
         "[eGUI](https://egui.dev/a_(b)) \\*escaped\\* snake_case_var";
     static const GuiDocBlock k_blocks[6] = {
         { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
-          k_rich, (uint32_t)(sizeof(k_rich) - 1u), 1u },
+          k_rich, (uint32_t)(sizeof(k_rich) - 1u), 1u, NULL, NULL },
         { EGUI_DOC_PARAGRAPH, 0u, EGUI_DOC_PLAIN_TEXT, (const char *)0, 0u, 0u,
-          "**raw**", 0u, 2u },
+          "**raw**", 0u, 2u, NULL, NULL },
         { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
-          "Streaming **open and `code", 0u, 3u },
+          "Streaming **open and `code", 0u, 3u, NULL, NULL },
         { EGUI_DOC_HEADING, 0u, 2u, (const char *)0, 0u, 0u,
-          "Title `fn()` **now**", 0u, 4u },
+          "Title `fn()` **now**", 0u, 4u, NULL, NULL },
         { EGUI_DOC_QUOTE, 0u, 0u, (const char *)0, 0u, 0u,
-          "Quoted ~~old~~ *new*", 0u, 5u },
+          "Quoted ~~old~~ *new*", 0u, 5u, NULL, NULL },
         { EGUI_DOC_LIST_ITEM, 0u, 0u, (const char *)0, 0u, 0u,
-          "Item [doc](https://egui.dev)", 0u, 6u }
+          "Item [doc](https://egui.dev)", 0u, 6u, NULL, NULL }
     };
 
     GuiCtx ctx;
@@ -1276,6 +1276,82 @@ static void test_worker_queue_mcu(void)
     CHECK(!egui_cancel_is_requested(&tok));
 }
 
+static uint32_t g_mcu_act_blk = 0u;
+static uint32_t g_mcu_act_id = 0u;
+static void on_mcu_doc_action(GuiIdx node, uint32_t block_idx, uint32_t block_id,
+                              uint32_t action_id, void *user)
+{
+    (void)node;
+    (void)block_id;
+    (void)user;
+    g_mcu_act_blk = block_idx;
+    g_mcu_act_id = action_id;
+}
+
+static void test_docview_ext_and_autogrow_mcu(void)
+{
+    static const GuiDocAction k_acts[2] = {
+        { "Reject", 10u, EGUI_DOC_ACT_DANGER, 0u },
+        { "Approve", 11u, EGUI_DOC_ACT_PRIMARY, 0u }
+    };
+    static const uint16_t k_img_px[4 * 4] = {
+        0xF800u, 0x07E0u, 0x001Fu, 0xFFFFu,
+        0xF800u, 0x07E0u, 0x001Fu, 0xFFFFu,
+        0xFFE0u, 0x07FFu, 0xF81Fu, 0x0000u,
+        0xFFE0u, 0x07FFu, 0xF81Fu, 0x0000u
+    };
+    static const GuiImage k_img = { 4u, 4u, EGUI_IMG_RGB565, 0u, k_img_px };
+    static const GuiDocBlock k_ext[3] = {
+        { .kind = EGUI_DOC_TOOL_CALL, .action_count = 2u,
+          .flags = EGUI_DOC_STATUS_RUNNING | EGUI_DOC_ANSI,
+          .title = "bash", .title_len = 4u,
+          .text = "\x1b[32mPASS\x1b[0m", .text_len = 13u,
+          .id = 100u, .actions = k_acts },
+        { .kind = EGUI_DOC_IMAGE, .title = "preview.png", .title_len = 11u,
+          .id = 101u, .image = &k_img },
+        { .kind = EGUI_DOC_CODE, .title = "py", .title_len = 2u,
+          .text = "def f(x):\n    return x + 1", .id = 102u }
+    };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 320, 240);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, CLS_CARD);
+    egui_set_size(&ctx, dv, 280, 140);
+    egui_docview_set_on_block_action(&ctx, dv, on_mcu_doc_action);
+    CHECK(egui_docview_set_blocks(&ctx, dv, k_ext, 3u));
+    egui_layout(&ctx);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    GuiRect abr;
+    CHECK(egui_docview_action_btn_rect(&ctx, dv, 0u, 1u, &abr));
+    g_mcu_act_id = 0u;
+    egui_input_touch(&ctx, (int16_t)((abr.x1 + abr.x2) / 2), (int16_t)((abr.y1 + abr.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((abr.x1 + abr.x2) / 2), (int16_t)((abr.y1 + abr.y2) / 2), false);
+    CHECK(g_mcu_act_blk == 0u && g_mcu_act_id == 11u);
+
+    /* ANSI clean selection copy */
+    egui_docview_set_selection(&ctx, dv, 0u, 0u, 0u, 13u);
+    char clean[32];
+    CHECK(egui_docview_copy_selection(&ctx, dv, clean, (uint32_t)sizeof(clean)) == 4u);
+    CHECK(strcmp(clean, "PASS") == 0);
+
+    /* TextArea auto-grow */
+    char tbuf[128] = "hi";
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, CLS_CARD);
+    CHECK(egui_textarea_bind(&ctx, ta, tbuf, (uint16_t)sizeof(tbuf), NULL));
+    egui_textarea_set_auto_grow(&ctx, ta, true, 1u, 4u);
+    egui_layout(&ctx);
+    int16_t h1 = ctx.nodes[ta].h;
+    egui_textarea_set_text(&ctx, ta, "line1\nline2\nline3");
+    egui_layout(&ctx);
+    int16_t h3 = ctx.nodes[ta].h;
+    CHECK(h3 > h1);
+}
+
 void run_mcu_ai_tests(void)
 {
     test_key_mods_and_textarea_prompt();
@@ -1284,6 +1360,7 @@ void run_mcu_ai_tests(void)
     test_docview_and_markdown_mcu();
     test_docview_inline_markdown_mcu();
     test_docview_diff_and_table_mcu();
+    test_docview_ext_and_autogrow_mcu();
     test_palette_and_autocomplete_mcu();
     test_worker_queue_mcu();
 }
