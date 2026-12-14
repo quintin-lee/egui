@@ -61,7 +61,12 @@ static uint16_t combo_len_cap(const char *s, uint16_t max_len)
  * combo_move for overlapping regions). No terminator handling. */
 static void combo_copy(char *dst, const char *src, uint16_t n)
 {
+    if (n == 0u) return;
+#if defined(__GNUC__) || defined(__clang__)
+    __builtin_memcpy(dst, src, n);
+#else
     for (uint16_t i = 0u; i < n; i++) dst[i] = src[i];
+#endif
 }
 
 /* combo_move - memmove() for char buffers: move n bytes from src to
@@ -70,11 +75,15 @@ static void combo_copy(char *dst, const char *src, uint16_t n)
 static void combo_move(char *dst, const char *src, uint16_t n)
 {
     if (dst == src || n == 0u) return;
+#if defined(__GNUC__) || defined(__clang__)
+    __builtin_memmove(dst, src, n);
+#else
     if (dst < src) {
         for (uint16_t i = 0u; i < n; i++) dst[i] = src[i];
     } else {
         for (uint16_t i = n; i > 0u; i--) dst[i - 1u] = src[i - 1u];
     }
+#endif
 }
 
 /* combo_tolower - ASCII lowercasing of a byte (used by the filter
