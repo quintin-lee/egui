@@ -15,7 +15,13 @@ categories below map to the `feat` / `fix` / `refactor` / `perf` / `test` /
 
 ## [Unreleased]
 
-Commits landed after the `v0.1.0` tag:
+---
+
+## [v0.2.0] - 2026-12-14
+
+Desktop IME, FreeType2 CJK/kerning typography, two-sided Nova AI agent UI,
+modular headers & MCU feature-trimming flags, OpenGL SDF capsules, and
+hardened CI + fuzzing gates.
 
 ### Added
 - Modular public headers & MCU compile-time trim flags (`include/egui/egui_config.h`,
@@ -43,8 +49,21 @@ Commits landed after the `v0.1.0` tag:
   transcript find bar, smart `Jump to latest`, multi-attachment composer bar, and
   Send/Stop toggle.
 - Native bold typography (`EGUI_FONT_BOLD`, `PROP_FONT_WEIGHT`, CSS `font-weight`,
-  `egui_ft_has_bold` FreeType bold face discovery with +1 px faux-bold fallback) and
-  underlined desktop IME preedit composition (`ctx->ime_comp`) in `TAG_TEXTAREA`.
+  `egui_ft_has_bold` FreeType bold face discovery with +1 px faux-bold fallback),
+  curated UI/CJK/Mono Fontconfig discovery (`discover_preferred_family`), variable-font
+  named instance `FC_INDEX` support, `FT_GlyphSlot_Embolden` synthetic bold for
+  CJK/fallback faces, `FT_Get_Kerning` pair kerning, raised desktop type scale in
+  `examples/agent`, and `--font` / `--cjk-font` / `--mono-font` CLI options
+  (`EGUI_FONT` / `EGUI_CJK_FONT` / `EGUI_MONO_FONT` env fallbacks).
+- Full PC desktop IME composition support across all 4 text controls (`TAG_INPUT`,
+  `TAG_TEXTAREA`, `TAG_COMBOBOX`, Command Palette): SDL2 IME hints, composition key
+  guard, `SDL_SetTextInputRect` deduplication, `SDL_TEXTEDITING_EXT`, UTF-8
+  codepoint-to-byte sub-composition cursor & target clause highlight via
+  `egui_input_set_composition_ex`, and unified `egui__paint_ime_comp` preedit rendering.
+- Two-sided conversation layout in `docview` and `examples/agent`: right-aligned
+  shrink-wrapped user prompt bubbles (`EGUI_DOC_ROLE_USER`) and left-aligned assistant
+  output (`EGUI_DOC_ROLE_ASSISTANT`) with matching block rect and drag-selection hit-testing.
+- `egui_clear_size()` API to clear `EGUI_SIZE_PINNED` and restore CSS-driven sizing.
 - Quality & regression gates: `.clang-format`, `cppcheck` (`src/core/`), Clang + macOS
   CI matrix jobs, `tests/tools/test_visual_regression.py` (`egui_visual_regression`),
   and libFuzzer + smoke harnesses (`tests/fuzz/{fuzz_markdown,fuzz_utf8}.c`).
@@ -60,8 +79,20 @@ Commits landed after the `v0.1.0` tag:
   with safe `fork`/`execvp` (Linux/macOS) and `GetOpenFileNameA` (Windows).
 - Upgraded `port/mcu/port_esp32.c` and `port/mcu/port_stm32.c` hardware paths with
   ping-pong DMA tile buffer synchronization (`on_color_trans_done` / `HAL_SPI_TxCpltCallback`).
+- Wayland/Sway + Fcitx5 IME activation: prefer `wayland,x11` SDL video driver when
+  `WAYLAND_DISPLAY` is set, call `setlocale(LC_CTYPE, "")`, set
+  `SDL_IME_IMPLEMENTED_UI=composition`, and re-sync IME on window focus events.
+- Blank sidebar after collapse/reopen in `examples/agent` (preserve parent height during
+  collapse/expand animation and clear pinned size on completion).
+- Debug HUD overlay and text rasterizer tile-bounds clipping (`6f5a6b8`).
+- CI stability & portability: Ubuntu apt mirror 403 guard, macOS FreeType/Fontconfig
+  fallback discovery, headless `--wait-ai` determinism in `egui_visual_regression`,
+  and GCC `-Werror=conversion` ternary promotion fixes in `egui_docview.c` and
+  `agent_main.c`.
 
 ### Changed
+- Renamed desktop agent branding from Codex to **Nova** (`Nova Agent`,
+  `Nova-Pro` / `Nova-Fast` / `Nova-Mini`, `nova_agent.ppm`, `/tmp/nova_session_%u.md`).
 - Split monolithic modules into focused TUs: `egui_datepicker.c` + `egui_colorpicker.c`,
   `egui_primitives.c` + `egui_vector.c`, and `egui_docview.c` + `egui_docview_input.c`.
 - Added `EGUI_STATIC_ASSERT` dispatch table size guards (`k_widget_paint_ops`,

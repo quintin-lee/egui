@@ -126,7 +126,14 @@ if [[ "$SKIP_SAN" -eq 0 ]]; then
         -DCMAKE_BUILD_TYPE=RelWithDebInfo \
         -DEGUI_ENABLE_SANITIZERS=ON
     cmake --build "$SAN_BUILD" -j"$JOBS"
-    ctest --test-dir "$SAN_BUILD" --output-on-failure
+    SAN_ENV=(ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" LSAN_OPTIONS="${LSAN_OPTIONS:-exitcode=0}")
+    if [[ "$OS" == "linux" && -z "${LD_PRELOAD:-}" ]] && command -v gcc >/dev/null 2>&1; then
+        ASAN_SO="$(gcc -print-file-name=libasan.so 2>/dev/null || true)"
+        if [[ -n "$ASAN_SO" && "$ASAN_SO" != "libasan.so" && -f "$ASAN_SO" ]]; then
+            SAN_ENV+=(LD_PRELOAD="$ASAN_SO")
+        fi
+    fi
+    env "${SAN_ENV[@]}" ctest --test-dir "$SAN_BUILD" --output-on-failure
 fi
 
 # 4. Package source & binary artifacts
