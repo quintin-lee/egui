@@ -30,24 +30,26 @@
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_SYNTHESIS_H
 
 #ifdef EGUI_HAVE_FONTCONFIG
 #include <fontconfig/fontconfig.h>
 #endif
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 /*
- * Glyph cache geometry.  512 buckets x 2 ways = 1024 entries.  Each
+ * Glyph cache geometry.  1024 buckets x 2 ways = 2048 entries.  Each
  * entry carries the rendered bitmap (malloc'd, freed on eviction or
  * destroy) plus metadata.  The bucket index is (cp * 2654435761u ^ px)
- * & 511 — a Fibonacci hash on the codepoint mixed with the pixel size,
+ * & 1023 — a Fibonacci hash on the codepoint mixed with the pixel size,
  * so the same char at two sizes lands in different buckets and the
  * cache naturally supports multi-size rendering without thrashing.
  */
-#define FT_CACHE_BUCKETS 512u
+#define FT_CACHE_BUCKETS 1024u
 #define FT_CACHE_WAYS    2u
 
 /*
@@ -79,9 +81,11 @@
  */
 typedef struct {
     uint32_t cp;
+    uint32_t glyph_idx;
     uint16_t size;
     bool valid;
     uint8_t lru;
+    uint8_t face_id; /* 0=none, 1=primary, 2=bold, 3=cjk, 4=mono */
     uint8_t *alpha;
     uint16_t w;
     uint16_t h;
@@ -123,6 +127,10 @@ struct EguiFtEngine {
     char *bold_path;
     char *cjk_path;
     char *mono_path;
+    FT_Long primary_index;
+    FT_Long bold_index;
+    FT_Long cjk_index;
+    FT_Long mono_index;
     FtGlyphEntry cache[FT_CACHE_BUCKETS * FT_CACHE_WAYS];
     GuiFontBackend backend;
 };
@@ -161,21 +169,36 @@ static bool file_exists(const char *p)
     return true;
 }
 
+static bool str_eq_ci(const char *a, const char *b)
+{
+    if (!a || !b) return false;
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
+        a++;
+        b++;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
 /*
- * discover_font - resolve a TTF path for a font request.
+ * discover_font_indexed - resolve a TTF/TTC path + face index for a font request.
  *
  * fc_query: Fontconfig match string (e.g. "sans-serif" or
  *      ":lang=zh:family=sans-serif") — used only when
  *      EGUI_HAVE_FONTCONFIG is defined.
  * fallbacks, fallback_cnt: an ordered list of well-known absolute TTF
  *      paths to try when Fontconfig is unavailable (or does not match).
+ * out_index: optional OUT FreeType face index (e.g. variable font named
+ *      instance or TTC subface).
  *
  * Returns a malloc'd path (caller owns, free on destroy) or NULL when
  * nothing could be found.  The Fontconfig path is tried first; the
  * first fallback that exists on disk wins; if neither, NULL.
  */
-static char *discover_font(const char *fc_query, const char *const *fallbacks, size_t fallback_cnt)
+static char *discover_font_indexed(const char *fc_query, const char *const *fallbacks,
+                                   size_t fallback_cnt, FT_Long *out_index)
 {
+    if (out_index) *out_index = 0;
 #ifdef EGUI_HAVE_FONTCONFIG
     if (FcInit()) {
         FcConfig *cfg = FcConfigReference(NULL);
@@ -191,6 +214,12 @@ static char *discover_font(const char *fc_query, const char *const *fallbacks, s
                     char *out = NULL;
                     if (FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch && file &&
                         file_exists((const char *)file)) {
+                        int fc_idx = 0;
+                        if (out_index &&
+                            FcPatternGetInteger(match, FC_INDEX, 0, &fc_idx) == FcResultMatch &&
+                            fc_idx > 0) {
+                            *out_index = (FT_Long)fc_idx;
+                        }
                         out = dup_str((const char *)file);
                     }
                     FcPatternDestroy(match);
@@ -213,6 +242,57 @@ static char *discover_font(const char *fc_query, const char *const *fallbacks, s
     }
     return NULL;
 }
+
+#ifdef EGUI_HAVE_FONTCONFIG
+static char *discover_preferred_family(const char *const *families, size_t fam_cnt,
+                                       const char *suffix, char *matched_fam, size_t matched_cap,
+                                       FT_Long *out_index)
+{
+    if (matched_fam && matched_cap > 0u) matched_fam[0] = '\0';
+    if (out_index) *out_index = 0;
+    if (!FcInit()) return NULL;
+    FcConfig *cfg = FcConfigReference(NULL);
+    if (!cfg) return NULL;
+
+    for (size_t i = 0; i < fam_cnt; i++) {
+        char q[128];
+        snprintf(q, sizeof(q), "%s%s", families[i], suffix ? suffix : "");
+        FcPattern *pat = FcNameParse((const FcChar8 *)q);
+        if (!pat) continue;
+        FcConfigSubstitute(cfg, pat, FcMatchPattern);
+        FcDefaultSubstitute(pat);
+        FcResult res = FcResultNoMatch;
+        FcPattern *match = FcFontMatch(cfg, pat, &res);
+        if (match) {
+            FcChar8 *got_fam = NULL;
+            FcChar8 *file = NULL;
+            if (FcPatternGetString(match, FC_FAMILY, 0, &got_fam) == FcResultMatch && got_fam &&
+                str_eq_ci((const char *)got_fam, families[i]) &&
+                FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch && file &&
+                file_exists((const char *)file)) {
+                int fc_idx = 0;
+                if (out_index &&
+                    FcPatternGetInteger(match, FC_INDEX, 0, &fc_idx) == FcResultMatch &&
+                    fc_idx > 0) {
+                    *out_index = (FT_Long)fc_idx;
+                }
+                if (matched_fam && matched_cap > 0u) {
+                    snprintf(matched_fam, matched_cap, "%s", families[i]);
+                }
+                char *out = dup_str((const char *)file);
+                FcPatternDestroy(match);
+                FcPatternDestroy(pat);
+                FcConfigDestroy(cfg);
+                return out;
+            }
+            FcPatternDestroy(match);
+        }
+        FcPatternDestroy(pat);
+    }
+    FcConfigDestroy(cfg);
+    return NULL;
+}
+#endif
 
 /*
  * norm_px - clamp a requested font size into the supported pixel range.
@@ -464,6 +544,12 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint16_t 
         return dst;
     }
 
+    dst->glyph_idx = (uint32_t)gi;
+    dst->face_id = (face == eng->primary) ? 1u
+                   : (face == eng->bold)  ? 2u
+                   : (face == eng->cjk)   ? 3u
+                                          : 4u;
+
     // Resize the owning face to px only when the cached size differs —
     // re-hinting the whole face on every glyph would be too slow.
     if (face == eng->primary) ensure_face_px(face, &eng->primary_px, px);
@@ -477,6 +563,9 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint16_t 
     if (FT_Load_Glyph(face, gi, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) != 0) {
         dst->advance = (int16_t)(px / 2);
         return dst;
+    }
+    if (bold && face != eng->bold && face->glyph->format != FT_GLYPH_FORMAT_BITMAP) {
+        FT_GlyphSlot_Embolden(face->glyph);
     }
     if (face->glyph->format != FT_GLYPH_FORMAT_BITMAP) {
         if (FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) != 0) {
@@ -578,6 +667,27 @@ static void face_metrics(EguiFtEngine *eng, uint16_t px, bool mono, bool bold,
     *line_h = lh;
 }
 
+static int16_t ft_kern_px(EguiFtEngine *eng, uint8_t prev_fid, uint32_t prev_gi,
+                          uint8_t cur_fid, uint32_t cur_gi, uint16_t px)
+{
+    if (prev_fid == 0u || prev_fid == 4u || prev_fid != cur_fid ||
+        prev_gi == 0u || cur_gi == 0u) {
+        return 0;
+    }
+    FT_Face f = (prev_fid == 1u) ? eng->primary
+                : (prev_fid == 2u) ? eng->bold
+                                   : eng->cjk;
+    if (!f || !FT_HAS_KERNING(f)) return 0;
+    if (f == eng->primary) ensure_face_px(f, &eng->primary_px, px);
+    else if (f == eng->bold) ensure_face_px(f, &eng->bold_px, px);
+    else ensure_face_px(f, &eng->cjk_px, px);
+    FT_Vector delta;
+    if (FT_Get_Kerning(f, prev_gi, cur_gi, FT_KERNING_DEFAULT, &delta) != 0) return 0;
+    FT_Pos dx = delta.x;
+    int32_t k = (dx >= 0) ? (int32_t)((dx + 32) / 64) : (int32_t)((dx - 32) / 64);
+    return (int16_t)k;
+}
+
 static int16_t ft_line_height_cb(void *user, uint8_t font_size)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
@@ -600,10 +710,15 @@ static void ft_measure_cb(void *user, const char *utf8, uint8_t font_size, int16
     face_metrics(eng, px, mono, bold, &asc, &lh);
     int32_t total = 0;
     const char *p = utf8;
+    uint8_t prev_fid = 0u;
+    uint32_t prev_gi = 0u;
     while (p && *p) {
         uint32_t cp = utf8_next(&p);
         const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono, bold);
+        if (!mono) total += ft_kern_px(eng, prev_fid, prev_gi, g->face_id, g->glyph_idx, px);
         total += g->advance;
+        prev_fid = g->face_id;
+        prev_gi = g->glyph_idx;
     }
     if (s > 256u) {
         total = (total * 256 + (int32_t)s - 1) / (int32_t)s;
@@ -625,6 +740,8 @@ static int16_t ft_caret_x_cb(void *user, const char *utf8, uint16_t byte_pos, ui
     int32_t total = 0;
     const char *p = utf8;
     const char *end = utf8 + byte_pos;
+    uint8_t prev_fid = 0u;
+    uint32_t prev_gi = 0u;
     while (*p && p < end) {
         const char *prev = p;
         uint32_t cp = utf8_next(&p);
@@ -633,7 +750,10 @@ static int16_t ft_caret_x_cb(void *user, const char *utf8, uint16_t byte_pos, ui
             break;
         }
         const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono, bold);
+        if (!mono) total += ft_kern_px(eng, prev_fid, prev_gi, g->face_id, g->glyph_idx, px);
         total += g->advance;
+        prev_fid = g->face_id;
+        prev_gi = g->glyph_idx;
     }
     if (s > 256u) total = (total * 256 + (int32_t)s / 2) / (int32_t)s;
     if (total > 32767) total = 32767;
@@ -651,12 +771,18 @@ static uint16_t ft_hit_byte_cb(void *user, const char *utf8, int16_t target_x, u
     int32_t phys_target = (s > 256u) ? (((int32_t)target_x * (int32_t)s + 128) >> 8) : target_x;
     int32_t cur_x = 0;
     const char *p = utf8;
+    uint8_t prev_fid = 0u;
+    uint32_t prev_gi = 0u;
     while (*p) {
         const char *char_start = p;
         uint32_t cp = utf8_next(&p);
         const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono, bold);
+        int16_t kern = mono ? 0 : ft_kern_px(eng, prev_fid, prev_gi, g->face_id, g->glyph_idx, px);
+        cur_x += kern;
         if (phys_target < cur_x + g->advance / 2) return (uint16_t)(char_start - utf8);
         cur_x += g->advance;
+        prev_fid = g->face_id;
+        prev_gi = g->glyph_idx;
     }
     return (uint16_t)(p - utf8);
 }
@@ -753,9 +879,12 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
         int16_t base_y = (int16_t)(pen_y + asc);
         int32_t cur_x = pen_x;
         const char *p = utf8;
+        uint8_t prev_fid = 0u;
+        uint32_t prev_gi = 0u;
         while (*p) {
             uint32_t cp = utf8_next(&p);
             const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono, bold);
+            if (!mono) cur_x += ft_kern_px(eng, prev_fid, prev_gi, g->face_id, g->glyph_idx, px);
             if (cur_x > eff_clip.x2 + (int32_t)px) break;
             if (g->alpha && g->w > 0 && g->h > 0) {
                 int16_t gx1 = (int16_t)(cur_x + g->left);
@@ -766,6 +895,8 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
                                 g->alpha, gkey, color);
             }
             cur_x += g->advance;
+            prev_fid = g->face_id;
+            prev_gi = g->glyph_idx;
         }
         return;
     }
@@ -787,9 +918,12 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
         int16_t base_y = (int16_t)(pen_y + asc);
         int32_t cur_x = pen_x;
         const char *p = utf8;
+        uint8_t prev_fid = 0u;
+        uint32_t prev_gi = 0u;
         while (*p) {
             uint32_t cp = utf8_next(&p);
             const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono, bold);
+            if (!mono) cur_x += ft_kern_px(eng, prev_fid, prev_gi, g->face_id, g->glyph_idx, px);
             if (cur_x > eff_clip.x2 + (int32_t)px) break;
             if (g->alpha && g->w > 0 && g->h > 0) {
                 int16_t gx1 = (int16_t)(cur_x + g->left);
@@ -816,6 +950,8 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
                 }
             }
             cur_x += g->advance;
+            prev_fid = g->face_id;
+            prev_gi = g->glyph_idx;
         }
         return;
     }
@@ -825,9 +961,12 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
     int32_t cur_x = pen_x;
 
     const char *p = utf8;
+    uint8_t prev_fid = 0u;
+    uint32_t prev_gi = 0u;
     while (*p) {
         uint32_t cp = utf8_next(&p);
         const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono, bold);
+        if (!mono) cur_x += ft_kern_px(eng, prev_fid, prev_gi, g->face_id, g->glyph_idx, px);
         if (cur_x > clip->x2 + (int32_t)px) break;
         if (g->alpha && g->w > 0 && g->h > 0) {
             int16_t gx1 = (int16_t)(cur_x + g->left);
@@ -854,6 +993,8 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
             }
         }
         cur_x += g->advance;
+        prev_fid = g->face_id;
+        prev_gi = g->glyph_idx;
     }
 }
 
@@ -874,22 +1015,30 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
  * primary.  NULL when allocation fails, FreeType cannot be
  * initialized, or no face could be opened at all.
  */
-static void open_face_with_fallbacks(FT_Library ft, char **path_slot, FT_Face *face_slot,
-                                     const char *skip_path, const char *const *fallbacks,
+static bool same_font_slot(const char *path_a, FT_Long idx_a, const char *path_b, FT_Long idx_b)
+{
+    return path_a && path_b && strcmp(path_a, path_b) == 0 && idx_a == idx_b;
+}
+
+static void open_face_with_fallbacks(FT_Library ft, char **path_slot, FT_Long *index_slot,
+                                     FT_Face *face_slot, const char *skip_path,
+                                     FT_Long skip_index, const char *const *fallbacks,
                                      size_t fallback_cnt)
 {
-    if (*path_slot && (!skip_path || strcmp(*path_slot, skip_path) != 0)) {
-        if (FT_New_Face(ft, *path_slot, 0, face_slot) == 0) return;
+    FT_Long idx = index_slot ? *index_slot : 0;
+    if (*path_slot && !same_font_slot(*path_slot, idx, skip_path, skip_index)) {
+        if (FT_New_Face(ft, *path_slot, idx, face_slot) == 0) return;
         *face_slot = NULL;
     }
     for (size_t i = 0; i < fallback_cnt; i++) {
         const char *cand = fallbacks[i];
-        if (skip_path && strcmp(cand, skip_path) == 0) continue;
-        if (*path_slot && strcmp(cand, *path_slot) == 0) continue;
+        if (same_font_slot(cand, 0, skip_path, skip_index)) continue;
+        if (*path_slot && strcmp(cand, *path_slot) == 0 && idx == 0) continue;
         if (!file_exists(cand)) continue;
         if (FT_New_Face(ft, cand, 0, face_slot) == 0) {
             free(*path_slot);
             *path_slot = dup_str(cand);
+            if (index_slot) *index_slot = 0;
             return;
         }
         *face_slot = NULL;
@@ -900,6 +1049,8 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
                                 const char *mono_ttf)
 {
     static const char *const prim_fallbacks[] = {
+        "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+        "/usr/share/fonts/TTF/Roboto-Regular.ttf",
         "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
         "/usr/share/fonts/TTF/DejaVuSans.ttf",
         "/usr/share/fonts/gnu-free/FreeSans.ttf",
@@ -908,6 +1059,7 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
         "/System/Library/Fonts/Supplemental/Arial.ttf",
     };
     static const char *const bold_fallbacks[] = {
+        "/usr/share/fonts/TTF/Roboto-Bold.ttf",
         "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
         "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/gnu-free/FreeSansBold.ttf",
@@ -916,6 +1068,7 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
     static const char *const cjk_fallbacks[] = {
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc",
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc",
         "/usr/share/fonts/wenquanyi/wqy-zenhei/wqy-zenhei.ttc",
         "/System/Library/Fonts/PingFang.ttc",
         "/System/Library/Fonts/Hiragino Sans GB.ttc",
@@ -923,6 +1076,7 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
         "/System/Library/Fonts/Supplemental/Songti.ttc",
     };
     static const char *const mono_fallbacks[] = {
+        "/usr/share/fonts/Adwaita/AdwaitaMono-Regular.ttf",
         "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
         "/usr/share/fonts/liberation/LiberationMono-Regular.ttf",
         "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
@@ -933,6 +1087,24 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
         "/System/Library/Fonts/SFNSMono.ttf",
         "/System/Library/Fonts/Supplemental/Courier New.ttf",
     };
+#ifdef EGUI_HAVE_FONTCONFIG
+    static const char *const ui_families[] = {
+        "Inter",        "Adwaita Sans", "SF Pro Text", "Segoe UI",
+        "IBM Plex Sans","Noto Sans",    "Roboto",      "Cantarell",
+        "Ubuntu",       "Liberation Sans", "DejaVu Sans",
+    };
+    static const char *const cjk_families[] = {
+        "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC",
+        "HarmonyOS Sans SC","Sarasa UI SC",       "MiSans",
+        "Microsoft YaHei",  "WenQuanYi Micro Hei",
+    };
+    static const char *const mono_families[] = {
+        "JetBrainsMono Nerd Font", "JetBrains Mono", "Cascadia Code",
+        "Fira Code",               "Adwaita Mono",   "IBM Plex Mono",
+        "Noto Sans Mono",          "Roboto Mono",    "SF Mono",
+        "Menlo",                   "DejaVu Sans Mono",
+    };
+#endif
 
     EguiFtEngine *eng = (EguiFtEngine *)calloc(1, sizeof(*eng));
     if (!eng) return NULL;
@@ -946,25 +1118,83 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
     size_t cjk_cnt = sizeof(cjk_fallbacks) / sizeof(cjk_fallbacks[0]);
     size_t mono_cnt = sizeof(mono_fallbacks) / sizeof(mono_fallbacks[0]);
 
+#ifdef EGUI_HAVE_FONTCONFIG
+    char matched_ui[64];
+    matched_ui[0] = '\0';
+    if (primary_ttf) {
+        eng->primary_path = dup_str(primary_ttf);
+    } else {
+        eng->primary_path = discover_preferred_family(
+            ui_families, sizeof(ui_families) / sizeof(ui_families[0]),
+            ":weight=regular", matched_ui, sizeof(matched_ui), &eng->primary_index);
+        if (!eng->primary_path) {
+            eng->primary_path = discover_font_indexed(":lang=en:family=sans-serif",
+                                                      prim_fallbacks, prim_cnt, &eng->primary_index);
+        }
+    }
+    if (!primary_ttf && matched_ui[0] != '\0') {
+        char q_semi[96];
+        char q_bold[96];
+        snprintf(q_semi, sizeof(q_semi), "%s:weight=semibold", matched_ui);
+        eng->bold_path = discover_font_indexed(q_semi, bold_fallbacks, bold_cnt, &eng->bold_index);
+        if (same_font_slot(eng->bold_path, eng->bold_index, eng->primary_path, eng->primary_index)) {
+            free(eng->bold_path);
+            snprintf(q_bold, sizeof(q_bold), "%s:weight=bold", matched_ui);
+            eng->bold_path = discover_font_indexed(q_bold, bold_fallbacks, bold_cnt, &eng->bold_index);
+        }
+    } else {
+        eng->bold_path = discover_font_indexed(":lang=en:family=sans-serif:weight=bold",
+                                               bold_fallbacks, bold_cnt, &eng->bold_index);
+    }
+    if (fallback_cjk_ttf) {
+        eng->cjk_path = dup_str(fallback_cjk_ttf);
+    } else {
+        eng->cjk_path = discover_preferred_family(
+            cjk_families, sizeof(cjk_families) / sizeof(cjk_families[0]),
+            ":weight=regular", NULL, 0u, &eng->cjk_index);
+        if (!eng->cjk_path) {
+            eng->cjk_path = discover_font_indexed(":lang=zh:family=sans-serif",
+                                                  cjk_fallbacks, cjk_cnt, &eng->cjk_index);
+        }
+    }
+    if (mono_ttf) {
+        eng->mono_path = dup_str(mono_ttf);
+    } else {
+        eng->mono_path = discover_preferred_family(
+            mono_families, sizeof(mono_families) / sizeof(mono_families[0]),
+            ":weight=regular", NULL, 0u, &eng->mono_index);
+        if (!eng->mono_path) {
+            eng->mono_path = discover_font_indexed(":lang=en:family=monospace",
+                                                   mono_fallbacks, mono_cnt, &eng->mono_index);
+        }
+    }
+#else
     eng->primary_path = primary_ttf ? dup_str(primary_ttf)
-                                    : discover_font("sans-serif", prim_fallbacks, prim_cnt);
-    eng->bold_path = discover_font("sans-serif:weight=bold", bold_fallbacks, bold_cnt);
+                                    : discover_font_indexed("sans-serif", prim_fallbacks, prim_cnt,
+                                                            &eng->primary_index);
+    eng->bold_path = discover_font_indexed("sans-serif:weight=bold", bold_fallbacks, bold_cnt,
+                                           &eng->bold_index);
     eng->cjk_path = fallback_cjk_ttf
                         ? dup_str(fallback_cjk_ttf)
-                        : discover_font(":lang=zh:family=sans-serif", cjk_fallbacks, cjk_cnt);
+                        : discover_font_indexed(":lang=zh:family=sans-serif", cjk_fallbacks, cjk_cnt,
+                                                &eng->cjk_index);
     eng->mono_path = mono_ttf
                          ? dup_str(mono_ttf)
-                         : discover_font(":lang=en:family=monospace", mono_fallbacks, mono_cnt);
+                         : discover_font_indexed(":lang=en:family=monospace", mono_fallbacks, mono_cnt,
+                                                 &eng->mono_index);
+#endif
 
-    open_face_with_fallbacks(eng->ft, &eng->primary_path, &eng->primary, NULL,
-                             primary_ttf ? NULL : prim_fallbacks, primary_ttf ? 0u : prim_cnt);
-    open_face_with_fallbacks(eng->ft, &eng->bold_path, &eng->bold, eng->primary_path,
-                             bold_fallbacks, bold_cnt);
-    open_face_with_fallbacks(eng->ft, &eng->cjk_path, &eng->cjk, eng->primary_path,
+    open_face_with_fallbacks(eng->ft, &eng->primary_path, &eng->primary_index, &eng->primary,
+                             NULL, 0, primary_ttf ? NULL : prim_fallbacks,
+                             primary_ttf ? 0u : prim_cnt);
+    open_face_with_fallbacks(eng->ft, &eng->bold_path, &eng->bold_index, &eng->bold,
+                             eng->primary_path, eng->primary_index, bold_fallbacks, bold_cnt);
+    open_face_with_fallbacks(eng->ft, &eng->cjk_path, &eng->cjk_index, &eng->cjk,
+                             eng->primary_path, eng->primary_index,
                              fallback_cjk_ttf ? NULL : cjk_fallbacks,
                              fallback_cjk_ttf ? 0u : cjk_cnt);
-    open_face_with_fallbacks(eng->ft, &eng->mono_path, &eng->mono,
-                             mono_ttf ? NULL : eng->primary_path,
+    open_face_with_fallbacks(eng->ft, &eng->mono_path, &eng->mono_index, &eng->mono,
+                             mono_ttf ? NULL : eng->primary_path, eng->primary_index,
                              mono_ttf ? NULL : mono_fallbacks, mono_ttf ? 0u : mono_cnt);
 
     if (!eng->primary && eng->cjk) {

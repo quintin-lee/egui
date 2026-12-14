@@ -299,6 +299,23 @@ static void test_freetype_utf8_and_multisize(void)
             }
         }
         CHECK(painted);
+
+        /* Bold Latin + CJK fallback (including FT_GlyphSlot_Embolden when CJK lacks bold) */
+        static GuiColor reg_buf[480 * 64];
+        static GuiColor bold_buf[480 * 64];
+        for (size_t i = 0; i < 480u * 64u; i++) {
+            reg_buf[i] = 0xFFFFFFFFu;
+            bold_buf[i] = 0xFFFFFFFFu;
+        }
+        GuiRect tr = { 0, 0, 479, 63 };
+        fb->paint(fb->user, reg_buf, 480, &tr, &tr, 8, 8, sample, 15u, 0xFF0F172Au);
+        fb->paint(fb->user, bold_buf, 480, &tr, &tr, 8, 8, sample,
+                  (uint8_t)(15u | EGUI_FONT_BOLD), 0xFF0F172Au);
+        size_t bold_diff = 0u;
+        for (size_t i = 0; i < 480u * 64u; i++) {
+            if (reg_buf[i] != bold_buf[i]) bold_diff++;
+        }
+        CHECK(bold_diff > 10u);
     }
 
     egui_ft_destroy(ft);

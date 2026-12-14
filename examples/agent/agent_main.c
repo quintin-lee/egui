@@ -76,6 +76,9 @@ static bool g_streaming;
 static uint32_t g_demo_seq;
 static PcWorker g_worker;
 static char g_state_file_arg[512];
+static char g_font_arg[256];
+static char g_cjk_font_arg[256];
+static char g_mono_font_arg[256];
 
 /* prompt history & queued follow-up prompts */
 #define AGENT_HIST_MAX  32u
@@ -2251,7 +2254,13 @@ static void build_ui(void)
     egui_init(&g_ctx, pc_hal(), &g_agent_light_sheet);
     egui_set_font(&g_ctx, &g_font_ui);
 #ifdef EGUI_USE_FREETYPE
-    g_ft = egui_ft_create(NULL, NULL);
+    const char *ui_font = g_font_arg[0] ? g_font_arg : getenv("EGUI_FONT");
+    const char *cjk_font = g_cjk_font_arg[0] ? g_cjk_font_arg : getenv("EGUI_CJK_FONT");
+    const char *mono_font = g_mono_font_arg[0] ? g_mono_font_arg : getenv("EGUI_MONO_FONT");
+    if (ui_font && !ui_font[0]) ui_font = NULL;
+    if (cjk_font && !cjk_font[0]) cjk_font = NULL;
+    if (mono_font && !mono_font[0]) mono_font = NULL;
+    g_ft = egui_ft_create_ex(ui_font, cjk_font, mono_font);
     if (g_ft) egui_set_font_backend(&g_ctx, egui_ft_backend(g_ft));
 #endif
     pc_sync_dpi(&g_ctx, g_ft);
@@ -2593,6 +2602,12 @@ int main(int argc, char **argv)
             snprintf(g_state_file_arg, sizeof(g_state_file_arg), "%s", argv[++i]);
         } else if (!strcmp(argv[i], "--cwd") && i + 1 < argc) {
             snprintf(g_cwd_arg, sizeof(g_cwd_arg), "%s", argv[++i]);
+        } else if (!strcmp(argv[i], "--font") && i + 1 < argc) {
+            snprintf(g_font_arg, sizeof(g_font_arg), "%s", argv[++i]);
+        } else if (!strcmp(argv[i], "--cjk-font") && i + 1 < argc) {
+            snprintf(g_cjk_font_arg, sizeof(g_cjk_font_arg), "%s", argv[++i]);
+        } else if (!strcmp(argv[i], "--mono-font") && i + 1 < argc) {
+            snprintf(g_mono_font_arg, sizeof(g_mono_font_arg), "%s", argv[++i]);
         }
     }
     agent_buf_init(&g_diff_buf);
@@ -2649,6 +2664,10 @@ int main(int argc, char **argv)
             } else if (!strcmp(argv[i], "--state-file") && i + 1 < argc) {
                 i++;
             } else if (!strcmp(argv[i], "--cwd") && i + 1 < argc) {
+                i++;
+            } else if ((!strcmp(argv[i], "--font") || !strcmp(argv[i], "--cjk-font") ||
+                        !strcmp(argv[i], "--mono-font")) &&
+                       i + 1 < argc) {
                 i++;
             }
             (void)drain_worker_events();
