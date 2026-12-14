@@ -423,6 +423,11 @@ static const LayoutTagSpec k_layout_specs[TAG_DOCVIEW + 1u] = {
     [TAG_DOCVIEW]     = { EGUI_DESKTOP ? 320 : 180, EGUI_DESKTOP ? 200 : 120, (LayoutMeasureFn)0 },
 };
 
+EGUI_STATIC_ASSERT(TAG_DOCVIEW + 1u == TAG_COUNT,
+                   "TAG_DOCVIEW must remain the last tag or update k_layout_specs");
+EGUI_STATIC_ASSERT(sizeof(k_layout_specs) / sizeof(k_layout_specs[0]) == TAG_COUNT,
+                   "k_layout_specs size must match TAG_COUNT");
+
 static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
                                int16_t *w, int16_t *h)
 {

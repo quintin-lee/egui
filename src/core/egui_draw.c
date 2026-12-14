@@ -128,6 +128,11 @@ static const EguiWidgetPaintFn k_widget_paint_ops[TAG_DOCVIEW + 1u] = {
     [TAG_DOCVIEW]     = egui__docview_paint,
 };
 
+EGUI_STATIC_ASSERT(TAG_DOCVIEW + 1u == TAG_COUNT,
+                   "TAG_DOCVIEW must remain the last tag or update k_widget_paint_ops");
+EGUI_STATIC_ASSERT(sizeof(k_widget_paint_ops) / sizeof(k_widget_paint_ops[0]) == TAG_COUNT,
+                   "k_widget_paint_ops size must match TAG_COUNT");
+
 static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
                        GuiColor *buf, int16_t stride)
 {

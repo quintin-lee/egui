@@ -544,7 +544,8 @@ enum {
     TAG_PAGINATION = 39,
     TAG_GRIDVIEW = 40,
     TAG_RICHTEXT = 41,
-    TAG_DOCVIEW = 42
+    TAG_DOCVIEW = 42,
+    TAG_COUNT
 };
 /* Node state bits (GuiNode.state). */
 enum {
