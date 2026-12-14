@@ -7,6 +7,7 @@
 
 #include <SDL.h>
 
+#include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -195,12 +196,23 @@ static int port_init_in_place(PcPort *p, const PcPortConfig *cfg)
     }
 
     if (g_sdl_video_refs == 0) {
+        (void)setlocale(LC_CTYPE, "");
+        const char *wd = getenv("WAYLAND_DISPLAY");
+        if (wd && wd[0] != '\0' && !getenv("SDL_VIDEODRIVER") && !getenv("SDL_VIDEO_DRIVER")) {
+            SDL_SetHint("SDL_VIDEO_DRIVER", "wayland,x11");
+#ifdef SDL_HINT_VIDEODRIVER
+            SDL_SetHint(SDL_HINT_VIDEODRIVER, "wayland,x11");
+#endif
+        }
 #ifdef SDL_HINT_IME_SHOW_UI
         SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
 #endif
 #ifdef SDL_HINT_IME_SUPPORT_EXTENDED_TEXT
         SDL_SetHint(SDL_HINT_IME_SUPPORT_EXTENDED_TEXT, "1");
 #endif
+        if (!getenv("SDL_IME_IMPLEMENTED_UI")) {
+            SDL_SetHint("SDL_IME_IMPLEMENTED_UI", "composition");
+        }
         if (SDL_Init(SDL_INIT_VIDEO) != 0) {
             fprintf(stderr, "pc_sdl2: %s\n", SDL_GetError());
             return -1;
@@ -618,7 +630,7 @@ static void sync_ime(PcPort *p, const GuiCtx *ctx)
     if (p->headless) return;
     bool want_input = focused_is_text_entry(ctx) || egui_cmdpalette_is_open(ctx);
     if (want_input) {
-        if (!p->text_input_active) {
+        if (!p->text_input_active || !SDL_IsTextInputActive()) {
             SDL_StartTextInput();
             p->text_input_active = true;
             p->has_ime_rect = false;
@@ -790,6 +802,16 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
             *redraw = 1;
         } else if (e->window.event == SDL_WINDOWEVENT_EXPOSED) {
             *redraw = 1;
+        } else if (e->window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+            p->text_input_active = false;
+            p->has_ime_rect = false;
+            *redraw = 1;
+        } else if (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+            p->has_ime_rect = false;
+            if (ctx->ime_comp[0] != '\0') {
+                egui_input_set_composition(ctx, NULL);
+                *redraw = 1;
+            }
         } else if (e->window.event == SDL_WINDOWEVENT_LEAVE) {
             egui_input_pointer_leave(ctx);
             *redraw = 1;

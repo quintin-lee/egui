@@ -2656,6 +2656,7 @@ int main(int argc, char **argv)
         }
         pc_dump_ppm(dump);
     } else {
+        if (g_prompt != EGUI_NULL_IDX) focus_widget(g_prompt);
         int redraw = 1;
         for (;;) {
             if (!pc_poll(&g_ctx, &redraw, 100)) break;
