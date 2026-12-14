@@ -1183,6 +1183,44 @@ static void test_async_worker_stream_desktop(void)
     CHECK(recvd == 10000u);
     CHECK(seq_ok);
     CHECK(egui_worker_queue_dropped(&sq) == 0u);
+
+    /* Subtest D: Structured agent event kinds (thinking/plan/approval/diff/usage) */
+    GuiWorkerEvent a_slots[16];
+    GuiWorkerQueue aq;
+    CHECK(egui_worker_queue_init(&aq, a_slots, 16u, NULL, NULL));
+    static const uint8_t k_kinds[5] = {
+        EGUI_WORKER_EV_THINKING,
+        EGUI_WORKER_EV_PLAN,
+        EGUI_WORKER_EV_APPROVAL_REQ,
+        EGUI_WORKER_EV_DIFF,
+        EGUI_WORKER_EV_USAGE
+    };
+    static const char *const k_texts[5] = {
+        "Inspecting core invariants",
+        "[x] Check GuiNode <= 40B",
+        "shell: cmake --build build",
+        "@@ -1,1 +1,1 @@\n-a\n+b",
+        "1.5k tok · 14% ctx"
+    };
+    for (uint32_t i = 0u; i < 5u; i++) {
+        GuiWorkerEvent ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.job_id = 77u;
+        ev.kind = k_kinds[i];
+        ev.code = (int32_t)(i + 10u);
+        ev.flags = (uint8_t)(i + 1u);
+        ev.len = (uint16_t)strlen(k_texts[i]);
+        memcpy(ev.text, k_texts[i], ev.len);
+        CHECK(egui_worker_queue_push(&aq, &ev));
+    }
+    for (uint32_t i = 0u; i < 5u; i++) {
+        GuiWorkerEvent out_ev;
+        CHECK(egui_worker_queue_pop(&aq, &out_ev));
+        CHECK(out_ev.job_id == 77u);
+        CHECK(out_ev.kind == k_kinds[i]);
+        CHECK(out_ev.code == (int32_t)(i + 10u));
+        CHECK(strcmp(out_ev.text, k_texts[i]) == 0);
+    }
 }
 
 static uint32_t g_dt_act_block = 0u;

@@ -34,6 +34,11 @@ typedef enum {
     EGUI_WORKER_EV_DONE = 5,
     EGUI_WORKER_EV_CANCELLED = 6,
     EGUI_WORKER_EV_ERROR = 7,
+    EGUI_WORKER_EV_THINKING = 8,
+    EGUI_WORKER_EV_APPROVAL_REQ = 9,
+    EGUI_WORKER_EV_USAGE = 10,
+    EGUI_WORKER_EV_DIFF = 11,
+    EGUI_WORKER_EV_PLAN = 12,
 } GuiWorkerEventKind;
 
 typedef struct {
