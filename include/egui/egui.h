@@ -69,6 +69,17 @@ extern "C" {
 #endif
 #endif
 
+/* Shared layout / row-height defaults (px). */
+#ifndef EGUI_LAYOUT_ROW_H
+#define EGUI_LAYOUT_ROW_H      (EGUI_DESKTOP ? 26 : 20)
+#endif
+#ifndef EGUI_LAYOUT_LIST_ROW_H
+#define EGUI_LAYOUT_LIST_ROW_H (EGUI_DESKTOP ? 28 : 20)
+#endif
+#ifndef EGUI_LAYOUT_CTRL_MIN_H
+#define EGUI_LAYOUT_CTRL_MIN_H (EGUI_DESKTOP ? 28 : 22)
+#endif
+
 /* Pool sizes. Each widget family owns a fixed-capacity array inside GuiCtx;
  * the EGUI_MAX_* limits bound how many of that widget may exist at once. */
 

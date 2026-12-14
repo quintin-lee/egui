@@ -968,7 +968,7 @@ static bool mb_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_title,
     // header, 8 px gap, message, 12 px gap, buttons. The result is clamped
     // to the screen minus 20 px so the box never covers the entire
     // display.
-    int16_t btn_h = EGUI_DESKTOP ? 28 : 22;
+    int16_t btn_h = EGUI_LAYOUT_CTRL_MIN_H;
     int16_t box_h = (int16_t)(pad * 2 + hdr_h + 8 + mh + 12 + btn_h);
     if (box_h > sh - 20) box_h = (int16_t)(sh - 20);
 

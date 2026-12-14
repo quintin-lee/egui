@@ -416,7 +416,7 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
         ty2 = (int16_t)(body.y2 - 2);
         if (ty2 <= ty1 + 6) return false;
         int32_t body_h = (int32_t)body.y2 - body.y1 + 1;
-        int64_t total_h = (int64_t)ls->row_count * (ls->row_height > 0 ? ls->row_height : (EGUI_DESKTOP ? 28 : 20));
+        int64_t total_h = (int64_t)ls->row_count * (ls->row_height > 0 ? ls->row_height : EGUI_LAYOUT_LIST_ROW_H);
         track_h = (int32_t)ty2 - ty1 + 1;
         thumb_h = (int32_t)((int64_t)track_h * body_h / (total_h > 0 ? total_h : 1));
         if (thumb_h < 16) thumb_h = 16;

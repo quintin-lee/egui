@@ -318,7 +318,7 @@ void egui__roller_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
     const GuiRollerSlot *s = find_roller_slot_c(ctx, idx);
     uint8_t vr = roller_vis_rows(s);
     int16_t lh = egui_font_line_height(ctx, st->font_size);
-    int16_t def_rh = EGUI_DESKTOP ? 26 : 20;
+    int16_t def_rh = EGUI_LAYOUT_ROW_H;
     int16_t rh = (int16_t)(lh + 8);
     if (rh < def_rh) rh = def_rh;
 

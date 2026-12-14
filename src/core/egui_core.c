@@ -193,7 +193,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->lists[i].resizable = true;
         ctx->lists[i].multi_select = false;
         ctx->lists[i].multi_count = 0u;
-        ctx->lists[i].row_height = EGUI_DESKTOP ? 28 : 20;
+        ctx->lists[i].row_height = EGUI_LAYOUT_LIST_ROW_H;
         ctx->lists[i].header_height = 0;
         ctx->lists[i].headers = (const char *const *)0;
         for (uint8_t c = 0; c < EGUI_LIST_MAX_COLS; c++) ctx->lists[i].col_widths[c] = 0u;

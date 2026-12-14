@@ -984,7 +984,7 @@ static bool ac_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_hdr,
     if (w < 80) w = (int16_t)(sw - 4);
 
     int16_t hdr_h = (ac->header[0] != '\0') ? (EGUI_DESKTOP ? 20 : 16) : 0;
-    int16_t row_h = EGUI_DESKTOP ? 28 : 20;
+    int16_t row_h = EGUI_LAYOUT_LIST_ROW_H;
     int16_t max_rows_fit = (int16_t)((sh - 16 - hdr_h - 8) / row_h);
     if (max_rows_fit < 1) max_rows_fit = 1;
     if (max_rows_fit > 6) max_rows_fit = 6;

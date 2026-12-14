@@ -227,7 +227,7 @@ static bool measure_tabs(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                 sum_w += w_item;
                 if (w_item > max_w) max_w = w_item;
                 int16_t ih = (int16_t)(lh + 12);
-                int16_t min_ih = EGUI_DESKTOP ? 28 : 22;
+                int16_t min_ih = EGUI_LAYOUT_CTRL_MIN_H;
                 if (ih < min_ih) ih = min_ih;
                 sum_h += ih;
                 if (th > *ch) *ch = th;
@@ -287,7 +287,7 @@ static bool measure_menubar(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st
     int32_t min_w = EGUI_DESKTOP ? 160 : 120;
     *cw = (sum_w > min_w) ? sum_w : min_w;
     int32_t want_h = (int32_t)lh + (EGUI_DESKTOP ? 10 : 8);
-    int32_t min_h = EGUI_DESKTOP ? 28 : 22;
+    int32_t min_h = EGUI_LAYOUT_CTRL_MIN_H;
     if (want_h < min_h) want_h = min_h;
     if (*ch < want_h) *ch = want_h;
     return false;

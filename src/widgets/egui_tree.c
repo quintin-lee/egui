@@ -28,7 +28,7 @@ static void tree_reset_slot(GuiTreeSlot *ts)
     ts->node = EGUI_NULL_IDX;
     ts->items = (GuiTreeItem *)0;
     ts->count = 0u;
-    ts->row_height = EGUI_DESKTOP ? 26 : 20;
+    ts->row_height = EGUI_LAYOUT_ROW_H;
     ts->indent_px = EGUI_DESKTOP ? 16 : 12;
     ts->scroll_y = 0;
     ts->selected_item = -1;
@@ -49,7 +49,7 @@ EGUI_DECLARE_SLOT(tree_slot, GuiTreeSlot, trees, TAG_TREE, EGUI_MAX_TREES, tree_
 static int16_t tree_eff_row_h(const GuiTreeSlot *ts)
 {
     if (ts && ts->row_height > 0) return ts->row_height;
-    return EGUI_DESKTOP ? 26 : 20;
+    return EGUI_LAYOUT_ROW_H;
 }
 
 /*
@@ -179,7 +179,7 @@ void egui__tree_init(GuiCtx *ctx)
         ctx->trees[i].node = EGUI_NULL_IDX;
         ctx->trees[i].items = (GuiTreeItem *)0;
         ctx->trees[i].count = 0u;
-        ctx->trees[i].row_height = EGUI_DESKTOP ? 26 : 20;
+        ctx->trees[i].row_height = EGUI_LAYOUT_ROW_H;
         ctx->trees[i].indent_px = EGUI_DESKTOP ? 16 : 12;
         ctx->trees[i].scroll_y = 0;
         ctx->trees[i].selected_item = -1;
@@ -725,7 +725,7 @@ void egui_tree_set_row_height(GuiCtx *ctx, GuiIdx idx, int16_t row_height)
 {
     GuiTreeSlot *ts = ensure_tree_slot(ctx, idx);
     if (!ts) return;
-    ts->row_height = (row_height > 0) ? row_height : (EGUI_DESKTOP ? 26 : 20);
+    ts->row_height = (row_height > 0) ? row_height : EGUI_LAYOUT_ROW_H;
     tree_clamp_scroll(ctx, idx, ts);
     egui_invalidate_node(ctx, idx);
 }

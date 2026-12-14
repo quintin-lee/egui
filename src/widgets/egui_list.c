@@ -37,7 +37,7 @@ static GuiListSlot *ensure_list_slot(GuiCtx *ctx, GuiIdx idx)
             ls->resizable = true;
             ls->multi_select = false;
             ls->multi_count = 0u;
-            ls->row_height = EGUI_DESKTOP ? 28 : 20;
+            ls->row_height = EGUI_LAYOUT_LIST_ROW_H;
             ls->header_height = 0;
             ls->headers = (const char *const *)0;
             for (uint8_t c = 0; c < EGUI_LIST_MAX_COLS; c++) ls->col_widths[c] = 0u;
@@ -334,7 +334,7 @@ bool egui_list_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
     if (bx1 > bx2 || by1 > by2) return false;
 
     int32_t body_h = (int32_t)by2 - by1 + 1;
-    int16_t rh = ls->row_height > 0 ? ls->row_height : (EGUI_DESKTOP ? 28 : 20);
+    int16_t rh = ls->row_height > 0 ? ls->row_height : EGUI_LAYOUT_LIST_ROW_H;
     int64_t total_h = (int64_t)ls->row_count * (int64_t)rh;
     int64_t ms = total_h - (int64_t)body_h;
     if (ms < 0) ms = 0;
@@ -362,7 +362,7 @@ bool egui_list_configure(GuiCtx *ctx, GuiIdx idx, uint32_t row_count, int16_t ro
     GuiListSlot *ls = ensure_list_slot(ctx, idx);
     if (!ls) return false;
     ls->row_count = row_count;
-    ls->row_height = row_height > 0 ? row_height : (EGUI_DESKTOP ? 28 : 20);
+    ls->row_height = row_height > 0 ? row_height : EGUI_LAYOUT_LIST_ROW_H;
     ls->get_cell = get_cell;
     if (ls->selected_row >= 0 && (uint32_t)ls->selected_row >= row_count) {
         ls->selected_row = -1;

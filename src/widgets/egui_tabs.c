@@ -41,7 +41,7 @@ static int16_t tabs_natural_len(const GuiCtx *ctx, const GuiTabsSlot *ts, uint16
     if (is_vert) {
         int16_t lh = egui_font_line_height(ctx, font_size);
         int16_t h = (int16_t)(lh + 12);
-        int16_t min_h = EGUI_DESKTOP ? 28 : 22;
+        int16_t min_h = EGUI_LAYOUT_CTRL_MIN_H;
         return (h < min_h) ? min_h : h;
     }
     int16_t tw = 0, th = 0;

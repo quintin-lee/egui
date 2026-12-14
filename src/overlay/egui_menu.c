@@ -25,7 +25,7 @@ const GuiMenubarSlot *egui__menubar_find_slot_c(const GuiCtx *ctx, GuiIdx idx)
 static int16_t menu_item_h(const GuiMenuItem *it)
 {
     if (it->flags & EGUI_MENU_SEPARATOR) return 9;
-    return EGUI_DESKTOP ? 26 : 20;
+    return EGUI_LAYOUT_ROW_H;
 }
 
 /**

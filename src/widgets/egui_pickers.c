@@ -257,8 +257,8 @@ static bool dp_layout_geom(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_prev, Gui
     int16_t iy2 = (int16_t)(n->y + n->h - 1 - inset);
     if (ix2 - ix1 < 70 || iy2 - iy1 < 80) return false;
 
-    int16_t hdr_h = EGUI_DESKTOP ? 26 : 20;
-    int16_t nav_w = EGUI_DESKTOP ? 26 : 20;
+    int16_t hdr_h = EGUI_LAYOUT_ROW_H;
+    int16_t nav_w = EGUI_LAYOUT_ROW_H;
     int16_t wk_h = EGUI_DESKTOP ? 18 : 14;
 
     if (out_prev) *out_prev = (GuiRect) { ix1, iy1, (int16_t)(ix1 + nav_w - 1), (int16_t)(iy1 + hdr_h - 1) };

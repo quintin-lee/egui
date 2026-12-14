@@ -80,7 +80,7 @@ static int16_t acc_header_height(const GuiCtx *ctx, const GuiAccordionSlot *as, 
     if (as && as->header_height > 0) return as->header_height;
     int16_t lh = egui_font_line_height(ctx, font_size);
     int16_t hh = (int16_t)(lh + 12);
-    int16_t min_hh = EGUI_DESKTOP ? 28 : 22;
+    int16_t min_hh = EGUI_LAYOUT_CTRL_MIN_H;
     return (hh < min_hh) ? min_hh : hh;
 }
 

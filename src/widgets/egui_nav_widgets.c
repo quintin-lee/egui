@@ -464,7 +464,7 @@ void egui__chip_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
     int16_t lh = egui_font_line_height(ctx, st->font_size);
     int16_t tw = nav_str_w(ctx, n->text, st->font_size);
     int32_t h = (int32_t)lh + 10;
-    if (h < (EGUI_DESKTOP ? 28 : 22)) h = EGUI_DESKTOP ? 28 : 22;
+    if (h < EGUI_LAYOUT_CTRL_MIN_H) h = EGUI_LAYOUT_CTRL_MIN_H;
     int32_t w = (int32_t)tw + 20;
     if (s && (s->flags & EGUI_CHIP_CLOSABLE)) w += EGUI_DESKTOP ? 20 : 16;
     if (w < 36) w = 36;
@@ -754,7 +754,7 @@ void egui__breadcrumb_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *
     const GuiBreadcrumbSlot *s = find_bc_c(ctx, idx);
     int16_t lh = egui_font_line_height(ctx, st->font_size);
     int32_t h = (int32_t)lh + 10;
-    if (h < (EGUI_DESKTOP ? 28 : 22)) h = EGUI_DESKTOP ? 28 : 22;
+    if (h < EGUI_LAYOUT_CTRL_MIN_H) h = EGUI_LAYOUT_CTRL_MIN_H;
     int32_t w = 16;
     if (s && s->items && s->count > 0u) {
         const char *sep = (s->separator && s->separator[0]) ? s->separator : "/";

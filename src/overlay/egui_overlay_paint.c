@@ -61,7 +61,7 @@ void egui__menu_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t st
         for (uint16_t i = 0u; i < count; i++) {
             const GuiMenuItem *it = &items[i];
             bool is_sep = (it->flags & EGUI_MENU_SEPARATOR) != 0u;
-            int16_t ih = is_sep ? 9 : (EGUI_DESKTOP ? 26 : 20);
+            int16_t ih = is_sep ? 9 : EGUI_LAYOUT_ROW_H;
             GuiRect row = { (int16_t)(mr.x1 + 4), cy, (int16_t)(mr.x2 - 4), (int16_t)(cy + ih - 1) };
             cy = (int16_t)(cy + ih);
             GuiRect rclip;
