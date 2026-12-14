@@ -32,7 +32,19 @@ Commits landed after the `v0.1.0` tag:
   with `F12`).
 - Pluggable `--backend-cmd <cmd>` POSIX streaming subprocess adapter in `PcWorker`
   and `examples/agent/agent_main.c` (`fork`/`exec`/`poll`, UTF-8 chunking, `SIGTERM`
-  cancellation).
+  cancellation), extended with `EGUI_WORKER_EV_{THINKING,APPROVAL_REQ,USAGE,DIFF,PLAN}`,
+  `pc_worker_submit_ex`, and bidirectional `--jsonl` approval round-trip
+  (`pc_worker_respond_approval` / `pc_worker_reset_session_approval`).
+- Multi-session persistence and git/file/terminal workspace inspector for
+  `examples/agent`: `agent_store.{h,c}` (dynamic block buffers, JSONL `--state-file`
+  save/load, session switching, prompt queue, `Ctrl+Up/Down` prompt history),
+  `agent_git.{h,c}` (git status/numstat/diff/stage/revert and workspace runner),
+  3-pane inspector layout (`Ctrl+I`, `--cwd`, `--toggle-inspector`), `Ctrl+F`
+  transcript find bar, smart `Jump to latest`, multi-attachment composer bar, and
+  Send/Stop toggle.
+- Native bold typography (`EGUI_FONT_BOLD`, `PROP_FONT_WEIGHT`, CSS `font-weight`,
+  `egui_ft_has_bold` FreeType bold face discovery with +1 px faux-bold fallback) and
+  underlined desktop IME preedit composition (`ctx->ime_comp`) in `TAG_TEXTAREA`.
 - Quality & regression gates: `.clang-format`, `cppcheck` (`src/core/`), Clang + macOS
   CI matrix jobs, `tests/tools/test_visual_regression.py` (`egui_visual_regression`),
   and libFuzzer + smoke harnesses (`tests/fuzz/{fuzz_markdown,fuzz_utf8}.c`).

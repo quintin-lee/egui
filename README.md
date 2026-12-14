@@ -47,12 +47,12 @@ eGUI includes dedicated primitives for building responsive AI coding/agent workb
   - **9 block kinds**: `EGUI_DOC_PARAGRAPH`, `EGUI_DOC_HEADING` (H1–H3), `EGUI_DOC_CODE` (monospace block with header + copy callback), `EGUI_DOC_QUOTE`, `EGUI_DOC_LIST_ITEM`, `EGUI_DOC_TOOL_CALL` (collapsible cards with `EGUI_DOC_STATUS_RUNNING` / `EGUI_DOC_STATUS_OK` / `EGUI_DOC_STATUS_ERR` pills), `EGUI_DOC_DIVIDER`, `EGUI_DOC_DIFF` (unified diff `+` / `-` / `@@` coloring & hunk metadata), and `EGUI_DOC_TABLE` (GFM Markdown tables with header & column alignment).
   - **Inline Markdown & Incremental Parser**: renders `**bold**`, `*italic*`, `` `inline code` ``, `~~strikethrough~~`, and `[link](url)` (with hover pointer cursor and `egui_docview_set_on_link_click`; opt out per block/view via `EGUI_DOC_PLAIN_TEXT` / `EGUI_DOCVIEW_PLAIN_TEXT`), backed by zero-malloc `egui_md_parse_blocks()`.
 - **Prompt & Code Editor (`TAG_TEXTAREA`, `src/widgets/egui_textarea.c`)**:
-  - Multi-line editor with `EGUI_TEXTAREA_ENTER_SUBMIT` (`Enter` submits, `Shift+Enter` inserts `\n`), `EGUI_TEXTAREA_MONO`, `EGUI_TEXTAREA_NOWRAP`, `EGUI_TEXTAREA_READONLY`, ring-buffer Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), streaming `egui_textarea_append(..., follow_bottom)`, `egui_textarea_caret_rect()`, and `egui_textarea_replace_range()`.
+  - Multi-line editor with `EGUI_TEXTAREA_ENTER_SUBMIT` (`Enter` submits, `Shift+Enter` inserts `\n`), `EGUI_TEXTAREA_MONO`, `EGUI_TEXTAREA_NOWRAP`, `EGUI_TEXTAREA_READONLY`, ring-buffer Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), streaming `egui_textarea_append(..., follow_bottom)`, `egui_textarea_caret_rect()`, `egui_textarea_replace_range()`, and underlined desktop IME composition preedit (`ctx->ime_comp`) rendering at the active caret.
 - **Command Palette & Prompt Autocomplete (`src/overlay/egui_palette.c`)**:
   - `Ctrl+K` fuzzy command palette (`egui_cmdpalette_*`) and caret-anchored `/` & `@` popup (`egui_autocomplete_*`).
 - **Lock-Free Async Worker Bridge (`include/egui/async.h`, `src/async/egui_async.c`, `examples/pc_workbench/pc_worker.h`)**:
-  - Zero-malloc C11 `<stdatomic.h>` bounded SPSC ring queue (`GuiWorkerQueue`) over caller-owned power-of-2 `GuiWorkerEvent` slots (`TOOL_START`, `TOOL_OUTPUT`, `TEXT_DELTA`, `STATUS`, `DONE`, `CANCELLED`, `ERROR`).
-  - UTF-8 multi-byte safe chunking (`egui_worker_queue_push_chunked`), bounded GUI drain (`egui_worker_queue_poll`), backpressure `dropped` tracking, wake callback (`pc_wake()` waking `SDL_WaitEventTimeout`), cooperative `GuiCancelToken`, and `SDL_DROPFILE` drag-and-drop file attachment support (`pc_set_drop_file_cb`).
+  - Zero-malloc C11 `<stdatomic.h>` bounded SPSC ring queue (`GuiWorkerQueue`) over caller-owned power-of-2 `GuiWorkerEvent` slots (`TOOL_START`, `TOOL_OUTPUT`, `TEXT_DELTA`, `STATUS`, `DONE`, `CANCELLED`, `ERROR`, plus structured agent events `THINKING`, `APPROVAL_REQ`, `USAGE`, `DIFF`, `PLAN`).
+  - UTF-8 multi-byte safe chunking (`egui_worker_queue_push_chunked`), bounded GUI drain (`egui_worker_queue_poll`), backpressure `dropped` tracking, wake callback (`pc_wake()` waking `SDL_WaitEventTimeout`), cooperative `GuiCancelToken`, structured JSONL `--backend-cmd` streaming with bidirectional approval round-trip (`pc_worker_submit_ex`, `pc_worker_respond_approval`), and `SDL_DROPFILE` drag-and-drop file attachment support (`pc_set_drop_file_cb`).
 
 ## Directory Layout
 
@@ -144,7 +144,9 @@ scripts/
   release.sh        Release verification (C++ header, Release/ASan CTest) & tarball packaging script
 examples/
   agent/
-    agent_main.c      Codex-style AI coding agent desktop app (agent_light.css, agent_dark.css)
+    agent_main.c      Codex-style 3-pane AI coding agent desktop app (agent_light.css, agent_dark.css)
+    agent_store.{h,c} Multi-session store, dynamic buffers, prompt queue & JSONL state persistence
+    agent_git.{h,c}   POSIX git status/diff/stage/revert & workspace command runner
   mcu_demo/
     main.c            MCU demo UI (ui.css, ui_dark.css)
     shots/*.png       Headless simulator screenshots (light, dark, pressed, focus, dialog)
@@ -216,16 +218,16 @@ Headless scripted mode supports:
 
 ### Run the Codex-Style AI Agent Desktop App (`egui_agent`)
 
-Standalone split-pane AI coding agent workspace (`examples/agent/agent_main.c`) featuring a collapsible session/workspace file-tree sidebar, streaming Markdown/diff/table `TAG_DOCVIEW`, elevated composer card with `/` & `@` autocomplete, `Ctrl+K` command palette, `F12` Debug Inspector HUD, drag-and-drop attachments, `--borderless` / `--gpu`, and pluggable `--backend-cmd <cmd>` POSIX streaming subprocess adapters:
+Standalone 3-pane AI coding agent workspace (`examples/agent/agent_main.c`) featuring a collapsible multi-session sidebar & workspace file tree, git/file/terminal right inspector (`--toggle-inspector`, `Ctrl+I`), streaming Markdown/thinking/diff/plan/approval `TAG_DOCVIEW` with `Ctrl+F` transcript find and smart `Jump to latest`, 4-slot drag-and-drop attachment chips, elevated Codex composer bar (`Model` / `Effort` / `Sandbox`, token usage, Send/Stop toggle, prompt queue & `Ctrl+Up/Down` prompt history), JSONL state persistence (`--state-file`), and pluggable `--backend-cmd <cmd>` POSIX streaming / bidirectional JSONL adapters:
 
 ```bash
-./build-sim/egui_agent --backend-cmd "claude -p"
+./build-sim/egui_agent --cwd . --state-file ~/.cache/egui_agent.jsonl --backend-cmd "claude -p"
 ```
 
 Headless verification & screenshot dump:
 
 ```bash
-./build-sim/egui_agent --headless --size 1040x720 --ai-prompt "/diff" --wait-ai --theme dark --dump agent_out.ppm
+./build-sim/egui_agent --headless --size 1200x760 --toggle-inspector --ai-prompt "/diff" --wait-ai --theme dark --dump agent_out.ppm
 ```
 
 ### Release Verification & Packaging (`scripts/release.sh`)
@@ -261,7 +263,7 @@ Headless scripted mode renders deterministic 320x240 PPM frames without opening 
   - Dimensions (`px`, `%`, `auto`): `width`, `height`
   - Box spacing/borders (`0..255` `px`): `padding`, `margin`, `gap`, `border-radius`, `border-width`
   - Layout & scrolling: `flex-direction` (`row` | `column`), `flex-wrap` (`nowrap` | `wrap`), `justify-content` (`start` | `center` | `end` | `space-between`), `align-items` (`start` | `center` | `end` | `stretch`), `flex-grow` (`0..255`), `display` (`flex` | `none`), `position` (`static` | `absolute`), `left`, `top` (`px`), `overflow` (`visible` | `hidden` | `scroll` | `auto`)
-  - Effects & UX: `elevation` (`0..3`), `opacity` (`0..1` / `%`), `text-align` (`auto` | `left` | `center` | `right`), `white-space` (`nowrap` | `normal`), `font-size` (`px`), `cursor` (`default` | `pointer` | `text` | `ew-resize` | `col-resize` | `ns-resize` | `row-resize` | `grab` | `not-allowed`)
+  - Effects & UX: `elevation` (`0..3`), `opacity` (`0..1` / `%`), `text-align` (`auto` | `left` | `center` | `right`), `white-space` (`nowrap` | `normal`), `font-size` (`px`), `font-weight` (`normal` | `bold` | numeric `100..900`), `cursor` (`default` | `pointer` | `text` | `ew-resize` | `col-resize` | `ns-resize` | `row-resize` | `grab` | `not-allowed`)
 
 Multi-theme builds share identical class bit masks by seeding secondary stylesheets from the base theme:
 
