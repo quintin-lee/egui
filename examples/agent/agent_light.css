@@ -363,3 +363,101 @@ led {
     color: var(--ok);
     border-color: var(--edge);
 }
+
+splitter {
+    flex-grow: 1;
+    height: 100%;
+    background-color: var(--bg);
+    border-color: var(--edge-soft);
+    border-width: 0px;
+    padding: 0px;
+}
+
+box.inspector {
+    height: 100%;
+    background-color: var(--sidebar);
+    border-radius: 0px;
+    border-width: 0px;
+    flex-direction: column;
+    padding: 10px;
+    gap: 6px;
+}
+
+box.insp_pane {
+    width: 100%;
+    flex-grow: 1;
+    flex-direction: column;
+    gap: 6px;
+    padding: 4px;
+}
+
+tabs {
+    width: 100%;
+    flex-grow: 1;
+    background-color: var(--sidebar);
+    color: var(--text);
+    border-color: var(--edge-soft);
+    border-width: 0px;
+    font-size: 12px;
+}
+
+list {
+    width: 100%;
+    height: 132px;
+    background-color: var(--surface);
+    color: var(--text);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 8px;
+    font-size: 12px;
+    padding: 4px;
+}
+
+input {
+    height: 28px;
+    background-color: var(--surface);
+    color: var(--text);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 8px;
+    padding: 6px;
+    font-size: 12px;
+}
+
+input:focused {
+    border-color: var(--focus);
+    border-width: 1px;
+}
+
+docview.insp_doc {
+    width: 100%;
+    flex-grow: 1;
+    background-color: var(--surface);
+    color: var(--text);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 8px;
+    padding: 6px;
+    font-size: 12px;
+}
+
+box.find_bar {
+    width: 100%;
+    background-color: var(--surface);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 10px;
+    padding: 6px;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+}
+
+box.jump_bar {
+    width: 100%;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    padding: 0px;
+    gap: 6px;
+}
