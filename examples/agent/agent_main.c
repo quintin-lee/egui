@@ -75,7 +75,6 @@ static bool g_blocks_bound;
 static bool g_streaming;
 static uint32_t g_demo_seq;
 static PcWorker g_worker;
-static uint32_t g_active_job_id;
 static char g_state_file_arg[512];
 
 /* prompt history & queued follow-up prompts */
@@ -414,7 +413,6 @@ static void refresh_sessions_ui(void);
 static void reset_to_welcome_session(void)
 {
     pc_worker_cancel(&g_worker);
-    g_active_job_id = 0u;
     g_prompt_queue_count = 0u;
     set_streaming_ui(false);
     g_blocks_bound = false;
@@ -452,7 +450,6 @@ static void sync_streaming_from_active(void)
     AgentSession *as = agent_store_active(&g_store);
     bool st = (as && (as->run_state == AGENT_RUN_STREAMING ||
                       as->run_state == AGENT_RUN_APPROVAL));
-    g_active_job_id = as ? as->active_job_id : 0u;
     set_streaming_ui(st);
 }
 
@@ -545,7 +542,6 @@ static void on_worker_event(const GuiWorkerEvent *ev, void *user)
         sess->run_state = AGENT_RUN_DONE;
         sess->active_job_id = 0u;
         if (is_active) {
-            g_active_job_id = 0u;
             set_streaming_ui(false);
             set_status("Ready · 流式回复完成 · 可拖拽选择并 Ctrl+C 复制");
             if (g_inspector_visible) refresh_git_inspector(true);
@@ -581,7 +577,6 @@ static void on_worker_event(const GuiWorkerEvent *ev, void *user)
         sess->run_state = AGENT_RUN_IDLE;
         sess->active_job_id = 0u;
         if (is_active) {
-            g_active_job_id = 0u;
             set_streaming_ui(false);
             set_status("已中止 · 点击发送继续新的请求");
         }
@@ -600,7 +595,6 @@ static void on_worker_event(const GuiWorkerEvent *ev, void *user)
         sess->run_state = AGENT_RUN_ERROR;
         sess->active_job_id = 0u;
         if (is_active) {
-            g_active_job_id = 0u;
             set_streaming_ui(false);
             set_status("Worker error · 后台任务出错");
         }
@@ -781,7 +775,6 @@ static void dispatch_prompt_now(AgentSession *sess, const char *trimmed, const c
     sess->active_job_id = pc_worker_submit_ex(&g_worker, &opts);
 
     if (is_active) {
-        g_active_job_id = sess->active_job_id;
         set_streaming_ui(true);
         set_status("Streaming... 后台 agent 运行中 (pc_wake 驱动)");
         rebuild_blocks(true);
@@ -882,7 +875,6 @@ static void submit_prompt(const char *raw)
             prev->run_state = AGENT_RUN_DONE;
             prev->active_job_id = 0u;
         }
-        g_active_job_id = 0u;
     }
 
     AgentSession *sess = agent_store_active(&g_store);
@@ -918,7 +910,6 @@ static void on_stop_click(GuiIdx node, void *user)
     if (!g_streaming) return;
     pc_worker_cancel(&g_worker);
     g_prompt_queue_count = 0u;
-    g_active_job_id = 0u;
     AgentSession *sess = agent_store_active(&g_store);
     if (sess) {
         sess->run_state = AGENT_RUN_IDLE;
