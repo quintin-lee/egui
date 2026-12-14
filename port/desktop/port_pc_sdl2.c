@@ -36,6 +36,8 @@ struct PcPort {
     SDL_Cursor *cur_not_allowed;
     GuiCursor active_cursor;
     bool text_input_active;
+    bool has_ime_rect;
+    SDL_Rect last_ime_rect;
     bool mouse_down;
     int width;
     int height;
@@ -193,6 +195,12 @@ static int port_init_in_place(PcPort *p, const PcPortConfig *cfg)
     }
 
     if (g_sdl_video_refs == 0) {
+#ifdef SDL_HINT_IME_SHOW_UI
+        SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
+#endif
+#ifdef SDL_HINT_IME_SUPPORT_EXTENDED_TEXT
+        SDL_SetHint(SDL_HINT_IME_SUPPORT_EXTENDED_TEXT, "1");
+#endif
         if (SDL_Init(SDL_INIT_VIDEO) != 0) {
             fprintf(stderr, "pc_sdl2: %s\n", SDL_GetError());
             return -1;
@@ -613,15 +621,22 @@ static void sync_ime(PcPort *p, const GuiCtx *ctx)
         if (!p->text_input_active) {
             SDL_StartTextInput();
             p->text_input_active = true;
+            p->has_ime_rect = false;
         }
         GuiRect r;
         if (egui_input_get_ime_rect(ctx, &r)) {
             SDL_Rect sr = { r.x1, r.y1, r.x2 - r.x1 + 1, r.y2 - r.y1 + 1 };
-            SDL_SetTextInputRect(&sr);
+            if (!p->has_ime_rect || sr.x != p->last_ime_rect.x || sr.y != p->last_ime_rect.y ||
+                sr.w != p->last_ime_rect.w || sr.h != p->last_ime_rect.h) {
+                SDL_SetTextInputRect(&sr);
+                p->last_ime_rect = sr;
+                p->has_ime_rect = true;
+            }
         }
     } else if (p->text_input_active) {
         SDL_StopTextInput();
         p->text_input_active = false;
+        p->has_ime_rect = false;
     }
 }
 
@@ -728,6 +743,30 @@ void pc_set_clipboard_text(const char *utf8)
     pc_port_set_clipboard_text(&g_default_port, utf8);
 }
 
+static bool sdl_key_owned_by_ime(SDL_Keycode sym)
+{
+    switch (sym) {
+    case SDLK_ESCAPE:
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER:
+    case SDLK_BACKSPACE:
+    case SDLK_DELETE:
+    case SDLK_TAB:
+    case SDLK_SPACE:
+    case SDLK_LEFT:
+    case SDLK_RIGHT:
+    case SDLK_UP:
+    case SDLK_DOWN:
+    case SDLK_HOME:
+    case SDLK_END:
+    case SDLK_PAGEUP:
+    case SDLK_PAGEDOWN:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
 {
     if (p->wake_event != 0u && p->wake_event != (Uint32)-1 &&
@@ -806,6 +845,9 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
         Uint16 mod = e->key.keysym.mod;
         uint8_t emods = sdl_to_egui_mods(mod);
         bool ctrl = (emods & EGUI_MOD_CTRL) != 0u;
+        if (ctx->ime_comp[0] != '\0' && !ctrl && sdl_key_owned_by_ime(sym)) {
+            break;
+        }
         if (sym == SDLK_ESCAPE) {
             if (egui_msgbox_is_open(ctx) || egui_cmdpalette_is_open(ctx) ||
                 egui_autocomplete_is_open(ctx) || egui_menu_is_open(ctx) ||
