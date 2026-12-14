@@ -127,6 +127,30 @@ if(EGUI_BUILD_DESKTOP)
     VERBATIM)
 
   add_custom_target(egui_pc_gen ALL DEPENDS ${PC_LIGHT_OUT} ${PC_DARK_OUT} ${PC_LOGO_OUT})
+
+  set(AGENT_LIGHT_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/agent/agent_light.css)
+  set(AGENT_LIGHT_OUT ${GEN_DIR}/agent_style_light.h)
+  set(AGENT_DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/agent/agent_dark.css)
+  set(AGENT_DARK_OUT ${GEN_DIR}/agent_style_dark.h)
+
+  add_custom_command(
+    OUTPUT ${AGENT_LIGHT_OUT}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
+            ${AGENT_LIGHT_CSS} --color-format argb8888 --class-bits 32 --prefix g_agent_light > ${AGENT_LIGHT_OUT}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${AGENT_LIGHT_CSS}
+    COMMENT "css2c: compiling ${AGENT_LIGHT_CSS} (Agent light theme)"
+    VERBATIM)
+
+  add_custom_command(
+    OUTPUT ${AGENT_DARK_OUT}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
+            ${AGENT_DARK_CSS} --classes-from ${AGENT_LIGHT_CSS} --no-class-macros
+            --color-format argb8888 --class-bits 32 --prefix g_agent_dark > ${AGENT_DARK_OUT}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${AGENT_DARK_CSS} ${AGENT_LIGHT_CSS}
+    COMMENT "css2c: compiling ${AGENT_DARK_CSS} (Agent dark theme)"
+    VERBATIM)
+
+  add_custom_target(egui_agent_gen ALL DEPENDS ${AGENT_LIGHT_OUT} ${AGENT_DARK_OUT})
 endif()
 
 # ---- MCU port stubs -------------------------------------------------------
@@ -217,6 +241,23 @@ if(EGUI_BUILD_DESKTOP)
                "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--size', '960x640', '--tab', '7', '--drop', '/tmp/egui_docview.c', '--ai-prompt', 'Inspect streaming Markdown blocks', '--tick', '120', '--tick', '480', '--tick', '1200', '--wheel', '-60', '--theme', 'dark', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n960 640\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 960 * 640 * 3; p.unlink()"
                $<TARGET_FILE:egui_pc_demo>
                ${CMAKE_CURRENT_BINARY_DIR}/pc_ai_headless_smoke.ppm)
+    endif()
+
+    add_executable(egui_agent
+      port/desktop/port_pc_sdl2.c
+      examples/agent/agent_main.c
+      examples/pc_workbench/pc_worker.c)
+    target_include_directories(egui_agent PRIVATE ${GEN_DIR} port/desktop examples/pc_workbench)
+    target_link_libraries(egui_agent PRIVATE egui_desktop SDL2::SDL2)
+    target_compile_options(egui_agent PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+    add_dependencies(egui_agent egui_agent_gen egui_gen)
+
+    if(EGUI_BUILD_TESTS)
+      add_test(NAME egui_agent_headless
+               COMMAND ${Python3_EXECUTABLE} -c
+               "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--size', '1040x720', '--drop', '/tmp/egui_core.c', '--ai-prompt', '/diff', '--wait-ai', '--toggle-sidebar', '--toggle-sidebar', '--cmd-palette', '--theme', 'dark', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n1040 720\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 1040 * 720 * 3; p.unlink()"
+               $<TARGET_FILE:egui_agent>
+               ${CMAKE_CURRENT_BINARY_DIR}/agent_headless_smoke.ppm)
     endif()
   endif()
 endif()
