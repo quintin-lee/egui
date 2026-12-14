@@ -54,7 +54,18 @@ def run_determinism_check(cmd_builder, out_dir: Path, name: str, exp_w: int, exp
         raise AssertionError(f"{name}: expected {exp_w}x{exp_h}, got {w1}x{h1} / {w2}x{h2}")
     verify_non_blank(rgb1, name)
     if hashlib.sha256(rgb1).digest() != hashlib.sha256(rgb2).digest():
-        raise AssertionError(f"{name}: non-deterministic render between consecutive headless runs")
+        diff_pixels = 0
+        first_diff: tuple[int, int] | None = None
+        for idx in range(0, len(rgb1), 3):
+            if rgb1[idx : idx + 3] != rgb2[idx : idx + 3]:
+                diff_pixels += 1
+                if first_diff is None:
+                    px = idx // 3
+                    first_diff = (px % exp_w, px // exp_w)
+        raise AssertionError(
+            f"{name}: non-deterministic render between consecutive headless runs "
+            f"(diff_pixels={diff_pixels}, first_diff={first_diff})"
+        )
 
 
 def run_suite(sim_bin: str | None, pc_demo_bin: str | None, agent_bin: str | None) -> int:
@@ -74,8 +85,8 @@ def run_suite(sim_bin: str | None, pc_demo_bin: str | None, agent_bin: str | Non
             run_determinism_check(
                 lambda p: [
                     pc_demo_bin, "--headless", "--size", "800x520", "--tab", "7",
-                    "--ai-prompt", "Visual check", "--tick", "400", "--theme", "dark",
-                    "--dump", str(p),
+                    "--ai-prompt", "Visual check", "--wait-ai", "--tick", "400",
+                    "--theme", "dark", "--dump", str(p),
                 ],
                 out, "egui_pc_demo", 800, 520,
             )

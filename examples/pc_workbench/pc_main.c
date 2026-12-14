@@ -2398,7 +2398,7 @@ static void run_headless_script(int argc, char **argv, const char *dump)
             if (g_ai_streaming || pc_worker_is_busy(&g_ai_worker)) SDL_Delay(8u);
             (void)ai_drain_worker_events();
         } else if (!strcmp(argv[i], "--wait-ai")) {
-            for (int k = 0; k < 500; k++) {
+            for (int k = 0; k < 1500; k++) {
                 (void)ai_drain_worker_events();
                 if (!g_ai_streaming && !pc_worker_is_busy(&g_ai_worker)) {
                     (void)ai_drain_worker_events();
@@ -2500,7 +2500,7 @@ int main(int argc, char **argv)
     }
     if (cfg.headless && !dump) dump = "egui_pc_frame.ppm";
     if (pc_init(&cfg) != 0) return 1;
-    if (!pc_worker_init(&g_ai_worker, on_worker_wake, NULL, cfg.headless ? 1u : 20u)) {
+    if (!pc_worker_init(&g_ai_worker, on_worker_wake, NULL, cfg.headless ? 0u : 20u)) {
         pc_shutdown();
         return 1;
     }

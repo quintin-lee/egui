@@ -2603,7 +2603,7 @@ int main(int argc, char **argv)
     if (cfg.headless && !dump) dump = "codex_agent.ppm";
 
     if (pc_init(&cfg) != 0) return 1;
-    if (!pc_worker_init(&g_worker, on_worker_wake, NULL, cfg.headless ? 1u : 20u)) {
+    if (!pc_worker_init(&g_worker, on_worker_wake, NULL, cfg.headless ? 0u : 20u)) {
         pc_shutdown();
         return 1;
     }
@@ -2624,9 +2624,12 @@ int main(int argc, char **argv)
                 if (g_streaming || pc_worker_is_busy(&g_worker)) SDL_Delay(8u);
                 (void)drain_worker_events();
             } else if (!strcmp(argv[i], "--wait-ai")) {
-                for (int k = 0; k < 500; k++) {
+                for (int k = 0; k < 1500; k++) {
                     (void)drain_worker_events();
-                    if (!g_streaming && !pc_worker_is_busy(&g_worker)) break;
+                    if (!g_streaming && !pc_worker_is_busy(&g_worker)) {
+                        (void)drain_worker_events();
+                        break;
+                    }
                     SDL_Delay(2u);
                 }
             } else if (!strcmp(argv[i], "--stop-ai")) {
