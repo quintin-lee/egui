@@ -209,7 +209,7 @@ static GuiIdx g_nav_btns[NAV_COUNT], g_radios[3];
 static GuiIdx g_search, g_heading, g_breadcrumb, g_count_label, g_level_label;
 static GuiIdx g_progress, g_slider, g_spinbox, g_select, g_tabs;
 static GuiIdx g_theme_switch, g_badges_chk, g_multi_chk;
-static GuiIdx g_status_dot, g_spinner, g_led_ok, g_led_pulse;
+static GuiIdx g_status_dot, g_led_ok, g_led_pulse;
 static GuiIdx g_vlist;
 static GuiIdx g_panel_charts, g_chart_seg, g_chart, g_gauge, g_arc, g_canvas;
 static GuiIdx g_panel_ide, g_splitter, g_tree, g_textarea, g_accordion;
@@ -1883,7 +1883,7 @@ static void build_desktop_ui(void)
     GuiIdx led_lbl = egui_add_node(&g_ctx, led_row, TAG_LABEL, CLS_MUTED);
     egui_set_text(&g_ctx, led_lbl, "HAL Live");
     (void)egui_add_node(&g_ctx, led_row, TAG_BOX, CLS_GROW);
-    g_spinner = egui_add_node(&g_ctx, led_row, TAG_SPINNER, 0);
+    (void)egui_add_node(&g_ctx, led_row, TAG_SPINNER, 0);
 
     (void)egui_add_node(&g_ctx, sidebar, TAG_BOX, CLS_GROW);
     GuiIdx ver = egui_add_node(&g_ctx, sidebar, TAG_LABEL, CLS_MUTED);

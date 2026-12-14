@@ -729,6 +729,7 @@ static void test_pickers_mcu(void)
     int16_t lo = -1, hi = -1;
     CHECK(egui_slider_get_values(&ctx, sl, &lo, &hi));
     CHECK(lo == 80 && hi == 80 && g_mcu_rng_cnt > 0);
+    CHECK(g_mcu_rng_lo == 80 && g_mcu_rng_hi == 80);
 
     /* Reset and step active thumb via keyboard */
     egui_slider_set_values(&ctx, sl, 25, 75);

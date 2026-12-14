@@ -516,17 +516,14 @@ static void test_popover_drawer_desktop(void)
     CHECK(g_desk_drw_closes == 1);
 }
 
-static int g_desk_seg_cnt;
-static uint16_t g_desk_seg_val;
 static int g_desk_pg_cnt;
 static uint16_t g_desk_pg_val;
 
 static void on_desk_seg(GuiIdx node, uint16_t idx, void *user)
 {
     (void)node;
+    (void)idx;
     (void)user;
-    g_desk_seg_cnt++;
-    g_desk_seg_val = idx;
 }
 
 static void on_desk_pg(GuiIdx node, uint16_t page, void *user)
@@ -550,7 +547,6 @@ static void test_nav_widgets_desktop(void)
     GuiIdx seg = egui_add_node(&ctx, root, TAG_SEGMENTED, 0);
     egui_set_size(&ctx, seg, 280, 34);
     CHECK(egui_segmented_set_options(&ctx, seg, opts, 3u, 1u));
-    g_desk_seg_cnt = 0;
     egui_segmented_set_on_change(&ctx, seg, on_desk_seg);
 
     GuiIdx chip = egui_add_node(&ctx, root, TAG_CHIP, 0);
@@ -597,7 +593,6 @@ static void test_nav_widgets_desktop(void)
 
 static int g_desk_gv_sel_cnt;
 static uint32_t g_desk_gv_sel_idx;
-static int g_desk_gv_act_cnt;
 
 static void on_desk_gv_sel(GuiIdx node, uint32_t idx, void *user)
 {
@@ -612,7 +607,6 @@ static void on_desk_gv_act(GuiIdx node, uint32_t idx, void *user)
     (void)node;
     (void)idx;
     (void)user;
-    g_desk_gv_act_cnt++;
 }
 
 static bool on_desk_gv_draw(const GuiCtx *ctx, GuiIdx node, uint32_t item_idx, GuiRect cell_rect,
@@ -642,7 +636,6 @@ static void test_gridview_desktop(void)
     egui_gridview_set_cols(&ctx, gv, 3u);
     egui_gridview_set_draw_cell(&ctx, gv, on_desk_gv_draw);
     g_desk_gv_sel_cnt = 0;
-    g_desk_gv_act_cnt = 0;
     egui_gridview_set_on_select(&ctx, gv, on_desk_gv_sel);
     egui_gridview_set_on_activate(&ctx, gv, on_desk_gv_act);
     egui_layout(&ctx);

@@ -112,11 +112,6 @@ static inline GuiRect dpi_rect(GuiRect r)
     };
 }
 
-static inline int16_t dpi_pt(int16_t v)
-{
-    return (int16_t)(((int32_t)v * (int32_t)g_dpi.scale_q8 + 128) >> 8);
-}
-
 static inline int16_t dpi_dim(int16_t v)
 {
     if (v <= 0) return 0;

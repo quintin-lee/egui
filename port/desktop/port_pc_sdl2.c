@@ -145,7 +145,7 @@ static void pc_flush(const GuiRect *area, const GuiColor *pixels)
             int16_t x1 = area->x1 < 0 ? 0 : area->x1;
             int16_t x2 = area->x2 >= w ? (int16_t)(w - 1) : area->x2;
             if (x1 <= x2) {
-                uint32_t *dst = (uint32_t *)(base + (int32_t)y * p->screen->pitch) + x1;
+                uint8_t *dst = base + (int32_t)y * p->screen->pitch + (size_t)x1 * sizeof(GuiColor);
                 memcpy(dst, pixels + (x1 - area->x1), (size_t)(x2 - x1 + 1) * sizeof(GuiColor));
             }
         }
@@ -1014,9 +1014,10 @@ void pc_port_dump_ppm(const PcPort *p, const char *path)
     fprintf(f, "P6\n%d %d\n255\n", p->screen->w, p->screen->h);
     const uint8_t *base = (const uint8_t *)p->screen->pixels;
     for (int y = 0; y < p->screen->h; y++) {
-        const uint32_t *row = (const uint32_t *)(base + (size_t)y * (size_t)p->screen->pitch);
+        const uint8_t *row = base + (size_t)y * (size_t)p->screen->pitch;
         for (int x = 0; x < p->screen->w; x++) {
-            uint32_t px = row[x];
+            uint32_t px = 0u;
+            memcpy(&px, row + (size_t)x * sizeof(uint32_t), sizeof(px));
             fputc((int)((px >> 16) & 0xFFu), f);
             fputc((int)((px >> 8) & 0xFFu), f);
             fputc((int)(px & 0xFFu), f);

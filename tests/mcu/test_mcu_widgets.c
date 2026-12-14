@@ -603,7 +603,6 @@ static void test_accordion_mcu(void)
 static int g_mcu_tree_sel_cnt;
 static uint16_t g_mcu_tree_last_sel;
 static int g_mcu_tree_tog_cnt;
-static int g_mcu_tree_act_cnt;
 
 static void on_mcu_tree_sel(GuiIdx node, uint16_t item_index, void *user)
 {
@@ -627,7 +626,6 @@ static void on_mcu_tree_act(GuiIdx node, uint16_t item_index, void *user)
     (void)node;
     (void)item_index;
     (void)user;
-    g_mcu_tree_act_cnt++;
 }
 
 static void test_tree_mcu(void)

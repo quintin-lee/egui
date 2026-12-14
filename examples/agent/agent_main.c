@@ -85,7 +85,7 @@ static AgentSess g_sessions[AGENT_SESS_SLOTS];
 static uint32_t g_session_count;
 
 /* node handles */
-static GuiIdx g_docview, g_prompt, g_status_label, g_spinner;
+static GuiIdx g_docview, g_prompt, g_status_label;
 static GuiIdx g_send_btn, g_stop_btn, g_attach_chip, g_status_led;
 static GuiIdx g_model_sel, g_newtask_btn, g_sidebar, g_sandbox_chip;
 static GuiIdx g_cmd_btn, g_bottom_btn, g_sidebar_btn, g_tree, g_sidebar_div;
@@ -1076,7 +1076,7 @@ static void build_ui(void)
 
     (void)egui_add_node(&g_ctx, top, TAG_BOX, CLS_GROW);
 
-    g_spinner = egui_add_node(&g_ctx, top, TAG_SPINNER, 0);
+    (void)egui_add_node(&g_ctx, top, TAG_SPINNER, 0);
     g_status_led = egui_add_node(&g_ctx, top, TAG_LED, 0);
     egui_set_size(&g_ctx, g_status_led, 10, 10);
     egui_led_configure(&g_ctx, g_status_led, 0xFF16a34au, true, 255u);

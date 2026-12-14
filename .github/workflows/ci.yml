@@ -23,6 +23,15 @@ jobs:
             echo "clang-format not installed; skipping format check"
           fi
 
+      - name: Static analysis (cppcheck)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cppcheck
+          cppcheck --enable=warning,performance,portability --error-exitcode=1 --std=c11 \
+            -Iinclude -Isrc -DEGUI_DESKTOP=0 src/core/
+          cppcheck --enable=warning,performance,portability --error-exitcode=1 --std=c11 \
+            -Iinclude -Isrc -DEGUI_DESKTOP=1 -DEGUI_COLOR_DEPTH=32 src/core/
+
   mcu-tests:
     runs-on: ubuntu-latest
     steps:
@@ -102,3 +111,41 @@ jobs:
 
       - name: Build MCU port stubs (STM32 / ESP32)
         run: cmake -S . -B build-stubs -DEGUI_BUILD_TESTS=OFF -DEGUI_BUILD_SIM=OFF -DEGUI_BUILD_DESKTOP=OFF -DEGUI_CHECK_MCU_PORTS=ON && cmake --build build-stubs -j
+
+  clang-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang libsdl2-dev libfreetype-dev libfontconfig1-dev python3
+
+      - name: Configure and build with Clang
+        env:
+          CC: clang
+        run: |
+          cmake -S . -B build-clang -DEGUI_BUILD_TESTS=ON -DEGUI_BUILD_SIM=ON -DEGUI_BUILD_DESKTOP=ON -DEGUI_USE_FREETYPE=ON
+          cmake --build build-clang -j
+
+      - name: Run tests and report footprint
+        run: |
+          ctest --test-dir build-clang --output-on-failure
+          size build-clang/libegui_core.a build-clang/libegui_core_min.a
+
+  macos-desktop:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: brew install cmake sdl2 freetype pkg-config python3
+
+      - name: Configure and build (macOS desktop)
+        run: |
+          cmake -S . -B build-macos -DEGUI_BUILD_TESTS=ON -DEGUI_BUILD_SIM=OFF -DEGUI_BUILD_DESKTOP=ON -DEGUI_USE_FREETYPE=ON
+          cmake --build build-macos -j
+
+      - name: Run tests
+        run: ctest --test-dir build-macos --output-on-failure
