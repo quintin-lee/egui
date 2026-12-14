@@ -85,6 +85,7 @@ void egui_remove_node(GuiCtx *ctx, GuiIdx idx);
 void egui_set_text(GuiCtx *ctx, GuiIdx idx, const char *text);
 void egui_set_on_click(GuiCtx *ctx, GuiIdx idx, void (*on_click)(GuiIdx node, void *user));
 void egui_set_size(GuiCtx *ctx, GuiIdx idx, int16_t w, int16_t h);
+void egui_clear_size(GuiCtx *ctx, GuiIdx idx);
 void egui_add_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls);
 void egui_remove_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls);
 void egui_toggle_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls);

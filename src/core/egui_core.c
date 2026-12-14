@@ -876,6 +876,23 @@ void egui_set_size(GuiCtx *ctx, GuiIdx idx, int16_t w, int16_t h)
 }
 
 /**
+ * Release a pinned node size (clears EGUI_SIZE_PINNED) so CSS layout rules
+ * compute the node's width and height again on the next relayout.
+ *
+ * @param ctx  Context.
+ * @param idx  Target node.
+ */
+void egui_clear_size(GuiCtx *ctx, GuiIdx idx)
+{
+    if (!node_alive(ctx, idx)) return;
+    GuiNode *n = &ctx->nodes[idx];
+    if ((n->reserved & EGUI_SIZE_PINNED) == 0u) return;
+    egui_invalidate_node(ctx, idx);
+    n->reserved &= (uint8_t)~EGUI_SIZE_PINNED;
+    egui_request_relayout(ctx);
+}
+
+/**
  * Add one or more CSS class flags to a node.  If any bit changed, a
  * relayout is requested so the stylesheet can re-resolve.
  *

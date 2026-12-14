@@ -1759,15 +1759,26 @@ static void on_theme_btn(GuiIdx node, void *user)
     toggle_theme();
 }
 
+static int16_t sidebar_target_h(const GuiCtx *ctx, GuiIdx node)
+{
+    if (!ctx || node == EGUI_NULL_IDX) return 0;
+    GuiIdx parent = ctx->nodes[node].parent;
+    if (parent != EGUI_NULL_IDX && ctx->nodes[parent].h > 0) {
+        return ctx->nodes[parent].h;
+    }
+    return ctx->nodes[node].h > 0 ? ctx->nodes[node].h : (int16_t)(ctx->hal.screen_h - 46);
+}
+
 static void on_sidebar_anim_step(GuiCtx *ctx, GuiIdx node, int32_t val, void *user)
 {
     (void)user;
-    egui_set_size(ctx, node, (int16_t)val, 0);
+    egui_set_size(ctx, node, (int16_t)val, sidebar_target_h(ctx, node));
 }
 
 static void on_sidebar_anim_done(GuiCtx *ctx, GuiIdx node, void *user)
 {
     (void)user;
+    egui_clear_size(ctx, node);
     if (!g_sidebar_visible) {
         egui_set_visible(ctx, node, false);
         if (g_sidebar_div != EGUI_NULL_IDX) egui_set_visible(ctx, g_sidebar_div, false);
@@ -1781,18 +1792,19 @@ static void on_sidebar_toggle(GuiIdx node, void *user)
     g_sidebar_visible = !g_sidebar_visible;
     if (g_sidebar == EGUI_NULL_IDX) return;
     if (g_headless_mode) {
-        egui_set_size(&g_ctx, g_sidebar, g_sidebar_visible ? 244 : 0, 0);
+        egui_clear_size(&g_ctx, g_sidebar);
         egui_set_visible(&g_ctx, g_sidebar, g_sidebar_visible);
         if (g_sidebar_div != EGUI_NULL_IDX) egui_set_visible(&g_ctx, g_sidebar_div, g_sidebar_visible);
         return;
     }
     if (g_sidebar_visible) {
-        egui_set_visible(&g_ctx, g_sidebar, true);
-        if (g_sidebar_div != EGUI_NULL_IDX) egui_set_visible(&g_ctx, g_sidebar_div, true);
         int16_t cur_w = g_ctx.nodes[g_sidebar].w;
         if (cur_w < 0 || cur_w > 244) cur_w = 0;
+        egui_set_size(&g_ctx, g_sidebar, cur_w, sidebar_target_h(&g_ctx, g_sidebar));
+        egui_set_visible(&g_ctx, g_sidebar, true);
+        if (g_sidebar_div != EGUI_NULL_IDX) egui_set_visible(&g_ctx, g_sidebar_div, true);
         (void)egui_anim_start(&g_ctx, g_sidebar, 0x5B01u, cur_w, 244, 180u,
-                              EGUI_EASE_OUT_QUAD, on_sidebar_anim_step, NULL);
+                              EGUI_EASE_OUT_QUAD, on_sidebar_anim_step, on_sidebar_anim_done);
     } else {
         int16_t cur_w = g_ctx.nodes[g_sidebar].w > 0 ? g_ctx.nodes[g_sidebar].w : 244;
         (void)egui_anim_start(&g_ctx, g_sidebar, 0x5B01u, cur_w, 0, 180u,

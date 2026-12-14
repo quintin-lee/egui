@@ -1213,6 +1213,41 @@ static void test_ime_combobox_and_palette(void)
     egui_cmdpalette_close(&ctx);
 }
 
+static void test_clear_size_restores_css_layout(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PX, {.i16 = 400} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 300} },
+        { PROP_FLEX_DIR, UNIT_RAW, {.u16 = FLEX_ROW} },
+        { PROP_WIDTH, UNIT_PX, {.i16 = 180} },
+        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x00000001u, 0, 3 },
+        { 0x0101u, TAG_BOX, 0u, 0x00000002u, 3, 2 },
+    };
+    static const GuiStylesheet sheet = { rules, 2, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(400, 300), &sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x1u);
+    GuiIdx side = egui_add_node(&ctx, root, TAG_BOX, 0x2u);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[side].w == 180 && ctx.nodes[side].h == 300);
+
+    /* Pin to zero height (simulating collapse), hide, then reopen and clear pinned size */
+    egui_set_size(&ctx, side, 0, 0);
+    egui_set_visible(&ctx, side, false);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[side].w == 0 && ctx.nodes[side].h == 0);
+
+    egui_clear_size(&ctx, side);
+    egui_set_visible(&ctx, side, true);
+    egui_layout(&ctx);
+    CHECK((ctx.nodes[side].reserved & EGUI_SIZE_PINNED) == 0u);
+    CHECK(ctx.nodes[side].w == 180 && ctx.nodes[side].h == 300);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -1235,4 +1270,5 @@ void run_desktop_core_tests(void)
     test_extended_cursors_and_h_scrollbar();
     test_anim_and_flex_wrap_desktop();
     test_css_opacity_and_debug_hud();
+    test_clear_size_restores_css_layout();
 }
