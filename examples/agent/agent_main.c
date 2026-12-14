@@ -24,9 +24,11 @@
 #include "pc_worker.h"
 
 #include <ctype.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define AGENT_MAX_TURNS  8u
 #define AGENT_MAX_BLOCKS 128u
@@ -805,29 +807,116 @@ static void on_sidebar_toggle(GuiIdx node, void *user)
     }
 }
 
-static GuiTreeItem g_tree_items[] = {
-    { "egui/",           0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
-    { "include/egui.h",  1u, 0u },
-    { "src/core/",       1u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
-    { "egui_core.c",     2u, 0u },
-    { "egui_layout.c",   2u, 0u },
-    { "src/widgets/",    1u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
-    { "egui_docview.c",  2u, 0u },
-    { "egui_textarea.c", 2u, 0u },
-    { "CMakeLists.txt",  1u, 0u }
-};
+#define AGENT_TREE_MAX 96u
+
+static GuiTreeItem g_tree_items[AGENT_TREE_MAX];
+static char g_tree_labels[AGENT_TREE_MAX][48];
+static char g_tree_paths[AGENT_TREE_MAX][160];
+static uint16_t g_tree_count;
+
+typedef struct {
+    char name[48];
+    bool is_dir;
+} AgentDirEntry;
+
+static int cmp_dir_entry(const void *a, const void *b)
+{
+    const AgentDirEntry *ea = (const AgentDirEntry *)a;
+    const AgentDirEntry *eb = (const AgentDirEntry *)b;
+    if (ea->is_dir != eb->is_dir) return ea->is_dir ? -1 : 1;
+    return strcmp(ea->name, eb->name);
+}
+
+static void scan_dir_rec(const char *fs_path, const char *rel_prefix, uint8_t depth)
+{
+    if (g_tree_count >= AGENT_TREE_MAX || depth > 2u) return;
+    DIR *dir = opendir(fs_path);
+    if (!dir) return;
+
+    AgentDirEntry ents[64];
+    uint16_t n = 0u;
+    struct dirent *de;
+    while ((de = readdir(dir)) != NULL && n < 64u) {
+        const char *nm = de->d_name;
+        if (nm[0] == '.') continue;
+        if (depth == 0u && (strcmp(nm, "build") == 0 || strcmp(nm, "cmake-build-debug") == 0)) {
+            continue;
+        }
+        char full[512];
+        snprintf(full, sizeof(full), "%.200s/%.47s", fs_path, nm);
+        struct stat st;
+        if (stat(full, &st) != 0) continue;
+        snprintf(ents[n].name, sizeof(ents[n].name), "%.47s", nm);
+        ents[n].is_dir = S_ISDIR(st.st_mode);
+        n++;
+    }
+    closedir(dir);
+
+    if (n > 1u) qsort(ents, (size_t)n, sizeof(ents[0]), cmp_dir_entry);
+
+    for (uint16_t i = 0u; i < n && g_tree_count < AGENT_TREE_MAX; i++) {
+        uint16_t idx = g_tree_count++;
+        snprintf(g_tree_labels[idx], sizeof(g_tree_labels[idx]), "%.47s", ents[i].name);
+        if (rel_prefix && rel_prefix[0]) {
+            snprintf(g_tree_paths[idx], sizeof(g_tree_paths[idx]), "%.100s/%.47s",
+                     rel_prefix, ents[i].name);
+        } else {
+            snprintf(g_tree_paths[idx], sizeof(g_tree_paths[idx]), "%.47s", ents[i].name);
+        }
+        g_tree_items[idx].label = g_tree_labels[idx];
+        g_tree_items[idx].depth = depth;
+        g_tree_items[idx].flags = ents[i].is_dir
+                                      ? (uint8_t)(EGUI_TREE_HAS_CHILDREN |
+                                                  ((depth == 0u &&
+                                                    (strcmp(ents[i].name, "src") == 0 ||
+                                                     strcmp(ents[i].name, "examples") == 0 ||
+                                                     strcmp(ents[i].name, "include") == 0))
+                                                       ? EGUI_TREE_EXPANDED
+                                                       : 0u))
+                                      : 0u;
+        if (ents[i].is_dir && depth < 2u) {
+            char sub[512];
+            snprintf(sub, sizeof(sub), "%.200s/%.47s", fs_path, ents[i].name);
+            scan_dir_rec(sub, g_tree_paths[idx], (uint8_t)(depth + 1u));
+        }
+    }
+}
+
+static void init_workspace_tree(void)
+{
+    g_tree_count = 0u;
+    scan_dir_rec(".", "", 0u);
+    if (g_tree_count == 0u) {
+        static const char *const fb_lbl[4] = { "include", "egui.h", "src", "CMakeLists.txt" };
+        static const char *const fb_pth[4] = { "include", "include/egui/egui.h", "src", "CMakeLists.txt" };
+        static const uint8_t fb_dep[4] = { 0u, 1u, 0u, 0u };
+        static const uint8_t fb_flg[4] = { EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, 0u,
+                                           EGUI_TREE_HAS_CHILDREN, 0u };
+        for (uint16_t i = 0u; i < 4u; i++) {
+            snprintf(g_tree_labels[i], sizeof(g_tree_labels[i]), "%s", fb_lbl[i]);
+            snprintf(g_tree_paths[i], sizeof(g_tree_paths[i]), "%s", fb_pth[i]);
+            g_tree_items[i].label = g_tree_labels[i];
+            g_tree_items[i].depth = fb_dep[i];
+            g_tree_items[i].flags = fb_flg[i];
+        }
+        g_tree_count = 4u;
+    }
+}
 
 static void on_tree_activate(GuiIdx node, uint16_t item_index, void *user)
 {
     (void)node;
     (void)user;
-    if (item_index >= (uint16_t)(sizeof(g_tree_items) / sizeof(g_tree_items[0]))) return;
+    if (item_index >= g_tree_count) return;
     if ((g_tree_items[item_index].flags & EGUI_TREE_HAS_CHILDREN) != 0u) return;
     if (g_prompt != EGUI_NULL_IDX) {
-        char ins[80];
-        snprintf(ins, sizeof(ins), "@%s ", g_tree_items[item_index].label);
+        char ins[180];
+        snprintf(ins, sizeof(ins), "@%.159s ", g_tree_paths[item_index]);
         uint16_t cur = egui_textarea_get_caret(&g_ctx, g_prompt);
         (void)egui_textarea_replace_range(&g_ctx, g_prompt, cur, cur, ins);
+        char msg[120];
+        snprintf(msg, sizeof(msg), "Inserted @%.96s", g_tree_paths[item_index]);
+        set_status(msg);
     }
 }
 
@@ -927,13 +1016,14 @@ static void build_ui(void)
         egui_set_on_click(&g_ctx, g_sessions[i].row, on_session_click);
         g_sessions[i].title[0] = '\0';
     }
+    (void)egui_add_node(&g_ctx, g_sidebar, TAG_DIVIDER, 0);
     GuiIdx sb_files = egui_add_node(&g_ctx, g_sidebar, TAG_LABEL, CLS_SECTION);
     egui_set_text(&g_ctx, sb_files, "WORKSPACE");
+    init_workspace_tree();
     g_tree = egui_add_node(&g_ctx, g_sidebar, TAG_TREE, 0);
-    egui_tree_set_items(&g_ctx, g_tree, g_tree_items,
-                        (uint16_t)(sizeof(g_tree_items) / sizeof(g_tree_items[0])));
-    egui_tree_set_row_height(&g_ctx, g_tree, 22);
-    egui_tree_set_indent(&g_ctx, g_tree, 12);
+    egui_tree_set_items(&g_ctx, g_tree, g_tree_items, g_tree_count);
+    egui_tree_set_row_height(&g_ctx, g_tree, 24);
+    egui_tree_set_indent(&g_ctx, g_tree, 14);
     egui_tree_set_callbacks(&g_ctx, g_tree, NULL, NULL, on_tree_activate);
 
     GuiIdx main_pane = egui_add_node(&g_ctx, workspace, TAG_BOX, CLS_MAIN_PANE);
