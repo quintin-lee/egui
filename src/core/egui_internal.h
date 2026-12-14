@@ -486,6 +486,7 @@ bool egui__cmdpalette_text(GuiCtx *ctx, const char *utf8);
 bool egui__cmdpalette_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy);
 GuiCursor egui__cmdpalette_cursor(const GuiCtx *ctx);
 bool egui__cmdpalette_ime_rect(const GuiCtx *ctx, GuiRect *out);
+void egui__cmdpalette_invalidate(GuiCtx *ctx);
 void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 
 bool egui__autocomplete_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed);

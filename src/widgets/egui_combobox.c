@@ -621,6 +621,9 @@ void egui__combobox_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
         }
     }
     combo_sync_scroll(ctx, &ctx->nodes[idx], s);
+#if EGUI_DESKTOP
+    ctx->ime_comp[0] = '\0';
+#endif
     egui_invalidate_node(ctx, idx);
     if (changed && s->on_change) s->on_change(idx, s->buf, ctx->user_data);
 }
@@ -698,9 +701,15 @@ bool egui__combobox_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
     int16_t cx = egui__caret_x(ctx, s->buf, s->caret, st.font_size);
     int16_t x1 = (int16_t)(n->x + inset + cx - s->scroll_x);
     int16_t y1 = (int16_t)(n->y + (n->h - lh) / 2);
+    int16_t rect_w = 2;
+    if (ctx->ime_comp[0] != '\0') {
+        int16_t iw = 0, ih = 0;
+        egui_measure_text(ctx, ctx->ime_comp, st.font_size, &iw, &ih);
+        if (iw > rect_w) rect_w = iw;
+    }
     out->x1 = x1;
     out->y1 = y1;
-    out->x2 = (int16_t)(x1 + 2);
+    out->x2 = (int16_t)(x1 + rect_w);
     out->y2 = (int16_t)(y1 + lh);
     return true;
 }
@@ -749,22 +758,63 @@ void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
         int16_t lh = egui_font_line_height(ctx, st->font_size);
         int16_t pen_y = (int16_t)(n->y + (n->h - lh) / 2);
         int16_t sx = s ? s->scroll_x : 0;
-        if (s && s->buf && s->len > 0u) {
-            egui__paint_str_at(ctx, buf, stride, tile, &tclip,
-                               (int16_t)(text_box.x1 - sx), pen_y,
-                               s->buf, st->font_size, fg);
-        } else if (s && s->placeholder && s->placeholder[0]) {
-            egui__paint_str_at(ctx, buf, stride, tile, &tclip,
-                               text_box.x1, pen_y,
-                               s->placeholder, st->font_size, ph_c);
-        }
-        if ((n->state & ST_FOCUSED) != 0u && s && (s->flags & EGUI_COMBO_READONLY) == 0u) {
-            int16_t cx_rel = (s->buf && s->caret > 0u)
-                                 ? egui__caret_x(ctx, s->buf, s->caret, st->font_size)
-                                 : 0;
-            int16_t cx = (int16_t)(text_box.x1 + cx_rel - sx);
-            GuiRect caret_r = { cx, pen_y, (int16_t)(cx + 1), (int16_t)(pen_y + lh - 1) };
+        bool focused = ((n->state & ST_FOCUSED) != 0u) && (ctx->focused_node == idx);
+        bool editable = s && (s->flags & EGUI_COMBO_READONLY) == 0u;
+#if EGUI_DESKTOP
+        bool has_ime = focused && editable && (ctx->ime_comp[0] != '\0');
+#else
+        bool has_ime = false;
+#endif
+        int16_t cx_rel = (s && s->buf && s->caret > 0u)
+                             ? egui__caret_x(ctx, s->buf, s->caret, st->font_size)
+                             : 0;
+        int16_t cx = (int16_t)(text_box.x1 + cx_rel - sx);
+
+        if (has_ime) {
+#if EGUI_DESKTOP
+            if (s->buf && s->caret > 0u) {
+                char prefix[256];
+                uint16_t plen = (s->caret < (uint16_t)(sizeof(prefix) - 1u))
+                                    ? s->caret
+                                    : (uint16_t)(sizeof(prefix) - 1u);
+                combo_copy(prefix, s->buf, plen);
+                prefix[plen] = '\0';
+                egui__paint_str_at(ctx, buf, stride, tile, &tclip,
+                                   (int16_t)(text_box.x1 - sx), pen_y,
+                                   prefix, st->font_size, fg);
+            }
+            int16_t ime_w = 0, ime_h = 0;
+            egui_measure_text(ctx, ctx->ime_comp, st->font_size, &ime_w, &ime_h);
+            egui__paint_str_at(ctx, buf, stride, tile, &tclip, cx, pen_y,
+                               ctx->ime_comp, st->font_size, fg);
+            if (ime_w > 0) {
+                GuiRect ul = { cx, (int16_t)(pen_y + lh - 1),
+                               (int16_t)(cx + ime_w - 1), (int16_t)(pen_y + lh - 1) };
+                egui_draw_rect(buf, stride, tile, &tclip, ul, fg);
+            }
+            int16_t caret_x = (int16_t)(cx + ime_w);
+            if (s->buf && s->caret < s->len) {
+                egui__paint_str_at(ctx, buf, stride, tile, &tclip, caret_x, pen_y,
+                                   s->buf + s->caret, st->font_size, fg);
+            }
+            GuiRect caret_r = { caret_x, pen_y, (int16_t)(caret_x + 1),
+                                (int16_t)(pen_y + lh - 1) };
             egui_draw_rect(buf, stride, tile, &tclip, caret_r, fg);
+#endif
+        } else {
+            if (s && s->buf && s->len > 0u) {
+                egui__paint_str_at(ctx, buf, stride, tile, &tclip,
+                                   (int16_t)(text_box.x1 - sx), pen_y,
+                                   s->buf, st->font_size, fg);
+            } else if (s && s->placeholder && s->placeholder[0]) {
+                egui__paint_str_at(ctx, buf, stride, tile, &tclip,
+                                   text_box.x1, pen_y,
+                                   s->placeholder, st->font_size, ph_c);
+            }
+            if (focused && editable) {
+                GuiRect caret_r = { cx, pen_y, (int16_t)(cx + 1), (int16_t)(pen_y + lh - 1) };
+                egui_draw_rect(buf, stride, tile, &tclip, caret_r, fg);
+            }
         }
     }
 

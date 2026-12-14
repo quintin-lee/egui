@@ -1139,7 +1139,17 @@ bool egui_textarea_caret_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect)
 #if EGUI_DESKTOP
 bool egui__textarea_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
 {
-    return egui_textarea_caret_rect(ctx, idx, out);
+    if (!egui_textarea_caret_rect(ctx, idx, out)) return false;
+    if (ctx->ime_comp[0] != '\0') {
+        const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
+        CssComputed st;
+        egui_resolve_style(ctx, &ctx->nodes[idx], &st);
+        uint8_t fs = ta_eff_font(ta, st.font_size);
+        int16_t iw = 0, ih = 0;
+        egui_measure_text(ctx, ctx->ime_comp, fs, &iw, &ih);
+        if (iw > 2) out->x2 = (int16_t)(out->x1 + iw);
+    }
+    return true;
 }
 #endif
 

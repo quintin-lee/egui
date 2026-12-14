@@ -516,6 +516,12 @@ void egui_input_set_composition(GuiCtx *ctx, const char *utf8)
     }
     if (n > 0) egui__bytes_copy(ctx->ime_comp, utf8, n);
     ctx->ime_comp[n] = '\0';
+#if EGUI_USE_OVERLAYS
+    if (egui_cmdpalette_is_open(ctx)) {
+        egui__cmdpalette_invalidate(ctx);
+        return;
+    }
+#endif
     if (ctx->focused_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->focused_node) &&
         (ctx->nodes[ctx->focused_node].tag == TAG_INPUT ||
          ctx->nodes[ctx->focused_node].tag == TAG_TEXTAREA ||
@@ -556,9 +562,15 @@ bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out)
     int16_t cx = input_caret_x_slot(ctx, slot, slot->caret, st.font_size);
     int16_t x1 = (int16_t)(n->x + inset + cx - slot->scroll_x);
     int16_t y1 = (int16_t)(n->y + (n->h - lh) / 2);
+    int16_t rect_w = 2;
+    if (ctx->ime_comp[0] != '\0') {
+        int16_t iw = 0, ih = 0;
+        egui_measure_text(ctx, ctx->ime_comp, st.font_size, &iw, &ih);
+        if (iw > rect_w) rect_w = iw;
+    }
     out->x1 = x1;
     out->y1 = y1;
-    out->x2 = (int16_t)(x1 + 2);
+    out->x2 = (int16_t)(x1 + rect_w);
     out->y2 = (int16_t)(y1 + lh);
     return true;
 }

@@ -840,6 +840,13 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
         egui_input_set_composition(ctx, e->edit.text);
         *redraw = 1;
         break;
+#if SDL_VERSION_ATLEAST(2, 0, 22)
+    case SDL_TEXTEDITING_EXT:
+        egui_input_set_composition(ctx, e->editExt.text);
+        SDL_free(e->editExt.text);
+        *redraw = 1;
+        break;
+#endif
     case SDL_KEYDOWN: {
         SDL_Keycode sym = e->key.keysym.sym;
         Uint16 mod = e->key.keysym.mod;

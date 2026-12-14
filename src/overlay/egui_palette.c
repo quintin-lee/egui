@@ -734,9 +734,27 @@ bool egui__cmdpalette_ime_rect(const GuiCtx *ctx, GuiRect *out)
     if (y1 < input_r.y1) y1 = input_r.y1;
     out->x1 = x1;
     out->y1 = y1;
-    out->x2 = (int16_t)(x1 + 2);
+    int16_t rect_w = 2;
+#if EGUI_DESKTOP
+    if (ctx->ime_comp[0] != '\0') {
+        int16_t iw = 0, ih = 0;
+        egui_measure_text(ctx, ctx->ime_comp, fs, &iw, &ih);
+        if (iw > rect_w) rect_w = iw;
+    }
+#endif
+    out->x2 = (int16_t)(x1 + rect_w);
     out->y2 = (int16_t)(y1 + lh);
     return true;
+}
+
+void egui__cmdpalette_invalidate(GuiCtx *ctx)
+{
+    if (!ctx || !ctx->cmdpalette.open) return;
+    GuiRect box;
+    if (cp_geom(ctx, &box, (GuiRect *)0, (GuiRect *)0, (GuiRect *)0,
+                (int16_t *)0, (uint16_t *)0)) {
+        egui_invalidate(ctx, box);
+    }
 }
 
 void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
@@ -785,20 +803,45 @@ void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int1
 
     GuiRect text_r = { (int16_t)(prompt_r.x2 + 2), input_r.y1, (int16_t)(input_r.x2 - 4),
                        input_r.y2 };
-    if (cp->query_len > 0u) {
-        egui_paint_str_in_rect(ctx, buf, stride, &tile, &bclip, text_r, cp->query, in_fs, fg,
-                               TEXT_ALIGN_LEFT);
+#if EGUI_DESKTOP
+    bool has_ime = (ctx->ime_comp[0] != '\0');
+#else
+    bool has_ime = false;
+#endif
+    int16_t lh = egui_font_line_height(ctx, in_fs);
+    int16_t cx = egui__caret_x(ctx, cp->query, cp->query_len, in_fs);
+    int16_t caret_x = (int16_t)(text_r.x1 + cx);
+    int16_t pen_y = (int16_t)(text_r.y1 + ((text_r.y2 - text_r.y1 + 1) - lh) / 2);
+    if (pen_y < text_r.y1) pen_y = text_r.y1;
+
+    if (cp->query_len > 0u || has_ime) {
+        if (cp->query_len > 0u) {
+            egui_paint_str_in_rect(ctx, buf, stride, &tile, &bclip, text_r, cp->query, in_fs, fg,
+                                   TEXT_ALIGN_LEFT);
+        }
+#if EGUI_DESKTOP
+        if (has_ime) {
+            GuiRect tclip;
+            int16_t ime_w = 0, ime_h = 0;
+            egui_measure_text(ctx, ctx->ime_comp, in_fs, &ime_w, &ime_h);
+            if (egui__rect_intersect(text_r, bclip, &tclip)) {
+                egui__paint_str_at(ctx, buf, stride, &tile, &tclip, caret_x, pen_y,
+                                   ctx->ime_comp, in_fs, fg);
+                if (ime_w > 0) {
+                    GuiRect ul = { caret_x, (int16_t)(pen_y + lh - 1),
+                                   (int16_t)(caret_x + ime_w - 1), (int16_t)(pen_y + lh - 1) };
+                    egui_draw_rect(buf, stride, &tile, &tclip, ul, fg);
+                }
+            }
+            caret_x = (int16_t)(caret_x + ime_w);
+        }
+#endif
     } else if (cp->placeholder && cp->placeholder[0]) {
         egui_paint_str_in_rect(ctx, buf, stride, &tile, &bclip, text_r, cp->placeholder, in_fs,
                                muted, TEXT_ALIGN_LEFT);
     }
-    int16_t lh = egui_font_line_height(ctx, in_fs);
-    int16_t cx = egui__caret_x(ctx, cp->query, cp->query_len, in_fs);
-    int16_t caret_x = (int16_t)(text_r.x1 + cx);
     if (caret_x > text_r.x2 - 1) caret_x = (int16_t)(text_r.x2 - 1);
-    int16_t caret_y1 = (int16_t)(text_r.y1 + ((text_r.y2 - text_r.y1 + 1) - lh) / 2);
-    if (caret_y1 < text_r.y1) caret_y1 = text_r.y1;
-    GuiRect caret_r = { caret_x, caret_y1, (int16_t)(caret_x + 1), (int16_t)(caret_y1 + lh - 1) };
+    GuiRect caret_r = { caret_x, pen_y, (int16_t)(caret_x + 1), (int16_t)(pen_y + lh - 1) };
     egui_draw_rect(buf, stride, &tile, &bclip, caret_r, accent);
 
     int16_t div_y = (int16_t)(list_r.y1 - 2);

@@ -1106,6 +1106,73 @@ static void test_css_opacity_and_debug_hud(void)
     CHECK(px_at(0, 0) != 0xFFFFFFFFu);
 }
 
+static size_t count_diff_pixels(const GuiColor *a, const GuiColor *b, int16_t w, int16_t h)
+{
+    size_t diff = 0u;
+    size_t total = (size_t)w * (size_t)h;
+    for (size_t i = 0u; i < total; i++) {
+        if (a[i] != b[i]) diff++;
+    }
+    return diff;
+}
+
+static void test_ime_combobox_and_palette(void)
+{
+    static const char *items[] = { "alpha", "beta", "gamma" };
+    static const GuiCmdItem cmds[] = {
+        { "Open File", "File", "Ctrl+O", 1u },
+        { "Toggle Theme", "View", "F2", 2u },
+    };
+    static GuiColor snap[640 * 320];
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 320), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 320);
+    GuiIdx cb = egui_add_node(&ctx, root, TAG_COMBOBOX, CLS_CARD);
+    char cbuf[64] = { 0 };
+    CHECK(egui_combobox_bind(&ctx, cb, cbuf, (uint16_t)sizeof(cbuf), "Search..."));
+    CHECK(egui_combobox_set_items(&ctx, cb, items, 3u));
+    egui_set_size(&ctx, cb, 220, 34);
+    egui_layout(&ctx);
+
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == cb);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    memcpy(snap, g_cap, sizeof(snap));
+
+    GuiRect r0 = { 0, 0, 0, 0 }, r1 = { 0, 0, 0, 0 };
+    CHECK(egui_input_get_ime_rect(&ctx, &r0));
+    egui_input_set_composition(&ctx, "pinyin");
+    CHECK(ctx.has_dirty);
+    CHECK(egui_input_get_ime_rect(&ctx, &r1));
+    CHECK(r1.x2 > r0.x2);
+
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(count_diff_pixels(snap, g_cap, 640, 320) > 10u);
+    egui_input_set_composition(&ctx, NULL);
+
+    /* Command palette composition invalidates box, widens IME rect, and paints preedit */
+    egui_cmdpalette_open(&ctx, cmds, 2u, "Type command...", NULL, NULL);
+    CHECK(egui_cmdpalette_is_open(&ctx));
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    memcpy(snap, g_cap, sizeof(snap));
+
+    CHECK(egui_input_get_ime_rect(&ctx, &r0));
+    egui_input_set_composition(&ctx, "nihao");
+    CHECK(ctx.has_dirty);
+    CHECK(egui_input_get_ime_rect(&ctx, &r1));
+    CHECK(r1.x2 > r0.x2);
+
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(count_diff_pixels(snap, g_cap, 640, 320) > 10u);
+    egui_cmdpalette_close(&ctx);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -1113,6 +1180,7 @@ void run_desktop_core_tests(void)
     test_resize_hover_and_cursor();
     test_scroll_container_and_wheel();
     test_utf8_text_input_and_ime();
+    test_ime_combobox_and_palette();
 #ifdef EGUI_USE_FREETYPE
     test_freetype_utf8_and_multisize();
 #endif
