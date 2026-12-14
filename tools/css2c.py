@@ -125,6 +125,7 @@ PROPS = {
     "min-width": ("PROP_MIN_WIDTH", "dim"),
     "elevation": ("PROP_ELEVATION", "u8"),
     "opacity": ("PROP_OPACITY", "opacity"),
+    "font-weight": ("PROP_FONT_WEIGHT", "font_weight"),
 }
 MAX_CLASS_BITS = 16
 
@@ -392,6 +393,14 @@ def compile_css(
                     raise CssError(f"{k}: opacity '{v}' out of 0..1 range")
                 alpha = int(round(f * 255.0))
                 decls.append((pid, 0, alpha, "i16"))
+            elif kind == "font_weight":
+                vw = v.strip().lower()
+                if vw in ("bold", "600", "700", "800", "900"):
+                    decls.append((pid, 3, 1, "u16"))
+                elif vw in ("normal", "400", "500"):
+                    decls.append((pid, 3, 0, "u16"))
+                else:
+                    raise CssError(f"{k}: '{v}' is not in the supported subset")
             else:  # enum
                 enum_map = PROP_ENUMS[k]
                 if v not in enum_map:

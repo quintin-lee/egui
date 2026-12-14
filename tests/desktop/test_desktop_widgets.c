@@ -637,6 +637,11 @@ static void test_textarea_undo_redo_and_mono_desktop(void)
         fb->measure(fb->user, "WWW", (uint8_t)(14u | EGUI_FONT_MONO), &mw_w, &mh_w);
         CHECK(mw_i > 0 && mw_i == mw_w && mh_i >= 14);
     }
+    if (egui_ft_has_bold(ft)) {
+        int16_t bw = 0, bh = 0;
+        fb->measure(fb->user, "Codex Bold", (uint8_t)(14u | EGUI_FONT_BOLD), &bw, &bh);
+        CHECK(bw > 0 && bh >= 14);
+    }
 
     GuiCtx fctx;
     egui_init(&fctx, make_hal(640, 480), &g_pc_light_sheet);

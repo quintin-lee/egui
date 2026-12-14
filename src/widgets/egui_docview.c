@@ -85,8 +85,13 @@ void egui__dv_paint_slice(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
         tmp[chunk] = '\0';
         if (cur_x <= clip->x2 && cur_x + chunk_w >= clip->x1) {
             int16_t px = dv_clamp_i16(cur_x);
-            egui__paint_str_at(ctx, buf, stride, tile, clip, px, pen_y, tmp, fs, color);
-            if (bold) {
+            bool has_fb = false;
+#if EGUI_DESKTOP
+            has_fb = (ctx->font_backend != 0);
+#endif
+            uint8_t pfs = (bold && has_fb) ? (uint8_t)(fs | EGUI_FONT_BOLD) : fs;
+            egui__paint_str_at(ctx, buf, stride, tile, clip, px, pen_y, tmp, pfs, color);
+            if (bold && !has_fb) {
                 egui__paint_str_at(ctx, buf, stride, tile, clip, (int16_t)(px + 1), pen_y,
                                    tmp, fs, color);
             }

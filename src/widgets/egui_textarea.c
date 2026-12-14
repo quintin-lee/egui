@@ -1224,7 +1224,12 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     int16_t lh = ta_eff_lh(ctx, fs);
     int16_t step = (int16_t)(lh + 2);
 
-    if (ta->len == 0u && ta->placeholder && ta->placeholder[0]) {
+#if EGUI_DESKTOP
+    bool has_ime = focused && (ctx->ime_comp[0] != '\0');
+#else
+    bool has_ime = false;
+#endif
+    if (ta->len == 0u && !has_ime && ta->placeholder && ta->placeholder[0]) {
         GuiColor ph_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF94A3B8u : 0x8410u);
         egui__paint_str_at(ctx, buf, stride, tile, &bclip, body.x1, body.y1,
                            ta->placeholder, fs, ph_c);
@@ -1270,17 +1275,46 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
             }
         }
 
-        if (ln_len > 0u) {
-            ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start,
-                                 ln_len, body.x1, (int16_t)ly1, fs, fg);
-        }
-
-        if (focused && !caret_drawn && ta_caret_belongs_to_line(&ln, ta->len, ta->caret)) {
+        bool line_caret = focused && !caret_drawn &&
+                          ta_caret_belongs_to_line(&ln, ta->len, ta->caret);
+        if (line_caret && has_ime) {
+#if EGUI_DESKTOP
             uint16_t rel = (uint16_t)(ta->caret - ln.start);
             int16_t cx = (int16_t)(body.x1 + egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
-            GuiRect cr = { cx, (int16_t)(ly1 + 1), (int16_t)(cx + 1), (int16_t)(ly2 - 1) };
+            if (rel > 0u) {
+                ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start,
+                                     rel, body.x1, (int16_t)ly1, fs, fg);
+            }
+            int16_t ime_w = 0, ime_h = 0;
+            egui_measure_text(ctx, ctx->ime_comp, fs, &ime_w, &ime_h);
+            egui__paint_str_at(ctx, buf, stride, tile, &bclip, cx, (int16_t)ly1,
+                               ctx->ime_comp, fs, fg);
+            if (ime_w > 0) {
+                GuiRect ul = { cx, (int16_t)ly2, (int16_t)(cx + ime_w - 1), (int16_t)ly2 };
+                egui_draw_rect(buf, stride, tile, &bclip, ul, fg);
+            }
+            int16_t caret_x = (int16_t)(cx + ime_w);
+            GuiRect cr = { caret_x, (int16_t)(ly1 + 1), (int16_t)(caret_x + 1),
+                           (int16_t)(ly2 - 1) };
             if (cr.y1 <= cr.y2) egui_draw_rect(buf, stride, tile, &bclip, cr, fg);
+            if (rel < ln_len) {
+                ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start + rel,
+                                     (uint16_t)(ln_len - rel), caret_x, (int16_t)ly1, fs, fg);
+            }
             caret_drawn = true;
+#endif
+        } else {
+            if (ln_len > 0u) {
+                ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start,
+                                     ln_len, body.x1, (int16_t)ly1, fs, fg);
+            }
+            if (line_caret) {
+                uint16_t rel = (uint16_t)(ta->caret - ln.start);
+                int16_t cx = (int16_t)(body.x1 + egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
+                GuiRect cr = { cx, (int16_t)(ly1 + 1), (int16_t)(cx + 1), (int16_t)(ly2 - 1) };
+                if (cr.y1 <= cr.y2) egui_draw_rect(buf, stride, tile, &bclip, cr, fg);
+                caret_drawn = true;
+            }
         }
     }
 

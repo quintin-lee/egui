@@ -55,6 +55,9 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
 /* Return true when a dedicated monospace face is loaded in the engine. */
 bool egui_ft_has_mono(const EguiFtEngine *eng);
 
+/* Return true when a dedicated bold face is loaded in the engine. */
+bool egui_ft_has_bold(const EguiFtEngine *eng);
+
 /* Destroy the engine and free all associated FreeType resources.
  * Safe to call on NULL. The engine must not be in use by any running
  * GuiCtx when this is called. */

@@ -118,7 +118,20 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
             case PROP_TEXT_ALIGN:   out->text_align = (uint8_t)(p->v.u16 & 3u); break;
             case PROP_FLEX_GROW:    out->flex_grow = (uint8_t)p->v.i16; break;
             case PROP_OVERFLOW:     out->overflow = (uint8_t)(p->v.u16 & 3u); break;
-            case PROP_FONT_SIZE:    out->font_size = (uint8_t)p->v.i16; break;
+            case PROP_FONT_SIZE: {
+                uint8_t flags = (uint8_t)(out->font_size & (uint8_t)~EGUI_FONT_SIZE_MASK);
+                uint8_t sz = (p->v.i16 < 0)
+                                 ? 0u
+                                 : (p->v.i16 > (int16_t)EGUI_FONT_SIZE_MASK
+                                        ? (uint8_t)EGUI_FONT_SIZE_MASK
+                                        : (uint8_t)p->v.i16);
+                out->font_size = (uint8_t)(sz | flags);
+                break;
+            }
+            case PROP_FONT_WEIGHT:
+                if (p->v.u16) out->font_size |= EGUI_FONT_BOLD;
+                else out->font_size &= (uint8_t)~EGUI_FONT_BOLD;
+                break;
             case PROP_CURSOR:       out->cursor = (uint8_t)(p->v.u16 & 7u); break;
             case PROP_WHITE_SPACE:  out->white_space = (uint8_t)(p->v.u16 & 1u); break;
             case PROP_FLEX_WRAP:    out->flex_wrap = (uint8_t)(p->v.u16 & 1u); break;

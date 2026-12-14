@@ -647,7 +647,15 @@ static void dv_md_emit_run(const DvInlineRun *run, void *user)
     }
     w->prev_style = run->style;
 
-    uint8_t rfs = is_code ? (uint8_t)(w->base_fs | EGUI_FONT_MONO) : w->base_fs;
+    bool has_fb = false;
+#if EGUI_DESKTOP
+    has_fb = (w->ctx && w->ctx->font_backend != 0);
+#endif
+    uint8_t rfs = is_code ? (uint8_t)(w->base_fs | EGUI_FONT_MONO)
+                          : ((has_fb && (run->style & DV_RUN_BOLD) != 0u)
+                                 ? (uint8_t)(w->base_fs | EGUI_FONT_BOLD)
+                                 : w->base_fs);
+    bool faux_bold = ((run->style & DV_RUN_BOLD) != 0u) && (!has_fb || is_code);
     int32_t italic_pad = (run->style & DV_RUN_ITALIC) ? ((w->lh >= 12) ? 2 : 1) : 0;
     uint32_t pos = run->off;
     uint32_t end = run->off + run->len;
@@ -708,7 +716,7 @@ static void dv_md_emit_run(const DvInlineRun *run, void *user)
         }
         uint32_t w_bytes = pos - w_start;
         if (w_bytes == 0u) break;
-        int32_t adv_w = ww + ((run->style & DV_RUN_BOLD) ? 1 : 0);
+        int32_t adv_w = ww + (faux_bold ? 1 : 0);
         int32_t open_pad = (is_code && !w->code_in_line) ? DV_CODE_PAD : 0;
         int32_t close_pad = is_code ? DV_CODE_PAD : 0;
 

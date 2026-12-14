@@ -1,23 +1,23 @@
 :root {
-    --bg:        #0c1017;
-    --sidebar:   #090c12;
-    --surface:   #131923;
-    --surface-2: #192130;
-    --surface-3: #222d40;
-    --edge:      #243044;
-    --edge-soft: #1a2232;
-    --text:      #e6edf6;
-    --muted:     #8494aa;
-    --accent:    #38bdf8;
-    --accent-bg: #172554;
-    --accent-bd: #1d4ed8;
+    --bg:        #0d0f12;
+    --sidebar:   #090b0e;
+    --surface:   #14181f;
+    --surface-2: #1b212c;
+    --surface-3: #242c3a;
+    --edge:      #262f3d;
+    --edge-soft: #1a212c;
+    --text:      #eceff4;
+    --muted:     #8b96a8;
+    --accent:    #58a6ff;
+    --accent-bg: #16243d;
+    --accent-bd: #1f4b82;
     --ok:        #34d399;
     --warn:      #fbbf24;
     --danger:    #f87171;
     --primary:   #3b82f6;
     --primary-h: #2563eb;
     --primary-p: #1d4ed8;
-    --focus:     #38bdf8;
+    --focus:     #58a6ff;
 }
 
 box.screen {
@@ -44,6 +44,7 @@ box.topbar {
 label.brand {
     color: var(--accent);
     font-size: 14px;
+    font-weight: 600;
     padding: 4px;
 }
 
@@ -55,6 +56,7 @@ label.muted {
 label.heading {
     color: var(--text);
     font-size: 14px;
+    font-weight: 600;
 }
 
 label.body {
@@ -65,6 +67,7 @@ label.body {
 label.section {
     color: var(--muted);
     font-size: 11px;
+    font-weight: 600;
     padding: 3px;
 }
 
@@ -132,6 +135,7 @@ btn.list_item:hover {
 btn.list_item:checked {
     background-color: var(--accent-bg);
     color: var(--accent);
+    font-weight: 600;
 }
 
 tree {
@@ -240,6 +244,7 @@ btn.primary {
     color: #ffffff;
     border-radius: 8px;
     font-size: 12px;
+    font-weight: 600;
     cursor: pointer;
 }
 

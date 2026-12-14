@@ -200,6 +200,18 @@ class Css2cTests(unittest.TestCase):
         with self.assertRaises(css2c.CssError):
             css2c.compile_css("box { opacity: 1.5; }", prefix="g_bad_op")
 
+    def test_font_weight_property(self) -> None:
+        css = """
+        label.b1 { font-weight: bold; }
+        label.b2 { font-weight: 600; }
+        label.n1 { font-weight: normal; }
+        """
+        out = css2c.compile_css(css, prefix="g_fw_w")
+        self.assertIn("PROP_FONT_WEIGHT, 3, {.u16 = 0x0001}", out)
+        self.assertIn("PROP_FONT_WEIGHT, 3, {.u16 = 0x0000}", out)
+        with self.assertRaises(css2c.CssError):
+            css2c.compile_css("label { font-weight: 300; }", prefix="g_bad_fw")
+
     def test_menubar_tag(self) -> None:
         out = css2c.compile_css("menubar { height: 28px; }", prefix="g_mb")
         self.assertRegex(out, r"\{\s*\d+u,\s*19u,\s*0u,")

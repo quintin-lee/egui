@@ -186,6 +186,7 @@ typedef enum {
     PROP_MIN_WIDTH,
     PROP_ELEVATION,
     PROP_OPACITY,
+    PROP_FONT_WEIGHT,
     PROP_ID_COUNT
 } CssPropId;
 
@@ -277,10 +278,11 @@ typedef struct {
     const uint8_t height, max_width;
 } GuiFont;
 
-/* High bit of font_size selects the monospace face (desktop vector backends).
- * Pixel sizes occupy bits 0..6 (0..127; FreeType clamps to 8..96). */
+/* High bits of font_size select the monospace (0x80) and bold (0x40) faces
+ * on desktop vector backends. Pixel sizes occupy bits 0..5 (0..63). */
 #define EGUI_FONT_MONO      0x80u
-#define EGUI_FONT_SIZE_MASK 0x7Fu
+#define EGUI_FONT_BOLD      0x40u
+#define EGUI_FONT_SIZE_MASK 0x3Fu
 
 /* Desktop font backend vtable (e.g. the FreeType implementation in egui_ft.h):
  * replaces the static GuiFont atlas with dynamic multi-size text shaping.
