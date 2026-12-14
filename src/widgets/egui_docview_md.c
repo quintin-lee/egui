@@ -850,6 +850,21 @@ DvWalkRes egui__dv_walk_block_text(const GuiCtx *ctx, const GuiDocViewSlot *s,
                                     int16_t x0, int64_t y0_64,
                                     int16_t hit_x, int64_t hit_y64)
 {
+    if (b && b->kind == EGUI_DOC_CODE) {
+        DvSyntaxLang lang = egui__dv_detect_lang(b->title, b->title_len);
+        if (lang != DV_LANG_NONE) {
+            return egui__dv_code_walk(ctx, mode, text, text_len, fs, max_w, fg, lang,
+                                      has_sel, sel_a, sel_b, sel_bg, buf, stride,
+                                      tile, clip, x0, y0_64, hit_x, hit_y64);
+        }
+    }
+    if (b && (b->kind == EGUI_DOC_TOOL_CALL || (b->flags & EGUI_DOC_ANSI) != 0u) &&
+        ((b->flags & EGUI_DOC_ANSI) != 0u ||
+         (text && text_len > 0u && memchr(text, '\x1b', text_len) != NULL))) {
+        return egui__dv_ansi_walk(ctx, mode, text, text_len, fs, max_w, fg, is_dark_bg,
+                                  has_sel, sel_a, sel_b, sel_bg, buf, stride,
+                                  tile, clip, x0, y0_64, hit_x, hit_y64);
+    }
     if (egui__dv_use_inline_md(s, b) && egui__dv_has_md_special(text, text_len)) {
         return dv_md_walk(ctx, mode, text, text_len, fs, max_w, bold, fg, is_dark_bg,
                           hover_link_active, hover_link_s, has_sel, sel_a, sel_b, sel_bg,

@@ -410,6 +410,13 @@ extern "C" {
 #define EGUI_DOC_STATUS_OK      0x0080u /* tool-call status: ok */
 #define EGUI_DOC_STATUS_ERR     0x0100u /* tool-call status: error */
 #define EGUI_DOC_PLAIN_TEXT     0x0200u /* render prose block literally without inline Markdown */
+#define EGUI_DOC_ANSI           0x0400u /* interpret ANSI SGR color escape sequences (\x1b[...m) */
+
+/* Action button styles for GuiDocAction (inline block footer buttons). */
+#define EGUI_DOC_MAX_ACTIONS    3u
+#define EGUI_DOC_ACT_DEFAULT    0u
+#define EGUI_DOC_ACT_PRIMARY    1u
+#define EGUI_DOC_ACT_DANGER     2u
 
 #define EGUI_DOCVIEW_SELECTABLE    0x01u /* GuiDocViewSlot.flags: cross-block selection & Ctrl+A */
 #define EGUI_DOCVIEW_FOLLOW_BOTTOM 0x02u /* GuiDocViewSlot.flags: auto-stick to bottom on stream updates */
@@ -1429,14 +1436,23 @@ typedef enum {
     EGUI_DOC_TOOL_CALL = 5,
     EGUI_DOC_DIVIDER   = 6,
     EGUI_DOC_DIFF      = 7,
-    EGUI_DOC_TABLE     = 8
+    EGUI_DOC_TABLE     = 8,
+    EGUI_DOC_IMAGE     = 9
 } GuiDocBlockKind;
+
+/* Caller-owned inline action button descriptor attached to a GuiDocBlock. */
+typedef struct {
+    const char *label;  /* button caption (NUL-terminated) */
+    uint32_t id;        /* caller-defined action id */
+    uint8_t style;      /* EGUI_DOC_ACT_* */
+    uint8_t disabled;   /* non-zero dims button and ignores clicks */
+} GuiDocAction;
 
 /* Caller-owned block descriptor rendered inside TAG_DOCVIEW (zero-malloc).
  * If `text_len == 0` and `text != NULL`, text is NUL-terminated. */
 typedef struct {
     uint8_t kind;
-    uint8_t reserved;
+    uint8_t action_count;
     uint16_t flags;
     const char *title;
     uint16_t title_len;
@@ -1444,6 +1460,8 @@ typedef struct {
     const char *text;
     uint32_t text_len;
     uint32_t id;
+    const GuiImage *image;
+    const GuiDocAction *actions;
 } GuiDocBlock;
 
 /* Virtualized streaming AI document state (TAG_DOCVIEW). */
@@ -1465,6 +1483,8 @@ typedef struct {
     int32_t hover_copy_block;
     int32_t hover_tool_block;
     int32_t hover_link_block;
+    int32_t hover_action_block;
+    int8_t hover_action_idx;
     uint32_t hover_link_s;
     bool dragging_sel;
     uint32_t sel_anchor_block;
@@ -1476,6 +1496,8 @@ typedef struct {
     void (*on_toggle_block)(GuiIdx node, uint32_t block_idx, bool collapsed, void *user);
     void (*on_link_click)(GuiIdx node, uint32_t block_idx, const char *url, uint32_t url_len,
                           const char *label, uint32_t label_len, void *user);
+    void (*on_block_action)(GuiIdx node, uint32_t block_idx, uint32_t block_id,
+                            uint32_t action_id, void *user);
 } GuiDocViewSlot;
 
 /* MessageBox overlay state (stored in GuiCtx.msgbox). `buttons` is the
@@ -2812,6 +2834,12 @@ void egui_docview_set_on_link_click(GuiCtx *ctx, GuiIdx idx,
                                                           const char *url, uint32_t url_len,
                                                           const char *label, uint32_t label_len,
                                                           void *user));
+void egui_docview_set_on_block_action(GuiCtx *ctx, GuiIdx idx,
+                                      void (*on_block_action)(GuiIdx node, uint32_t block_idx,
+                                                              uint32_t block_id, uint32_t action_id,
+                                                              void *user));
+bool egui_docview_action_btn_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t block_idx,
+                                  uint8_t action_idx, GuiRect *out_rect);
 void egui_docview_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
 int32_t egui_docview_get_scroll(const GuiCtx *ctx, GuiIdx idx);
 void egui_docview_scroll_to_bottom(GuiCtx *ctx, GuiIdx idx);
