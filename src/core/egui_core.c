@@ -30,6 +30,15 @@
  */
 #include "core/egui_internal.h"
 
+#if !EGUI_DESKTOP
+EGUI_STATIC_ASSERT(sizeof(GuiNode) <= 40u, "GuiNode exceeds 40B MCU budget");
+EGUI_STATIC_ASSERT(sizeof(CssComputed) <= 32u, "CssComputed exceeds 32B MCU budget");
+EGUI_STATIC_ASSERT(sizeof(CssProp) == 4u, "CssProp must be 4B on MCU");
+EGUI_STATIC_ASSERT(sizeof(CssRule) == 10u, "CssRule must be 10B on MCU");
+#else
+EGUI_STATIC_ASSERT(sizeof(GuiNode) <= 64u, "GuiNode exceeds 64B desktop budget");
+EGUI_STATIC_ASSERT(sizeof(CssComputed) <= 64u, "CssComputed exceeds 64B desktop budget");
+#endif
 
 /* ------------------------- node pool basics ------------------------- */
 /**

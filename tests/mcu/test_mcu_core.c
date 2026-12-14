@@ -382,6 +382,14 @@ static void test_absolute_and_focus(void)
 static void test_no_float_deps(void)
 {
     /* GuiNode is 28 B on a 32-bit MCU; the host build pads the callback to 8 */
+    EGUI_STATIC_ASSERT(sizeof(GuiNode) <= 40u, "GuiNode exceeds 40B budget");
+    EGUI_STATIC_ASSERT(sizeof(CssComputed) <= 32u, "CssComputed exceeds 32B budget");
+    EGUI_STATIC_ASSERT(sizeof(CssProp) == 4u, "CssProp must be 4B");
+    EGUI_STATIC_ASSERT(sizeof(CssRule) == 10u, "CssRule must be 10B");
+    EGUI_STATIC_ASSERT(EGUI_DOCVIEW_CHECKPOINTS <= (EGUI_DESKTOP ? 64u : 16u),
+                       "docview checkpoints budget exceeded");
+    EGUI_STATIC_ASSERT(EGUI_TEXTAREA_UNDO_MAX <= (EGUI_DESKTOP ? 64u : 8u),
+                       "textarea undo op ring exceeds budget");
     CHECK(sizeof(GuiNode) <= 40);
     CHECK(sizeof(CssComputed) <= 32);
     CHECK(sizeof(CssProp) == 4);

@@ -14,6 +14,11 @@
  */
 #include "core/egui_internal.h"
 
+EGUI_STATIC_ASSERT(EGUI_TEXTAREA_UNDO_MAX <= (EGUI_DESKTOP ? 64u : 8u),
+                   "textarea undo op ring exceeds budget");
+EGUI_STATIC_ASSERT(EGUI_TEXTAREA_UNDO_BYTES <= (EGUI_DESKTOP ? 2048u : 256u),
+                   "textarea undo byte ring exceeds budget");
+
 /*
  * One visual line of a textarea.
  *

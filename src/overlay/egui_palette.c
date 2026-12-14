@@ -4,6 +4,11 @@
  */
 #include "core/egui_internal.h"
 
+EGUI_STATIC_ASSERT(sizeof(((GuiCmdPaletteState *)0)->scores) <= 128u,
+                   "cmd palette scores exceeds 128B budget");
+EGUI_STATIC_ASSERT(sizeof(((GuiAutoCompleteState *)0)->scores) <= 64u,
+                   "autocomplete scores exceeds 64B budget");
+
 static bool pal_is_dark_color(GuiColor c)
 {
 #if EGUI_COLOR_DEPTH == 32

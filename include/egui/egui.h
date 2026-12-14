@@ -33,6 +33,14 @@
 extern "C" {
 #endif
 
+#ifndef EGUI_STATIC_ASSERT
+#ifdef __cplusplus
+#define EGUI_STATIC_ASSERT(cond, msg) static_assert((cond), msg)
+#else
+#define EGUI_STATIC_ASSERT(cond, msg) _Static_assert((cond), msg)
+#endif
+#endif
+
 /* ------------------------------------------------------------------ config */
 
 #ifndef EGUI_DESKTOP
