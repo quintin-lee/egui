@@ -254,7 +254,8 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
 #endif
     egui__combobox_init(ctx);
 #if EGUI_USE_PICKERS
-    egui__pickers_init(ctx);
+    egui__datepicker_init(ctx);
+    egui__colorpicker_init(ctx);
 #endif
     egui__overlays_init(ctx);
 #if EGUI_USE_OVERLAYS
@@ -687,7 +688,8 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
 #endif
     egui__combobox_free(ctx, idx);
 #if EGUI_USE_PICKERS
-    egui__pickers_free(ctx, idx);
+    egui__datepicker_free(ctx, idx);
+    egui__colorpicker_free(ctx, idx);
 #endif
     egui__overlays_free(ctx, idx);
 #if EGUI_USE_OVERLAYS

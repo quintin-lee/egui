@@ -285,4 +285,27 @@ DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
                               int16_t card_x1, int64_t y0_64,
                               int16_t hit_x, int64_t hit_y64);
 
+/* Core layout/cache/selection helpers shared with egui_docview_input.c */
+GuiDocViewSlot *egui__dv_find_slot(GuiCtx *ctx, GuiIdx idx);
+const GuiDocViewSlot *egui__dv_find_slot_c(const GuiCtx *ctx, GuiIdx idx);
+GuiDocViewSlot *egui__dv_ensure_slot(GuiCtx *ctx, GuiIdx idx);
+bool egui__dv_block_collapsed_raw(const GuiDocViewSlot *s, uint32_t bi);
+void egui__dv_set_block_collapsed_raw(GuiDocViewSlot *s, uint32_t bi, bool collapsed);
+bool egui__dv_geometry(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
+                       int16_t *out_cx1, int16_t *out_cw, int16_t *out_pad_y,
+                       uint8_t *out_base_fs, CssComputed *out_st);
+void egui__dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
+                            int16_t cw, uint8_t base_fs, DvBlockMetrics *out);
+int32_t egui__dv_compute_total_h(const GuiCtx *ctx, const GuiDocViewSlot *s,
+                                 int16_t cw, int16_t pad_y, uint8_t base_fs);
+void egui__dv_find_start_block(const GuiDocViewSlot *s, int16_t cw, int16_t pad_y,
+                               uint8_t base_fs, int32_t target_y,
+                               uint32_t *out_bi, int64_t *out_y);
+int32_t egui__dv_max_scroll(const GuiCtx *ctx, GuiIdx idx, const GuiDocViewSlot *s,
+                            GuiRect *out_body, int32_t *out_total_h);
+void egui__dv_sync_scroll(GuiCtx *ctx, GuiIdx idx, GuiDocViewSlot *s, bool pin_if_sticky);
+bool egui__dv_has_nonempty_sel(const GuiDocViewSlot *s,
+                               uint32_t *out_sb, uint32_t *out_so,
+                               uint32_t *out_eb, uint32_t *out_eo);
+
 #endif /* EGUI_DOCVIEW_INTERNAL_H */

@@ -331,8 +331,10 @@ void egui__combobox_paint_popup(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, 
  * with arrow keys; _paint renders the calendar grid.
  * Colorpicker: _touch_down/_drag/_up drive the SV plane, hue bar and
  * swatch interactions; _paint renders all picker sub-widgets. */
-void egui__pickers_init(GuiCtx *ctx);
-void egui__pickers_free(GuiCtx *ctx, GuiIdx idx);
+void egui__datepicker_init(GuiCtx *ctx);
+void egui__datepicker_free(GuiCtx *ctx, GuiIdx idx);
+void egui__colorpicker_init(GuiCtx *ctx);
+void egui__colorpicker_free(GuiCtx *ctx, GuiIdx idx);
 void egui__datepicker_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__datepicker_clear_hover(GuiCtx *ctx, GuiIdx idx);
 void egui__datepicker_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
@@ -543,6 +545,12 @@ void egui__paint_border(GuiColor *buf, int16_t stride, const GuiRect *clip,
 void egui__draw_box_with_border(GuiColor *buf, int16_t stride, const GuiRect *tile,
                                 const GuiRect *clip, GuiRect box, int16_t radius,
                                 GuiColor fill_c, bool draw_fill, int16_t bw, GuiColor border_c);
+void egui__put_px_raw(GuiColor *buf, int16_t stride, const GuiRect *tile,
+                      const GuiRect *clip, int16_t x, int16_t y, GuiColor c);
+#if EGUI_COLOR_DEPTH == 32
+void egui__put_px_cov(GuiColor *buf, int16_t stride, const GuiRect *tile,
+                      const GuiRect *clip, int16_t x, int16_t y, GuiColor c, uint8_t cov);
+#endif
 void egui__put_px_clipped(GuiColor *buf, int16_t stride, const GuiRect *tile,
                           const GuiRect *clip, int16_t x, int16_t y, GuiColor c);
 void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
@@ -559,6 +567,34 @@ void egui__gpu_begin_frame(const GuiRenderBackend *backend, uint16_t scale_q8);
 void egui__gpu_end_frame(void);
 const GuiRenderBackend *egui__gpu_backend(void);
 void egui__scrollbar_poke(GuiCtx *ctx, GuiIdx idx);
+
+static inline bool egui__dpi_active(void)
+{
+    return egui__dpi_scale_q8() > 256u;
+}
+
+static inline GuiRect egui__dpi_rect(GuiRect r)
+{
+    int32_t s = (int32_t)egui__dpi_scale_q8();
+    return (GuiRect){
+        (int16_t)(((int32_t)r.x1 * s + 128) >> 8),
+        (int16_t)(((int32_t)r.y1 * s + 128) >> 8),
+        (int16_t)((((int32_t)(r.x2 + 1) * s + 128) >> 8) - 1),
+        (int16_t)((((int32_t)(r.y2 + 1) * s + 128) >> 8) - 1)
+    };
+}
+
+static inline int16_t egui__dpi_pt(int16_t v)
+{
+    return (int16_t)(((int32_t)v * (int32_t)egui__dpi_scale_q8() + 128) >> 8);
+}
+
+static inline int16_t egui__dpi_dim(int16_t v)
+{
+    if (v <= 0) return 0;
+    int32_t d = ((int32_t)v * (int32_t)egui__dpi_scale_q8() + 128) >> 8;
+    return (d < 1) ? 1 : (int16_t)d;
+}
 #endif
 void egui__paint_scrollbar_box(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                                const GuiRect *tile, const GuiRect *clip,

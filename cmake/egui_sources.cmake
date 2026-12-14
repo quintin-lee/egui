@@ -15,6 +15,7 @@ set(EGUI_CORE_SRCS
   src/core/egui_style.c
   src/core/egui_layout.c
   src/core/egui_primitives.c
+  src/core/egui_vector.c
   src/core/egui_draw.c)
 
 set(EGUI_FONT_SRCS
@@ -35,8 +36,11 @@ set(EGUI_WIDGET_SRCS
   src/widgets/egui_basic_paint.c
   src/widgets/egui_chart.c
   src/widgets/egui_combobox.c
+  src/widgets/egui_colorpicker.c
+  src/widgets/egui_datepicker.c
   src/widgets/egui_docview.c
   src/widgets/egui_docview_blocks.c
+  src/widgets/egui_docview_input.c
   src/widgets/egui_docview_md.c
   src/widgets/egui_form_paint.c
   src/widgets/egui_gauge.c
@@ -45,7 +49,6 @@ set(EGUI_WIDGET_SRCS
   src/widgets/egui_list.c
   src/widgets/egui_nav_widgets.c
   src/widgets/egui_pageview.c
-  src/widgets/egui_pickers.c
   src/widgets/egui_richtext.c
   src/widgets/egui_roller.c
   src/widgets/egui_splitter.c
