@@ -528,6 +528,95 @@ void egui__tree_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
  * the selected row uses the darker fg_sel. Rows outside the clip are
  * skipped, and a row fully below the clip terminates the walk.
  */
+static GuiColor tree_col(uint32_t argb, uint16_t rgb565)
+{
+#if EGUI_COLOR_DEPTH == 32
+    (void)rgb565;
+    return (GuiColor)argb;
+#else
+    (void)argb;
+    return (GuiColor)rgb565;
+#endif
+}
+
+static bool tree_is_dark(GuiColor c)
+{
+#if EGUI_COLOR_DEPTH == 32
+    uint32_t r = (c >> 16) & 0xFFu;
+    uint32_t g = (c >> 8) & 0xFFu;
+    uint32_t b = c & 0xFFu;
+    return (r + g + b) < 384u;
+#else
+    uint32_t r = ((c >> 11) & 0x1Fu) * 8u;
+    uint32_t g = ((c >> 5) & 0x3Fu) * 4u;
+    uint32_t b = (c & 0x1Fu) * 8u;
+    return (r + g + b) < 384u;
+#endif
+}
+
+static bool tree_ends_with(const char *s, const char *suf)
+{
+    if (!s || !suf) return false;
+    uint32_t sl = 0u, fl = 0u;
+    while (s[sl] != '\0') sl++;
+    while (suf[fl] != '\0') fl++;
+    if (sl < fl) return false;
+    for (uint32_t i = 0u; i < fl; i++) {
+        char a = s[sl - fl + i];
+        char b = suf[i];
+        if (a >= 'A' && a <= 'Z') a = (char)(a + ('a' - 'A'));
+        if (a != b) return false;
+    }
+    return true;
+}
+
+static GuiColor tree_file_accent(const char *label, bool dark)
+{
+    if (tree_ends_with(label, ".c") || tree_ends_with(label, ".h") ||
+        tree_ends_with(label, ".cpp") || tree_ends_with(label, ".hpp")) {
+        return dark ? tree_col(0xFF38BDF8u, 0x3DFEu) : tree_col(0xFF2563EBu, 0x231Du);
+    }
+    if (tree_ends_with(label, ".css")) {
+        return dark ? tree_col(0xFFC084FCu, 0xC43Fu) : tree_col(0xFF9333EAu, 0x919Du);
+    }
+    if (tree_ends_with(label, ".py")) {
+        return dark ? tree_col(0xFF4ADE80u, 0x4EEFu) : tree_col(0xFF16A34Au, 0x1509u);
+    }
+    if (tree_ends_with(label, ".md") || tree_ends_with(label, ".txt")) {
+        return dark ? tree_col(0xFF60A5FAu, 0x653Fu) : tree_col(0xFF0284C7u, 0x0418u);
+    }
+    if (tree_ends_with(label, ".json") || tree_ends_with(label, ".cmake")) {
+        return dark ? tree_col(0xFFFBBF24u, 0xFD84u) : tree_col(0xFFD97706u, 0xDB00u);
+    }
+    return dark ? tree_col(0xFF64748Bu, 0x6391u) : tree_col(0xFF94A3B8u, 0x9517u);
+}
+
+static void tree_paint_icon(GuiColor *buf, int16_t stride, const GuiRect *tile,
+                            const GuiRect *clip, int16_t ix, int16_t cy,
+                            bool is_dir, bool expanded, const char *label,
+                            bool dark, bool is_dis)
+{
+    if (is_dir) {
+        GuiColor fc = is_dis ? (dark ? tree_col(0xFF475569u, 0x4AABu)
+                                     : tree_col(0xFF94A3B8u, 0x9517u))
+                             : (dark ? (expanded ? tree_col(0xFFFBBF24u, 0xFD84u)
+                                                 : tree_col(0xFFF59E0Bu, 0xFCE0u))
+                                     : (expanded ? tree_col(0xFFD97706u, 0xDB00u)
+                                                 : tree_col(0xFFF59E0Bu, 0xFCE0u)));
+        GuiRect tab = { ix, (int16_t)(cy - 4), (int16_t)(ix + 3), (int16_t)(cy - 3) };
+        GuiRect body = { ix, (int16_t)(cy - 2), (int16_t)(ix + 8), (int16_t)(cy + 3) };
+        egui_draw_rect(buf, stride, tile, clip, tab, fc);
+        egui_draw_rrect(buf, stride, tile, clip, body, 1u, fc);
+    } else {
+        GuiColor doc_bd = dark ? tree_col(0xFF475569u, 0x4AABu) : tree_col(0xFF94A3B8u, 0x9517u);
+        GuiColor acc = is_dis ? doc_bd : tree_file_accent(label, dark);
+        GuiRect doc = { (int16_t)(ix + 1), (int16_t)(cy - 4), (int16_t)(ix + 7), (int16_t)(cy + 4) };
+        GuiRect dot = { (int16_t)(ix + 3), (int16_t)(cy - 1), (int16_t)(ix + 5), (int16_t)(cy + 1) };
+        egui_draw_rrect_border(buf, stride, tile, clip, doc, 1u, 1u, doc_bd);
+        egui_draw_rect(buf, stride, tile, clip, dot, acc);
+    }
+}
+
 void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                       const GuiRect *tile, const GuiRect *clip,
                       const GuiNode *n, const CssComputed *st)
@@ -565,14 +654,17 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
     int16_t text_x2 = (int16_t)(body.x2 - right_pad - 6);
     int16_t bg_x2 = (int16_t)(body.x2 - right_pad);
 
-    GuiColor sel_bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFDBEAFEu : 0xBDFEu);
-    GuiColor hov_bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFF1F5F9u : 0xEF7Du);
+    bool dark = tree_is_dark(bg);
+    GuiColor sel_bg = dark ? tree_col(0xFF172554u, 0x112Au) : tree_col(0xFFDBEAFEu, 0xBDFEu);
+    GuiColor hov_bg = dark ? tree_col(0xFF1E293Bu, 0x1947u) : tree_col(0xFFF1F5F9u, 0xEF7Du);
     GuiColor fg_norm = (st->text_color != EGUI_COLOR_WHITE)
                            ? st->text_color
-                           : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF0F172Au : 0x0841u);
-    GuiColor fg_sel = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF1E3A8Au : 0x0841u);
-    GuiColor fg_dis = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF94A3B8u : 0x9CD3u);
-    GuiColor chev_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF64748Bu : 0x7BEFu);
+                           : (dark ? tree_col(0xFFE2E8F0u, 0xE73Cu)
+                                   : tree_col(0xFF0F172Au, 0x0841u));
+    GuiColor fg_sel = dark ? tree_col(0xFF93C5FDu, 0x963Fu) : tree_col(0xFF1E3A8Au, 0x19D1u);
+    GuiColor fg_dis = dark ? tree_col(0xFF475569u, 0x4AABu) : tree_col(0xFF94A3B8u, 0x9517u);
+    GuiColor chev_c = dark ? tree_col(0xFF94A3B8u, 0x9517u) : tree_col(0xFF64748Bu, 0x7BEFu);
+    GuiColor guide_c = dark ? tree_col(0xFF253247u, 0x2188u) : tree_col(0xFFE2E8F0u, 0xE73Cu);
 
     // Same hiding walk as tree_walk_visible, but also computes each row's
     // screen rect (ry1/ry2) from the scroll offset, and bails out once the
@@ -605,20 +697,33 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
         bool is_dis = (ts->items[i].flags & EGUI_TREE_DISABLED) != 0u;
         bool is_sel = !is_dis && (ts->selected_item == (int32_t)i);
         bool is_hov = !is_dis && !is_sel && (ts->hover_item == (int32_t)i);
-        if (is_sel) {
-            egui_draw_rect(buf, stride, tile, &rclip, rbox, sel_bg);
-        } else if (is_hov) {
-            egui_draw_rect(buf, stride, tile, &rclip, rbox, hov_bg);
+        if (is_sel || is_hov) {
+            GuiRect hbox = { (int16_t)(body.x1 + 2), (int16_t)ry1,
+                             (int16_t)(bg_x2 - 2), (int16_t)ry2 };
+            if (hbox.x1 <= hbox.x2) {
+                egui_draw_rrect(buf, stride, tile, &rclip, hbox, 4u, is_sel ? sel_bg : hov_bg);
+            }
+        }
+
+        /* Vertical indent guides for ancestor nesting levels. */
+        for (uint8_t d = 0u; d < ts->items[i].depth; d++) {
+            int16_t gx = (int16_t)(body.x1 + 12 + (int16_t)d * indent);
+            if (gx >= rclip.x1 && gx <= rclip.x2) {
+                GuiRect gr = { gx, (int16_t)ry1, gx, (int16_t)ry2 };
+                egui_draw_rect(buf, stride, tile, &rclip, gr, guide_c);
+            }
         }
 
         // Chevron column starts 6 px left of the row's label column and is
         // indented one indent step per nesting level.
         int16_t cx1 = (int16_t)(body.x1 + 6 + (int16_t)ts->items[i].depth * indent);
-        if (tree_has_children(ts, i)) {
+        int16_t cy = (int16_t)((ry1 + ry2) / 2);
+        bool is_dir = tree_has_children(ts, i);
+        bool is_exp = (ts->items[i].flags & EGUI_TREE_EXPANDED) != 0u;
+        if (is_dir) {
             int16_t cx = (int16_t)(cx1 + 6);
-            int16_t cy = (int16_t)((ry1 + ry2) / 2);
             GuiColor cc = is_dis ? fg_dis : chev_c;
-            if (ts->items[i].flags & EGUI_TREE_EXPANDED) {
+            if (is_exp) {
                 egui_draw_line(buf, stride, tile, &rclip,
                                (int16_t)(cx - 3), (int16_t)(cy - 2), cx, (int16_t)(cy + 2), 1u, cc);
                 egui_draw_line(buf, stride, tile, &rclip,
@@ -631,8 +736,14 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
             }
         }
 
+        int16_t ix = (int16_t)(cx1 + 14);
+        if (ix + 8 <= text_x2) {
+            tree_paint_icon(buf, stride, tile, &rclip, ix, cy, is_dir, is_exp,
+                            ts->items[i].label, dark, is_dis);
+        }
+
         if (ts->items[i].label) {
-            GuiRect tr = { (int16_t)(cx1 + 16), (int16_t)ry1, text_x2, (int16_t)ry2 };
+            GuiRect tr = { (int16_t)(cx1 + 26), (int16_t)ry1, text_x2, (int16_t)ry2 };
             GuiRect tclip;
             if (tr.x1 <= tr.x2 && egui__rect_intersect(tr, rclip, &tclip)) {
                 GuiColor fg = is_dis ? fg_dis : (is_sel ? fg_sel : fg_norm);
