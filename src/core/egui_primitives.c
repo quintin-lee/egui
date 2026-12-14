@@ -1456,3 +1456,47 @@ void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
     }
 }
 
+void egui__paint_scrollbar_box(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                               const GuiRect *tile, const GuiRect *clip,
+                               GuiRect track, GuiRect thumb, uint8_t axis)
+{
+    if (!ctx || !buf || !tile || !clip) return;
+#if EGUI_DESKTOP
+    bool hot = ((ctx->sb_hover_node == idx && ctx->sb_hover_axis == axis) ||
+                (ctx->sb_drag_node == idx && ctx->sb_drag_axis == axis));
+    uint8_t alpha = hot ? 255u : ((ctx->sb_active_node == idx) ? ctx->sb_alpha : 0u);
+    if (alpha == 0u) return;
+    if (hot) {
+        GuiRect tr_clip;
+        if (egui__rect_intersect(track, *clip, &tr_clip)) {
+            egui_draw_rrect(buf, stride, tile, &tr_clip, track, 3u, 0x2664748Bu);
+        }
+    }
+    if (axis == 0u && thumb.x2 - thumb.x1 >= 5) thumb.x1 = (int16_t)(thumb.x1 + 1);
+    else if (axis == 1u && thumb.y2 - thumb.y1 >= 5) thumb.y1 = (int16_t)(thumb.y1 + 1);
+    GuiRect th_clip;
+    if (egui__rect_intersect(thumb, *clip, &th_clip)) {
+        uint32_t base_a = hot ? 0xCCu : 0x99u;
+        uint32_t eff_a = (base_a * (uint32_t)alpha + 127u) / 255u;
+        uint32_t rgb = hot ? 0x2563EBu : 0x64748Bu;
+        GuiColor th_c = (GuiColor)((eff_a << 24) | rgb);
+        egui_draw_rrect(buf, stride, tile, &th_clip, thumb, 3u, th_c);
+    }
+#else
+    (void)axis;
+    GuiRect tclip;
+    if (egui__rect_intersect(track, *clip, &tclip)) {
+        GuiColor tr_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x2664748Bu : 0xDEFBu);
+        bool hot = (ctx->sb_hover_node == idx || ctx->sb_drag_node == idx);
+        GuiColor th_c = hot
+                            ? (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xCC2563EBu : 0x1A7Bu)
+                            : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x9964748Bu : 0x7BEFu);
+        egui_draw_rrect(buf, stride, tile, &tclip, track, 2u, tr_c);
+        GuiRect hclip;
+        if (egui__rect_intersect(thumb, *clip, &hclip)) {
+            egui_draw_rrect(buf, stride, tile, &hclip, thumb, 2u, th_c);
+        }
+    }
+#endif
+}
+

@@ -555,7 +555,11 @@ void egui__dpi_end_tile(void);
 uint16_t egui__dpi_scale_q8(void);
 GuiRect egui__dpi_phys_tile(void);
 int16_t egui__dpi_phys_stride(void);
+void egui__scrollbar_poke(GuiCtx *ctx, GuiIdx idx);
 #endif
+void egui__paint_scrollbar_box(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                               const GuiRect *tile, const GuiRect *clip,
+                               GuiRect track, GuiRect thumb, uint8_t axis);
 
 #if EGUI_COLOR_DEPTH == 32 && EGUI_DESKTOP
 extern const uint16_t egui__srgb_to_lin[256];

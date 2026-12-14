@@ -290,6 +290,10 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->key_mods = EGUI_MOD_NONE;
 #if EGUI_DESKTOP
     ctx->dpi_scale_q8 = 256u;
+    ctx->sb_clock_ms = 0u;
+    ctx->sb_last_ms = 0u;
+    ctx->sb_active_node = EGUI_NULL_IDX;
+    ctx->sb_alpha = 0u;
 #endif
 }
 
@@ -525,6 +529,12 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
         ctx->sb_hover_node = EGUI_NULL_IDX;
         ctx->sb_hover_axis = 0u;
     }
+#if EGUI_DESKTOP
+    if (ctx->sb_active_node == idx) {
+        ctx->sb_active_node = EGUI_NULL_IDX;
+        ctx->sb_alpha = 0u;
+    }
+#endif
     if (ctx->open_select == idx) {
         ctx->open_select = EGUI_NULL_IDX;
         ctx->select_hover_item = -1;

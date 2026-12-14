@@ -596,7 +596,10 @@ int pc_poll(GuiCtx *ctx, int *redraw, int wait_ms)
     uint32_t dt = now - g_pc.last_tick_ms;
     g_pc.last_tick_ms = now;
     bool timer_active = egui_tick(ctx, dt);
-    if (timer_active && (wait_ms <= 0 || wait_ms > 30)) wait_ms = 30;
+    if ((timer_active || ctx->sb_active_node != EGUI_NULL_IDX) &&
+        (wait_ms <= 0 || wait_ms > 30)) {
+        wait_ms = 30;
+    }
 
     if (SDL_AtomicSet(&g_pc.wake_pending, 0) != 0) *redraw = 1;
     if (ctx->has_dirty) *redraw = 1;

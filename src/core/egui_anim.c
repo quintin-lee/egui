@@ -358,6 +358,21 @@ bool egui_anim_is_running(const GuiCtx *ctx, GuiIdx node, uint16_t tag)
 }
 
 
+#if EGUI_DESKTOP
+void egui__scrollbar_poke(GuiCtx *ctx, GuiIdx idx)
+{
+    if (!ctx || idx == EGUI_NULL_IDX || !egui__node_alive(ctx, idx)) return;
+    if (ctx->sb_active_node != EGUI_NULL_IDX && ctx->sb_active_node != idx &&
+        egui__node_alive(ctx, ctx->sb_active_node)) {
+        egui_invalidate_node(ctx, ctx->sb_active_node);
+    }
+    ctx->sb_active_node = idx;
+    ctx->sb_last_ms = ctx->sb_clock_ms;
+    ctx->sb_alpha = 255u;
+    egui_invalidate_node(ctx, idx);
+}
+#endif
+
 /* ------------------------- tick loop ------------------------- */
 /**
  * Advance all time-based state in the context by @p dt_ms.  This
@@ -451,6 +466,37 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
             break;
         }
     }
+#if EGUI_DESKTOP
+    ctx->sb_clock_ms += dt_ms;
+    if (ctx->sb_active_node != EGUI_NULL_IDX) {
+        if (!egui__node_alive(ctx, ctx->sb_active_node)) {
+            ctx->sb_active_node = EGUI_NULL_IDX;
+            ctx->sb_alpha = 0u;
+        } else if (ctx->sb_hover_node == ctx->sb_active_node ||
+                   ctx->sb_drag_node == ctx->sb_active_node) {
+            ctx->sb_last_ms = ctx->sb_clock_ms;
+            if (ctx->sb_alpha != 255u) {
+                ctx->sb_alpha = 255u;
+                egui_invalidate_node(ctx, ctx->sb_active_node);
+            }
+        } else {
+            uint32_t age = ctx->sb_clock_ms - ctx->sb_last_ms;
+            uint8_t new_a = 0u;
+            if (age < 900u) {
+                new_a = 255u;
+            } else if (age < 1200u) {
+                new_a = (uint8_t)(((1200u - age) * 255u) / 300u);
+            }
+            if (new_a != ctx->sb_alpha) {
+                ctx->sb_alpha = new_a;
+                egui_invalidate_node(ctx, ctx->sb_active_node);
+            }
+            if (new_a == 0u) {
+                ctx->sb_active_node = EGUI_NULL_IDX;
+            }
+        }
+    }
+#endif
     return (ctx->toast.visible && ctx->toast.remaining_ms > 0u) || pending_tip || has_spinner || has_anim;
 }
 

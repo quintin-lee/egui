@@ -529,28 +529,10 @@ static void paint_scrollbar(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
     GuiRect track, thumb;
     int32_t max_s = 0;
     if (egui_scrollbar_rects(ctx, idx, &track, &thumb, &max_s)) {
-        GuiRect tr_clip;
-        if (egui__rect_intersect(track, *clip_bounds, &tr_clip)) {
-            egui_draw_rrect(buf, stride, tile, &tr_clip, track, 2, 0x2664748Bu);
-        }
-        GuiRect th_clip;
-        if (egui__rect_intersect(thumb, *clip_bounds, &th_clip)) {
-            bool hot = ((ctx->sb_hover_node == idx && ctx->sb_hover_axis == 0u) ||
-                        (ctx->sb_drag_node == idx && ctx->sb_drag_axis == 0u));
-            egui_draw_rrect(buf, stride, tile, &th_clip, thumb, 2, hot ? 0xCC2563EBu : 0x9964748Bu);
-        }
+        egui__paint_scrollbar_box(ctx, idx, buf, stride, tile, clip_bounds, track, thumb, 0u);
     }
     if (egui_scrollbar_h_rects(ctx, idx, &track, &thumb, &max_s)) {
-        GuiRect tr_clip;
-        if (egui__rect_intersect(track, *clip_bounds, &tr_clip)) {
-            egui_draw_rrect(buf, stride, tile, &tr_clip, track, 2, 0x2664748Bu);
-        }
-        GuiRect th_clip;
-        if (egui__rect_intersect(thumb, *clip_bounds, &th_clip)) {
-            bool hot = ((ctx->sb_hover_node == idx && ctx->sb_hover_axis == 1u) ||
-                        (ctx->sb_drag_node == idx && ctx->sb_drag_axis == 1u));
-            egui_draw_rrect(buf, stride, tile, &th_clip, thumb, 2, hot ? 0xCC2563EBu : 0x9964748Bu);
-        }
+        egui__paint_scrollbar_box(ctx, idx, buf, stride, tile, clip_bounds, track, thumb, 1u);
     }
 }
 #endif
@@ -1458,19 +1440,7 @@ static void paint_list(GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
     GuiRect sb_tr, sb_th;
     int32_t sb_ms = 0;
     if (egui_scrollbar_rects(ctx, idx, &sb_tr, &sb_th, &sb_ms)) {
-        GuiRect tclip;
-        if (egui__rect_intersect(sb_tr, *clip, &tclip)) {
-            GuiColor tr_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x2664748Bu : 0xDEFBu);
-            bool hot = (ctx->sb_hover_node == idx || ctx->sb_drag_node == idx);
-            GuiColor th_c = hot
-                                ? (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xCC2563EBu : 0x1A7Bu)
-                                : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x9964748Bu : 0x7BEFu);
-            egui_draw_rrect(buf, stride, tile, &tclip, sb_tr, 2, tr_c);
-            GuiRect hclip;
-            if (egui__rect_intersect(sb_th, *clip, &hclip)) {
-                egui_draw_rrect(buf, stride, tile, &hclip, sb_th, 2, th_c);
-            }
-        }
+        egui__paint_scrollbar_box(ctx, idx, buf, stride, tile, clip, sb_tr, sb_th, 0u);
     }
 }
 

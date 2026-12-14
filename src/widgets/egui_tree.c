@@ -756,19 +756,7 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
     GuiRect sb_tr, sb_th;
     int32_t sb_ms = 0;
     if (egui_scrollbar_rects(ctx, idx, &sb_tr, &sb_th, &sb_ms)) {
-        GuiRect tclip;
-        if (egui__rect_intersect(sb_tr, *clip, &tclip)) {
-            GuiColor tr_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x2664748Bu : 0xDEFBu);
-            bool hot = (ctx->sb_hover_node == idx || ctx->sb_drag_node == idx);
-            GuiColor th_c = hot
-                                ? (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xCC2563EBu : 0x1A7Bu)
-                                : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x9964748Bu : 0x7BEFu);
-            egui_draw_rrect(buf, stride, tile, &tclip, sb_tr, 2u, tr_c);
-            GuiRect hclip;
-            if (egui__rect_intersect(sb_th, *clip, &hclip)) {
-                egui_draw_rrect(buf, stride, tile, &hclip, sb_th, 2u, th_c);
-            }
-        }
+        egui__paint_scrollbar_box(ctx, idx, buf, stride, tile, clip, sb_tr, sb_th, 0u);
     }
 }
 

@@ -1663,6 +1663,10 @@ typedef struct GuiCtx {
     const GuiFontBackend *font_backend; /* optional dynamic backend (FreeType) */
     char ime_comp[128];          /* IME composition buffer (desktop) */
     uint16_t dpi_scale_q8;       /* HiDPI scale in Q8 (256 = 1.0x; 0 = 1.0x) */
+    uint32_t sb_clock_ms;        /* desktop monotonic clock for scrollbar fade */
+    uint32_t sb_last_ms;         /* last scroll/hover/drag timestamp */
+    GuiIdx sb_active_node;       /* node with active overlay scrollbar */
+    uint8_t sb_alpha;            /* overlay scrollbar alpha (0..255) */
 #endif
     GuiInputSlot inputs[EGUI_MAX_INPUTS];
     GuiRangeSlot ranges[EGUI_MAX_RANGES];
