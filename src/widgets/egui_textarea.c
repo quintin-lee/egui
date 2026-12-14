@@ -446,6 +446,13 @@ static void ta_sync_scroll(const GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta)
     if (ta->scroll_y > max_s) ta->scroll_y = max_s;
 }
 
+static void ta_maybe_relayout(GuiCtx *ctx, const GuiTextAreaSlot *ta)
+{
+    if (ctx && ta && (ta->flags & EGUI_TEXTAREA_AUTO_GROW) != 0u) {
+        egui_request_relayout(ctx);
+    }
+}
+
 /*
  * Delete the bytes in [a, b) from the slot buffer and shift the tail left.
  *
@@ -668,6 +675,7 @@ static bool ta_apply_history(GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta, bool 
     ctx->ime_comp[0] = '\0';
 #endif
     ta->preferred_x = -1;
+    ta_maybe_relayout(ctx, ta);
     ta_sync_scroll(ctx, idx, ta);
     egui_invalidate_node(ctx, idx);
     if (ta->on_change) ta->on_change(idx, ta->buf, ctx->user_data);
@@ -693,6 +701,8 @@ void egui__textarea_init(GuiCtx *ctx)
         ctx->textareas[i].scroll_y = 0;
         ctx->textareas[i].preferred_x = -1;
         ctx->textareas[i].flags = 0u;
+        ctx->textareas[i].min_rows = 0u;
+        ctx->textareas[i].max_rows = 0u;
         ctx->textareas[i].placeholder = (const char *)0;
         ctx->textareas[i].on_change = (void (*)(GuiIdx, const char *, void *))0;
         ctx->textareas[i].on_submit = (void (*)(GuiIdx, const char *, void *))0;
@@ -718,6 +728,8 @@ void egui__textarea_free(GuiCtx *ctx, GuiIdx idx)
             ctx->textareas[i].scroll_y = 0;
             ctx->textareas[i].preferred_x = -1;
             ctx->textareas[i].flags = 0u;
+            ctx->textareas[i].min_rows = 0u;
+            ctx->textareas[i].max_rows = 0u;
             ctx->textareas[i].placeholder = (const char *)0;
             ctx->textareas[i].on_change = (void (*)(GuiIdx, const char *, void *))0;
             ctx->textareas[i].on_submit = (void (*)(GuiIdx, const char *, void *))0;
@@ -1011,6 +1023,7 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
         return;
     }
 
+    if (changed) ta_maybe_relayout(ctx, ta);
     ta_sync_scroll(ctx, idx, ta);
     egui_invalidate_node(ctx, idx);
     if (changed && ta->on_change) ta->on_change(idx, ta->buf, ctx->user_data);
@@ -1100,6 +1113,7 @@ void egui__textarea_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
 
     ta_history_store_new(ta, op);
     ta->preferred_x = -1;
+    ta_maybe_relayout(ctx, ta);
     ta_sync_scroll(ctx, idx, ta);
     egui_invalidate_node(ctx, idx);
     if (ta->on_change) ta->on_change(idx, ta->buf, ctx->user_data);
@@ -1356,6 +1370,8 @@ bool egui_textarea_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
     buf[len] = '\0';
     if (fresh) {
         ta->flags = 0u;
+        ta->min_rows = 0u;
+        ta->max_rows = 0u;
         ta->on_change = (void (*)(GuiIdx, const char *, void *))0;
         ta->on_submit = (void (*)(GuiIdx, const char *, void *))0;
     }
@@ -1409,6 +1425,7 @@ void egui_textarea_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
     ta->scroll_y = 0;
     ta->preferred_x = -1;
     ta_history_clear(ta);
+    ta_maybe_relayout(ctx, ta);
     ta_sync_scroll(ctx, idx, ta);
     egui_invalidate_node(ctx, idx);
 }
@@ -1435,8 +1452,50 @@ void egui_textarea_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
     if (!ta || ta->flags == flags) return;
     ta->flags = flags;
     ta->preferred_x = -1;
+    ta_maybe_relayout(ctx, ta);
     ta_sync_scroll(ctx, idx, ta);
     egui_invalidate_node(ctx, idx);
+}
+
+void egui_textarea_set_auto_grow(GuiCtx *ctx, GuiIdx idx, bool enable,
+                                 uint8_t min_rows, uint8_t max_rows)
+{
+    GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
+    if (!ta) return;
+    if (enable) ta->flags |= EGUI_TEXTAREA_AUTO_GROW;
+    else ta->flags = (uint8_t)(ta->flags & (uint8_t)~EGUI_TEXTAREA_AUTO_GROW);
+    ta->min_rows = min_rows;
+    ta->max_rows = max_rows;
+    ta_sync_scroll(ctx, idx, ta);
+    egui_request_relayout(ctx);
+    egui_invalidate_node(ctx, idx);
+}
+
+bool egui__textarea_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                            int32_t avail_w, int32_t *out_w, int32_t *out_h)
+{
+    const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
+    if (!ta || !ta->buf || (ta->flags & EGUI_TEXTAREA_AUTO_GROW) == 0u) return false;
+    int32_t min_w = EGUI_DESKTOP ? 220 : 140;
+    int32_t w = (avail_w > 0) ? avail_w : min_w;
+    if (w < min_w && avail_w <= 0) w = min_w;
+    int32_t frame = (st ? ((int32_t)st->border_w + (int32_t)st->pad) * 2 : 0);
+    int32_t cw = w - frame;
+    if (cw < 40) cw = 40;
+    uint8_t fs = ta_eff_font(ta, st ? st->font_size : 14u);
+    int16_t lh = ta_eff_lh(ctx, fs);
+    int16_t step = (int16_t)(lh + 2);
+    GuiRect body = { 0, 0, (int16_t)(cw - 1), 100 };
+    int32_t total_lines = 1;
+    ta_measure_lines(ctx, ta, body, fs, &total_lines, (int32_t *)0, (TaLine *)0);
+    int32_t min_r = (ta->min_rows > 0u) ? (int32_t)ta->min_rows : 2;
+    int32_t max_r = (ta->max_rows > 0u) ? (int32_t)ta->max_rows : 6;
+    if (max_r < min_r) max_r = min_r;
+    if (total_lines < min_r) total_lines = min_r;
+    if (total_lines > max_r) total_lines = max_r;
+    if (out_w) *out_w = cw;
+    if (out_h) *out_h = total_lines * (int32_t)step + 8;
+    return true;
 }
 
 /*
@@ -1665,6 +1724,7 @@ bool egui_textarea_append(GuiCtx *ctx, GuiIdx idx, const char *utf8, bool follow
             if (ta->scroll_y < 0) ta->scroll_y = 0;
         }
     }
+    ta_maybe_relayout(ctx, ta);
     egui_invalidate_node(ctx, idx);
     return true;
 }
@@ -1781,6 +1841,7 @@ bool egui_textarea_replace_range(GuiCtx *ctx, GuiIdx idx, uint16_t start, uint16
     ta->sel_anchor = ta->caret;
     ta->preferred_x = -1;
     ta_history_store_new(ta, op);
+    ta_maybe_relayout(ctx, ta);
     ta_sync_scroll(ctx, idx, ta);
     egui_invalidate_node(ctx, idx);
     if (ta->on_change) ta->on_change(idx, ta->buf, ctx->user_data);

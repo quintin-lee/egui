@@ -177,6 +177,8 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
  * _paint renders the text, caret and selection highlight. */
 void egui__textarea_init(GuiCtx *ctx);
 void egui__textarea_free(GuiCtx *ctx, GuiIdx idx);
+bool egui__textarea_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                            int32_t avail_w, int32_t *out_w, int32_t *out_h);
 bool egui__textarea_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                                    int32_t *out_max_scroll, int64_t *out_total_h,
                                    int32_t *out_scroll_y);

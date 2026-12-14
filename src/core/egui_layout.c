@@ -311,6 +311,11 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         if (cw < min_w) cw = min_w;
         if (ch < min_h) ch = min_h;
     } else if (n->tag == TAG_TEXTAREA) {
+        if (egui__textarea_measure(ctx, idx, &st, avail_w, &cw, &ch)) {
+            *w = clamp16(cw + frame);
+            *h = clamp16(ch + frame);
+            return;
+        }
         int32_t min_w = EGUI_DESKTOP ? 220 : 140;
         int32_t min_h = EGUI_DESKTOP ? 100 : 64;
         if (cw < min_w) cw = min_w;

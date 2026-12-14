@@ -196,6 +196,7 @@ extern "C" {
 #define EGUI_TEXTAREA_NOWRAP       0x02u /* flags: single-line, no wrap (horizontal scroll) */
 #define EGUI_TEXTAREA_ENTER_SUBMIT 0x04u /* flags: Enter fires on_submit; Shift+Enter inserts '\n' */
 #define EGUI_TEXTAREA_MONO         0x08u /* flags: render text using monospace face */
+#define EGUI_TEXTAREA_AUTO_GROW    0x10u /* flags: auto-grow height between min_rows..max_rows */
 
 #ifndef EGUI_TEXTAREA_UNDO_MAX
 #if EGUI_DESKTOP
@@ -1126,6 +1127,8 @@ typedef struct {
     int32_t scroll_y;
     int16_t preferred_x;
     uint8_t flags;
+    uint8_t min_rows;
+    uint8_t max_rows;
     const char *placeholder;
     void (*on_change)(GuiIdx node, const char *text, void *user);
     void (*on_submit)(GuiIdx node, const char *text, void *user);
@@ -2315,6 +2318,8 @@ void egui_textarea_clear_history(GuiCtx *ctx, GuiIdx idx);
 bool egui_textarea_caret_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect);
 bool egui_textarea_replace_range(GuiCtx *ctx, GuiIdx idx, uint16_t start, uint16_t end,
                                  const char *utf8);
+void egui_textarea_set_auto_grow(GuiCtx *ctx, GuiIdx idx, bool enable,
+                                 uint8_t min_rows, uint8_t max_rows);
 
 /* On-screen virtual keyboard widget (TAG_KEYBOARD).
  *
