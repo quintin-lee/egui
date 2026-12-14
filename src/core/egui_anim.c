@@ -133,7 +133,7 @@ void egui_toast_show(GuiCtx *ctx, const char *msg, GuiToastKind kind, uint32_t d
         return;
     }
     uint16_t i = 0;
-    while (msg[i] && i < sizeof(ctx->toast.text) - 1u) {
+    while (i < sizeof(ctx->toast.text) - 1u && msg[i]) {
         ctx->toast.text[i] = msg[i];
         i++;
     }

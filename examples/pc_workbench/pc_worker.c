@@ -148,7 +148,10 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
         else if (wn < 0 && errno == EINTR) continue;
         else break;
     }
-    (void)write(in_pipe[1], "\n", 1u);
+    if (woff == plen) {
+        ssize_t nl = write(in_pipe[1], "\n", 1u);
+        (void)nl;
+    }
     close(in_pipe[1]);
 
     int fl = fcntl(out_pipe[0], F_GETFL, 0);
