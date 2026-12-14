@@ -5,10 +5,7 @@
 
 /* ------------------------- keyboard input ------------------------- */
 
-typedef struct {
-    uint8_t tag;
-    void (*on_key)(GuiCtx *ctx, GuiIdx idx, GuiKey key, bool pressed);
-} WidgetKeyHandler;
+typedef void (*WidgetKeyFn)(GuiCtx *ctx, GuiIdx idx, GuiKey key, bool pressed);
 
 #if EGUI_DESKTOP
 static void desktop_page_scroll(GuiCtx *ctx, GuiKey key)
@@ -336,39 +333,35 @@ EGUI_WRAP_KEY(breadcrumb,  egui__breadcrumb_key)
 EGUI_WRAP_KEY(pagination,  egui__pagination_key)
 EGUI_WRAP_KEY(gridview,    egui__gridview_key)
 
-static const WidgetKeyHandler k_widget_key_handlers[] = {
-    { TAG_SLIDER,      key_range },
-    { TAG_SPINBOX,     key_range },
-    { TAG_TABS,        key_tabs },
-    { TAG_ACCORDION,   key_accordion },
-    { TAG_TREE,        key_tree },
-    { TAG_ROLLER,      key_roller },
-    { TAG_PAGEVIEW,    key_pageview },
-    { TAG_ARC,         key_arc },
-    { TAG_CHART,       key_chart },
-    { TAG_COMBOBOX,    key_combobox },
-    { TAG_DATEPICKER,  key_datepicker },
-    { TAG_COLORPICKER, key_colorpicker },
-    { TAG_SEGMENTED,   key_segmented },
-    { TAG_CHIP,        key_chip },
-    { TAG_BREADCRUMB,  key_breadcrumb },
-    { TAG_PAGINATION,  key_pagination },
-    { TAG_GRIDVIEW,    key_gridview },
-    { TAG_LIST,        key_list },
-    { TAG_SELECT,      key_select },
-    { TAG_INPUT,       key_input },
-    { TAG_TEXTAREA,    key_textarea },
-    { TAG_RICHTEXT,    key_richtext },
-    { TAG_DOCVIEW,     key_docview },
+static const WidgetKeyFn k_widget_key_handlers[TAG_DOCVIEW + 1u] = {
+    [TAG_SLIDER]      = key_range,
+    [TAG_SPINBOX]     = key_range,
+    [TAG_TABS]        = key_tabs,
+    [TAG_ACCORDION]   = key_accordion,
+    [TAG_TREE]        = key_tree,
+    [TAG_ROLLER]      = key_roller,
+    [TAG_PAGEVIEW]    = key_pageview,
+    [TAG_ARC]         = key_arc,
+    [TAG_CHART]       = key_chart,
+    [TAG_COMBOBOX]    = key_combobox,
+    [TAG_DATEPICKER]  = key_datepicker,
+    [TAG_COLORPICKER] = key_colorpicker,
+    [TAG_SEGMENTED]   = key_segmented,
+    [TAG_CHIP]        = key_chip,
+    [TAG_BREADCRUMB]  = key_breadcrumb,
+    [TAG_PAGINATION]  = key_pagination,
+    [TAG_GRIDVIEW]    = key_gridview,
+    [TAG_LIST]        = key_list,
+    [TAG_SELECT]      = key_select,
+    [TAG_INPUT]       = key_input,
+    [TAG_TEXTAREA]    = key_textarea,
+    [TAG_RICHTEXT]    = key_richtext,
+    [TAG_DOCVIEW]     = key_docview,
 };
 
-static const WidgetKeyHandler *find_widget_key_handler(uint8_t tag)
+static WidgetKeyFn find_widget_key_handler(uint8_t tag)
 {
-    uint16_t n = (uint16_t)(sizeof(k_widget_key_handlers) / sizeof(k_widget_key_handlers[0]));
-    for (uint16_t i = 0u; i < n; i++) {
-        if (k_widget_key_handlers[i].tag == tag) return &k_widget_key_handlers[i];
-    }
-    return (const WidgetKeyHandler *)0;
+    return (tag <= TAG_DOCVIEW) ? k_widget_key_handlers[tag] : (WidgetKeyFn)0;
 }
 
 static void dispatch_menu_key(GuiCtx *ctx, GuiKey key)
@@ -450,8 +443,8 @@ static void dispatch_key_event(GuiCtx *ctx, GuiKey key, bool pressed)
             else if (ctx->focused_node != EGUI_NULL_IDX && egui__is_focusable(ctx, ctx->focused_node) &&
                      (ctx->nodes[ctx->focused_node].tag == TAG_RICHTEXT ||
                       ctx->nodes[ctx->focused_node].tag == TAG_DOCVIEW)) {
-                const WidgetKeyHandler *esc_h = find_widget_key_handler(ctx->nodes[ctx->focused_node].tag);
-                if (esc_h) esc_h->on_key(ctx, ctx->focused_node, key, pressed);
+                WidgetKeyFn esc_h = find_widget_key_handler(ctx->nodes[ctx->focused_node].tag);
+                if (esc_h) esc_h(ctx, ctx->focused_node, key, pressed);
             }
         }
         return;
@@ -476,9 +469,9 @@ static void dispatch_key_event(GuiCtx *ctx, GuiKey key, bool pressed)
     }
     GuiIdx f = ctx->focused_node;
     if (f != EGUI_NULL_IDX && egui__is_focusable(ctx, f)) {
-        const WidgetKeyHandler *h = find_widget_key_handler(ctx->nodes[f].tag);
+        WidgetKeyFn h = find_widget_key_handler(ctx->nodes[f].tag);
         if (h) {
-            h->on_key(ctx, f, key, pressed);
+            h(ctx, f, key, pressed);
             return;
         }
     }
