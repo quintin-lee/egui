@@ -1288,11 +1288,14 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
             GuiRect cr = { cx1, dv_clamp_i16(cy1_64), cx2, dv_clamp_i16(cy2_64) };
             GuiColor text_col = fg_main;
 
+            bool is_dark = dv_is_dark_color(bg);
             if (b->kind == EGUI_DOC_PARAGRAPH && (b->flags & EGUI_DOC_ROLE_USER) != 0u) {
                 egui_draw_rrect(buf, stride, tile, &bclip, cr, card_rad,
-                                dv_col(0xFFEFF6FFu, 0xEF7Fu));
+                                is_dark ? dv_col(0xFF16233Bu, 0x1107u)
+                                        : dv_col(0xFFEFF6FFu, 0xEF7Fu));
                 egui_draw_rrect_border(buf, stride, tile, &bclip, cr, card_rad, 1u,
-                                       dv_col(0xFFBFDBFEu, 0xBEDFu));
+                                       is_dark ? dv_col(0xFF28416Eu, 0x2A0Du)
+                                               : dv_col(0xFFBFDBFEu, 0xBEDFu));
             }
             if (b->kind == EGUI_DOC_PARAGRAPH && bm.hdr_h > 0 && b->title) {
                 uint8_t tfs = (base_fs > 2u) ? (uint8_t)(base_fs - 2u) : base_fs;
@@ -1307,7 +1310,9 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                 uint8_t lvl = (uint8_t)(b->flags & EGUI_DOC_HEADING_MASK);
                 if (lvl <= 1u && sy2_64 - 2 >= bclip.y1 && sy2_64 - 2 <= bclip.y2) {
                     GuiRect hr = { cx1, dv_clamp_i16(sy2_64 - 2), cx2, dv_clamp_i16(sy2_64 - 2) };
-                    egui_draw_rect(buf, stride, tile, &bclip, hr, dv_col(0xFFE2E8F0u, 0xE73Cu));
+                    egui_draw_rect(buf, stride, tile, &bclip, hr,
+                                   is_dark ? dv_col(0xFF1E293Bu, 0x1947u)
+                                           : dv_col(0xFFE2E8F0u, 0xE73Cu));
                 }
             } else if (b->kind == EGUI_DOC_CODE) {
                 GuiColor code_bg = dv_col(0xFF0F172Au, 0x0841u);
@@ -1421,7 +1426,6 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                 }
                 egui_draw_rrect_border(buf, stride, tile, &bclip, cr, card_rad, 1u, diff_bd);
             } else if (b->kind == EGUI_DOC_TABLE) {
-                bool is_dark = dv_is_dark_color(bg);
                 GuiColor tbl_bg = is_dark ? dv_col(0xFF0F172Au, 0x0841u) : dv_col(0xFFFFFFFFu, 0xFFFFu);
                 GuiColor tbl_bd = is_dark ? dv_col(0xFF334155u, 0x320Au) : dv_col(0xFFCBD5E1u, 0xCE79u);
                 uint32_t tlen = dv_slice_len(b->text, b->text_len);
@@ -1450,10 +1454,15 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                 }
                 egui_draw_rrect_border(buf, stride, tile, &bclip, cr, card_rad, 1u, tbl_bd);
             } else if (b->kind == EGUI_DOC_QUOTE) {
-                egui_draw_rect(buf, stride, tile, &bclip, cr, dv_col(0xFFF8FAFCu, 0xF7DFu));
+                egui_draw_rect(buf, stride, tile, &bclip, cr,
+                               is_dark ? dv_col(0xFF141C2Bu, 0x10E5u)
+                                       : dv_col(0xFFF8FAFCu, 0xF7DFu));
                 GuiRect bar = { cx1, cr.y1, (int16_t)(cx1 + 2), cr.y2 };
-                egui_draw_rect(buf, stride, tile, &bclip, bar, dv_col(0xFF94A3B8u, 0x9517u));
-                text_col = dv_col(0xFF475569u, 0x4AABu);
+                egui_draw_rect(buf, stride, tile, &bclip, bar,
+                               is_dark ? dv_col(0xFF38BDF8u, 0x3DFEu)
+                                       : dv_col(0xFF94A3B8u, 0x9517u));
+                text_col = is_dark ? dv_col(0xFFCBD5E1u, 0xCE79u)
+                                   : dv_col(0xFF475569u, 0x4AABu);
             } else if (b->kind == EGUI_DOC_LIST_ITEM) {
                 if (sy1_64 + 16 >= bclip.y1 && sy1_64 <= bclip.y2) {
                     if (b->title && dv_title_len(b->title, b->title_len) > 0u) {
@@ -1470,13 +1479,15 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
             } else if (b->kind == EGUI_DOC_TOOL_CALL) {
                 bool hov_tool = (s->hover_tool_block == (int32_t)bi);
                 egui_draw_rrect(buf, stride, tile, &bclip, cr, card_rad,
-                                dv_col(0xFFF8FAFCu, 0xF7DFu));
+                                is_dark ? dv_col(0xFF111826u, 0x10C4u)
+                                        : dv_col(0xFFF8FAFCu, 0xF7DFu));
                 int64_t hdr_y2 = sy1_64 + bm.hdr_h - 1;
                 if (hdr_y2 >= bclip.y1 && sy1_64 <= bclip.y2) {
                     GuiRect hr = { cx1, dv_clamp_i16(sy1_64), cx2, dv_clamp_i16(hdr_y2) };
-                    egui_draw_rrect(buf, stride, tile, &bclip, hr, card_rad,
-                                    hov_tool ? dv_col(0xFFE2E8F0u, 0xE73Cu)
-                                             : dv_col(0xFFF1F5F9u, 0xF79Eu));
+                    GuiColor hdr_bg = is_dark
+                        ? (hov_tool ? dv_col(0xFF223049u, 0x2189u) : dv_col(0xFF182234u, 0x1906u))
+                        : (hov_tool ? dv_col(0xFFE2E8F0u, 0xE73Cu) : dv_col(0xFFF1F5F9u, 0xF79Eu));
+                    egui_draw_rrect(buf, stride, tile, &bclip, hr, card_rad, hdr_bg);
                     const char *chev = bm.collapsed ? ">" : "v";
                     egui__dv_paint_slice(ctx, buf, stride, tile, &bclip,
                                    (int16_t)(cx1 + 8), dv_clamp_i16(sy1_64 + 5),
@@ -1507,16 +1518,19 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                     }
                 }
                 egui_draw_rrect_border(buf, stride, tile, &bclip, cr, card_rad, 1u,
-                                       dv_col(0xFFCBD5E1u, 0xCE79u));
-                text_col = dv_col(0xFF334155u, 0x320Au);
+                                       is_dark ? dv_col(0xFF27354Du, 0x21A9u)
+                                               : dv_col(0xFFCBD5E1u, 0xCE79u));
+                text_col = is_dark ? dv_col(0xFFCBD5E1u, 0xCE79u)
+                                   : dv_col(0xFF334155u, 0x320Au);
             } else if (b->kind == EGUI_DOC_DIVIDER) {
                 int64_t midy = sy1_64 + bm.total_h / 2;
                 if (midy >= bclip.y1 && midy <= bclip.y2) {
                     GuiRect hr = { cx1, dv_clamp_i16(midy), cx2, dv_clamp_i16(midy) };
-                    egui_draw_rect(buf, stride, tile, &bclip, hr, dv_col(0xFFE2E8F0u, 0xE73Cu));
+                    egui_draw_rect(buf, stride, tile, &bclip, hr,
+                                   is_dark ? dv_col(0xFF1E293Bu, 0x1947u)
+                                           : dv_col(0xFFE2E8F0u, 0xE73Cu));
                 }
             } else if (b->kind == EGUI_DOC_IMAGE) {
-                bool is_dark = dv_is_dark_color(bg);
                 GuiColor img_bg = is_dark ? dv_col(0xFF0F172Au, 0x0841u) : dv_col(0xFFF8FAFCu, 0xF7DFu);
                 GuiColor img_bd = is_dark ? dv_col(0xFF334155u, 0x320Au) : dv_col(0xFFCBD5E1u, 0xCE79u);
                 egui_draw_rrect(buf, stride, tile, &bclip, cr, card_rad, img_bg);
@@ -1596,7 +1610,6 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                                            : ((n->state & ST_FOCUSED)
                                                   ? dv_col(0x442563EBu, 0xBDFEu)
                                                   : dv_col(0x2864748Bu, 0xD69Au));
-                bool is_dark = (b->kind == EGUI_DOC_TOOL_CALL) ? false : dv_is_dark_color(bg);
                 bool hov_link_blk = (s->hover_link_block == (int32_t)bi);
                 egui__dv_walk_block_text(ctx, s, b, DV_WALK_PAINT, b->text, tlen, bm.text_fs,
                                    bm.text_w, bm.text_bold, text_col, is_dark,
