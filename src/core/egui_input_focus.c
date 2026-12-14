@@ -1,0 +1,129 @@
+/*
+ * egui_input_focus.c - focus management and Tab/Shift+Tab focus traversal.
+ */
+#include "core/egui_internal.h"
+
+/* ------------------------- focus management ------------------------- */
+/**
+ * Move keyboard focus to @p idx.  The previously focused node loses
+ * ST_FOCUSED; the new node gains it.  Both nodes are invalidated.
+ * Desktop: clears the IME composition buffer on focus change.
+ *
+ * @param ctx  Context.
+ * @param idx  Node to focus, or EGUI_NULL_IDX to clear focus.
+ * Side effects: updates ctx->focused_node; sets/clears ST_FOCUSED.
+ */
+void egui__set_focus(GuiCtx *ctx, GuiIdx idx)
+{
+    if (ctx->focused_node == idx) return;
+    if (ctx->autocomplete.open && ctx->autocomplete.owner_node != EGUI_NULL_IDX &&
+        idx != ctx->autocomplete.owner_node) {
+        egui_autocomplete_close(ctx);
+    }
+#if EGUI_DESKTOP
+    ctx->ime_comp[0] = '\0';
+#endif
+    if (ctx->focused_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->focused_node)) {
+        ctx->nodes[ctx->focused_node].state &= (uint8_t)~ST_FOCUSED;
+        egui_invalidate_node(ctx, ctx->focused_node);
+    }
+    ctx->focused_node = idx;
+    if (idx != EGUI_NULL_IDX && egui__node_alive(ctx, idx)) {
+        ctx->nodes[idx].state |= ST_FOCUSED;
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
+static bool is_focusable(const GuiCtx *ctx, GuiIdx idx)
+{
+    if (!egui__node_alive(ctx, idx)) return false;
+    const GuiNode *n = &ctx->nodes[idx];
+    if (!egui__is_interactive_tag(n->tag)) return false;
+    if (n->tag == TAG_KEYBOARD) return false;
+    if (n->tag == TAG_ARC && egui__arc_is_readonly(ctx, idx)) return false;
+    if (idx != ctx->root && n->parent == EGUI_NULL_IDX) return false;
+    if (n->w <= 0 || n->h <= 0) return false;
+    if (n->state & ST_DISABLED) return false;
+    if (egui__ancestor_hidden(ctx, idx)) return false;
+    GuiIdx ov = egui__node_overlay_ancestor(ctx, idx);
+    if (egui_popover_is_open(ctx)) return ov == ctx->popover.node;
+    if (egui_modal_is_open(ctx)) return ov == ctx->modal.node;
+    if (egui_drawer_is_open(ctx)) return ov == ctx->drawer.node;
+    return ov == EGUI_NULL_IDX;
+}
+
+/**
+ * Public wrapper around is_focusable for cross-TU access.
+ */
+bool egui__is_focusable(const GuiCtx *ctx, GuiIdx idx)
+{
+    return is_focusable(ctx, idx);
+}
+
+/**
+ * Find the next focusable node in pool order (wrapping around).
+ *
+ * @param ctx   Context.
+ * @param from  Current focus index, or EGUI_NULL_IDX for the first
+ *              focusable node overall.
+ * @return      Next focusable node, or EGUI_NULL_IDX if none.
+ */
+GuiIdx egui_focus_next_from(const GuiCtx *ctx, GuiIdx from)
+{
+    /* focusable == visible, enabled TAG_BTN; walk in pool order, wrap around */
+    GuiIdx first = EGUI_NULL_IDX, next = EGUI_NULL_IDX;
+    for (GuiIdx i = 0; i < ctx->node_count; i++) {
+        if (!is_focusable(ctx, i)) continue;
+        if (first == EGUI_NULL_IDX) first = i;
+        if (from == EGUI_NULL_IDX) return first;
+        if (i > from && next == EGUI_NULL_IDX) next = i;
+    }
+    return (next != EGUI_NULL_IDX) ? next : first;
+}
+
+/**
+ * Move focus to the next focusable node (wrapping).  No-op if
+ * there is only one focusable node or focus is already on it.
+ *
+ * @param ctx  Context.
+ * Side effects: calls set_focus; invalidates old and new nodes.
+ */
+void egui_input_focus_next(GuiCtx *ctx)
+{
+    GuiIdx nxt = egui_focus_next_from(ctx, ctx->focused_node);
+    if (nxt == EGUI_NULL_IDX || nxt == ctx->focused_node) return;
+    egui__set_focus(ctx, nxt);
+}
+
+/**
+ * Find the previous focusable node in pool order (wrapping around).
+ *
+ * @param ctx   Context.
+ * @param from  Current focus index.
+ * @return      Previous focusable node, or EGUI_NULL_IDX.
+ */
+GuiIdx egui_focus_prev_from(const GuiCtx *ctx, GuiIdx from)
+{
+    GuiIdx last = EGUI_NULL_IDX, prev = EGUI_NULL_IDX;
+    for (GuiIdx i = 0; i < ctx->node_count; i++) {
+        if (!is_focusable(ctx, i)) continue;
+        last = i;
+        if (from != EGUI_NULL_IDX && i < from) prev = i;
+    }
+    return (prev != EGUI_NULL_IDX) ? prev : last;
+}
+
+/**
+ * Move focus to the previous focusable node (wrapping).
+ *
+ * @param ctx  Context.
+ * Side effects: calls set_focus; invalidates old and new nodes.
+ */
+void egui_input_focus_prev(GuiCtx *ctx)
+{
+    GuiIdx prv = egui_focus_prev_from(ctx, ctx->focused_node);
+    if (prv == EGUI_NULL_IDX || prv == ctx->focused_node) return;
+    egui__set_focus(ctx, prv);
+}
+
+

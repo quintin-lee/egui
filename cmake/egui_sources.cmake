@@ -2,7 +2,15 @@
 
 set(EGUI_CORE_SRCS
   src/core/egui_core.c
-  src/core/egui_input.c
+  src/core/egui_utf8.c
+  src/core/egui_range_api.c
+  src/core/egui_input_hit.c
+  src/core/egui_input_pointer.c
+  src/core/egui_input_touch.c
+  src/core/egui_input_focus.c
+  src/core/egui_input_key.c
+  src/core/egui_input_edit.c
+  src/core/egui_input_scroll.c
   src/core/egui_anim.c
   src/core/egui_style.c
   src/core/egui_layout.c

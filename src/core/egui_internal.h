@@ -564,9 +564,96 @@ void egui__paint_scrollbar_box(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int
                                const GuiRect *tile, const GuiRect *clip,
                                GuiRect track, GuiRect thumb, uint8_t axis);
 
+/* Cross-module input, range, UTF-8, edit, and scroll helpers */
+void egui__bytes_copy(char *dst, const char *src, uint16_t n);
+void egui__bytes_move(char *dst, const char *src, uint16_t n);
+uint16_t egui__cstr_len_cap(const char *s, uint16_t max_len);
+
+bool egui__is_interactive_tag(uint8_t tag);
+GuiIdx egui__pressable_from(const GuiCtx *ctx, GuiIdx idx);
+void egui__set_hover(GuiCtx *ctx, GuiIdx idx);
+void egui__open_select_popup(GuiCtx *ctx, GuiIdx idx);
+void egui__commit_select_index(GuiCtx *ctx, GuiIdx idx, uint16_t new_idx);
+int16_t egui__popup_item_at(const GuiCtx *ctx, GuiIdx sel_idx, GuiRect pr, int16_t ih, int16_t y);
+void egui__activate_toggle_or_radio(GuiCtx *ctx, GuiIdx idx);
+
+int8_t egui__spinbox_hit_part(const GuiCtx *ctx, GuiIdx idx, int16_t x);
+GuiRangeSlot *egui__find_range_slot(GuiCtx *ctx, GuiIdx idx);
+GuiRangeSlot *egui__ensure_range_slot(GuiCtx *ctx, GuiIdx idx);
+void egui__slider_apply_value(GuiCtx *ctx, GuiIdx idx, GuiRangeSlot *s, int32_t v);
+void egui__slider_update_from_x(GuiCtx *ctx, GuiIdx idx, int16_t x, bool pick_thumb);
+GuiSelectSlot *egui__find_select_slot(GuiCtx *ctx, GuiIdx idx);
+const GuiSelectSlot *egui__find_select_slot_c(const GuiCtx *ctx, GuiIdx idx);
+
+GuiInputSlot *egui__get_input_slot(GuiCtx *ctx, GuiIdx idx);
+uint16_t egui__input_hit_byte_slot(const GuiCtx *ctx, const GuiInputSlot *slot,
+                                   int16_t target_x, uint8_t font_size);
+void egui__input_sync_scroll(const GuiCtx *ctx, const GuiNode *n, GuiInputSlot *slot);
+void egui__slot_delete_range(GuiInputSlot *slot, uint16_t a, uint16_t b);
+
+GuiIdx egui__hit_scrollbar(GuiCtx *ctx, int16_t x, int16_t y, GuiRect *out_track,
+                           GuiRect *out_thumb, int32_t *out_max_s, uint8_t *out_axis);
+void egui__scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, uint8_t axis, int16_t pos,
+                               int16_t max_scroll);
+void egui__set_sb_hover(GuiCtx *ctx, GuiIdx idx, uint8_t axis);
+void egui__set_split_hover(GuiCtx *ctx, GuiIdx idx);
+bool egui__scroll_node_by(GuiCtx *ctx, GuiIdx idx, int16_t dx, int16_t dy);
+GuiIdx egui__find_first_scrollable(const GuiCtx *ctx, GuiIdx idx);
+
 #if EGUI_COLOR_DEPTH == 32 && EGUI_DESKTOP
 extern const uint16_t egui__srgb_to_lin[256];
 extern const uint8_t egui__lin_to_srgb[4096];
 #endif
+
+/*
+ * Generate static find_<name>, find_<name>_c, and (with EGUI_DECLARE_SLOT)
+ * ensure_<name> helpers for per-widget slot pools inside GuiCtx.
+ * Passing TAG_ANY skips the node tag check in find_<name>.
+ * EGUI_DECLARE_SLOT calls `reset_fn(s)` on a free slot and binds `s->node = idx`.
+ */
+#define EGUI_DECLARE_SLOT_FIND(name, SlotType, field, TAG, MAX_CNT)         \
+    static SlotType *find_##name(GuiCtx *ctx, GuiIdx idx)                   \
+    {                                                                       \
+        if (!egui__node_alive(ctx, idx) ||                                  \
+            ((TAG) != TAG_ANY && ctx->nodes[idx].tag != (TAG))) {           \
+            return (SlotType *)0;                                           \
+        }                                                                   \
+        for (uint16_t i = 0u; i < (MAX_CNT); i++) {                         \
+            if (ctx->field[i].node == idx) return &ctx->field[i];           \
+        }                                                                   \
+        return (SlotType *)0;                                               \
+    }                                                                       \
+    static const SlotType *find_##name##_c(const GuiCtx *ctx, GuiIdx idx)   \
+    {                                                                       \
+        if (!egui__node_alive(ctx, idx) ||                                  \
+            ((TAG) != TAG_ANY && ctx->nodes[idx].tag != (TAG))) {           \
+            return (const SlotType *)0;                                     \
+        }                                                                   \
+        for (uint16_t i = 0u; i < (MAX_CNT); i++) {                         \
+            if (ctx->field[i].node == idx) return &ctx->field[i];           \
+        }                                                                   \
+        return (const SlotType *)0;                                         \
+    }
+
+#define EGUI_DECLARE_SLOT(name, SlotType, field, TAG, MAX_CNT, reset_fn)    \
+    EGUI_DECLARE_SLOT_FIND(name, SlotType, field, TAG, MAX_CNT)             \
+    static SlotType *ensure_##name(GuiCtx *ctx, GuiIdx idx)                 \
+    {                                                                       \
+        SlotType *s = find_##name(ctx, idx);                                \
+        if (s) return s;                                                    \
+        if (!egui__node_alive(ctx, idx) ||                                  \
+            ((TAG) != TAG_ANY && ctx->nodes[idx].tag != (TAG))) {           \
+            return (SlotType *)0;                                           \
+        }                                                                   \
+        for (uint16_t i = 0u; i < (MAX_CNT); i++) {                         \
+            if (ctx->field[i].node == EGUI_NULL_IDX) {                      \
+                s = &ctx->field[i];                                         \
+                reset_fn(s);                                                \
+                s->node = idx;                                              \
+                return s;                                                   \
+            }                                                               \
+        }                                                                   \
+        return (SlotType *)0;                                               \
+    }
 
 #endif /* EGUI_INTERNAL_H */

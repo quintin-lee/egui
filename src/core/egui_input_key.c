@@ -1,0 +1,519 @@
+/*
+ * egui_input_key.c - WidgetKeyHandler-based keyboard dispatch.
+ */
+#include "core/egui_internal.h"
+
+/* ------------------------- keyboard input ------------------------- */
+
+typedef struct {
+    uint8_t tag;
+    void (*on_key)(GuiCtx *ctx, GuiIdx idx, GuiKey key, bool pressed);
+} WidgetKeyHandler;
+
+#if EGUI_DESKTOP
+static void desktop_page_scroll(GuiCtx *ctx, GuiKey key)
+{
+    GuiIdx sc = EGUI_NULL_IDX;
+    for (GuiIdx cur = ctx->focused_node; cur != EGUI_NULL_IDX && egui__node_alive(ctx, cur);
+         cur = ctx->nodes[cur].parent) {
+        CssComputed cst;
+        egui_resolve_style(ctx, &ctx->nodes[cur], &cst);
+        if (cst.overflow == OVERFLOW_SCROLL || cst.overflow == OVERFLOW_AUTO) {
+            sc = cur;
+            break;
+        }
+    }
+    if (sc == EGUI_NULL_IDX) sc = egui__find_first_scrollable(ctx, ctx->root);
+    if (sc != EGUI_NULL_IDX) {
+        int16_t step = (int16_t)(ctx->nodes[sc].h * 3 / 4);
+        if (step < 40) step = 40;
+        egui__scroll_node_by(ctx, sc, 0, (key == EGUI_KEY_PAGE_DOWN) ? step : (int16_t)(-step));
+    }
+}
+#endif
+
+static void key_default_activate(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
+{
+    if (key != EGUI_KEY_ENTER && key != EGUI_KEY_SPACE) return;
+    if (pressed) {
+        if (!(ctx->nodes[f].state & ST_PRESSED)) {
+            ctx->nodes[f].state |= ST_PRESSED;
+            egui_invalidate_node(ctx, f);
+        }
+    } else if (ctx->nodes[f].state & ST_PRESSED) {
+        ctx->nodes[f].state &= (uint8_t)~ST_PRESSED;
+        egui_invalidate_node(ctx, f);
+        egui__activate_toggle_or_radio(ctx, f);
+        if (ctx->nodes[f].on_click) ctx->nodes[f].on_click(f, ctx->user_data);
+    }
+}
+
+static void key_range(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
+{
+    if (!pressed) return;
+    GuiRangeSlot *rs = egui__ensure_range_slot(ctx, f);
+    if (!rs) return;
+    if (rs->dual && ctx->nodes[f].tag == TAG_SLIDER &&
+        (key == EGUI_KEY_ENTER || key == EGUI_KEY_SPACE)) {
+        rs->active_thumb ^= 1u;
+        egui_invalidate_node(ctx, f);
+        return;
+    }
+    int32_t base = (rs->dual && ctx->nodes[f].tag == TAG_SLIDER && rs->active_thumb == 1u)
+                       ? rs->high_value
+                       : rs->value;
+    int32_t d = 0;
+    if (key == EGUI_KEY_LEFT || key == EGUI_KEY_DOWN) d = -(int32_t)rs->step;
+    else if (key == EGUI_KEY_RIGHT || key == EGUI_KEY_UP) d = (int32_t)rs->step;
+    else if (key == EGUI_KEY_PAGE_DOWN) d = -(int32_t)rs->step * 5;
+    else if (key == EGUI_KEY_PAGE_UP) d = (int32_t)rs->step * 5;
+    else if (key == EGUI_KEY_HOME) {
+        egui__slider_apply_value(ctx, f, rs, rs->min_val);
+        return;
+    } else if (key == EGUI_KEY_END) {
+        egui__slider_apply_value(ctx, f, rs, rs->max_val);
+        return;
+    }
+    if (d != 0) egui__slider_apply_value(ctx, f, rs, base + d);
+}
+
+static void key_tabs(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
+{
+    if (!pressed) return;
+    GuiTabsSlot *ts = egui__tabs_find_slot(ctx, f);
+    if (!ts || ts->count == 0) return;
+    if (key == EGUI_KEY_LEFT || key == EGUI_KEY_UP) {
+        uint16_t prev = (ts->active > 0) ? (uint16_t)(ts->active - 1) : 0;
+        egui__tabs_commit_active(ctx, f, prev);
+    } else if (key == EGUI_KEY_RIGHT || key == EGUI_KEY_DOWN) {
+        uint16_t next = (uint16_t)(ts->active + 1);
+        if (next >= ts->count) next = (uint16_t)(ts->count - 1);
+        egui__tabs_commit_active(ctx, f, next);
+    } else if (key == EGUI_KEY_HOME) {
+        egui__tabs_commit_active(ctx, f, 0);
+    } else if (key == EGUI_KEY_END) {
+        egui__tabs_commit_active(ctx, f, (uint16_t)(ts->count - 1));
+    }
+}
+
+static void key_list(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
+{
+    if (!pressed) return;
+    GuiListSlot *ls = egui__list_find_slot(ctx, f);
+    if (!ls || ls->row_count == 0u) return;
+    if (key == EGUI_KEY_SPACE && ls->multi_select) {
+        if (ls->selected_row >= 0 && (uint32_t)ls->selected_row < ls->row_count) {
+            egui__list_toggle_multi(ls, (uint32_t)ls->selected_row);
+            egui_invalidate_node(ctx, f);
+        }
+        return;
+    }
+    if (key == EGUI_KEY_ENTER || key == EGUI_KEY_SPACE) {
+        if (ls->selected_row >= 0 && (uint32_t)ls->selected_row < ls->row_count && ls->on_activate) {
+            ls->on_activate(f, (uint32_t)ls->selected_row, ctx->user_data);
+        }
+        return;
+    }
+    GuiRect body;
+    int32_t max_s = 0;
+    int32_t page = 5;
+    if (egui_list_viewport(ctx, f, &body, &max_s) && ls->row_height > 0) {
+        page = (int32_t)(body.y2 - body.y1 + 1) / ls->row_height;
+        if (page < 1) page = 1;
+    }
+    int32_t cur = ls->selected_row;
+    int32_t last = (ls->row_count - 1u > 0x7FFFFFFFu) ? 0x7FFFFFFF : (int32_t)(ls->row_count - 1u);
+    int32_t next = cur;
+    if (key == EGUI_KEY_UP) next = (cur < 0) ? 0 : (cur > 0 ? cur - 1 : 0);
+    else if (key == EGUI_KEY_DOWN) next = (cur < 0) ? 0 : (cur < last ? cur + 1 : last);
+    else if (key == EGUI_KEY_PAGE_UP) next = (cur < 0) ? 0 : (cur > page ? cur - page : 0);
+    else if (key == EGUI_KEY_PAGE_DOWN) next = (cur < 0) ? 0 : (cur + page <= last ? cur + page : last);
+    else if (key == EGUI_KEY_HOME) next = 0;
+    else if (key == EGUI_KEY_END) next = last;
+    else return;
+    egui__list_commit_select(ctx, f, ls, next);
+    if (next >= 0) egui_list_scroll_to_row(ctx, f, (uint32_t)next);
+}
+
+static void key_select(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
+{
+    if (!pressed) return;
+    GuiSelectSlot *ss = egui__find_select_slot(ctx, f);
+    if (!ss || ss->count == 0) return;
+    if (key == EGUI_KEY_ENTER || key == EGUI_KEY_SPACE) {
+        if (ctx->open_select == f) {
+            uint16_t pick = (ctx->select_hover_item >= 0 &&
+                             (uint16_t)ctx->select_hover_item < ss->count)
+                                ? (uint16_t)ctx->select_hover_item
+                                : ss->selected;
+            egui__commit_select_index(ctx, f, pick);
+        } else {
+            egui__open_select_popup(ctx, f);
+        }
+        return;
+    }
+    if (key == EGUI_KEY_UP || key == EGUI_KEY_DOWN) {
+        int32_t step = (key == EGUI_KEY_DOWN) ? 1 : -1;
+        if (ctx->open_select == f) {
+            int32_t cur = ctx->select_hover_item >= 0 ? ctx->select_hover_item : (int32_t)ss->selected;
+            cur += step;
+            if (cur < 0) cur = 0;
+            if (cur >= (int32_t)ss->count) cur = (int32_t)ss->count - 1;
+            if (cur != ctx->select_hover_item) {
+                ctx->select_hover_item = (int16_t)cur;
+                GuiRect pr;
+                if (egui_select_popup_rect(ctx, f, &pr, (int16_t *)0)) egui_invalidate(ctx, pr);
+            }
+        } else {
+            int32_t next = (int32_t)ss->selected + step;
+            if (next < 0) next = 0;
+            if (next >= (int32_t)ss->count) next = (int32_t)ss->count - 1;
+            egui__commit_select_index(ctx, f, (uint16_t)next);
+        }
+    }
+}
+
+static void key_input(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
+{
+    if (!pressed) return;
+#if EGUI_DESKTOP
+    if (key == EGUI_KEY_PAGE_UP || key == EGUI_KEY_PAGE_DOWN) {
+        desktop_page_scroll(ctx, key);
+        return;
+    }
+#endif
+    GuiInputSlot *slot = egui__get_input_slot(ctx, f);
+    if (!slot) return;
+    bool ro = (slot->flags & EGUI_INPUT_READONLY) != 0u;
+    bool shift = (ctx->key_mods & EGUI_MOD_SHIFT) != 0u;
+    bool changed = false;
+    switch (key) {
+    case EGUI_KEY_BACKSPACE:
+#if EGUI_DESKTOP
+        ctx->ime_comp[0] = '\0';
+#endif
+        if (ro) return;
+        if (slot->caret != slot->sel_anchor) {
+            egui__slot_delete_range(slot, slot->caret, slot->sel_anchor);
+            changed = true;
+        } else if (slot->caret > 0) {
+            uint16_t prev = egui__utf8_prev(slot->buf, slot->caret);
+            egui__slot_delete_range(slot, prev, slot->caret);
+            changed = true;
+        }
+        break;
+    case EGUI_KEY_DELETE:
+#if EGUI_DESKTOP
+        ctx->ime_comp[0] = '\0';
+#endif
+        if (ro) return;
+        if (slot->caret != slot->sel_anchor) {
+            egui__slot_delete_range(slot, slot->caret, slot->sel_anchor);
+            changed = true;
+        } else if (slot->caret < slot->len) {
+            uint16_t nxt = egui__utf8_next(slot->buf, slot->len, slot->caret);
+            egui__slot_delete_range(slot, slot->caret, nxt);
+            changed = true;
+        }
+        break;
+    case EGUI_KEY_LEFT:
+#if EGUI_DESKTOP
+        ctx->ime_comp[0] = '\0';
+#endif
+        if (shift) {
+            if (slot->caret > 0) slot->caret = egui__utf8_prev(slot->buf, slot->caret);
+        } else {
+            if (slot->caret != slot->sel_anchor) {
+                slot->caret = (slot->caret < slot->sel_anchor) ? slot->caret : slot->sel_anchor;
+            } else if (slot->caret > 0) {
+                slot->caret = egui__utf8_prev(slot->buf, slot->caret);
+            }
+            slot->sel_anchor = slot->caret;
+        }
+        break;
+    case EGUI_KEY_RIGHT:
+#if EGUI_DESKTOP
+        ctx->ime_comp[0] = '\0';
+#endif
+        if (shift) {
+            if (slot->caret < slot->len) slot->caret = egui__utf8_next(slot->buf, slot->len, slot->caret);
+        } else {
+            if (slot->caret != slot->sel_anchor) {
+                slot->caret = (slot->caret > slot->sel_anchor) ? slot->caret : slot->sel_anchor;
+            } else if (slot->caret < slot->len) {
+                slot->caret = egui__utf8_next(slot->buf, slot->len, slot->caret);
+            }
+            slot->sel_anchor = slot->caret;
+        }
+        break;
+    case EGUI_KEY_HOME:
+#if EGUI_DESKTOP
+        ctx->ime_comp[0] = '\0';
+#endif
+        slot->caret = 0;
+        if (!shift) slot->sel_anchor = 0;
+        break;
+    case EGUI_KEY_END:
+#if EGUI_DESKTOP
+        ctx->ime_comp[0] = '\0';
+#endif
+        slot->caret = slot->len;
+        if (!shift) slot->sel_anchor = slot->len;
+        break;
+    case EGUI_KEY_SELECT_ALL:
+#if EGUI_DESKTOP
+        ctx->ime_comp[0] = '\0';
+#endif
+        slot->sel_anchor = 0;
+        slot->caret = slot->len;
+        break;
+    case EGUI_KEY_ENTER:
+#if EGUI_DESKTOP
+        ctx->ime_comp[0] = '\0';
+#endif
+        if (slot->on_submit) slot->on_submit(f, slot->buf, ctx->user_data);
+        return;
+    default:
+        return;
+    }
+    egui__input_sync_scroll(ctx, &ctx->nodes[f], slot);
+    egui_invalidate_node(ctx, f);
+    if (changed && slot->on_change) slot->on_change(f, slot->buf, ctx->user_data);
+}
+
+static void key_textarea(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
+{
+    if (!pressed) return;
+#if EGUI_DESKTOP
+    if (key == EGUI_KEY_PAGE_UP || key == EGUI_KEY_PAGE_DOWN) {
+        desktop_page_scroll(ctx, key);
+        return;
+    }
+#endif
+    egui__textarea_key(ctx, f, key);
+}
+
+static void key_richtext(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
+{
+#if EGUI_DESKTOP
+    if (pressed && (key == EGUI_KEY_PAGE_UP || key == EGUI_KEY_PAGE_DOWN)) {
+        desktop_page_scroll(ctx, key);
+        return;
+    }
+#endif
+    if (pressed && egui__richtext_key(ctx, f, key)) return;
+    key_default_activate(ctx, f, key, pressed);
+}
+
+static void key_docview(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
+{
+#if EGUI_DESKTOP
+    if (pressed && (key == EGUI_KEY_PAGE_UP || key == EGUI_KEY_PAGE_DOWN)) {
+        desktop_page_scroll(ctx, key);
+        return;
+    }
+#endif
+    if (pressed && egui__docview_key(ctx, f, key)) return;
+    key_default_activate(ctx, f, key, pressed);
+}
+
+#define EGUI_WRAP_KEY(name, fn) \
+    static void key_##name(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed) \
+    { if (pressed) fn(ctx, f, key); }
+
+EGUI_WRAP_KEY(accordion,   egui__accordion_key)
+EGUI_WRAP_KEY(tree,        egui__tree_key)
+EGUI_WRAP_KEY(roller,      egui__roller_key)
+EGUI_WRAP_KEY(pageview,    egui__pageview_key)
+EGUI_WRAP_KEY(arc,         egui__arc_key)
+EGUI_WRAP_KEY(chart,       egui__chart_key)
+EGUI_WRAP_KEY(combobox,    egui__combobox_key)
+EGUI_WRAP_KEY(datepicker,  egui__datepicker_key)
+EGUI_WRAP_KEY(colorpicker, egui__colorpicker_key)
+EGUI_WRAP_KEY(segmented,   egui__segmented_key)
+EGUI_WRAP_KEY(chip,        egui__chip_key)
+EGUI_WRAP_KEY(breadcrumb,  egui__breadcrumb_key)
+EGUI_WRAP_KEY(pagination,  egui__pagination_key)
+EGUI_WRAP_KEY(gridview,    egui__gridview_key)
+
+static const WidgetKeyHandler k_widget_key_handlers[] = {
+    { TAG_SLIDER,      key_range },
+    { TAG_SPINBOX,     key_range },
+    { TAG_TABS,        key_tabs },
+    { TAG_ACCORDION,   key_accordion },
+    { TAG_TREE,        key_tree },
+    { TAG_ROLLER,      key_roller },
+    { TAG_PAGEVIEW,    key_pageview },
+    { TAG_ARC,         key_arc },
+    { TAG_CHART,       key_chart },
+    { TAG_COMBOBOX,    key_combobox },
+    { TAG_DATEPICKER,  key_datepicker },
+    { TAG_COLORPICKER, key_colorpicker },
+    { TAG_SEGMENTED,   key_segmented },
+    { TAG_CHIP,        key_chip },
+    { TAG_BREADCRUMB,  key_breadcrumb },
+    { TAG_PAGINATION,  key_pagination },
+    { TAG_GRIDVIEW,    key_gridview },
+    { TAG_LIST,        key_list },
+    { TAG_SELECT,      key_select },
+    { TAG_INPUT,       key_input },
+    { TAG_TEXTAREA,    key_textarea },
+    { TAG_RICHTEXT,    key_richtext },
+    { TAG_DOCVIEW,     key_docview },
+};
+
+static const WidgetKeyHandler *find_widget_key_handler(uint8_t tag)
+{
+    uint16_t n = (uint16_t)(sizeof(k_widget_key_handlers) / sizeof(k_widget_key_handlers[0]));
+    for (uint16_t i = 0u; i < n; i++) {
+        if (k_widget_key_handlers[i].tag == tag) return &k_widget_key_handlers[i];
+    }
+    return (const WidgetKeyHandler *)0;
+}
+
+static void dispatch_menu_key(GuiCtx *ctx, GuiKey key)
+{
+    uint8_t top = (uint8_t)(egui_menu_depth(ctx) - 1u);
+    const GuiMenuItem *items = egui__menu_level_items(ctx, top);
+    uint16_t cnt = egui__menu_level_count(ctx, top);
+    int16_t *hp = egui__menu_level_hover_ptr(ctx, top);
+    if (key == EGUI_KEY_DOWN) {
+        egui__menu_step_hover_level(ctx, top, 1);
+    } else if (key == EGUI_KEY_UP) {
+        egui__menu_step_hover_level(ctx, top, -1);
+    } else if (key == EGUI_KEY_HOME) {
+        if (hp) *hp = -1;
+        egui__menu_step_hover_level(ctx, top, 1);
+    } else if (key == EGUI_KEY_END) {
+        if (hp) *hp = (int16_t)cnt;
+        egui__menu_step_hover_level(ctx, top, -1);
+    } else if (key == EGUI_KEY_RIGHT) {
+        int16_t hi = hp ? *hp : -1;
+        if (items && hi >= 0 && (uint16_t)hi < cnt && items[hi].submenu &&
+            items[hi].submenu_count > 0u && (uint8_t)(top + 1u) < EGUI_MENU_MAX_DEPTH) {
+            egui__menu_open_sub(ctx, top, (uint16_t)hi);
+            egui__menu_step_hover_level(ctx, (uint8_t)(top + 1u), 1);
+        } else if (ctx->menu.owner_menubar != EGUI_NULL_IDX) {
+            const GuiMenubarSlot *mb = egui__menubar_find_slot_c(ctx, ctx->menu.owner_menubar);
+            if (mb && mb->count > 1u && ctx->menu.owner_bar_idx >= 0) {
+                uint16_t nxt = (uint16_t)((ctx->menu.owner_bar_idx + 1) % (int16_t)mb->count);
+                egui__menu_open_bar_item(ctx, ctx->menu.owner_menubar, nxt);
+            }
+        }
+    } else if (key == EGUI_KEY_LEFT) {
+        if (top > 0u) {
+            egui__menu_close_from(ctx, top);
+        } else if (ctx->menu.owner_menubar != EGUI_NULL_IDX) {
+            const GuiMenubarSlot *mb = egui__menubar_find_slot_c(ctx, ctx->menu.owner_menubar);
+            if (mb && mb->count > 1u && ctx->menu.owner_bar_idx >= 0) {
+                uint16_t prv = (uint16_t)((ctx->menu.owner_bar_idx + (int16_t)mb->count - 1) %
+                                          (int16_t)mb->count);
+                egui__menu_open_bar_item(ctx, ctx->menu.owner_menubar, prv);
+            }
+        }
+    } else if (key == EGUI_KEY_ENTER || key == EGUI_KEY_SPACE) {
+        int16_t hi = hp ? *hp : -1;
+        if (items && hi >= 0 && (uint16_t)hi < cnt && egui__menu_item_interactive(&items[hi])) {
+            if (items[hi].submenu && items[hi].submenu_count > 0u &&
+                (uint8_t)(top + 1u) < EGUI_MENU_MAX_DEPTH) {
+                egui__menu_open_sub(ctx, top, (uint16_t)hi);
+                egui__menu_step_hover_level(ctx, (uint8_t)(top + 1u), 1);
+            } else {
+                egui__menu_dispatch_pick(ctx, top, (uint16_t)hi);
+            }
+        }
+    } else if (key == EGUI_KEY_TAB || key == EGUI_KEY_ESCAPE) {
+        egui_menu_close(ctx);
+    }
+}
+
+/**
+ * Handle a key press/release event via the overlay stack and the
+ * WidgetKeyHandler vtable.
+ */
+static void dispatch_key_event(GuiCtx *ctx, GuiKey key, bool pressed)
+{
+    if (ctx->root == EGUI_NULL_IDX) return;
+    if (egui__msgbox_key(ctx, key, pressed)) return;
+    if (egui__cmdpalette_key(ctx, key, pressed)) return;
+    if (pressed && ctx->on_shortcut && ctx->on_shortcut(key, ctx->key_mods, ctx->user_data)) {
+        return;
+    }
+    if (egui__autocomplete_key(ctx, key, pressed)) return;
+    if (key == EGUI_KEY_ESCAPE) {
+        if (pressed) {
+            if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
+            else if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
+            else if (egui_popover_is_open(ctx)) egui_popover_close(ctx);
+            else if (egui_modal_is_open(ctx)) egui_modal_close(ctx);
+            else if (egui_drawer_is_open(ctx)) egui_drawer_close(ctx);
+            else if (ctx->focused_node != EGUI_NULL_IDX && egui__is_focusable(ctx, ctx->focused_node) &&
+                     (ctx->nodes[ctx->focused_node].tag == TAG_RICHTEXT ||
+                      ctx->nodes[ctx->focused_node].tag == TAG_DOCVIEW)) {
+                const WidgetKeyHandler *esc_h = find_widget_key_handler(ctx->nodes[ctx->focused_node].tag);
+                if (esc_h) esc_h->on_key(ctx, ctx->focused_node, key, pressed);
+            }
+        }
+        return;
+    }
+    if (egui_menu_is_open(ctx)) {
+        if (pressed) dispatch_menu_key(ctx, key);
+        return;
+    }
+    if (key == EGUI_KEY_TAB) {
+        if (pressed) {
+            if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
+            egui_input_focus_next(ctx);
+        }
+        return;
+    }
+    if (key == EGUI_KEY_SHIFT_TAB) {
+        if (pressed) {
+            if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
+            egui_input_focus_prev(ctx);
+        }
+        return;
+    }
+    GuiIdx f = ctx->focused_node;
+    if (f != EGUI_NULL_IDX && egui__is_focusable(ctx, f)) {
+        const WidgetKeyHandler *h = find_widget_key_handler(ctx->nodes[f].tag);
+        if (h) {
+            h->on_key(ctx, f, key, pressed);
+            return;
+        }
+    }
+#if EGUI_DESKTOP
+    if (pressed && (key == EGUI_KEY_PAGE_UP || key == EGUI_KEY_PAGE_DOWN)) {
+        desktop_page_scroll(ctx, key);
+        return;
+    }
+#endif
+    if (f != EGUI_NULL_IDX && egui__is_focusable(ctx, f)) {
+        key_default_activate(ctx, f, key, pressed);
+    }
+}
+
+void egui_input_key_mod(GuiCtx *ctx, GuiKey key, uint8_t mods, bool pressed)
+{
+    if (!ctx || ctx->root == EGUI_NULL_IDX) return;
+    uint8_t prev_mods = ctx->key_mods;
+    ctx->key_mods = mods;
+    dispatch_key_event(ctx, key, pressed);
+    ctx->key_mods = prev_mods;
+}
+
+void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
+{
+    egui_input_key_mod(ctx, key, EGUI_MOD_NONE, pressed);
+}
+
+uint8_t egui_input_get_mods(const GuiCtx *ctx)
+{
+    return ctx ? ctx->key_mods : EGUI_MOD_NONE;
+}
+
+void egui_set_on_shortcut(GuiCtx *ctx, GuiShortcutFn cb)
+{
+    if (ctx) ctx->on_shortcut = cb;
+}
+
