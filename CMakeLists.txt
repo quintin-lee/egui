@@ -279,6 +279,7 @@ if(EGUI_BUILD_DESKTOP)
       port/desktop/port_pc_sdl2.c
       port/desktop/port_pc_gpu.c
       examples/agent/agent_main.c
+      examples/agent/agent_store.c
       examples/pc_workbench/pc_worker.c)
     target_include_directories(egui_agent PRIVATE ${GEN_DIR} port/desktop examples/pc_workbench)
     target_link_libraries(egui_agent PRIVATE egui_desktop SDL2::SDL2)
