@@ -40,12 +40,15 @@ static void debug_draw_outline(GuiColor *buf, int16_t stride, const GuiRect *til
 static void debug_draw_overlay(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
                                const GuiRect *tile, GuiRect dirty_r)
 {
-    if (ctx->debug_flags == 0u) return;
-    GuiRect full = { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                     (int16_t)(ctx->hal.screen_h - 1) };
-    if (full.x2 < full.x1 || full.y2 < full.y1) return;
+    if (!ctx || !tile || ctx->debug_flags == 0u) return;
+    GuiRect tclip = *tile;
+    if (tclip.x1 < 0) tclip.x1 = 0;
+    if (tclip.y1 < 0) tclip.y1 = 0;
+    if (tclip.x2 >= ctx->hal.screen_w) tclip.x2 = (int16_t)(ctx->hal.screen_w - 1);
+    if (tclip.y2 >= ctx->hal.screen_h) tclip.y2 = (int16_t)(ctx->hal.screen_h - 1);
+    if (tclip.x2 < tclip.x1 || tclip.y2 < tclip.y1) return;
     if (ctx->debug_flags & EGUI_DEBUG_DIRTY) {
-        debug_draw_outline(buf, stride, tile, &full, dirty_r, 0xCCFF4466u);
+        debug_draw_outline(buf, stride, tile, &tclip, dirty_r, 0xCCFF4466u);
     }
     if (ctx->debug_flags & EGUI_DEBUG_HUD) {
         uint16_t live = 0u;
@@ -73,11 +76,11 @@ static void debug_draw_overlay(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
         if (pw > 24 && ctx->hal.screen_h > ph + 16) {
             GuiRect box = { (int16_t)(ctx->hal.screen_w - 8 - pw), 8,
                             (int16_t)(ctx->hal.screen_w - 9), (int16_t)(8 + ph - 1) };
-            egui_draw_rrect(buf, stride, tile, &full, box, 6u, 0xD811141Au);
-            debug_draw_outline(buf, stride, tile, &full, box, 0x9938BDF8u);
+            egui_draw_rrect(buf, stride, tile, &tclip, box, 6u, 0xD811141Au);
+            debug_draw_outline(buf, stride, tile, &tclip, box, 0x9938BDF8u);
             GuiRect tbox = { (int16_t)(box.x1 + 8), (int16_t)(box.y1 + 4),
                              (int16_t)(box.x2 - 8), (int16_t)(box.y2 - 4) };
-            egui_paint_str_in_rect(ctx, buf, stride, tile, &full, tbox, msg, 11u,
+            egui_paint_str_in_rect(ctx, buf, stride, tile, &tclip, tbox, msg, 11u,
                                    0xFFF1F5F9u, TEXT_ALIGN_LEFT);
         }
     }

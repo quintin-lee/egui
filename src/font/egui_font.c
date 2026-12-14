@@ -566,21 +566,27 @@ static void paint_bitmap_str_at(GuiColor *buf, int16_t stride, const GuiRect *ti
                                 const GuiRect *clip, int16_t pen_x, int16_t pen_y,
                                 const char *s, GuiColor color, const GuiFont *f)
 {
-    if (!f || !s || !s[0]) return;
+    if (!f || !s || !s[0] || !buf || !tile || !clip) return;
+    GuiRect c = *clip;
+    if (tile->x1 > c.x1) c.x1 = tile->x1;
+    if (tile->y1 > c.y1) c.y1 = tile->y1;
+    if (tile->x2 < c.x2) c.x2 = tile->x2;
+    if (tile->y2 < c.y2) c.y2 = tile->y2;
+    if (c.x1 > c.x2 || c.y1 > c.y2) return;
     int16_t th = (int16_t)f->height;
     for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
         uint16_t code = *p;
         if (code < f->first_code || code > f->last_code) code = '?';
-        if (pen_x > clip->x2) break;
+        if (pen_x > c.x2) break;
         for (int16_t gy = 0; gy < th; gy++) {
             int16_t sy = (int16_t)(pen_y + gy);
-            if (sy < clip->y1) continue;
-            if (sy > clip->y2) break;
+            if (sy < c.y1) continue;
+            if (sy > c.y2) break;
             GuiColor *row = buf + (int32_t)(sy - tile->y1) * stride;
             for (uint8_t gx = 0; gx < f->max_width; gx++) {
                 int16_t sx = (int16_t)(pen_x + gx);
-                if (sx < clip->x1) continue;
-                if (sx > clip->x2) break;
+                if (sx < c.x1) continue;
+                if (sx > c.x2) break;
                 if (glyph_bit(f, code, gx, (uint8_t)gy)) row[sx - tile->x1] = color;
             }
         }

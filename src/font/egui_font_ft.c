@@ -838,6 +838,10 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
             int16_t ry1 = gy1 > clip->y1 ? gy1 : clip->y1;
             int16_t rx2 = gx2 < clip->x2 ? gx2 : clip->x2;
             int16_t ry2 = gy2 < clip->y2 ? gy2 : clip->y2;
+            if (rx1 < tile->x1) rx1 = tile->x1;
+            if (ry1 < tile->y1) ry1 = tile->y1;
+            if (rx2 > tile->x2) rx2 = tile->x2;
+            if (ry2 > tile->y2) ry2 = tile->y2;
             if (rx1 <= rx2 && ry1 <= ry2) {
                 for (int16_t sy = ry1; sy <= ry2; sy++) {
                     const uint8_t *arow = g->alpha + (size_t)(sy - gy1) * g->w;
