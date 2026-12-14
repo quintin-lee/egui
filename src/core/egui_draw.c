@@ -1705,6 +1705,37 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
     GuiRect loop_r = r;
 #if EGUI_DESKTOP
     uint16_t scale_q8 = (ctx->dpi_scale_q8 > 256u) ? ctx->dpi_scale_q8 : 256u;
+    if (ctx->render_backend) {
+        GuiRect full = { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                         (int16_t)(ctx->hal.screen_h - 1) };
+        if (full.x2 >= full.x1 && full.y2 >= full.y1) {
+            static GuiColor gpu_dummy_px = 0u;
+            if (ctx->render_backend->begin_frame) {
+                ctx->render_backend->begin_frame(ctx->render_backend->user,
+                                                 ctx->hal.screen_w, ctx->hal.screen_h, scale_q8);
+            }
+            egui__gpu_begin_frame(ctx->render_backend, scale_q8);
+            paint_node(ctx, ctx->root, full, full, &gpu_dummy_px, 1);
+            if (egui_drawer_is_open(ctx)) egui__drawer_paint(ctx, full, &gpu_dummy_px, 1);
+            if (egui_modal_is_open(ctx)) paint_modal_overlay(ctx, full, &gpu_dummy_px, 1);
+            if (egui_popover_is_open(ctx)) egui__popover_paint(ctx, full, &gpu_dummy_px, 1);
+            if (egui_msgbox_is_open(ctx)) egui__msgbox_paint(ctx, full, &gpu_dummy_px, 1);
+            if (ctx->open_select != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->open_select)) {
+                paint_select_popup(ctx, ctx->open_select, full, &gpu_dummy_px, 1);
+            }
+            if (egui__combobox_has_popup(ctx)) egui__combobox_paint_popup(ctx, full, &gpu_dummy_px, 1);
+            if (egui_autocomplete_is_open(ctx)) egui__autocomplete_paint(ctx, full, &gpu_dummy_px, 1);
+            if (egui_menu_is_open(ctx)) paint_menu(ctx, full, &gpu_dummy_px, 1);
+            if (egui_cmdpalette_is_open(ctx)) egui__cmdpalette_paint(ctx, full, &gpu_dummy_px, 1);
+            if (ctx->tooltip_node != EGUI_NULL_IDX) paint_tooltip(ctx, full, &gpu_dummy_px, 1);
+            if (egui_toast_is_visible(ctx)) paint_toast(ctx, full, &gpu_dummy_px, 1);
+            egui__gpu_end_frame();
+            if (ctx->render_backend->end_frame) {
+                ctx->render_backend->end_frame(ctx->render_backend->user);
+            }
+        }
+        return;
+    }
     if (scale_q8 > 256u) {
         int16_t phys_w = (int16_t)(((int32_t)ctx->hal.screen_w * scale_q8 + 128) >> 8);
         int16_t phys_h = (int16_t)(((int32_t)ctx->hal.screen_h * scale_q8 + 128) >> 8);

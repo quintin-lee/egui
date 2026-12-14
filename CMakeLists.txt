@@ -221,12 +221,18 @@ if(EGUI_BUILD_DESKTOP)
   endif()
 
   if(TARGET SDL2::SDL2)
+    find_package(OpenGL QUIET)
     add_executable(egui_pc_demo
       port/desktop/port_pc_sdl2.c
+      port/desktop/port_pc_gpu.c
       examples/pc_workbench/pc_main.c
       examples/pc_workbench/pc_worker.c)
     target_include_directories(egui_pc_demo PRIVATE ${GEN_DIR} port/desktop)
     target_link_libraries(egui_pc_demo PRIVATE egui_desktop SDL2::SDL2)
+    if(TARGET OpenGL::GL)
+      target_link_libraries(egui_pc_demo PRIVATE OpenGL::GL m)
+      target_compile_definitions(egui_pc_demo PRIVATE EGUI_HAVE_GL=1)
+    endif()
     target_compile_options(egui_pc_demo PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
     add_dependencies(egui_pc_demo egui_pc_gen egui_gen)
 
@@ -245,10 +251,15 @@ if(EGUI_BUILD_DESKTOP)
 
     add_executable(egui_agent
       port/desktop/port_pc_sdl2.c
+      port/desktop/port_pc_gpu.c
       examples/agent/agent_main.c
       examples/pc_workbench/pc_worker.c)
     target_include_directories(egui_agent PRIVATE ${GEN_DIR} port/desktop examples/pc_workbench)
     target_link_libraries(egui_agent PRIVATE egui_desktop SDL2::SDL2)
+    if(TARGET OpenGL::GL)
+      target_link_libraries(egui_agent PRIVATE OpenGL::GL m)
+      target_compile_definitions(egui_agent PRIVATE EGUI_HAVE_GL=1)
+    endif()
     target_compile_options(egui_agent PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
     add_dependencies(egui_agent egui_agent_gen egui_gen)
 

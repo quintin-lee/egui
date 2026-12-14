@@ -1,0 +1,705 @@
+/*
+ * port_pc_gpu.c - OpenGL 3.3 Core 2D SDF GPU render backend for eGUI.
+ *
+ * Renders rounded rectangles, anti-aliased borders, soft box shadows,
+ * cached FreeType glyph atlas text, and images in batched GPU draw calls.
+ */
+#include "port_pc_gpu.h"
+
+#ifdef EGUI_HAVE_GL
+
+#include <SDL_opengl.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define GPU_ATLAS_W    1024
+#define GPU_ATLAS_H    1024
+#define GPU_GLYPH_CAP  2048u
+#define GPU_IMG_CAP    8u
+#define GPU_MAX_VERTS  4096u
+
+typedef struct {
+    float x, y;
+    float u, v;
+    float cx, cy, hw, hh;
+    float rad, bw, mode, extra;
+    float r, g, b, a;
+    float br, bg, bb, ba;
+} GpuVert;
+
+typedef struct {
+    uint64_t key;
+    float u0, v0, u1, v1;
+    uint16_t w, h;
+    bool valid;
+} GpuGlyphEntry;
+
+typedef struct {
+    const void *pixels;
+    uint16_t w, h;
+    uint8_t fmt;
+    GLuint tex;
+} GpuImgEntry;
+
+struct PcGpuCtx {
+    SDL_Window *win;
+    SDL_GLContext gl;
+    GLuint prog;
+    GLuint vao;
+    GLuint vbo;
+    GLuint atlas_tex;
+    GLint u_screen;
+    GLint u_tex;
+
+    int phys_w;
+    int phys_h;
+    uint16_t scale_q8;
+
+    int shelf_x;
+    int shelf_y;
+    int shelf_h;
+    GpuGlyphEntry glyphs[GPU_GLYPH_CAP];
+    GpuImgEntry imgs[GPU_IMG_CAP];
+    uint8_t img_next;
+
+    GpuVert verts[GPU_MAX_VERTS];
+    uint32_t vert_count;
+    GuiRect cur_clip;
+    GLuint cur_tex;
+
+    GuiRenderBackend backend;
+
+    /* GL 3.3 function pointers loaded via SDL_GL_GetProcAddress */
+    PFNGLCREATESHADERPROC glCreateShader;
+    PFNGLSHADERSOURCEPROC glShaderSource;
+    PFNGLCOMPILESHADERPROC glCompileShader;
+    PFNGLGETSHADERIVPROC glGetShaderiv;
+    PFNGLGETSHADERINFOLOGPROC glGetShaderInfoLog;
+    PFNGLDELETESHADERPROC glDeleteShader;
+    PFNGLCREATEPROGRAMPROC glCreateProgram;
+    PFNGLATTACHSHADERPROC glAttachShader;
+    PFNGLLINKPROGRAMPROC glLinkProgram;
+    PFNGLGETPROGRAMIVPROC glGetProgramiv;
+    PFNGLGETPROGRAMINFOLOGPROC glGetProgramInfoLog;
+    PFNGLUSEPROGRAMPROC glUseProgram;
+    PFNGLDELETEPROGRAMPROC glDeleteProgram;
+    PFNGLGETUNIFORMLOCATIONPROC glGetUniformLocation;
+    PFNGLUNIFORM2FPROC glUniform2f;
+    PFNGLUNIFORM1IPROC glUniform1i;
+    PFNGLGENVERTEXARRAYSPROC glGenVertexArrays;
+    PFNGLBINDVERTEXARRAYPROC glBindVertexArray;
+    PFNGLDELETEVERTEXARRAYSPROC glDeleteVertexArrays;
+    PFNGLGENBUFFERSPROC glGenBuffers;
+    PFNGLBINDBUFFERPROC glBindBuffer;
+    PFNGLBUFFERDATAPROC glBufferData;
+    PFNGLDELETEBUFFERSPROC glDeleteBuffers;
+    PFNGLENABLEVERTEXATTRIBARRAYPROC glEnableVertexAttribArray;
+    PFNGLVERTEXATTRIBPOINTERPROC glVertexAttribPointer;
+    PFNGLACTIVETEXTUREPROC glActiveTexture;
+};
+
+static const char *k_vs_src =
+    "#version 330 core\n"
+    "layout(location=0) in vec2 a_pos;\n"
+    "layout(location=1) in vec2 a_uv;\n"
+    "layout(location=2) in vec4 a_box;\n"
+    "layout(location=3) in vec4 a_meta;\n"
+    "layout(location=4) in vec4 a_fill;\n"
+    "layout(location=5) in vec4 a_border;\n"
+    "uniform vec2 u_screen;\n"
+    "out vec2 v_pos;\n"
+    "out vec2 v_uv;\n"
+    "out vec4 v_box;\n"
+    "out vec4 v_meta;\n"
+    "out vec4 v_fill;\n"
+    "out vec4 v_border;\n"
+    "void main() {\n"
+    "    vec2 ndc = (a_pos / u_screen) * 2.0 - 1.0;\n"
+    "    ndc.y = -ndc.y;\n"
+    "    gl_Position = vec4(ndc, 0.0, 1.0);\n"
+    "    v_pos = a_pos;\n"
+    "    v_uv = a_uv;\n"
+    "    v_box = a_box;\n"
+    "    v_meta = a_meta;\n"
+    "    v_fill = a_fill;\n"
+    "    v_border = a_border;\n"
+    "}\n";
+
+static const char *k_fs_src =
+    "#version 330 core\n"
+    "in vec2 v_pos;\n"
+    "in vec2 v_uv;\n"
+    "in vec4 v_box;\n"
+    "in vec4 v_meta;\n"
+    "in vec4 v_fill;\n"
+    "in vec4 v_border;\n"
+    "uniform sampler2D u_tex;\n"
+    "out vec4 o_color;\n"
+    "float sdRoundBox(vec2 p, vec2 b, float r) {\n"
+    "    vec2 q = abs(p) - b + r;\n"
+    "    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;\n"
+    "}\n"
+    "void main() {\n"
+    "    int mode = int(v_meta.z + 0.5);\n"
+    "    if (mode == 0) {\n"
+    "        float d = sdRoundBox(v_pos - v_box.xy, v_box.zw, v_meta.x);\n"
+    "        float outer_a = 1.0 - smoothstep(-0.5, 0.5, d);\n"
+    "        if (outer_a <= 0.001) discard;\n"
+    "        vec4 col = v_fill;\n"
+    "        if (v_meta.y > 0.0) {\n"
+    "            float di = d + v_meta.y;\n"
+    "            float fill_mask = 1.0 - smoothstep(-0.5, 0.5, di);\n"
+    "            col = mix(v_border, v_fill, fill_mask);\n"
+    "        }\n"
+    "        col.a *= outer_a;\n"
+    "        o_color = col;\n"
+    "    } else if (mode == 1) {\n"
+    "        float d = sdRoundBox(v_pos - v_box.xy, v_box.zw, v_meta.x);\n"
+    "        float sp = max(v_meta.w, 1.0);\n"
+    "        float t = clamp(1.0 - max(d, 0.0) / sp, 0.0, 1.0);\n"
+    "        float a = v_fill.a * t * t;\n"
+    "        if (a <= 0.001) discard;\n"
+    "        o_color = vec4(v_fill.rgb, a);\n"
+    "    } else if (mode == 2) {\n"
+    "        float cov = texture(u_tex, v_uv).r;\n"
+    "        float adj = mix(cov, sqrt(cov), 0.35);\n"
+    "        float a = v_fill.a * adj;\n"
+    "        if (a <= 0.001) discard;\n"
+    "        o_color = vec4(v_fill.rgb, a);\n"
+    "    } else {\n"
+    "        vec4 tex = texture(u_tex, v_uv);\n"
+    "        o_color = vec4(tex.rgb * v_fill.rgb, tex.a * v_fill.a);\n"
+    "    }\n"
+    "}\n";
+
+static bool load_gl_procs(PcGpuCtx *g)
+{
+#define LOAD_GL(type, name) \
+    do { \
+        void *sym = SDL_GL_GetProcAddress(#name); \
+        if (!sym) return false; \
+        memcpy(&g->name, &sym, sizeof(sym)); \
+    } while (0)
+
+    LOAD_GL(PFNGLCREATESHADERPROC, glCreateShader);
+    LOAD_GL(PFNGLSHADERSOURCEPROC, glShaderSource);
+    LOAD_GL(PFNGLCOMPILESHADERPROC, glCompileShader);
+    LOAD_GL(PFNGLGETSHADERIVPROC, glGetShaderiv);
+    LOAD_GL(PFNGLGETSHADERINFOLOGPROC, glGetShaderInfoLog);
+    LOAD_GL(PFNGLDELETESHADERPROC, glDeleteShader);
+    LOAD_GL(PFNGLCREATEPROGRAMPROC, glCreateProgram);
+    LOAD_GL(PFNGLATTACHSHADERPROC, glAttachShader);
+    LOAD_GL(PFNGLLINKPROGRAMPROC, glLinkProgram);
+    LOAD_GL(PFNGLGETPROGRAMIVPROC, glGetProgramiv);
+    LOAD_GL(PFNGLGETPROGRAMINFOLOGPROC, glGetProgramInfoLog);
+    LOAD_GL(PFNGLUSEPROGRAMPROC, glUseProgram);
+    LOAD_GL(PFNGLDELETEPROGRAMPROC, glDeleteProgram);
+    LOAD_GL(PFNGLGETUNIFORMLOCATIONPROC, glGetUniformLocation);
+    LOAD_GL(PFNGLUNIFORM2FPROC, glUniform2f);
+    LOAD_GL(PFNGLUNIFORM1IPROC, glUniform1i);
+    LOAD_GL(PFNGLGENVERTEXARRAYSPROC, glGenVertexArrays);
+    LOAD_GL(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray);
+    LOAD_GL(PFNGLDELETEVERTEXARRAYSPROC, glDeleteVertexArrays);
+    LOAD_GL(PFNGLGENBUFFERSPROC, glGenBuffers);
+    LOAD_GL(PFNGLBINDBUFFERPROC, glBindBuffer);
+    LOAD_GL(PFNGLBUFFERDATAPROC, glBufferData);
+    LOAD_GL(PFNGLDELETEBUFFERSPROC, glDeleteBuffers);
+    LOAD_GL(PFNGLENABLEVERTEXATTRIBARRAYPROC, glEnableVertexAttribArray);
+    LOAD_GL(PFNGLVERTEXATTRIBPOINTERPROC, glVertexAttribPointer);
+    LOAD_GL(PFNGLACTIVETEXTUREPROC, glActiveTexture);
+#undef LOAD_GL
+    return true;
+}
+
+static GLuint compile_shader(PcGpuCtx *g, GLenum kind, const char *src)
+{
+    GLuint sh = g->glCreateShader(kind);
+    g->glShaderSource(sh, 1, &src, NULL);
+    g->glCompileShader(sh);
+    GLint ok = 0;
+    g->glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char log[512];
+        g->glGetShaderInfoLog(sh, (GLsizei)sizeof(log), NULL, log);
+        fprintf(stderr, "pc_gpu shader error: %s\n", log);
+        g->glDeleteShader(sh);
+        return 0u;
+    }
+    return sh;
+}
+
+static void unpack_color(GuiColor c, float out[4])
+{
+    out[0] = (float)((c >> 16) & 0xFFu) / 255.0f;
+    out[1] = (float)((c >> 8) & 0xFFu) / 255.0f;
+    out[2] = (float)(c & 0xFFu) / 255.0f;
+    out[3] = (float)((c >> 24) & 0xFFu) / 255.0f;
+}
+
+static void gpu_flush(PcGpuCtx *g)
+{
+    if (g->vert_count == 0u) return;
+    g->glUseProgram(g->prog);
+    g->glUniform2f(g->u_screen, (float)g->phys_w, (float)g->phys_h);
+    g->glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, g->cur_tex ? g->cur_tex : g->atlas_tex);
+    g->glUniform1i(g->u_tex, 0);
+
+    int sx = (int)g->cur_clip.x1;
+    int sy_top = (int)g->cur_clip.y1;
+    int sw = (int)(g->cur_clip.x2 - g->cur_clip.x1 + 1);
+    int sh = (int)(g->cur_clip.y2 - g->cur_clip.y1 + 1);
+    if (sw < 0) sw = 0;
+    if (sh < 0) sh = 0;
+    int sy = g->phys_h - (sy_top + sh);
+    glScissor(sx, sy, sw, sh);
+
+    g->glBindVertexArray(g->vao);
+    g->glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
+    g->glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(g->vert_count * sizeof(GpuVert)),
+                    g->verts, GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)g->vert_count);
+    g->vert_count = 0u;
+}
+
+static bool rect_eq(GuiRect a, GuiRect b)
+{
+    return a.x1 == b.x1 && a.y1 == b.y1 && a.x2 == b.x2 && a.y2 == b.y2;
+}
+
+static GuiRect scale_rect_phys(const PcGpuCtx *g, GuiRect r)
+{
+    int32_t s = (int32_t)g->scale_q8;
+    if (s <= 256) return r;
+    return (GuiRect){
+        (int16_t)(((int32_t)r.x1 * s + 128) >> 8),
+        (int16_t)(((int32_t)r.y1 * s + 128) >> 8),
+        (int16_t)((((int32_t)(r.x2 + 1) * s + 128) >> 8) - 1),
+        (int16_t)((((int32_t)(r.y2 + 1) * s + 128) >> 8) - 1)
+    };
+}
+
+static float scale_dim_f(const PcGpuCtx *g, int16_t v)
+{
+    return (float)v * ((float)g->scale_q8 / 256.0f);
+}
+
+static void push_quad(PcGpuCtx *g, GuiRect clip_phys, GLuint tex,
+                      float x1, float y1, float x2, float y2,
+                      float u0, float v0, float u1, float v1,
+                      float cx, float cy, float hw, float hh,
+                      float rad, float bw, float mode, float extra,
+                      const float fill[4], const float border[4])
+{
+    if (clip_phys.x1 > clip_phys.x2 || clip_phys.y1 > clip_phys.y2) return;
+    if (g->vert_count > 0u &&
+        (!rect_eq(clip_phys, g->cur_clip) || (tex != 0u && tex != g->cur_tex) ||
+         g->vert_count + 6u > GPU_MAX_VERTS)) {
+        gpu_flush(g);
+    }
+    g->cur_clip = clip_phys;
+    if (tex != 0u) g->cur_tex = tex;
+
+    GpuVert *v = &g->verts[g->vert_count];
+    GpuVert tpl = {
+        0.0f, 0.0f, 0.0f, 0.0f,
+        cx, cy, hw, hh,
+        rad, bw, mode, extra,
+        fill[0], fill[1], fill[2], fill[3],
+        border[0], border[1], border[2], border[3]
+    };
+    for (int i = 0; i < 6; i++) v[i] = tpl;
+    v[0].x = x1; v[0].y = y1; v[0].u = u0; v[0].v = v0;
+    v[1].x = x2; v[1].y = y1; v[1].u = u1; v[1].v = v0;
+    v[2].x = x2; v[2].y = y2; v[2].u = u1; v[2].v = v1;
+    v[3].x = x1; v[3].y = y1; v[3].u = u0; v[3].v = v0;
+    v[4].x = x2; v[4].y = y2; v[4].u = u1; v[4].v = v1;
+    v[5].x = x1; v[5].y = y2; v[5].u = u0; v[5].v = v1;
+    g->vert_count += 6u;
+}
+
+static void gpu_begin_frame(void *user, int16_t log_w, int16_t log_h, uint16_t scale_q8)
+{
+    PcGpuCtx *g = (PcGpuCtx *)user;
+    (void)log_w;
+    (void)log_h;
+    g->scale_q8 = (scale_q8 > 256u) ? scale_q8 : 256u;
+    SDL_GL_GetDrawableSize(g->win, &g->phys_w, &g->phys_h);
+    if (g->phys_w < 1) g->phys_w = 1;
+    if (g->phys_h < 1) g->phys_h = 1;
+    glViewport(0, 0, g->phys_w, g->phys_h);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(0, 0, g->phys_w, g->phys_h);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    g->vert_count = 0u;
+    g->cur_clip = (GuiRect){ 0, 0, (int16_t)(g->phys_w - 1), (int16_t)(g->phys_h - 1) };
+    g->cur_tex = g->atlas_tex;
+}
+
+static void gpu_end_frame(void *user)
+{
+    PcGpuCtx *g = (PcGpuCtx *)user;
+    gpu_flush(g);
+    glDisable(GL_SCISSOR_TEST);
+    SDL_GL_SwapWindow(g->win);
+}
+
+static void gpu_draw_rrect(void *user, GuiRect clip, GuiRect box, int16_t radius,
+                           GuiColor fill_c, bool draw_fill, int16_t border_w, GuiColor border_c)
+{
+    PcGpuCtx *g = (PcGpuCtx *)user;
+    GuiRect pc = scale_rect_phys(g, clip);
+    GuiRect pb = scale_rect_phys(g, box);
+    float x1 = (float)pb.x1, y1 = (float)pb.y1;
+    float x2 = (float)(pb.x2 + 1), y2 = (float)(pb.y2 + 1);
+    float hw = (x2 - x1) * 0.5f, hh = (y2 - y1) * 0.5f;
+    float cx = x1 + hw, cy = y1 + hh;
+    float rad = scale_dim_f(g, radius);
+    float bw = scale_dim_f(g, border_w);
+    if (rad > hw) rad = hw;
+    if (rad > hh) rad = hh;
+    float fc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    if (draw_fill) unpack_color(fill_c, fc);
+    if (border_w > 0) unpack_color(border_c, bc);
+    push_quad(g, pc, 0u, x1 - 1.0f, y1 - 1.0f, x2 + 1.0f, y2 + 1.0f,
+              0.0f, 0.0f, 0.0f, 0.0f, cx, cy, hw, hh, rad, bw, 0.0f, 0.0f, fc, bc);
+}
+
+static void gpu_draw_shadow(void *user, GuiRect clip, GuiRect box, uint8_t radius, uint8_t elevation)
+{
+    PcGpuCtx *g = (PcGpuCtx *)user;
+    static const int16_t k_spread[4] = { 0, 6, 12, 20 };
+    static const int16_t k_dy[4]     = { 0, 2,  4,  8 };
+    static const float   k_alpha[4]  = { 0.0f, 0.11f, 0.17f, 0.22f };
+    uint8_t el = (elevation > 3u) ? 3u : elevation;
+    if (el == 0u) return;
+
+    GuiRect pc = scale_rect_phys(g, clip);
+    GuiRect pb = scale_rect_phys(g, box);
+    float sp = scale_dim_f(g, k_spread[el]);
+    float dy = scale_dim_f(g, k_dy[el]);
+    float rad = scale_dim_f(g, (int16_t)radius);
+    float x1 = (float)pb.x1, y1 = (float)pb.y1 + dy;
+    float x2 = (float)(pb.x2 + 1), y2 = (float)(pb.y2 + 1) + dy;
+    float hw = (x2 - x1) * 0.5f, hh = (y2 - y1) * 0.5f;
+    float cx = x1 + hw, cy = y1 + hh;
+    float fc[4] = { 0.0f, 0.0f, 0.0f, k_alpha[el] };
+    float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    push_quad(g, pc, 0u, x1 - sp, y1 - sp, x2 + sp, y2 + sp,
+              0.0f, 0.0f, 0.0f, 0.0f, cx, cy, hw, hh, rad, 0.0f, 1.0f, sp, fc, bc);
+}
+
+static const GpuGlyphEntry *atlas_get_glyph(PcGpuCtx *g, uint64_t key, uint16_t w, uint16_t h,
+                                            const uint8_t *alpha)
+{
+    uint32_t mask = GPU_GLYPH_CAP - 1u;
+    uint32_t idx = (uint32_t)((key * 11400714819323198485ull) >> 53) & mask;
+    for (uint32_t probe = 0u; probe < GPU_GLYPH_CAP; probe++) {
+        GpuGlyphEntry *e = &g->glyphs[(idx + probe) & mask];
+        if (!e->valid) {
+            if (g->shelf_x + (int)w + 1 > GPU_ATLAS_W) {
+                g->shelf_x = 0;
+                g->shelf_y += g->shelf_h + 1;
+                g->shelf_h = 0;
+            }
+            if (g->shelf_y + (int)h + 1 > GPU_ATLAS_H) {
+                memset(g->glyphs, 0, sizeof(g->glyphs));
+                g->shelf_x = 0;
+                g->shelf_y = 0;
+                g->shelf_h = 0;
+                e = &g->glyphs[idx];
+            }
+            int gx = g->shelf_x;
+            int gy = g->shelf_y;
+            g->shelf_x += (int)w + 1;
+            if ((int)h > g->shelf_h) g->shelf_h = (int)h;
+
+            glBindTexture(GL_TEXTURE_2D, g->atlas_tex);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, gx, gy, (GLsizei)w, (GLsizei)h,
+                            GL_RED, GL_UNSIGNED_BYTE, alpha);
+            e->key = key;
+            e->w = w;
+            e->h = h;
+            e->u0 = (float)gx / (float)GPU_ATLAS_W;
+            e->v0 = (float)gy / (float)GPU_ATLAS_H;
+            e->u1 = (float)(gx + (int)w) / (float)GPU_ATLAS_W;
+            e->v1 = (float)(gy + (int)h) / (float)GPU_ATLAS_H;
+            e->valid = true;
+            return e;
+        }
+        if (e->key == key) return e;
+    }
+    return NULL;
+}
+
+static void gpu_draw_glyph(void *user, GuiRect clip, int16_t x, int16_t y, uint16_t w, uint16_t h,
+                           const uint8_t *alpha, uint64_t glyph_key, GuiColor color)
+{
+    PcGpuCtx *g = (PcGpuCtx *)user;
+    if (!alpha || w == 0u || h == 0u) return;
+    const GpuGlyphEntry *ge = atlas_get_glyph(g, glyph_key, w, h, alpha);
+    if (!ge) return;
+    float fc[4];
+    float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    unpack_color(color, fc);
+    push_quad(g, clip, g->atlas_tex, (float)x, (float)y, (float)(x + (int16_t)w),
+              (float)(y + (int16_t)h), ge->u0, ge->v0, ge->u1, ge->v1,
+              0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.0f, fc, bc);
+}
+
+static GLuint get_image_tex(PcGpuCtx *g, const GuiImage *img)
+{
+    for (uint8_t i = 0u; i < GPU_IMG_CAP; i++) {
+        if (g->imgs[i].pixels == img->pixels && g->imgs[i].w == img->w &&
+            g->imgs[i].h == img->h && g->imgs[i].fmt == img->format) {
+            return g->imgs[i].tex;
+        }
+    }
+    GpuImgEntry *slot = &g->imgs[g->img_next];
+    g->img_next = (uint8_t)((g->img_next + 1u) % GPU_IMG_CAP);
+    if (slot->tex) glDeleteTextures(1, &slot->tex);
+    glGenTextures(1, &slot->tex);
+    glBindTexture(GL_TEXTURE_2D, slot->tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    if (img->format == EGUI_IMG_ARGB8888) {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)img->w, (GLsizei)img->h, 0,
+                     GL_BGRA, GL_UNSIGNED_BYTE, img->pixels);
+    } else if (img->format == EGUI_IMG_A8) {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, (GLsizei)img->w, (GLsizei)img->h, 0,
+                     GL_RED, GL_UNSIGNED_BYTE, img->pixels);
+    } else {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, (GLsizei)img->w, (GLsizei)img->h, 0,
+                     GL_RGB, GL_UNSIGNED_SHORT_5_6_5, img->pixels);
+    }
+    slot->pixels = img->pixels;
+    slot->w = img->w;
+    slot->h = img->h;
+    slot->fmt = img->format;
+    return slot->tex;
+}
+
+static void gpu_draw_image(void *user, GuiRect clip, int16_t x, int16_t y,
+                           const GuiImage *img, GuiColor tint)
+{
+    PcGpuCtx *g = (PcGpuCtx *)user;
+    if (!img || !img->pixels || img->w == 0u || img->h == 0u) return;
+    GLuint tex = get_image_tex(g, img);
+    GuiRect pc = scale_rect_phys(g, clip);
+    GuiRect dst = scale_rect_phys(g, (GuiRect){ x, y, (int16_t)(x + (int16_t)img->w - 1),
+                                                (int16_t)(y + (int16_t)img->h - 1) });
+    float fc[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+    float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float mode = (img->format == EGUI_IMG_A8) ? 2.0f : 3.0f;
+    if (img->format == EGUI_IMG_A8) unpack_color(tint, fc);
+    push_quad(g, pc, tex, (float)dst.x1, (float)dst.y1, (float)(dst.x2 + 1), (float)(dst.y2 + 1),
+              0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, mode, 0.0f, fc, bc);
+}
+
+static void gpu_draw_line(void *user, GuiRect clip, int16_t x0, int16_t y0,
+                          int16_t x1, int16_t y1, int16_t thickness, GuiColor color)
+{
+    PcGpuCtx *g = (PcGpuCtx *)user;
+    GuiRect pc = scale_rect_phys(g, clip);
+    float s = (float)g->scale_q8 / 256.0f;
+    float fx0 = ((float)x0 + 0.5f) * s, fy0 = ((float)y0 + 0.5f) * s;
+    float fx1 = ((float)x1 + 0.5f) * s, fy1 = ((float)y1 + 0.5f) * s;
+    float dx = fx1 - fx0, dy = fy1 - fy0;
+    float len = sqrtf(dx * dx + dy * dy);
+    float th = (float)thickness * s;
+    if (th < 1.0f) th = 1.0f;
+    float fc[4], bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    unpack_color(color, fc);
+    if (len < 0.001f) {
+        float r = th * 0.5f;
+        push_quad(g, pc, 0u, fx0 - r - 1.0f, fy0 - r - 1.0f, fx0 + r + 1.0f, fy0 + r + 1.0f,
+                  0.0f, 0.0f, 0.0f, 0.0f, fx0, fy0, r, r, r, 0.0f, 0.0f, 0.0f, fc, bc);
+        return;
+    }
+    /* Axis-aligned lines use crisp single SDF rect; diagonals step small disks. */
+    if (fabsf(dx) < 0.01f || fabsf(dy) < 0.01f) {
+        float lx1 = (fx0 < fx1 ? fx0 : fx1) - th * 0.5f;
+        float ly1 = (fy0 < fy1 ? fy0 : fy1) - th * 0.5f;
+        float lx2 = (fx0 > fx1 ? fx0 : fx1) + th * 0.5f;
+        float ly2 = (fy0 > fy1 ? fy0 : fy1) + th * 0.5f;
+        float hw = (lx2 - lx1) * 0.5f, hh = (ly2 - ly1) * 0.5f;
+        push_quad(g, pc, 0u, lx1 - 1.0f, ly1 - 1.0f, lx2 + 1.0f, ly2 + 1.0f,
+                  0.0f, 0.0f, 0.0f, 0.0f, lx1 + hw, ly1 + hh, hw, hh, 0.0f, 0.0f, 0.0f, 0.0f, fc, bc);
+        return;
+    }
+    int steps = (int)ceilf(len);
+    if (steps > 256) steps = 256;
+    float r = th * 0.5f;
+    for (int i = 0; i <= steps; i++) {
+        float t = (float)i / (float)steps;
+        float px = fx0 + dx * t, py = fy0 + dy * t;
+        push_quad(g, pc, 0u, px - r - 1.0f, py - r - 1.0f, px + r + 1.0f, py + r + 1.0f,
+                  0.0f, 0.0f, 0.0f, 0.0f, px, py, r, r, r, 0.0f, 0.0f, 0.0f, fc, bc);
+    }
+}
+
+static void gpu_draw_circle(void *user, GuiRect clip, int16_t cx, int16_t cy,
+                            int16_t radius, GuiColor color, bool filled)
+{
+    PcGpuCtx *g = (PcGpuCtx *)user;
+    GuiRect pc = scale_rect_phys(g, clip);
+    float s = (float)g->scale_q8 / 256.0f;
+    float fcx = ((float)cx + 0.5f) * s, fcy = ((float)cy + 0.5f) * s;
+    float fr = (float)radius * s;
+    if (fr < 0.5f) fr = 0.5f;
+    float fc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    if (filled) unpack_color(color, fc);
+    else unpack_color(color, bc);
+    push_quad(g, pc, 0u, fcx - fr - 1.0f, fcy - fr - 1.0f, fcx + fr + 1.0f, fcy + fr + 1.0f,
+              0.0f, 0.0f, 0.0f, 0.0f, fcx, fcy, fr, fr, fr, filled ? 0.0f : s, 0.0f, 0.0f, fc, bc);
+}
+
+PcGpuCtx *pc_gpu_create(SDL_Window *win)
+{
+    if (!win) return NULL;
+    SDL_GLContext gl = SDL_GL_CreateContext(win);
+    if (!gl) return NULL;
+    SDL_GL_MakeCurrent(win, gl);
+    SDL_GL_SetSwapInterval(1);
+
+    PcGpuCtx *g = (PcGpuCtx *)calloc(1u, sizeof(PcGpuCtx));
+    if (!g) {
+        SDL_GL_DeleteContext(gl);
+        return NULL;
+    }
+    g->win = win;
+    g->gl = gl;
+    g->scale_q8 = 256u;
+    if (!load_gl_procs(g)) {
+        pc_gpu_destroy(g);
+        return NULL;
+    }
+
+    GLuint vs = compile_shader(g, GL_VERTEX_SHADER, k_vs_src);
+    GLuint fs = compile_shader(g, GL_FRAGMENT_SHADER, k_fs_src);
+    if (!vs || !fs) {
+        if (vs) g->glDeleteShader(vs);
+        if (fs) g->glDeleteShader(fs);
+        pc_gpu_destroy(g);
+        return NULL;
+    }
+    g->prog = g->glCreateProgram();
+    g->glAttachShader(g->prog, vs);
+    g->glAttachShader(g->prog, fs);
+    g->glLinkProgram(g->prog);
+    g->glDeleteShader(vs);
+    g->glDeleteShader(fs);
+    GLint linked = 0;
+    g->glGetProgramiv(g->prog, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        pc_gpu_destroy(g);
+        return NULL;
+    }
+    g->u_screen = g->glGetUniformLocation(g->prog, "u_screen");
+    g->u_tex = g->glGetUniformLocation(g->prog, "u_tex");
+
+    g->glGenVertexArrays(1, &g->vao);
+    g->glBindVertexArray(g->vao);
+    g->glGenBuffers(1, &g->vbo);
+    g->glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
+
+    GLsizei stride = (GLsizei)sizeof(GpuVert);
+    const uint8_t *base = (const uint8_t *)0;
+    g->glEnableVertexAttribArray(0);
+    g->glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, base + offsetof(GpuVert, x));
+    g->glEnableVertexAttribArray(1);
+    g->glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, base + offsetof(GpuVert, u));
+    g->glEnableVertexAttribArray(2);
+    g->glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, base + offsetof(GpuVert, cx));
+    g->glEnableVertexAttribArray(3);
+    g->glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, stride, base + offsetof(GpuVert, rad));
+    g->glEnableVertexAttribArray(4);
+    g->glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, stride, base + offsetof(GpuVert, r));
+    g->glEnableVertexAttribArray(5);
+    g->glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, stride, base + offsetof(GpuVert, br));
+
+    glGenTextures(1, &g->atlas_tex);
+    glBindTexture(GL_TEXTURE_2D, g->atlas_tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, GPU_ATLAS_W, GPU_ATLAS_H, 0,
+                 GL_RED, GL_UNSIGNED_BYTE, NULL);
+
+    SDL_GL_GetDrawableSize(win, &g->phys_w, &g->phys_h);
+    g->backend.user = g;
+    g->backend.begin_frame = gpu_begin_frame;
+    g->backend.end_frame = gpu_end_frame;
+    g->backend.draw_rrect = gpu_draw_rrect;
+    g->backend.draw_shadow = gpu_draw_shadow;
+    g->backend.draw_glyph = gpu_draw_glyph;
+    g->backend.draw_image = gpu_draw_image;
+    g->backend.draw_line = gpu_draw_line;
+    g->backend.draw_circle = gpu_draw_circle;
+    return g;
+}
+
+void pc_gpu_destroy(PcGpuCtx *g)
+{
+    if (!g) return;
+    if (g->gl) {
+        SDL_GL_MakeCurrent(g->win, g->gl);
+        for (uint8_t i = 0u; i < GPU_IMG_CAP; i++) {
+            if (g->imgs[i].tex) glDeleteTextures(1, &g->imgs[i].tex);
+        }
+        if (g->atlas_tex) glDeleteTextures(1, &g->atlas_tex);
+        if (g->vbo && g->glDeleteBuffers) g->glDeleteBuffers(1, &g->vbo);
+        if (g->vao && g->glDeleteVertexArrays) g->glDeleteVertexArrays(1, &g->vao);
+        if (g->prog && g->glDeleteProgram) g->glDeleteProgram(g->prog);
+        SDL_GL_DeleteContext(g->gl);
+    }
+    free(g);
+}
+
+const GuiRenderBackend *pc_gpu_backend(PcGpuCtx *g)
+{
+    return g ? &g->backend : NULL;
+}
+
+void pc_gpu_resize(PcGpuCtx *g, int phys_w, int phys_h)
+{
+    if (!g) return;
+    g->phys_w = phys_w > 0 ? phys_w : 1;
+    g->phys_h = phys_h > 0 ? phys_h : 1;
+}
+
+#else /* !EGUI_HAVE_GL */
+
+PcGpuCtx *pc_gpu_create(SDL_Window *win)
+{
+    (void)win;
+    return NULL;
+}
+
+void pc_gpu_destroy(PcGpuCtx *gpu)
+{
+    (void)gpu;
+}
+
+const GuiRenderBackend *pc_gpu_backend(PcGpuCtx *gpu)
+{
+    (void)gpu;
+    return NULL;
+}
+
+void pc_gpu_resize(PcGpuCtx *gpu, int phys_w, int phys_h)
+{
+    (void)gpu;
+    (void)phys_w;
+    (void)phys_h;
+}
+
+#endif /* EGUI_HAVE_GL */

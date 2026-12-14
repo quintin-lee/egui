@@ -683,6 +683,39 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
     uint16_t s = ft_dpi_q8(eng);
     uint16_t px = scale_px(norm_px(font_size), s);
     GuiRect eff_clip = *clip;
+    const GuiRenderBackend *gpu = egui__gpu_backend();
+    if (gpu && gpu->draw_glyph) {
+        int32_t ds = (int32_t)s;
+        if (s > 256u) {
+            eff_clip = (GuiRect){
+                (int16_t)(((int32_t)clip->x1 * ds + 128) >> 8),
+                (int16_t)(((int32_t)clip->y1 * ds + 128) >> 8),
+                (int16_t)((((int32_t)(clip->x2 + 1) * ds + 128) >> 8) - 1),
+                (int16_t)((((int32_t)(clip->y2 + 1) * ds + 128) >> 8) - 1)
+            };
+            pen_x = (int16_t)(((int32_t)pen_x * ds + 128) >> 8);
+            pen_y = (int16_t)(((int32_t)pen_y * ds + 128) >> 8);
+        }
+        int16_t asc = 0, lh = 0;
+        face_metrics(eng, px, mono, &asc, &lh);
+        int16_t base_y = (int16_t)(pen_y + asc);
+        int32_t cur_x = pen_x;
+        const char *p = utf8;
+        while (*p) {
+            uint32_t cp = utf8_next(&p);
+            const FtGlyphEntry *g = fetch_glyph(eng, cp, px, mono);
+            if (cur_x > eff_clip.x2 + (int32_t)px) break;
+            if (g->alpha && g->w > 0 && g->h > 0) {
+                int16_t gx1 = (int16_t)(cur_x + g->left);
+                int16_t gy1 = (int16_t)(base_y - g->top);
+                uint64_t gkey = ((uint64_t)cp << 20) | ((uint64_t)px << 4) | (mono ? 1u : 0u);
+                gpu->draw_glyph(gpu->user, eff_clip, gx1, gy1, g->w, g->h,
+                                g->alpha, gkey, color);
+            }
+            cur_x += g->advance;
+        }
+        return;
+    }
     if (s > 256u && egui__dpi_scale_q8() > 256u) {
         int32_t ds = (int32_t)s;
         eff_clip = (GuiRect){

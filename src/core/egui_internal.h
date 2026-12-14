@@ -555,6 +555,9 @@ void egui__dpi_end_tile(void);
 uint16_t egui__dpi_scale_q8(void);
 GuiRect egui__dpi_phys_tile(void);
 int16_t egui__dpi_phys_stride(void);
+void egui__gpu_begin_frame(const GuiRenderBackend *backend, uint16_t scale_q8);
+void egui__gpu_end_frame(void);
+const GuiRenderBackend *egui__gpu_backend(void);
 void egui__scrollbar_poke(GuiCtx *ctx, GuiIdx idx);
 #endif
 void egui__paint_scrollbar_box(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,

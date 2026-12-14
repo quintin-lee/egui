@@ -21,6 +21,7 @@ typedef struct {
     int min_height;
     int headless;
     int borderless;
+    int use_gpu;
 } PcPortConfig;
 
 int pc_init(const PcPortConfig *cfg);

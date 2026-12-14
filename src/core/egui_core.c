@@ -113,6 +113,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->font = (const GuiFont *)0;
 #if EGUI_DESKTOP
     ctx->font_backend = (const GuiFontBackend *)0;
+    ctx->render_backend = (const GuiRenderBackend *)0;
     ctx->ime_comp[0] = '\0';
 #endif
     for (uint16_t i = 0; i < EGUI_MAX_INPUTS; i++) {
@@ -315,6 +316,7 @@ void egui_clear(GuiCtx *ctx)
     const GuiFont *font = ctx->font;
 #if EGUI_DESKTOP
     const GuiFontBackend *fb = ctx->font_backend;
+    const GuiRenderBackend *rb = ctx->render_backend;
     uint16_t dpi = ctx->dpi_scale_q8;
 #endif
     void *user = ctx->user_data;
@@ -322,6 +324,7 @@ void egui_clear(GuiCtx *ctx)
     ctx->font = font;
 #if EGUI_DESKTOP
     ctx->font_backend = fb;
+    ctx->render_backend = rb;
     ctx->dpi_scale_q8 = dpi;
 #endif
     ctx->user_data = user;
@@ -376,6 +379,16 @@ void egui_set_font_backend(GuiCtx *ctx, const GuiFontBackend *backend)
 {
     ctx->font_backend = backend;
     egui_request_relayout(ctx);
+}
+
+void egui_set_render_backend(GuiCtx *ctx, const GuiRenderBackend *backend)
+{
+    if (!ctx) return;
+    ctx->render_backend = backend;
+    if (ctx->hal.screen_w > 0 && ctx->hal.screen_h > 0) {
+        egui_invalidate(ctx, (GuiRect){ 0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                        (int16_t)(ctx->hal.screen_h - 1) });
+    }
 }
 
 void egui_set_dpi_scale(GuiCtx *ctx, uint16_t scale_q8)

@@ -1209,6 +1209,7 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--headless")) cfg.headless = 1;
         else if (!strcmp(argv[i], "--borderless")) cfg.borderless = 1;
+        else if (!strcmp(argv[i], "--gpu")) cfg.use_gpu = 1;
         else if (!strcmp(argv[i], "--size") && i + 1 < argc &&
                  sscanf(argv[++i], "%dx%d", &w, &h) == 2) {
             cfg.width = w; cfg.height = h;

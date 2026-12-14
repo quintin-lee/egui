@@ -1668,6 +1668,7 @@ typedef struct GuiCtx {
     const GuiFont *font;           /* active static font atlas */
 #if EGUI_DESKTOP
     const GuiFontBackend *font_backend; /* optional dynamic backend (FreeType) */
+    const struct GuiRenderBackend *render_backend; /* optional GPU render backend */
     char ime_comp[128];          /* IME composition buffer (desktop) */
     uint16_t dpi_scale_q8;       /* HiDPI scale in Q8 (256 = 1.0x; 0 = 1.0x) */
     uint32_t sb_clock_ms;        /* desktop monotonic clock for scrollbar fade */
@@ -1794,7 +1795,25 @@ void egui_resize(GuiCtx *ctx, int16_t w, int16_t h);
 void egui_set_theme(GuiCtx *ctx, const GuiStylesheet *sheet);
 void egui_set_font(GuiCtx *ctx, const GuiFont *font);
 #if EGUI_DESKTOP
+typedef struct GuiRenderBackend {
+    void *user;
+    void (*begin_frame)(void *user, int16_t log_w, int16_t log_h, uint16_t scale_q8);
+    void (*end_frame)(void *user);
+    void (*draw_rrect)(void *user, GuiRect clip, GuiRect box, int16_t radius,
+                       GuiColor fill_c, bool draw_fill, int16_t border_w, GuiColor border_c);
+    void (*draw_shadow)(void *user, GuiRect clip, GuiRect box, uint8_t radius, uint8_t elevation);
+    void (*draw_glyph)(void *user, GuiRect clip, int16_t x, int16_t y, uint16_t w, uint16_t h,
+                       const uint8_t *alpha, uint64_t glyph_key, GuiColor color);
+    void (*draw_image)(void *user, GuiRect clip, int16_t x, int16_t y,
+                       const GuiImage *img, GuiColor tint);
+    void (*draw_line)(void *user, GuiRect clip, int16_t x0, int16_t y0,
+                      int16_t x1, int16_t y1, int16_t thickness, GuiColor color);
+    void (*draw_circle)(void *user, GuiRect clip, int16_t cx, int16_t cy,
+                        int16_t radius, GuiColor color, bool filled);
+} GuiRenderBackend;
+
 void egui_set_font_backend(GuiCtx *ctx, const GuiFontBackend *backend);
+void egui_set_render_backend(GuiCtx *ctx, const GuiRenderBackend *backend);
 void egui_set_dpi_scale(GuiCtx *ctx, uint16_t scale_q8);
 #endif
 typedef enum {
