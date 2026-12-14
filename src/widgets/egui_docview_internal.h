@@ -44,6 +44,8 @@ typedef enum {
 
 typedef struct {
     int32_t total_h;
+    int16_t box_x1_rel;
+    int16_t box_x2_rel;
     int16_t text_x_rel;
     int32_t text_y_rel;
     int16_t text_w;
@@ -71,6 +73,7 @@ typedef struct {
 /* Word-wrapping walker shared across measure, paint, and hit-test. */
 typedef struct {
     int32_t total_h;
+    int16_t max_line_w;
     uint32_t hit_off;
     bool hit_is_link;
     DvLinkInfo hit_link;

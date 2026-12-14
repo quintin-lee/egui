@@ -213,10 +213,13 @@ static void test_docview_desktop(void)
     CHECK(egui_scrollbar_rects(&ctx, dv, &tr, &th, &sb_ms) && sb_ms == max_s);
 
     /* Hover cursor: TEXT on heading, POINTER on tool header and copy btn, DEFAULT on scrollbar */
-    GuiRect r0 = { 0, 0, 0, 0 }, r2 = { 0, 0, 0, 0 }, rcopy = { 0, 0, 0, 0 };
+    GuiRect r0 = { 0, 0, 0, 0 }, r1 = { 0, 0, 0, 0 }, r2 = { 0, 0, 0, 0 }, rcopy = { 0, 0, 0, 0 };
     CHECK(egui_docview_block_rect(&ctx, dv, 0u, &r0));
+    CHECK(egui_docview_block_rect(&ctx, dv, 1u, &r1));
     CHECK(egui_docview_block_rect(&ctx, dv, 2u, &r2));
     CHECK(egui_docview_copy_btn_rect(&ctx, dv, 3u, &rcopy));
+    /* User prompt bubble is shrink-wrapped & right-aligned compared to heading block */
+    CHECK(r1.x1 > r0.x1 && r1.x2 >= r0.x2 - 1);
 
     egui_input_pointer_move(&ctx, (int16_t)(r0.x1 + 8), (int16_t)(r0.y1 + 6));
     CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_TEXT);
@@ -251,6 +254,16 @@ static void test_docview_desktop(void)
 
     egui_input_key_mod(&ctx, EGUI_KEY_ESCAPE, EGUI_MOD_NONE, true);
     CHECK(!egui_docview_get_selection(&ctx, dv, &sb, &so, &eb, &eo));
+
+    /* Drag-select inside right-aligned user bubble copies user text */
+    int16_t uy = (int16_t)(r1.y2 - 10);
+    egui_input_touch(&ctx, (int16_t)(r1.x1 + 6), uy, true);
+    egui_input_touch(&ctx, (int16_t)(r1.x2 - 4), uy, true);
+    egui_input_touch(&ctx, (int16_t)(r1.x2 - 4), uy, false);
+    CHECK(egui_docview_get_selection(&ctx, dv, &sb, &so, &eb, &eo) && sb == 1u);
+    CHECK(egui_docview_copy_selection(&ctx, dv, out, (uint32_t)sizeof(out)) > 0u);
+    CHECK(strstr(out, "Inspect") != NULL);
+    egui_input_key_mod(&ctx, EGUI_KEY_ESCAPE, EGUI_MOD_NONE, true);
 
     /* Scrollbar drag down to bottom */
     egui_input_touch(&ctx, th.x1, (int16_t)(th.y1 + 2), true);

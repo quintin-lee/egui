@@ -91,6 +91,9 @@ static DvHitPart dv_hit_test_point(const GuiCtx *ctx, GuiIdx idx, const GuiDocVi
         int64_t bbot = cur_y + bm.total_h - 1;
         int64_t sy1 = (int64_t)body.y1 + btop - sy;
         int64_t sy2 = (int64_t)body.y1 + bbot - sy;
+        int16_t blk_x1 = (int16_t)(cx1 + bm.box_x1_rel);
+        int16_t blk_x2 = (int16_t)(cx1 + bm.box_x2_rel);
+        int16_t blk_w = (int16_t)(blk_x2 - blk_x1 + 1);
 
         if (bm.has_copy && x >= cx1 + bm.copy_x1_rel && x <= cx1 + bm.copy_x2_rel &&
             (int64_t)y >= sy1 + bm.copy_y1_rel && (int64_t)y <= sy1 + bm.copy_y2_rel) {
@@ -99,7 +102,7 @@ static DvHitPart dv_hit_test_point(const GuiCtx *ctx, GuiIdx idx, const GuiDocVi
             return DV_HIT_COPY_BTN;
         }
         if (s->blocks[bi].kind == EGUI_DOC_TOOL_CALL &&
-            x >= cx1 && x <= cx1 + cw - 1 &&
+            x >= blk_x1 && x <= blk_x2 &&
             (int64_t)y >= sy1 && (int64_t)y < sy1 + bm.hdr_h) {
             if (out_bi) *out_bi = bi;
             if (out_off) *out_off = 0u;
@@ -128,14 +131,14 @@ static DvHitPart dv_hit_test_point(const GuiCtx *ctx, GuiIdx idx, const GuiDocVi
                 DvWalkRes wr;
                 if (b->kind == EGUI_DOC_DIFF) {
                     uint8_t hdr_fs = (base_fs > 2u) ? (uint8_t)(base_fs - 2u) : base_fs;
-                    wr = egui__dv_diff_walk(ctx, DV_WALK_HIT, b->text, tlen, bm.text_fs, hdr_fs, cw,
+                    wr = egui__dv_diff_walk(ctx, DV_WALK_HIT, b->text, tlen, bm.text_fs, hdr_fs, blk_w,
                                       false, 0u, 0u, (GuiColor *)0, 0, (const GuiRect *)0,
-                                      (const GuiRect *)0, cx1, sy1 + bm.text_y_rel, x, (int64_t)y);
+                                      (const GuiRect *)0, blk_x1, sy1 + bm.text_y_rel, x, (int64_t)y);
                 } else if (b->kind == EGUI_DOC_TABLE) {
-                    wr = egui__dv_table_walk(ctx, DV_WALK_HIT, b->text, tlen, bm.text_fs, cw, 0u, false,
+                    wr = egui__dv_table_walk(ctx, DV_WALK_HIT, b->text, tlen, bm.text_fs, blk_w, 0u, false,
                                        false, 0u, 0u, 0u, (GuiColor *)0, 0,
                                        (const GuiRect *)0, (const GuiRect *)0,
-                                       cx1, sy1 + bm.text_y_rel, x, (int64_t)y);
+                                       blk_x1, sy1 + bm.text_y_rel, x, (int64_t)y);
                 } else {
                     wr = egui__dv_walk_block_text(
                         ctx, s, b, DV_WALK_HIT, b->text, tlen, bm.text_fs, bm.text_w,

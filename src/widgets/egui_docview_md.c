@@ -471,6 +471,7 @@ typedef struct {
     int64_t hit_y64;
     int16_t lh;
     int32_t cur_x;
+    int32_t max_x;
     int32_t cur_line;
     bool code_in_line;
     uint8_t prev_style;
@@ -627,6 +628,7 @@ static void dv_md_newline(DvMdWalkCtx *w, uint32_t nl_off)
         w->hit_off = nl_off;
         w->hit_off_locked = true;
     }
+    if (w->cur_x > w->max_x) w->max_x = w->cur_x;
     w->cur_x = 0;
     w->cur_line++;
     w->prev_style = 0u;
@@ -684,6 +686,7 @@ static void dv_md_emit_run(const DvInlineRun *run, void *user)
                                        w->x0, w->y0_64, &w->cur_x, w->cur_line,
                                        w->lh, &w->code_in_line);
                 }
+                if (w->cur_x > w->max_x) w->max_x = w->cur_x;
                 w->cur_x = 0;
                 w->cur_line++;
                 pos += clen;
@@ -726,6 +729,7 @@ static void dv_md_emit_run(const DvInlineRun *run, void *user)
                                    w->x0, w->y0_64, &w->cur_x, w->cur_line,
                                    w->lh, &w->code_in_line);
             }
+            if (w->cur_x > w->max_x) w->max_x = w->cur_x;
             w->cur_x = 0;
             w->cur_line++;
             open_pad = is_code ? DV_CODE_PAD : 0;
@@ -758,6 +762,7 @@ static void dv_md_emit_run(const DvInlineRun *run, void *user)
                                            w->x0, w->y0_64, &w->cur_x, w->cur_line,
                                            w->lh, &w->code_in_line);
                     }
+                    if (w->cur_x > w->max_x) w->max_x = w->cur_x;
                     w->cur_x = 0;
                     w->cur_line++;
                 }
@@ -838,12 +843,14 @@ static DvWalkRes dv_md_walk(const GuiCtx *ctx, DvWalkMode mode,
         dv_code_close_line(mode, buf, stride, tile, clip, x0, y0_64,
                            &w.cur_x, w.cur_line, lh, &w.code_in_line);
     }
+    if (w.cur_x > w.max_x) w.max_x = w.cur_x;
 
     if (mode == DV_WALK_HIT) {
         res.hit_off = w.line_hit_started ? w.hit_off : text_len;
         res.hit_is_link = w.hit_is_link;
         res.hit_link = w.hit_link;
     }
+    res.max_line_w = (w.max_x > max_w) ? max_w : (int16_t)w.max_x;
     res.total_h = (w.cur_line + 1) * lh;
     return res;
 }

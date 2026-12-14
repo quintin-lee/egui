@@ -267,8 +267,20 @@ static void rebuild_blocks(bool follow_bottom)
                 memset(&b, 0, sizeof(b));
                 b.kind = EGUI_DOC_PARAGRAPH;
                 b.flags = (uint16_t)(EGUI_DOC_ROLE_USER | EGUI_DOC_PLAIN_TEXT);
+                b.title = "You";
+                b.title_len = 3u;
                 b.text = turn->user_prompt.data ? turn->user_prompt.data : "";
                 b.text_len = turn->user_prompt.len;
+                (void)push_doc_block(&b, t, 0u, 0u);
+            }
+            if (turn->thinking.len > 0u || turn->plan.len > 0u || turn->tool_count > 0u ||
+                turn->diff_text.len > 0u || turn->reply_md.len > 0u) {
+                GuiDocBlock b;
+                memset(&b, 0, sizeof(b));
+                b.kind = EGUI_DOC_PARAGRAPH;
+                b.flags = (uint16_t)EGUI_DOC_ROLE_ASSISTANT;
+                b.title = "Codex";
+                b.title_len = 5u;
                 (void)push_doc_block(&b, t, 0u, 0u);
             }
             if (turn->thinking.len > 0u) {
@@ -279,7 +291,8 @@ static void rebuild_blocks(bool follow_bottom)
                                turn->reply_md.len == 0u)
                                   ? (uint16_t)EGUI_DOC_STATUS_RUNNING
                                   : (uint16_t)EGUI_DOC_STATUS_OK;
-                b.flags = (uint16_t)(st | (turn->thinking_collapsed ? EGUI_DOC_COLLAPSED : 0u));
+                b.flags = (uint16_t)(st | EGUI_DOC_ROLE_ASSISTANT |
+                                     (turn->thinking_collapsed ? EGUI_DOC_COLLAPSED : 0u));
                 b.title = "Thinking · reasoning summary";
                 b.title_len = (uint16_t)strlen(b.title);
                 b.text = turn->thinking.data;
@@ -291,7 +304,7 @@ static void rebuild_blocks(bool follow_bottom)
                 GuiDocBlock b;
                 memset(&b, 0, sizeof(b));
                 b.kind = EGUI_DOC_TOOL_CALL;
-                b.flags = (uint16_t)EGUI_DOC_STATUS_OK;
+                b.flags = (uint16_t)(EGUI_DOC_STATUS_OK | EGUI_DOC_ROLE_ASSISTANT);
                 b.title = "Plan · execution steps";
                 b.title_len = (uint16_t)strlen(b.title);
                 b.text = turn->plan.data;
@@ -304,7 +317,7 @@ static void rebuild_blocks(bool follow_bottom)
                 GuiDocBlock b;
                 memset(&b, 0, sizeof(b));
                 b.kind = EGUI_DOC_TOOL_CALL;
-                b.flags = (uint16_t)(tc->status | EGUI_DOC_ANSI |
+                b.flags = (uint16_t)(tc->status | EGUI_DOC_ANSI | EGUI_DOC_ROLE_ASSISTANT |
                                       (tc->collapsed ? EGUI_DOC_COLLAPSED : 0u));
                 b.title = tc->title;
                 b.title_len = (uint16_t)strlen(tc->title);
@@ -321,6 +334,7 @@ static void rebuild_blocks(bool follow_bottom)
                 GuiDocBlock b;
                 memset(&b, 0, sizeof(b));
                 b.kind = EGUI_DOC_DIFF;
+                b.flags = (uint16_t)EGUI_DOC_ROLE_ASSISTANT;
                 b.title = "Workspace Patch";
                 b.title_len = (uint16_t)strlen(b.title);
                 b.text = turn->diff_text.data;
@@ -335,6 +349,7 @@ static void rebuild_blocks(bool follow_bottom)
                                                            &g_blocks[g_block_count], room);
                     if (parsed < room) {
                         for (uint32_t p = 0u; p < parsed; p++) {
+                            g_blocks[g_block_count + p].flags |= (uint16_t)EGUI_DOC_ROLE_ASSISTANT;
                             g_block_meta[g_block_count + p].turn_idx = t;
                             g_block_meta[g_block_count + p].tool_idx = 0u;
                             g_block_meta[g_block_count + p].role = 0u;
@@ -343,6 +358,9 @@ static void rebuild_blocks(bool follow_bottom)
                         break;
                     }
                     if (!ensure_block_cap(g_block_cap * 2u)) {
+                        for (uint32_t p = 0u; p < parsed; p++) {
+                            g_blocks[g_block_count + p].flags |= (uint16_t)EGUI_DOC_ROLE_ASSISTANT;
+                        }
                         g_block_count += parsed;
                         break;
                     }
@@ -352,6 +370,7 @@ static void rebuild_blocks(bool follow_bottom)
                 GuiDocBlock ib;
                 memset(&ib, 0, sizeof(ib));
                 ib.kind = EGUI_DOC_IMAGE;
+                ib.flags = (uint16_t)EGUI_DOC_ROLE_ASSISTANT;
                 ib.title = "Rendered UI Snapshot (48x24 ARGB8888)";
                 ib.title_len = (uint16_t)strlen(ib.title);
                 ib.id = 900u;
