@@ -140,6 +140,8 @@ bool egui_input_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, ui
 /* Desktop-only mouse wheel and IME input. */
 void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy);
 void egui_input_set_composition(GuiCtx *ctx, const char *utf8);
+void egui_input_set_composition_ex(GuiCtx *ctx, const char *utf8,
+                                   int32_t cursor_cp, int32_t sel_len_cp);
 bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out);
 #endif
 

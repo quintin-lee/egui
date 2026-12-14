@@ -419,7 +419,7 @@ void egui_input_text(GuiCtx *ctx, const char *utf8)
     }
 
 #if EGUI_DESKTOP
-    ctx->ime_comp[0] = '\0';
+    egui__ime_clear(ctx);
 #endif
     bool sel_deleted = (slot->caret != slot->sel_anchor);
     if (sel_deleted) egui__slot_delete_range(slot, slot->caret, slot->sel_anchor);
@@ -507,7 +507,8 @@ bool egui_input_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, ui
  * @param ctx   Context.
  * @param utf8  Composition string, or NULL to clear.
  */
-void egui_input_set_composition(GuiCtx *ctx, const char *utf8)
+void egui_input_set_composition_ex(GuiCtx *ctx, const char *utf8,
+                                   int32_t cursor_cp, int32_t sel_len_cp)
 {
     uint16_t max_len = (uint16_t)(sizeof(ctx->ime_comp) - 1);
     uint16_t n = egui__cstr_len_cap(utf8, max_len);
@@ -516,6 +517,28 @@ void egui_input_set_composition(GuiCtx *ctx, const char *utf8)
     }
     if (n > 0) egui__bytes_copy(ctx->ime_comp, utf8, n);
     ctx->ime_comp[n] = '\0';
+    if (n == 0u) {
+        ctx->ime_cursor = 0u;
+        ctx->ime_sel_len = 0u;
+    } else if (cursor_cp < 0) {
+        ctx->ime_cursor = n;
+        ctx->ime_sel_len = 0u;
+    } else {
+        uint16_t off = 0u;
+        for (int32_t i = 0; i < cursor_cp && off < n; i++) {
+            off = egui__utf8_next(ctx->ime_comp, n, off);
+        }
+        ctx->ime_cursor = off;
+        if (sel_len_cp > 0) {
+            uint16_t end = off;
+            for (int32_t i = 0; i < sel_len_cp && end < n; i++) {
+                end = egui__utf8_next(ctx->ime_comp, n, end);
+            }
+            ctx->ime_sel_len = (uint16_t)(end - off);
+        } else {
+            ctx->ime_sel_len = 0u;
+        }
+    }
 #if EGUI_USE_OVERLAYS
     if (egui_cmdpalette_is_open(ctx)) {
         egui__cmdpalette_invalidate(ctx);
@@ -528,6 +551,11 @@ void egui_input_set_composition(GuiCtx *ctx, const char *utf8)
          ctx->nodes[ctx->focused_node].tag == TAG_COMBOBOX)) {
         egui_invalidate_node(ctx, ctx->focused_node);
     }
+}
+
+void egui_input_set_composition(GuiCtx *ctx, const char *utf8)
+{
+    egui_input_set_composition_ex(ctx, utf8, -1, 0);
 }
 
 /**

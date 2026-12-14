@@ -622,7 +622,7 @@ void egui__combobox_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     }
     combo_sync_scroll(ctx, &ctx->nodes[idx], s);
 #if EGUI_DESKTOP
-    ctx->ime_comp[0] = '\0';
+    egui__ime_clear(ctx);
 #endif
     egui_invalidate_node(ctx, idx);
     if (changed && s->on_change) s->on_change(idx, s->buf, ctx->user_data);
@@ -783,21 +783,15 @@ void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                                    (int16_t)(text_box.x1 - sx), pen_y,
                                    prefix, st->font_size, fg);
             }
-            int16_t ime_w = 0, ime_h = 0;
-            egui_measure_text(ctx, ctx->ime_comp, st->font_size, &ime_w, &ime_h);
-            egui__paint_str_at(ctx, buf, stride, tile, &tclip, cx, pen_y,
-                               ctx->ime_comp, st->font_size, fg);
-            if (ime_w > 0) {
-                GuiRect ul = { cx, (int16_t)(pen_y + lh - 1),
-                               (int16_t)(cx + ime_w - 1), (int16_t)(pen_y + lh - 1) };
-                egui_draw_rect(buf, stride, tile, &tclip, ul, fg);
-            }
-            int16_t caret_x = (int16_t)(cx + ime_w);
+            int16_t ime_w = 0, ime_caret_x = cx;
+            egui__paint_ime_comp(ctx, buf, stride, tile, &tclip, cx, pen_y, lh, st->font_size,
+                                 fg, EGUI_COL(0x25u, 0x63u, 0xEBu), &ime_w, &ime_caret_x);
+            int16_t tail_x = (int16_t)(cx + ime_w);
             if (s->buf && s->caret < s->len) {
-                egui__paint_str_at(ctx, buf, stride, tile, &tclip, caret_x, pen_y,
+                egui__paint_str_at(ctx, buf, stride, tile, &tclip, tail_x, pen_y,
                                    s->buf + s->caret, st->font_size, fg);
             }
-            GuiRect caret_r = { caret_x, pen_y, (int16_t)(caret_x + 1),
+            GuiRect caret_r = { ime_caret_x, pen_y, (int16_t)(ime_caret_x + 1),
                                 (int16_t)(pen_y + lh - 1) };
             egui_draw_rect(buf, stride, tile, &tclip, caret_r, fg);
 #endif

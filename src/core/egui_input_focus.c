@@ -23,7 +23,7 @@ void egui__set_focus(GuiCtx *ctx, GuiIdx idx)
     }
 #endif
 #if EGUI_DESKTOP
-    ctx->ime_comp[0] = '\0';
+    egui__ime_clear(ctx);
 #endif
     if (ctx->focused_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->focused_node)) {
         ctx->nodes[ctx->focused_node].state &= (uint8_t)~ST_FOCUSED;

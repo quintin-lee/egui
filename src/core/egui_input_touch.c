@@ -264,7 +264,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                     slot->caret = pos;
                     slot->sel_anchor = pos;
 #if EGUI_DESKTOP
-                    ctx->ime_comp[0] = '\0';
+                    egui__ime_clear(ctx);
 #endif
                     egui__input_sync_scroll(ctx, in, slot);
                     egui_invalidate_node(ctx, hit);
@@ -353,7 +353,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                     if (slot->caret != pos) {
                         slot->caret = pos;
 #if EGUI_DESKTOP
-                        ctx->ime_comp[0] = '\0';
+                        egui__ime_clear(ctx);
 #endif
                         egui__input_sync_scroll(ctx, in, slot);
                         egui_invalidate_node(ctx, ctx->touch_node);

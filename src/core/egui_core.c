@@ -123,7 +123,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
 #if EGUI_DESKTOP
     ctx->font_backend = (const GuiFontBackend *)0;
     ctx->render_backend = (const GuiRenderBackend *)0;
-    ctx->ime_comp[0] = '\0';
+    egui__ime_clear(ctx);
 #endif
     for (uint16_t i = 0; i < EGUI_MAX_INPUTS; i++) {
         ctx->inputs[i].node = EGUI_NULL_IDX;

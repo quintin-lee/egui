@@ -187,7 +187,7 @@ static void key_input(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
     switch (key) {
     case EGUI_KEY_BACKSPACE:
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         if (ro) return;
         if (slot->caret != slot->sel_anchor) {
@@ -201,7 +201,7 @@ static void key_input(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
         break;
     case EGUI_KEY_DELETE:
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         if (ro) return;
         if (slot->caret != slot->sel_anchor) {
@@ -215,7 +215,7 @@ static void key_input(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
         break;
     case EGUI_KEY_LEFT:
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         if (shift) {
             if (slot->caret > 0) slot->caret = egui__utf8_prev(slot->buf, slot->caret);
@@ -230,7 +230,7 @@ static void key_input(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
         break;
     case EGUI_KEY_RIGHT:
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         if (shift) {
             if (slot->caret < slot->len) slot->caret = egui__utf8_next(slot->buf, slot->len, slot->caret);
@@ -245,28 +245,28 @@ static void key_input(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
         break;
     case EGUI_KEY_HOME:
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         slot->caret = 0;
         if (!shift) slot->sel_anchor = 0;
         break;
     case EGUI_KEY_END:
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         slot->caret = slot->len;
         if (!shift) slot->sel_anchor = slot->len;
         break;
     case EGUI_KEY_SELECT_ALL:
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         slot->sel_anchor = 0;
         slot->caret = slot->len;
         break;
     case EGUI_KEY_ENTER:
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         if (slot->on_submit) slot->on_submit(f, slot->buf, ctx->user_data);
         return;

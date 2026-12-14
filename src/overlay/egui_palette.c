@@ -362,7 +362,7 @@ static void cp_close_internal(GuiCtx *ctx, bool fire_on_close)
     ctx->touch_node = EGUI_NULL_IDX;
     ctx->pressed_node = EGUI_NULL_IDX;
 #if EGUI_DESKTOP
-    ctx->ime_comp[0] = '\0';
+    egui__ime_clear(ctx);
 #endif
     pal_invalidate_full(ctx);
     if (fire_on_close && on_close) on_close(ctx->user_data);
@@ -422,7 +422,7 @@ void egui_cmdpalette_open(GuiCtx *ctx, const GuiCmdItem *items, uint16_t count,
     ctx->touch_node = EGUI_NULL_IDX;
     ctx->touch_active = false;
 #if EGUI_DESKTOP
-    ctx->ime_comp[0] = '\0';
+    egui__ime_clear(ctx);
 #endif
     pal_invalidate_full(ctx);
 }
@@ -662,7 +662,7 @@ bool egui__cmdpalette_text(GuiCtx *ctx, const char *utf8)
     if (changed) {
         cp->query[cp->query_len] = '\0';
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         cp_rebuild_matches(cp);
         GuiRect box;
@@ -822,18 +822,12 @@ void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int1
 #if EGUI_DESKTOP
         if (has_ime) {
             GuiRect tclip;
-            int16_t ime_w = 0, ime_h = 0;
-            egui_measure_text(ctx, ctx->ime_comp, in_fs, &ime_w, &ime_h);
+            int16_t ime_w = 0, ime_caret_x = caret_x;
             if (egui__rect_intersect(text_r, bclip, &tclip)) {
-                egui__paint_str_at(ctx, buf, stride, &tile, &tclip, caret_x, pen_y,
-                                   ctx->ime_comp, in_fs, fg);
-                if (ime_w > 0) {
-                    GuiRect ul = { caret_x, (int16_t)(pen_y + lh - 1),
-                                   (int16_t)(caret_x + ime_w - 1), (int16_t)(pen_y + lh - 1) };
-                    egui_draw_rect(buf, stride, &tile, &tclip, ul, fg);
-                }
+                egui__paint_ime_comp(ctx, buf, stride, &tile, &tclip, caret_x, pen_y, lh, in_fs,
+                                     fg, accent, &ime_w, &ime_caret_x);
             }
-            caret_x = (int16_t)(caret_x + ime_w);
+            caret_x = ime_caret_x;
         }
 #endif
     } else if (cp->placeholder && cp->placeholder[0]) {

@@ -648,7 +648,7 @@ static bool ta_apply_history(GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta, bool 
     ta->sel_anchor = (next_anchor <= ta->len) ? next_anchor : ta->caret;
     ta->undo_cursor = next_cursor;
 #if EGUI_DESKTOP
-    ctx->ime_comp[0] = '\0';
+    egui__ime_clear(ctx);
 #endif
     ta->preferred_x = -1;
     ta_maybe_relayout(ctx, ta);
@@ -760,7 +760,7 @@ void egui__textarea_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     ta->sel_anchor = pos;
     ta->preferred_x = -1;
 #if EGUI_DESKTOP
-    ctx->ime_comp[0] = '\0';
+    egui__ime_clear(ctx);
 #endif
     ta_sync_scroll(ctx, idx, ta);
     egui_invalidate_node(ctx, idx);
@@ -780,7 +780,7 @@ void egui__textarea_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
         ta->caret = pos;
         ta->preferred_x = -1;
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         ta_sync_scroll(ctx, idx, ta);
         egui_invalidate_node(ctx, idx);
@@ -815,7 +815,7 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     case EGUI_KEY_PAGE_UP:
     case EGUI_KEY_PAGE_DOWN: {
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         int32_t d = (key == EGUI_KEY_UP) ? -1 : 1;
         if (key == EGUI_KEY_PAGE_UP || key == EGUI_KEY_PAGE_DOWN) {
@@ -838,7 +838,7 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     case EGUI_KEY_HOME:
     case EGUI_KEY_END: {
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         GuiRect body;
         int32_t ms = 0;
@@ -867,7 +867,7 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     }
     case EGUI_KEY_LEFT:
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         if (shift) {
             if (ta->caret > 0u) ta->caret = egui__utf8_prev(ta->buf, ta->caret);
@@ -883,7 +883,7 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
         break;
     case EGUI_KEY_RIGHT:
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         if (shift) {
             if (ta->caret < ta->len) ta->caret = egui__utf8_next(ta->buf, ta->len, ta->caret);
@@ -899,7 +899,7 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
         break;
     case EGUI_KEY_SELECT_ALL:
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         ta->sel_anchor = 0u;
         ta->caret = ta->len;
@@ -907,7 +907,7 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
         break;
     case EGUI_KEY_ENTER: {
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         bool enter_submit = (ta->flags & EGUI_TEXTAREA_ENTER_SUBMIT) != 0u;
         if ((enter_submit && !shift) ||
@@ -943,7 +943,7 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     }
     case EGUI_KEY_BACKSPACE: {
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         if (ro) return;
         uint16_t orig_caret = ta->caret;
@@ -967,7 +967,7 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     }
     case EGUI_KEY_DELETE: {
 #if EGUI_DESKTOP
-        ctx->ime_comp[0] = '\0';
+        egui__ime_clear(ctx);
 #endif
         if (ro) return;
         uint16_t orig_caret = ta->caret;
@@ -1022,7 +1022,7 @@ void egui__textarea_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
     if (ta->flags & EGUI_TEXTAREA_READONLY) return;
 
 #if EGUI_DESKTOP
-    ctx->ime_comp[0] = '\0';
+    egui__ime_clear(ctx);
 #endif
     uint16_t orig_caret = ta->caret;
     uint16_t orig_anchor = ta->sel_anchor;
@@ -1295,21 +1295,16 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                 ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start,
                                      rel, body.x1, (int16_t)ly1, fs, fg);
             }
-            int16_t ime_w = 0, ime_h = 0;
-            egui_measure_text(ctx, ctx->ime_comp, fs, &ime_w, &ime_h);
-            egui__paint_str_at(ctx, buf, stride, tile, &bclip, cx, (int16_t)ly1,
-                               ctx->ime_comp, fs, fg);
-            if (ime_w > 0) {
-                GuiRect ul = { cx, (int16_t)ly2, (int16_t)(cx + ime_w - 1), (int16_t)ly2 };
-                egui_draw_rect(buf, stride, tile, &bclip, ul, fg);
-            }
-            int16_t caret_x = (int16_t)(cx + ime_w);
+            int16_t ime_w = 0, caret_x = cx;
+            egui__paint_ime_comp(ctx, buf, stride, tile, &bclip, cx, (int16_t)ly1, lh, fs,
+                                 fg, EGUI_COL(0x25u, 0x63u, 0xEBu), &ime_w, &caret_x);
             GuiRect cr = { caret_x, (int16_t)(ly1 + 1), (int16_t)(caret_x + 1),
                            (int16_t)(ly2 - 1) };
             if (cr.y1 <= cr.y2) egui_draw_rect(buf, stride, tile, &bclip, cr, fg);
             if (rel < ln_len) {
                 ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start + rel,
-                                     (uint16_t)(ln_len - rel), caret_x, (int16_t)ly1, fs, fg);
+                                     (uint16_t)(ln_len - rel), (int16_t)(cx + ime_w),
+                                     (int16_t)ly1, fs, fg);
             }
             caret_drawn = true;
 #endif
@@ -1823,7 +1818,7 @@ bool egui_textarea_replace_range(GuiCtx *ctx, GuiIdx idx, uint16_t start, uint16
     if (old_len == 0u && ins_len == 0u) return false;
 
 #if EGUI_DESKTOP
-    if (ctx && ctx->focused_node == idx) ctx->ime_comp[0] = '\0';
+    if (ctx && ctx->focused_node == idx) egui__ime_clear(ctx);
 #endif
     GuiTextAreaUndoOp *op = ta_history_begin(ta, start, old_len, ins_len, ta->caret,
                                              ta->sel_anchor, (uint16_t)(start + ins_len));

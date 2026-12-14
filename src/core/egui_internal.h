@@ -751,4 +751,19 @@ void egui__modal_overlay_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t
 void egui__tooltip_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 void egui__toast_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 
+#if EGUI_DESKTOP
+static inline void egui__ime_clear(GuiCtx *ctx)
+{
+    ctx->ime_comp[0] = '\0';
+    ctx->ime_cursor = 0u;
+    ctx->ime_sel_len = 0u;
+}
+
+void egui__paint_ime_comp(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
+                          const GuiRect *tile, const GuiRect *clip,
+                          int16_t x, int16_t y, int16_t lh, uint8_t font_size,
+                          GuiColor fg, GuiColor accent,
+                          int16_t *out_w, int16_t *out_caret_x);
+#endif
+
 #endif /* EGUI_INTERNAL_H */

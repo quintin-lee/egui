@@ -837,12 +837,12 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
         *redraw = 1;
         break;
     case SDL_TEXTEDITING:
-        egui_input_set_composition(ctx, e->edit.text);
+        egui_input_set_composition_ex(ctx, e->edit.text, e->edit.start, e->edit.length);
         *redraw = 1;
         break;
 #if SDL_VERSION_ATLEAST(2, 0, 22)
     case SDL_TEXTEDITING_EXT:
-        egui_input_set_composition(ctx, e->editExt.text);
+        egui_input_set_composition_ex(ctx, e->editExt.text, e->editExt.start, e->editExt.length);
         SDL_free(e->editExt.text);
         *redraw = 1;
         break;

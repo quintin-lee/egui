@@ -1170,6 +1170,29 @@ static void test_ime_combobox_and_palette(void)
 
     egui_render_frame(&ctx, g_tile_ptrs);
     CHECK(count_diff_pixels(snap, g_cap, 640, 320) > 10u);
+
+    /* Sub-composition cursor & target clause highlight (UTF-8 codepoint -> byte offsets) */
+    memcpy(snap, g_cap, sizeof(snap));
+    egui_input_set_composition_ex(&ctx, "\xE4\xBD\xA0\xE5\xA5\xBD\xE4\xB8\x96\xE7\x95\x8C", 1, 2);
+    CHECK(ctx.ime_cursor == 3u);
+    CHECK(ctx.ime_sel_len == 6u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    memcpy(snap, g_cap, sizeof(snap));
+
+    egui_input_set_composition_ex(&ctx, "\xE4\xBD\xA0\xE5\xA5\xBD\xE4\xB8\x96\xE7\x95\x8C", 1, 0);
+    CHECK(ctx.ime_cursor == 3u);
+    CHECK(ctx.ime_sel_len == 0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(count_diff_pixels(snap, g_cap, 640, 320) > 0u);
+
+    egui_input_set_composition_ex(&ctx, "ab", 999, 999);
+    CHECK(ctx.ime_cursor == 2u);
+    CHECK(ctx.ime_sel_len == 0u);
+    egui_input_set_composition_ex(&ctx, "ab", -1, -3);
+    CHECK(ctx.ime_cursor == 2u);
+    CHECK(ctx.ime_sel_len == 0u);
+    egui_input_set_composition(&ctx, NULL);
+    CHECK(ctx.ime_comp[0] == '\0' && ctx.ime_cursor == 0u && ctx.ime_sel_len == 0u);
     egui_cmdpalette_close(&ctx);
 }
 
