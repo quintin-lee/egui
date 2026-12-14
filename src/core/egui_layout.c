@@ -129,6 +129,300 @@ static bool text_has_nl(const char *s)
  * percentage children count 0 during measurement because the parent's own
  * size is not yet known.
  */
+typedef bool (*LayoutMeasureFn)(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                                int16_t avail_w, int32_t *cw, int32_t *ch);
+
+typedef struct {
+    int16_t min_w;
+    int16_t min_h;
+    LayoutMeasureFn fn;
+} LayoutTagSpec;
+
+static bool measure_input(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                          int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    (void)idx; (void)avail_w;
+    int16_t lh = egui_font_line_height(ctx, st->font_size);
+    int32_t min_w = EGUI_DESKTOP ? 120 : 96;
+    if (*ch < lh) *ch = lh;
+    if (*cw < min_w) *cw = min_w;
+    return false;
+}
+
+static bool measure_check_radio(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                                int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    (void)idx; (void)avail_w;
+    int16_t lh = egui_font_line_height(ctx, st->font_size);
+    int16_t ind = (lh >= 16) ? 18 : 14;
+    *cw = ind + (*cw > 0 ? 8 + *cw : 0);
+    if (*ch < ind) *ch = ind;
+    return false;
+}
+
+static bool measure_switch(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                           int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    (void)idx; (void)avail_w;
+    int16_t lh = egui_font_line_height(ctx, st->font_size);
+    int16_t sw = (lh >= 16) ? 38 : 28;
+    int16_t sh = (lh >= 16) ? 20 : 16;
+    *cw = sw + (*cw > 0 ? 8 + *cw : 0);
+    if (*ch < sh) *ch = sh;
+    return false;
+}
+
+static bool measure_select(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                           int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    (void)avail_w;
+    int16_t lh = egui_font_line_height(ctx, st->font_size);
+    for (uint16_t i = 0; i < EGUI_MAX_SELECTS; i++) {
+        if (ctx->selects[i].node == idx && ctx->selects[i].options &&
+            ctx->selects[i].selected < ctx->selects[i].count) {
+            int16_t ow = 0, oh = 0;
+            egui_measure_text(ctx, ctx->selects[i].options[ctx->selects[i].selected],
+                              st->font_size, &ow, &oh);
+            if (ow > *cw) *cw = ow;
+            if (oh > *ch) *ch = oh;
+            break;
+        }
+    }
+    if (*cw < 72) *cw = 72;
+    *cw += 24;
+    if (*ch < lh) *ch = lh;
+    return false;
+}
+
+static bool measure_image(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                          int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    (void)st; (void)avail_w;
+    const GuiImage *img = egui_image_get(ctx, idx);
+    if (img) {
+        *cw = (int32_t)img->w;
+        *ch = (int32_t)img->h;
+    }
+    return false;
+}
+
+static bool measure_tabs(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                         int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    (void)avail_w;
+    int16_t lh = egui_font_line_height(ctx, st->font_size);
+    int16_t pad_tab = EGUI_DESKTOP ? 24 : 14;
+    uint8_t tflags = egui_tabs_get_flags(ctx, idx);
+    bool is_vert = (tflags & EGUI_TABS_VERTICAL) != 0u;
+    int16_t close_w = (tflags & EGUI_TABS_CLOSABLE) ? (EGUI_DESKTOP ? 18 : 14) : 0;
+    int32_t sum_w = 0, max_w = 0, sum_h = 0;
+    for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
+        if (ctx->tabs[i].node == idx) {
+            for (uint16_t t = 0; t < ctx->tabs[i].count; t++) {
+                int16_t tw = 0, th = 0;
+                if (ctx->tabs[i].labels && ctx->tabs[i].labels[t]) {
+                    egui_measure_text(ctx, ctx->tabs[i].labels[t], st->font_size, &tw, &th);
+                }
+                int32_t w_item = (int32_t)tw + pad_tab + close_w;
+                sum_w += w_item;
+                if (w_item > max_w) max_w = w_item;
+                int16_t ih = (int16_t)(lh + 12);
+                int16_t min_ih = EGUI_DESKTOP ? 28 : 22;
+                if (ih < min_ih) ih = min_ih;
+                sum_h += ih;
+                if (th > *ch) *ch = th;
+            }
+            break;
+        }
+    }
+    if (is_vert) {
+        int32_t min_w = EGUI_DESKTOP ? 100 : 80;
+        int32_t min_h = EGUI_DESKTOP ? 96 : 68;
+        *cw = (max_w > min_w) ? max_w : min_w;
+        *ch = (sum_h > min_h) ? sum_h : min_h;
+    } else {
+        int32_t min_w = EGUI_DESKTOP ? 160 : 120;
+        *cw = (sum_w > min_w) ? sum_w : min_w;
+        int32_t want_h = (int32_t)lh + (EGUI_DESKTOP ? 14 : 10);
+        int32_t min_h = EGUI_DESKTOP ? 34 : 24;
+        if (want_h < min_h) want_h = min_h;
+        if (*ch < want_h) *ch = want_h;
+    }
+    return false;
+}
+
+static bool measure_spinbox(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                            int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    (void)idx; (void)avail_w;
+    int16_t lh = egui_font_line_height(ctx, st->font_size);
+    int32_t min_w = EGUI_DESKTOP ? 116 : 96;
+    int32_t min_h = EGUI_DESKTOP ? 30 : 24;
+    if (*cw < min_w) *cw = min_w;
+    if (*ch < (int32_t)lh + 10) *ch = (int32_t)lh + 10;
+    if (*ch < min_h) *ch = min_h;
+    return false;
+}
+
+static bool measure_menubar(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                            int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    (void)avail_w;
+    int16_t lh = egui_font_line_height(ctx, st->font_size);
+    int32_t sum_w = 0;
+    for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
+        if (ctx->menubars[i].node == idx) {
+            for (uint16_t m = 0; m < ctx->menubars[i].count; m++) {
+                int16_t tw = 0, th = 0;
+                if (ctx->menubars[i].menus && ctx->menubars[i].menus[m].label) {
+                    egui_measure_text(ctx, ctx->menubars[i].menus[m].label, st->font_size,
+                                      &tw, &th);
+                }
+                sum_w += (int32_t)tw + (EGUI_DESKTOP ? 20 : 14);
+                if (th > *ch) *ch = th;
+            }
+            break;
+        }
+    }
+    int32_t min_w = EGUI_DESKTOP ? 160 : 120;
+    *cw = (sum_w > min_w) ? sum_w : min_w;
+    int32_t want_h = (int32_t)lh + (EGUI_DESKTOP ? 10 : 8);
+    int32_t min_h = EGUI_DESKTOP ? 28 : 22;
+    if (want_h < min_h) want_h = min_h;
+    if (*ch < want_h) *ch = want_h;
+    return false;
+}
+
+static bool measure_accordion(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                              int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    egui__accordion_measure(ctx, idx, st, avail_w, cw, ch);
+    return true;
+}
+
+static bool measure_textarea(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                             int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    if (egui__textarea_measure(ctx, idx, st, avail_w, cw, ch)) return true;
+    int32_t min_w = EGUI_DESKTOP ? 220 : 140;
+    int32_t min_h = EGUI_DESKTOP ? 100 : 64;
+    if (*cw < min_w) *cw = min_w;
+    if (*ch < min_h) *ch = min_h;
+    return false;
+}
+
+static bool measure_pageview(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                             int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    egui__pageview_measure(ctx, idx, st, avail_w, cw, ch);
+    return true;
+}
+
+static bool measure_roller(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                           int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    (void)avail_w;
+    int32_t rw = 0, rh = 0;
+    egui__roller_measure(ctx, idx, st, &rw, &rh);
+    if (*cw < rw) *cw = rw;
+    if (*ch < rh) *ch = rh;
+    return false;
+}
+
+static bool measure_segmented(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                              int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    (void)avail_w;
+    int32_t sw = 0, sh = 0;
+    egui__segmented_measure(ctx, idx, st, &sw, &sh);
+    if (*cw < sw) *cw = sw;
+    if (*ch < sh) *ch = sh;
+    return false;
+}
+
+static bool measure_chip(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                         int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    (void)avail_w;
+    int32_t sw = 0, sh = 0;
+    egui__chip_measure(ctx, idx, st, &sw, &sh);
+    if (*cw < sw) *cw = sw;
+    if (*ch < sh) *ch = sh;
+    return false;
+}
+
+static bool measure_breadcrumb(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                               int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    (void)avail_w;
+    int32_t sw = 0, sh = 0;
+    egui__breadcrumb_measure(ctx, idx, st, &sw, &sh);
+    if (*cw < sw) *cw = sw;
+    if (*ch < sh) *ch = sh;
+    return false;
+}
+
+static bool measure_pagination(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                               int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    (void)avail_w;
+    int32_t sw = 0, sh = 0;
+    egui__pagination_measure(ctx, idx, st, &sw, &sh);
+    if (*cw < sw) *cw = sw;
+    if (*ch < sh) *ch = sh;
+    return false;
+}
+
+static bool measure_richtext(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                             int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    int32_t rw = 0, rh = 0;
+    egui__richtext_measure(ctx, idx, st, avail_w, &rw, &rh);
+    if (*cw < rw) *cw = rw;
+    if (*ch < rh) *ch = rh;
+    return false;
+}
+
+/* O(1) intrinsic-size spec table indexed by GuiTag. */
+static const LayoutTagSpec k_layout_specs[TAG_DOCVIEW + 1u] = {
+    [TAG_INPUT]       = {   0,   0, measure_input       },
+    [TAG_CHECKBOX]    = {   0,   0, measure_check_radio },
+    [TAG_RADIO]       = {   0,   0, measure_check_radio },
+    [TAG_SWITCH]      = {   0,   0, measure_switch      },
+    [TAG_PROGRESS]    = { 120,  10, (LayoutMeasureFn)0  },
+    [TAG_SLIDER]      = { 140,  22, (LayoutMeasureFn)0  },
+    [TAG_SELECT]      = {   0,   0, measure_select      },
+    [TAG_DIVIDER]     = {   1,   1, (LayoutMeasureFn)0  },
+    [TAG_IMAGE]       = {   0,   0, measure_image       },
+    [TAG_TABS]        = {   0,   0, measure_tabs        },
+    [TAG_SPINBOX]     = {   0,   0, measure_spinbox     },
+    [TAG_CANVAS]      = { 120,  80, (LayoutMeasureFn)0  },
+    [TAG_SPINNER]     = { EGUI_DESKTOP ? 28 : 24, EGUI_DESKTOP ? 28 : 24, (LayoutMeasureFn)0 },
+    [TAG_LIST]        = { EGUI_DESKTOP ? 240 : 160, EGUI_DESKTOP ? 160 : 100, (LayoutMeasureFn)0 },
+    [TAG_MENUBAR]     = {   0,   0, measure_menubar     },
+    [TAG_SPLITTER]    = { EGUI_DESKTOP ? 200 : 140, EGUI_DESKTOP ? 120 : 80, (LayoutMeasureFn)0 },
+    [TAG_ACCORDION]   = {   0,   0, measure_accordion   },
+    [TAG_TREE]        = { EGUI_DESKTOP ? 220 : 150, EGUI_DESKTOP ? 160 : 100, (LayoutMeasureFn)0 },
+    [TAG_TEXTAREA]    = {   0,   0, measure_textarea    },
+    [TAG_KEYBOARD]    = { EGUI_DESKTOP ? 320 : 220, EGUI_DESKTOP ? 160 : 108, (LayoutMeasureFn)0 },
+    [TAG_ROLLER]      = {   0,   0, measure_roller      },
+    [TAG_PAGEVIEW]    = {   0,   0, measure_pageview    },
+    [TAG_ARC]         = { EGUI_DESKTOP ? 88 : 68, EGUI_DESKTOP ? 88 : 68, (LayoutMeasureFn)0 },
+    [TAG_LED]         = { EGUI_DESKTOP ? 18 : 14, EGUI_DESKTOP ? 18 : 14, (LayoutMeasureFn)0 },
+    [TAG_CHART]       = { EGUI_DESKTOP ? 260 : 180, EGUI_DESKTOP ? 160 : 110, (LayoutMeasureFn)0 },
+    [TAG_GAUGE]       = { EGUI_DESKTOP ? 140 : 100, EGUI_DESKTOP ? 140 : 100, (LayoutMeasureFn)0 },
+    [TAG_COMBOBOX]    = { EGUI_DESKTOP ? 180 : 130, EGUI_DESKTOP ? 32 : 26, (LayoutMeasureFn)0 },
+    [TAG_DATEPICKER]  = { EGUI_DESKTOP ? 238 : 182, EGUI_DESKTOP ? 210 : 156, (LayoutMeasureFn)0 },
+    [TAG_COLORPICKER] = { EGUI_DESKTOP ? 200 : 150, EGUI_DESKTOP ? 190 : 146, (LayoutMeasureFn)0 },
+    [TAG_SEGMENTED]   = {   0,   0, measure_segmented   },
+    [TAG_CHIP]        = {   0,   0, measure_chip        },
+    [TAG_BREADCRUMB]  = {   0,   0, measure_breadcrumb  },
+    [TAG_PAGINATION]  = {   0,   0, measure_pagination  },
+    [TAG_GRIDVIEW]    = { EGUI_DESKTOP ? 260 : 180, EGUI_DESKTOP ? 180 : 120, (LayoutMeasureFn)0 },
+    [TAG_RICHTEXT]    = {   0,   0, measure_richtext    },
+    [TAG_DOCVIEW]     = { EGUI_DESKTOP ? 320 : 180, EGUI_DESKTOP ? 200 : 120, (LayoutMeasureFn)0 },
+};
+
 static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
                                int16_t *w, int16_t *h)
 {
@@ -169,245 +463,16 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         if (ch < 16) ch = 16;
     }
 #endif
-    /* Per-tag minimums: guarantee the control stays usable even when its
-     * text content is short or empty. EGUI_DESKTOP selects larger minimums
-     * than the embedded profile. */
-    if (n->tag == TAG_INPUT) {
-        int16_t lh = egui_font_line_height(ctx, st.font_size);
-        int32_t min_w = EGUI_DESKTOP ? 120 : 96;
-        if (ch < lh) ch = lh;
-        if (cw < min_w) cw = min_w;
-    }
-    if (n->tag == TAG_CHECKBOX || n->tag == TAG_RADIO) {
-        int16_t lh = egui_font_line_height(ctx, st.font_size);
-        int16_t ind = (lh >= 16) ? 18 : 14;
-        cw = ind + (cw > 0 ? 8 + cw : 0);
-        if (ch < ind) ch = ind;
-    } else if (n->tag == TAG_SWITCH) {
-        int16_t lh = egui_font_line_height(ctx, st.font_size);
-        int16_t sw = (lh >= 16) ? 38 : 28;
-        int16_t sh = (lh >= 16) ? 20 : 16;
-        cw = sw + (cw > 0 ? 8 + cw : 0);
-        if (ch < sh) ch = sh;
-    } else if (n->tag == TAG_DIVIDER) {
-        if (cw < 1) cw = 1;
-        if (ch < 1) ch = 1;
-    } else if (n->tag == TAG_PROGRESS) {
-        if (cw < 120) cw = 120;
-        if (ch < 10) ch = 10;
-    } else if (n->tag == TAG_SLIDER) {
-        if (cw < 140) cw = 140;
-        if (ch < 22) ch = 22;
-    } else if (n->tag == TAG_SELECT) {
-        int16_t lh = egui_font_line_height(ctx, st.font_size);
-        for (uint16_t i = 0; i < EGUI_MAX_SELECTS; i++) {
-            if (ctx->selects[i].node == idx && ctx->selects[i].options &&
-                ctx->selects[i].selected < ctx->selects[i].count) {
-                int16_t ow = 0, oh = 0;
-                egui_measure_text(ctx, ctx->selects[i].options[ctx->selects[i].selected],
-                                  st.font_size, &ow, &oh);
-                if (ow > cw) cw = ow;
-                if (oh > ch) ch = oh;
-                break;
-            }
-        }
-        if (cw < 72) cw = 72;
-        cw += 24;
-        if (ch < lh) ch = lh;
-    } else if (n->tag == TAG_IMAGE) {
-        const GuiImage *img = egui_image_get(ctx, idx);
-        if (img) {
-            cw = (int32_t)img->w;
-            ch = (int32_t)img->h;
-        }
-    } else if (n->tag == TAG_TABS) {
-        int16_t lh = egui_font_line_height(ctx, st.font_size);
-        int16_t pad_tab = EGUI_DESKTOP ? 24 : 14;
-        uint8_t tflags = egui_tabs_get_flags(ctx, idx);
-        bool is_vert = (tflags & EGUI_TABS_VERTICAL) != 0u;
-        int16_t close_w = (tflags & EGUI_TABS_CLOSABLE) ? (EGUI_DESKTOP ? 18 : 14) : 0;
-        int32_t sum_w = 0, max_w = 0, sum_h = 0;
-        for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
-            if (ctx->tabs[i].node == idx) {
-                for (uint16_t t = 0; t < ctx->tabs[i].count; t++) {
-                    int16_t tw = 0, th = 0;
-                    if (ctx->tabs[i].labels && ctx->tabs[i].labels[t]) {
-                        egui_measure_text(ctx, ctx->tabs[i].labels[t], st.font_size, &tw, &th);
-                    }
-                    int32_t w_item = (int32_t)tw + pad_tab + close_w;
-                    sum_w += w_item;
-                    if (w_item > max_w) max_w = w_item;
-                    int16_t ih = (int16_t)(lh + 12);
-                    int16_t min_ih = EGUI_DESKTOP ? 28 : 22;
-                    if (ih < min_ih) ih = min_ih;
-                    sum_h += ih;
-                    if (th > ch) ch = th;
-                }
-                break;
-            }
-        }
-        if (is_vert) {
-            int32_t min_w = EGUI_DESKTOP ? 100 : 80;
-            int32_t min_h = EGUI_DESKTOP ? 96 : 68;
-            cw = (max_w > min_w) ? max_w : min_w;
-            ch = (sum_h > min_h) ? sum_h : min_h;
-        } else {
-            int32_t min_w = EGUI_DESKTOP ? 160 : 120;
-            cw = (sum_w > min_w) ? sum_w : min_w;
-            int32_t want_h = (int32_t)lh + (EGUI_DESKTOP ? 14 : 10);
-            int32_t min_h = EGUI_DESKTOP ? 34 : 24;
-            if (want_h < min_h) want_h = min_h;
-            if (ch < want_h) ch = want_h;
-        }
-    } else if (n->tag == TAG_SPINBOX) {
-        int16_t lh = egui_font_line_height(ctx, st.font_size);
-        int32_t min_w = EGUI_DESKTOP ? 116 : 96;
-        int32_t min_h = EGUI_DESKTOP ? 30 : 24;
-        if (cw < min_w) cw = min_w;
-        if (ch < (int32_t)lh + 10) ch = (int32_t)lh + 10;
-        if (ch < min_h) ch = min_h;
-    } else if (n->tag == TAG_CANVAS) {
-        if (cw < 120) cw = 120;
-        if (ch < 80) ch = 80;
-    } else if (n->tag == TAG_SPINNER) {
-        int32_t min_sz = EGUI_DESKTOP ? 28 : 24;
-        if (cw < min_sz) cw = min_sz;
-        if (ch < min_sz) ch = min_sz;
-    } else if (n->tag == TAG_LIST) {
-        int32_t min_w = EGUI_DESKTOP ? 240 : 160;
-        int32_t min_h = EGUI_DESKTOP ? 160 : 100;
-        if (cw < min_w) cw = min_w;
-        if (ch < min_h) ch = min_h;
-    } else if (n->tag == TAG_MENUBAR) {
-        int16_t lh = egui_font_line_height(ctx, st.font_size);
-        int32_t sum_w = 0;
-        for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
-            if (ctx->menubars[i].node == idx) {
-                for (uint16_t m = 0; m < ctx->menubars[i].count; m++) {
-                    int16_t tw = 0, th = 0;
-                    if (ctx->menubars[i].menus && ctx->menubars[i].menus[m].label) {
-                        egui_measure_text(ctx, ctx->menubars[i].menus[m].label, st.font_size,
-                                          &tw, &th);
-                    }
-                    sum_w += (int32_t)tw + (EGUI_DESKTOP ? 20 : 14);
-                    if (th > ch) ch = th;
-                }
-                break;
-            }
-        }
-        int32_t min_w = EGUI_DESKTOP ? 160 : 120;
-        cw = (sum_w > min_w) ? sum_w : min_w;
-        int32_t want_h = (int32_t)lh + (EGUI_DESKTOP ? 10 : 8);
-        int32_t min_h = EGUI_DESKTOP ? 28 : 22;
-        if (want_h < min_h) want_h = min_h;
-        if (ch < want_h) ch = want_h;
-    } else if (n->tag == TAG_SPLITTER) {
-        int32_t min_w = EGUI_DESKTOP ? 200 : 140;
-        int32_t min_h = EGUI_DESKTOP ? 120 : 80;
-        if (cw < min_w) cw = min_w;
-        if (ch < min_h) ch = min_h;
-    } else if (n->tag == TAG_ACCORDION) {
-        egui__accordion_measure(ctx, idx, &st, avail_w, &cw, &ch);
-        *w = clamp16(cw + frame);
-        *h = clamp16(ch + frame);
-        return;
-    } else if (n->tag == TAG_TREE) {
-        int32_t min_w = EGUI_DESKTOP ? 220 : 150;
-        int32_t min_h = EGUI_DESKTOP ? 160 : 100;
-        if (cw < min_w) cw = min_w;
-        if (ch < min_h) ch = min_h;
-    } else if (n->tag == TAG_TEXTAREA) {
-        if (egui__textarea_measure(ctx, idx, &st, avail_w, &cw, &ch)) {
+    /* Per-tag minimums and intrinsic measurement via O(1) spec table. */
+    if (n->tag <= TAG_DOCVIEW) {
+        const LayoutTagSpec *spec = &k_layout_specs[n->tag];
+        if (spec->fn && spec->fn(ctx, idx, &st, avail_w, &cw, &ch)) {
             *w = clamp16(cw + frame);
             *h = clamp16(ch + frame);
             return;
         }
-        int32_t min_w = EGUI_DESKTOP ? 220 : 140;
-        int32_t min_h = EGUI_DESKTOP ? 100 : 64;
-        if (cw < min_w) cw = min_w;
-        if (ch < min_h) ch = min_h;
-    } else if (n->tag == TAG_KEYBOARD) {
-        int32_t min_w = EGUI_DESKTOP ? 320 : 220;
-        int32_t min_h = EGUI_DESKTOP ? 160 : 108;
-        if (cw < min_w) cw = min_w;
-        if (ch < min_h) ch = min_h;
-    } else if (n->tag == TAG_ROLLER) {
-        int32_t rw = 0, rh = 0;
-        egui__roller_measure(ctx, idx, &st, &rw, &rh);
-        if (cw < rw) cw = rw;
-        if (ch < rh) ch = rh;
-    } else if (n->tag == TAG_PAGEVIEW) {
-        egui__pageview_measure(ctx, idx, &st, avail_w, &cw, &ch);
-        *w = clamp16(cw + frame);
-        *h = clamp16(ch + frame);
-        return;
-    } else if (n->tag == TAG_ARC) {
-        int32_t sz = EGUI_DESKTOP ? 88 : 68;
-        if (cw < sz) cw = sz;
-        if (ch < sz) ch = sz;
-    } else if (n->tag == TAG_LED) {
-        int32_t sz = EGUI_DESKTOP ? 18 : 14;
-        if (cw < sz) cw = sz;
-        if (ch < sz) ch = sz;
-    } else if (n->tag == TAG_CHART) {
-        int32_t min_w = EGUI_DESKTOP ? 260 : 180;
-        int32_t min_h = EGUI_DESKTOP ? 160 : 110;
-        if (cw < min_w) cw = min_w;
-        if (ch < min_h) ch = min_h;
-    } else if (n->tag == TAG_GAUGE) {
-        int32_t sz = EGUI_DESKTOP ? 140 : 100;
-        if (cw < sz) cw = sz;
-        if (ch < sz) ch = sz;
-    } else if (n->tag == TAG_COMBOBOX) {
-        int32_t min_w = EGUI_DESKTOP ? 180 : 130;
-        int32_t min_h = EGUI_DESKTOP ? 32 : 26;
-        if (cw < min_w) cw = min_w;
-        if (ch < min_h) ch = min_h;
-    } else if (n->tag == TAG_DATEPICKER) {
-        int32_t min_w = EGUI_DESKTOP ? 238 : 182;
-        int32_t min_h = EGUI_DESKTOP ? 210 : 156;
-        if (cw < min_w) cw = min_w;
-        if (ch < min_h) ch = min_h;
-    } else if (n->tag == TAG_COLORPICKER) {
-        int32_t min_w = EGUI_DESKTOP ? 200 : 150;
-        int32_t min_h = EGUI_DESKTOP ? 190 : 146;
-        if (cw < min_w) cw = min_w;
-        if (ch < min_h) ch = min_h;
-    } else if (n->tag == TAG_SEGMENTED) {
-        int32_t sw = 0, sh = 0;
-        egui__segmented_measure(ctx, idx, &st, &sw, &sh);
-        if (cw < sw) cw = sw;
-        if (ch < sh) ch = sh;
-    } else if (n->tag == TAG_CHIP) {
-        int32_t sw = 0, sh = 0;
-        egui__chip_measure(ctx, idx, &st, &sw, &sh);
-        if (cw < sw) cw = sw;
-        if (ch < sh) ch = sh;
-    } else if (n->tag == TAG_BREADCRUMB) {
-        int32_t sw = 0, sh = 0;
-        egui__breadcrumb_measure(ctx, idx, &st, &sw, &sh);
-        if (cw < sw) cw = sw;
-        if (ch < sh) ch = sh;
-    } else if (n->tag == TAG_PAGINATION) {
-        int32_t sw = 0, sh = 0;
-        egui__pagination_measure(ctx, idx, &st, &sw, &sh);
-        if (cw < sw) cw = sw;
-        if (ch < sh) ch = sh;
-    } else if (n->tag == TAG_GRIDVIEW) {
-        int32_t min_w = EGUI_DESKTOP ? 260 : 180;
-        int32_t min_h = EGUI_DESKTOP ? 180 : 120;
-        if (cw < min_w) cw = min_w;
-        if (ch < min_h) ch = min_h;
-    } else if (n->tag == TAG_RICHTEXT) {
-        int32_t rw = 0, rh = 0;
-        egui__richtext_measure(ctx, idx, &st, avail_w, &rw, &rh);
-        if (cw < rw) cw = rw;
-        if (ch < rh) ch = rh;
-    } else if (n->tag == TAG_DOCVIEW) {
-        int32_t min_w = EGUI_DESKTOP ? 320 : 180;
-        int32_t min_h = EGUI_DESKTOP ? 200 : 120;
-        if (cw < min_w) cw = min_w;
-        if (ch < min_h) ch = min_h;
+        if (cw < spec->min_w) cw = spec->min_w;
+        if (ch < spec->min_h) ch = spec->min_h;
     }
 
     /* in-flow children: sum along the main axis, max across it. Percentages
