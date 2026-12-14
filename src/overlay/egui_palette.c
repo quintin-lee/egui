@@ -4,19 +4,6 @@
  */
 #include "core/egui_internal.h"
 
-/* ---------------------------------------------------------------- shared helpers */
-
-static GuiColor pal_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return argb;
-#else
-    (void)argb;
-    return rgb565;
-#endif
-}
-
 static bool pal_is_dark_color(GuiColor c)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -235,7 +222,6 @@ void egui__palette_free_node(GuiCtx *ctx, GuiIdx idx)
 
 static void cp_rebuild_matches(GuiCmdPaletteState *cp)
 {
-    uint16_t scores[EGUI_CMDPALETTE_MAX_MATCHES];
     cp->match_count = 0u;
     if (!cp->items || cp->count == 0u) {
         cp->selected = -1;
@@ -264,7 +250,7 @@ static void cp_rebuild_matches(GuiCmdPaletteState *cp)
             if (s_cat > best) best = s_cat;
             if (s_sc > best) best = s_sc;
             if (best > 0u) {
-                pal_insert_match(cp->matches, scores, &cp->match_count,
+                pal_insert_match(cp->matches, cp->scores, &cp->match_count,
                                  (uint16_t)EGUI_CMDPALETTE_MAX_MATCHES, i, best);
             }
         }
@@ -764,17 +750,17 @@ void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int1
 
     const GuiCmdPaletteState *cp = &ctx->cmdpalette;
     bool dark = pal_is_dark_theme(ctx);
-    GuiColor bg = dark ? pal_col(0xFF1E293Bu, 0x1947u) : pal_col(0xFFFFFFFFu, 0xFFFFu);
-    GuiColor bd = dark ? pal_col(0xFF334155u, 0x320Au) : pal_col(0xFFCBD5E1u, 0xCE79u);
-    GuiColor div_c = dark ? pal_col(0xFF334155u, 0x320Au) : pal_col(0xFFE2E8F0u, 0xE73Cu);
-    GuiColor in_bg = dark ? pal_col(0xFF0F172Au, 0x0841u) : pal_col(0xFFF8FAFCu, 0xF7DFu);
-    GuiColor fg = dark ? pal_col(0xFFF1F5F9u, 0xF79Eu) : pal_col(0xFF0F172Au, 0x0841u);
-    GuiColor muted = dark ? pal_col(0xFF94A3B8u, 0x9517u) : pal_col(0xFF64748Bu, 0x63A9u);
-    GuiColor accent = dark ? pal_col(0xFF3B82F6u, 0x3C1Eu) : pal_col(0xFF2563EBu, 0x231Du);
-    GuiColor sel_bg = dark ? pal_col(0xFF1E3A8Au, 0x19D1u) : pal_col(0xFFDBEAFEu, 0xDDFEu);
-    GuiColor hov_bg = dark ? pal_col(0xFF273549u, 0x21A9u) : pal_col(0xFFF1F5F9u, 0xF79Eu);
-    GuiColor pill_bg = dark ? pal_col(0xFF334155u, 0x320Au) : pal_col(0xFFE2E8F0u, 0xE73Cu);
-    GuiColor pill_fg = dark ? pal_col(0xFFE2E8F0u, 0xE73Cu) : pal_col(0xFF334155u, 0x3186u);
+    GuiColor bg = dark ? EGUI_COL(0x1E, 0x29, 0x3B) : EGUI_COL(0xFF, 0xFF, 0xFF);
+    GuiColor bd = dark ? EGUI_COL(0x33, 0x41, 0x55) : EGUI_COL(0xCB, 0xD5, 0xE1);
+    GuiColor div_c = dark ? EGUI_COL(0x33, 0x41, 0x55) : EGUI_COL(0xE2, 0xE8, 0xF0);
+    GuiColor in_bg = dark ? EGUI_COL(0x0F, 0x17, 0x2A) : EGUI_COL(0xF8, 0xFA, 0xFC);
+    GuiColor fg = dark ? EGUI_COL(0xF1, 0xF5, 0xF9) : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor muted = dark ? EGUI_COL(0x94, 0xA3, 0xB8) : EGUI_COL(0x64, 0x74, 0x8B);
+    GuiColor accent = dark ? EGUI_COL(0x3B, 0x82, 0xF6) : EGUI_COL(0x25, 0x63, 0xEB);
+    GuiColor sel_bg = dark ? EGUI_COL(0x1E, 0x3A, 0x8A) : EGUI_COL(0xDB, 0xEA, 0xFE);
+    GuiColor hov_bg = dark ? EGUI_COL(0x27, 0x35, 0x49) : EGUI_COL(0xF1, 0xF5, 0xF9);
+    GuiColor pill_bg = dark ? EGUI_COL(0x33, 0x41, 0x55) : EGUI_COL(0xE2, 0xE8, 0xF0);
+    GuiColor pill_fg = dark ? EGUI_COL(0xE2, 0xE8, 0xF0) : EGUI_COL(0x33, 0x41, 0x55);
 
     egui_draw_rrect(buf, stride, &tile, &bclip, box, rad, bg);
 
@@ -926,7 +912,6 @@ void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int1
 
 static void ac_rebuild_matches(GuiAutoCompleteState *ac, const char *filter, bool preserve_sel)
 {
-    uint16_t scores[EGUI_AUTOCOMPLETE_MAX_ITEMS];
     uint16_t flen = pal_cstr_len_cap(filter, 128u);
     int32_t prev_orig = (preserve_sel && ac->selected >= 0 && (uint16_t)ac->selected < ac->match_count)
                             ? (int32_t)ac->matches[ac->selected]
@@ -956,7 +941,7 @@ static void ac_rebuild_matches(GuiAutoCompleteState *ac, const char *filter, boo
             uint16_t s_det = (uint16_t)(pal_score_text(it->detail, filter, flen) / 3u);
             uint16_t best = (s_lbl >= s_det) ? s_lbl : s_det;
             if (best > 0u) {
-                pal_insert_match(ac->matches, scores, &ac->match_count,
+                pal_insert_match(ac->matches, ac->scores, &ac->match_count,
                                  (uint16_t)EGUI_AUTOCOMPLETE_MAX_ITEMS, i, best);
             }
         }
@@ -1374,14 +1359,14 @@ void egui__autocomplete_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, in
 
     const GuiAutoCompleteState *ac = &ctx->autocomplete;
     bool dark = pal_is_dark_theme(ctx);
-    GuiColor bg = dark ? pal_col(0xFF1E293Bu, 0x1947u) : pal_col(0xFFFFFFFFu, 0xFFFFu);
-    GuiColor bd = dark ? pal_col(0xFF334155u, 0x320Au) : pal_col(0xFFCBD5E1u, 0xCE79u);
-    GuiColor div_c = dark ? pal_col(0xFF334155u, 0x320Au) : pal_col(0xFFE2E8F0u, 0xE73Cu);
-    GuiColor fg = dark ? pal_col(0xFFF1F5F9u, 0xF79Eu) : pal_col(0xFF0F172Au, 0x0841u);
-    GuiColor muted = dark ? pal_col(0xFF94A3B8u, 0x9517u) : pal_col(0xFF64748Bu, 0x63A9u);
-    GuiColor accent = dark ? pal_col(0xFF3B82F6u, 0x3C1Eu) : pal_col(0xFF2563EBu, 0x231Du);
-    GuiColor sel_bg = dark ? pal_col(0xFF1E3A8Au, 0x19D1u) : pal_col(0xFFDBEAFEu, 0xDDFEu);
-    GuiColor hov_bg = dark ? pal_col(0xFF273549u, 0x21A9u) : pal_col(0xFFF1F5F9u, 0xF79Eu);
+    GuiColor bg = dark ? EGUI_COL(0x1E, 0x29, 0x3B) : EGUI_COL(0xFF, 0xFF, 0xFF);
+    GuiColor bd = dark ? EGUI_COL(0x33, 0x41, 0x55) : EGUI_COL(0xCB, 0xD5, 0xE1);
+    GuiColor div_c = dark ? EGUI_COL(0x33, 0x41, 0x55) : EGUI_COL(0xE2, 0xE8, 0xF0);
+    GuiColor fg = dark ? EGUI_COL(0xF1, 0xF5, 0xF9) : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor muted = dark ? EGUI_COL(0x94, 0xA3, 0xB8) : EGUI_COL(0x64, 0x74, 0x8B);
+    GuiColor accent = dark ? EGUI_COL(0x3B, 0x82, 0xF6) : EGUI_COL(0x25, 0x63, 0xEB);
+    GuiColor sel_bg = dark ? EGUI_COL(0x1E, 0x3A, 0x8A) : EGUI_COL(0xDB, 0xEA, 0xFE);
+    GuiColor hov_bg = dark ? EGUI_COL(0x27, 0x35, 0x49) : EGUI_COL(0xF1, 0xF5, 0xF9);
 
     egui_draw_rrect(buf, stride, &tile, &bclip, box, 6u, bg);
 

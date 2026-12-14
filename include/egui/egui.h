@@ -454,13 +454,24 @@ extern "C" {
 typedef uint16_t GuiIdx; /* pool index, never a pointer */
 #if EGUI_COLOR_DEPTH == 32
 typedef uint32_t GuiColor; /* ARGB8888 (0xAARRGGBB) */
-#define EGUI_COLOR_BLACK 0xFF000000u
-#define EGUI_COLOR_WHITE 0xFFFFFFFFu
+#define EGUI_COLA(r, g, b, a) \
+    ((GuiColor)((((uint32_t)(a) & 0xFFu) << 24) | \
+                (((uint32_t)(r) & 0xFFu) << 16) | \
+                (((uint32_t)(g) & 0xFFu) << 8)  | \
+                ((uint32_t)(b) & 0xFFu)))
+#define EGUI_COL_RGB(r, g, b) EGUI_COLA(r, g, b, 0xFFu)
 #else
 typedef uint16_t GuiColor; /* RGB565 by default */
-#define EGUI_COLOR_BLACK 0x0000u
-#define EGUI_COLOR_WHITE 0xFFFFu
+#define EGUI_COL_RGB(r, g, b) \
+    ((GuiColor)((((uint16_t)(r) & 0xF8u) << 8) | \
+                (((uint16_t)(g) & 0xFCu) << 3) | \
+                (((uint16_t)(b) & 0xF8u) >> 3)))
+#define EGUI_COLA(r, g, b, a) EGUI_COL_RGB(r, g, b)
 #endif
+#define EGUI__COL_PICK(_1, _2, _3, _4, NAME, ...) NAME
+#define EGUI_COL(...) EGUI__COL_PICK(__VA_ARGS__, EGUI_COLA, EGUI_COL_RGB, _)(__VA_ARGS__)
+#define EGUI_COLOR_BLACK EGUI_COL(0u, 0u, 0u)
+#define EGUI_COLOR_WHITE EGUI_COL(255u, 255u, 255u)
 
 #if EGUI_CLASS_BITS == 32
 typedef uint32_t GuiClassMask;
@@ -1559,6 +1570,7 @@ typedef struct {
     char query[EGUI_CMDPALETTE_QUERY_CAP];
     uint16_t query_len;
     uint16_t matches[EGUI_CMDPALETTE_MAX_MATCHES];
+    uint16_t scores[EGUI_CMDPALETTE_MAX_MATCHES];
     uint16_t match_count;
     int16_t selected;     /* index into matches[], -1 if match_count == 0 */
     int16_t hover_row;    /* index into matches[], -1 if none */
@@ -1586,6 +1598,7 @@ typedef struct {
     const GuiAutoItem *items;
     uint16_t count;
     uint16_t matches[EGUI_AUTOCOMPLETE_MAX_ITEMS];
+    uint16_t scores[EGUI_AUTOCOMPLETE_MAX_ITEMS];
     uint16_t match_count;
     int16_t selected;
     int16_t hover_row;

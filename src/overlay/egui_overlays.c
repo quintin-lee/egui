@@ -33,21 +33,6 @@
 /* ----- helpers ----- */
 
 /*
- * Pick the compile-time default color matching the active pixel format
- * (0xAARRGGBB in 32-bit mode, RGB565 in 16-bit mode).
- */
-static GuiColor ov_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return (GuiColor)argb;
-#else
-    (void)argb;
-    return (GuiColor)rgb565;
-#endif
-}
-
-/*
  * Clamp an int32 into the int16 range (-32768..32767); the final
  * coordinate conversion used when egui__layout_node() receives computed
  * int32 values.
@@ -442,7 +427,7 @@ void egui__popover_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t strid
 
     CssComputed pst;
     egui_resolve_style(ctx, pn, &pst);
-    GuiColor fill_c = pst.has_bg ? pst.bg_color : ov_col(0xFFFFFFFFu, 0xFFFFu);
+    GuiColor fill_c = pst.has_bg ? pst.bg_color : EGUI_COL(0xFF, 0xFF, 0xFF);
     GuiRect ar = popover_anchor_rect(ctx);
     int16_t acx = (int16_t)(((int32_t)ar.x1 + ar.x2) / 2);
     int16_t acy = (int16_t)(((int32_t)ar.y1 + ar.y2) / 2);
