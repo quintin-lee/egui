@@ -1,9 +1,9 @@
 /*
- * examples/codex_agent/agent_main.c - Codex-style AI agent desktop for eGUI.
+ * examples/agent/agent_main.c - Nova AI agent desktop workbench for eGUI.
  *
- * Modeled on the OpenAI Codex *web/desktop* UI (not the terminal):
- *   - centered single-column conversation stream (bubble-style user/agent
- *     messages), light card aesthetic, rounded corners
+ * 3-pane desktop AI agent UI:
+ *   - two-sided conversation stream (right user bubbles / left Nova replies),
+ *     rounded cards & clean light/dark themes
  *   - left collapsible session sidebar with history list + "New task" button
  *   - top model picker (select) + status LED / spinner
  *   - agent tool-call cards (collapsible running/ok/err pills) and streaming
@@ -12,7 +12,7 @@
  *     `/` slash-command + `@` file-mention autocomplete, circular send button
  *
  * Reuses the shared pc_worker.{h,c} SDL2 background-thread AI stack and the
- * pc_port desktop port; compiles its own two Codex-styled CSS sheets.
+ * pc_port desktop port; compiles its own two themed CSS sheets.
  */
 #include "egui/egui.h"
 #include "egui/async.h"
@@ -36,7 +36,7 @@
 #include <unistd.h>
 #endif
 
-#define AGENT_MODEL      "GPT-5-Codex"
+#define AGENT_MODEL      "Nova-Pro"
 #define AGENT_WORKDIR    "~/workspace/source/c/egui"
 
 static GuiCtx g_ctx;
@@ -122,7 +122,7 @@ static char g_find_cnt_text[32] = "0 / 0";
 static uint32_t g_find_hits[64];
 static uint32_t g_find_hit_count;
 static uint32_t g_find_hit_cur;
-static char g_thread_title_buf[48] = "Codex Agent";
+static char g_thread_title_buf[48] = "Nova Agent";
 static char g_usage_text[64] = "";
 static char g_sandbox_btn_label[32] = "Sandbox: Workspace";
 
@@ -279,8 +279,8 @@ static void rebuild_blocks(bool follow_bottom)
                 memset(&b, 0, sizeof(b));
                 b.kind = EGUI_DOC_PARAGRAPH;
                 b.flags = (uint16_t)EGUI_DOC_ROLE_ASSISTANT;
-                b.title = "Codex";
-                b.title_len = 5u;
+                b.title = "Nova";
+                b.title_len = 4u;
                 (void)push_doc_block(&b, t, 0u, 0u);
             }
             if (turn->thinking.len > 0u) {
@@ -397,7 +397,7 @@ static void seed_welcome_into(AgentSession *sess)
 {
     if (!sess) return;
     AgentTurn *t0 = agent_session_add_turn(
-        sess, "Explain this repository's zero-malloc architecture in Codex style.");
+        sess, "Explain this repository's zero-malloc architecture.");
     if (!t0) return;
     AgentToolCall *tc = agent_turn_find_or_add_tool(
         t0, 1, "apply_patch(\"src/core/egui_core.c\")");
@@ -411,7 +411,7 @@ static void seed_welcome_into(AgentSession *sess)
         tc->collapsed = false;
     }
     static const char k_reply[] =
-        "# Codex · eGUI Session\n"
+        "# Nova · eGUI Session\n"
         "Streaming through the **lock-free SPSC** ring, rendered with *incremental* Markdown.\n\n"
         "> Tool cards support ANSI colors, real approval round-trips, and syntax highlighting.\n\n"
         "- `src/core/egui_core.c`: static node pool, O(1) free list, zero heap\n"
@@ -965,7 +965,7 @@ static void on_model_select(GuiIdx node, uint16_t idx, void *user)
 {
     (void)node;
     (void)user;
-    static const char *names[3] = { "GPT-5-Codex", "GPT-5-Codex-Lite", "o4-mini" };
+    static const char *names[3] = { "Nova-Pro", "Nova-Fast", "Nova-Mini" };
     const char *m = names[idx < 3u ? idx : 0u];
     snprintf(g_store.model, sizeof(g_store.model), "%s", m);
     char msg[64];
@@ -1385,7 +1385,7 @@ static void sync_topbar_and_usage(void)
     const AgentSession *as = agent_store_active(&g_store);
     if (g_thread_title_lbl != EGUI_NULL_IDX) {
         snprintf(g_thread_title_buf, sizeof(g_thread_title_buf), "%.42s",
-                 (as && as->title[0]) ? as->title : "Codex Agent");
+                 (as && as->title[0]) ? as->title : "Nova Agent");
         egui_set_text(&g_ctx, g_thread_title_lbl, g_thread_title_buf);
     }
     if (g_usage_lbl != EGUI_NULL_IDX) {
@@ -1563,12 +1563,12 @@ static void on_more_menu_select(uint16_t index, void *user)
         }
     } else if (index == 3u) {
         char path[96];
-        snprintf(path, sizeof(path), "/tmp/codex_session_%u.md", (unsigned)as->id);
+        snprintf(path, sizeof(path), "/tmp/nova_session_%u.md", (unsigned)as->id);
         FILE *fp = fopen(path, "w");
         if (fp) {
             for (uint32_t i = 0u; i < as->turn_count; i++) {
                 const AgentTurn *t = &as->turns[i];
-                (void)fprintf(fp, "## User\n%s\n\n## Codex\n%s\n\n---\n\n",
+                (void)fprintf(fp, "## User\n%s\n\n## Nova\n%s\n\n---\n\n",
                               t->user_prompt.data ? t->user_prompt.data : "",
                               t->reply_md.data ? t->reply_md.data : "");
             }
@@ -1735,7 +1735,7 @@ static void on_attach_btn(GuiIdx node, void *user)
     (void)node;
     (void)user;
     char path[256];
-    if (pc_open_file_dialog("Attach file to Codex", path, sizeof(path))) {
+    if (pc_open_file_dialog("Attach file to Nova", path, sizeof(path))) {
         on_drop_file(path, NULL);
     }
 }
@@ -2301,7 +2301,7 @@ static void build_ui(void)
 
     GuiIdx root = egui_add_node(&g_ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
 
-    /* ---- streamlined Codex top bar ---- */
+    /* ---- streamlined Nova top bar ---- */
     GuiIdx top = egui_add_node(&g_ctx, root, TAG_BOX, CLS_TOPBAR);
 
     g_sidebar_btn = egui_add_node(&g_ctx, top, TAG_BTN, CLS_GHOST);
@@ -2310,7 +2310,7 @@ static void build_ui(void)
     egui_set_tooltip(&g_ctx, g_sidebar_btn, "Toggle sidebar (Ctrl+B)");
 
     GuiIdx brand = egui_add_node(&g_ctx, top, TAG_LABEL, CLS_BRAND);
-    egui_set_text(&g_ctx, brand, "Codex");
+    egui_set_text(&g_ctx, brand, "Nova");
 
     g_thread_title_lbl = egui_add_node(&g_ctx, top, TAG_LABEL, CLS_HEADING);
     egui_set_text(&g_ctx, g_thread_title_lbl, g_thread_title_buf);
@@ -2364,7 +2364,7 @@ static void build_ui(void)
     g_sidebar = egui_add_node(&g_ctx, workspace, TAG_BOX, CLS_SIDEBAR);
     GuiIdx sb_hdr = egui_add_node(&g_ctx, g_sidebar, TAG_BOX, CLS_ROW);
     GuiIdx sb_title = egui_add_node(&g_ctx, sb_hdr, TAG_LABEL, CLS_SECTION);
-    egui_set_text(&g_ctx, sb_title, "Codex · Sessions");
+    egui_set_text(&g_ctx, sb_title, "Nova · Sessions");
     (void)egui_add_node(&g_ctx, sb_hdr, TAG_BOX, CLS_GROW);
     g_newtask_btn = egui_add_node(&g_ctx, sb_hdr, TAG_BTN, CLS_PRIMARY);
     egui_set_text(&g_ctx, g_newtask_btn, "New");
@@ -2443,7 +2443,7 @@ static void build_ui(void)
     egui_set_icon(&g_ctx, g_jump_btn, EGUI_ICON_ARROW_DOWN);
     egui_set_on_click(&g_ctx, g_jump_btn, on_bottom_click);
 
-    /* Codex-style composer card */
+    /* Nova composer card */
     GuiIdx comp = egui_add_node(&g_ctx, conv, TAG_BOX, CLS_COMPOSER);
 
     g_attach_row = egui_add_node(&g_ctx, comp, TAG_BOX, CLS_ROW);
@@ -2457,7 +2457,7 @@ static void build_ui(void)
 
     g_prompt = egui_add_node(&g_ctx, comp, TAG_TEXTAREA, 0);
     egui_textarea_bind(&g_ctx, g_prompt, g_prompt_buf, (uint16_t)sizeof(g_prompt_buf),
-                       "Ask Codex to build, inspect, or edit... (/ commands, @ files, Ctrl+F find)");
+                       "Ask Nova to build, inspect, or edit... (/ commands, @ files, Ctrl+F find)");
     egui_textarea_set_flags(&g_ctx, g_prompt,
                             (uint8_t)(EGUI_TEXTAREA_ENTER_SUBMIT | EGUI_TEXTAREA_MONO));
     egui_textarea_set_auto_grow(&g_ctx, g_prompt, true, 2u, 6u);
@@ -2471,7 +2471,7 @@ static void build_ui(void)
     egui_set_tooltip(&g_ctx, g_attach_btn, "Attach local file");
 
     g_model_sel = egui_add_node(&g_ctx, btn_row, TAG_SELECT, 0);
-    static const char *const model_opts[3] = { "GPT-5-Codex", "GPT-5-Codex-Lite", "o4-mini" };
+    static const char *const model_opts[3] = { "Nova-Pro", "Nova-Fast", "Nova-Mini" };
     egui_select_set_options(&g_ctx, g_model_sel, model_opts, 3u, 0);
     egui_select_set_on_change(&g_ctx, g_model_sel, on_model_select);
 
@@ -2606,7 +2606,7 @@ static void build_ui(void)
 int main(int argc, char **argv)
 {
     PcPortConfig cfg = {
-        .title = "Codex Agent · eGUI",
+        .title = "Nova Agent · eGUI",
         .width = 980,
         .height = 720,
         .min_width = 560,
@@ -2646,7 +2646,7 @@ int main(int argc, char **argv)
     agent_buf_init(&g_term_buf);
     g_headless_mode = (cfg.headless != 0);
     g_borderless_mode = (cfg.borderless != 0);
-    if (cfg.headless && !dump) dump = "codex_agent.ppm";
+    if (cfg.headless && !dump) dump = "nova_agent.ppm";
 
     if (pc_init(&cfg) != 0) return 1;
     if (!pc_worker_init(&g_worker, on_worker_wake, NULL, cfg.headless ? 0u : 20u)) {

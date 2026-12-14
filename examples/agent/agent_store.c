@@ -151,7 +151,7 @@ void agent_store_init(AgentStore *st, const char *state_path, bool persist_enabl
     memset(st, 0, sizeof(*st));
     st->next_id = 1u;
     st->persist_enabled = persist_enabled;
-    safe_copy_str(st->model, sizeof(st->model), "GPT-5-Codex");
+    safe_copy_str(st->model, sizeof(st->model), "Nova-Pro");
     safe_copy_str(st->effort, sizeof(st->effort), "medium");
     safe_copy_str(st->sandbox, sizeof(st->sandbox), "workspace-write");
     if (state_path && state_path[0]) {

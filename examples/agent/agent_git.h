@@ -1,6 +1,6 @@
 /*
  * agent_git.h - Real Git status, diff, stage/revert, file preview, and shell
- *               command capture helpers for the Codex workbench inspector.
+ *               command capture helpers for the Nova workbench inspector.
  */
 #ifndef EGUI_AGENT_GIT_H
 #define EGUI_AGENT_GIT_H

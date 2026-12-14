@@ -144,7 +144,7 @@ scripts/
   release.sh        Release verification (C++ header, Release/ASan CTest) & tarball packaging script
 examples/
   agent/
-    agent_main.c      Codex-style 3-pane AI coding agent desktop app (agent_light.css, agent_dark.css)
+    agent_main.c      Nova 3-pane AI coding agent desktop app (agent_light.css, agent_dark.css)
     agent_store.{h,c} Multi-session store, dynamic buffers, prompt queue & JSONL state persistence
     agent_git.{h,c}   POSIX git status/diff/stage/revert & workspace command runner
   mcu_demo/
@@ -188,7 +188,7 @@ Registered `ctest` suite (7 targets):
 - `egui_desktop_tests` — PC desktop 32-bit AA, resize, scroll, FreeType2, widget, and real multi-thread async streaming tests
 - `egui_pc_demo_headless` — PC workbench headless interaction & resize smoke test
 - `egui_pc_ai_headless` — AI Worker tab (`--tab 7`), `--drop`, `--ai-prompt`, streaming `--tick`, and dark-theme PPM smoke test
-- `egui_agent_headless` — Codex-style AI agent desktop app headless smoke test (`--drop`, `--ai-prompt`, `--wait-ai`, `--toggle-sidebar`, `--cmd-palette`, `--theme dark`)
+- `egui_agent_headless` — Nova AI agent desktop app headless smoke test (`--drop`, `--ai-prompt`, `--wait-ai`, `--toggle-sidebar`, `--cmd-palette`, `--theme dark`)
 - `egui_fuzz_markdown_smoke` / `egui_fuzz_utf8_smoke` & `egui_visual_regression` — libFuzzer smoke inputs and deterministic headless PPM regression checks (`tests/fuzz/`, `tests/tools/test_visual_regression.py`)
 
 Run with AddressSanitizer + UndefinedBehaviorSanitizer:
@@ -216,9 +216,9 @@ Headless scripted mode supports:
 ./build-sim/egui_pc_demo --headless --size 960x640 --tab 7 --drop examples/pc_workbench/pc_worker.c --ai-prompt "/diff inspect async bridge" --wait-ai --theme dark --dump pc_ai_out.ppm
 ```
 
-### Run the Codex-Style AI Agent Desktop App (`egui_agent`)
+### Run the Nova AI Agent Desktop App (`egui_agent`)
 
-Standalone 3-pane AI coding agent workspace (`examples/agent/agent_main.c`) featuring a collapsible multi-session sidebar & workspace file tree, git/file/terminal right inspector (`--toggle-inspector`, `Ctrl+I`), streaming Markdown/thinking/diff/plan/approval `TAG_DOCVIEW` with `Ctrl+F` transcript find and smart `Jump to latest`, 4-slot drag-and-drop attachment chips, elevated Codex composer bar (`Model` / `Effort` / `Sandbox`, token usage, Send/Stop toggle, prompt queue & `Ctrl+Up/Down` prompt history), JSONL state persistence (`--state-file`), and pluggable `--backend-cmd <cmd>` POSIX streaming / bidirectional JSONL adapters:
+Standalone 3-pane AI coding agent workspace (`examples/agent/agent_main.c`) featuring a collapsible multi-session sidebar & workspace file tree, git/file/terminal right inspector (`--toggle-inspector`, `Ctrl+I`), streaming Markdown/thinking/diff/plan/approval `TAG_DOCVIEW` with `Ctrl+F` transcript find and smart `Jump to latest`, 4-slot drag-and-drop attachment chips, elevated composer bar (`Model` / `Effort` / `Sandbox`, token usage, Send/Stop toggle, prompt queue & `Ctrl+Up/Down` prompt history), JSONL state persistence (`--state-file`), and pluggable `--backend-cmd <cmd>` POSIX streaming / bidirectional JSONL adapters:
 
 ```bash
 ./build-sim/egui_agent --cwd . --state-file ~/.cache/egui_agent.jsonl --backend-cmd "claude -p"

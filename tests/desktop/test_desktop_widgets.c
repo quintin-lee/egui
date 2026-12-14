@@ -639,7 +639,7 @@ static void test_textarea_undo_redo_and_mono_desktop(void)
     }
     if (fb && egui_ft_has_bold(ft)) {
         int16_t bw = 0, bh = 0;
-        fb->measure(fb->user, "Codex Bold", (uint8_t)(14u | EGUI_FONT_BOLD), &bw, &bh);
+        fb->measure(fb->user, "Nova Bold", (uint8_t)(14u | EGUI_FONT_BOLD), &bw, &bh);
         CHECK(bw > 0 && bh >= 14);
     }
 

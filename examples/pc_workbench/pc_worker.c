@@ -800,7 +800,7 @@ static bool worker_run_structured_demo(PcWorker *w, uint32_t job_id, uint32_t va
     snprintf(think_msg, sizeof(think_msg),
              "Model=%s · Effort=%s · Sandbox=%s\n"
              "Inspecting workspace files and validating constraints before applying changes.",
-             w->work_model[0] ? w->work_model : "GPT-5-Codex",
+             w->work_model[0] ? w->work_model : "Nova-Pro",
              w->work_effort[0] ? w->work_effort : "medium",
              w->work_sandbox[0] ? w->work_sandbox : "workspace-write");
     if (!worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_THINKING, 0u, 0,

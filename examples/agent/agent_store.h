@@ -1,6 +1,6 @@
 /*
  * agent_store.h - Multi-session, unbounded buffer & JSONL persistence store
- *                 for the Codex desktop workbench example (PC desktop only).
+ *                 for the Nova desktop workbench example (PC desktop only).
  */
 #ifndef EGUI_AGENT_STORE_H
 #define EGUI_AGENT_STORE_H
