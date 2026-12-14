@@ -182,7 +182,7 @@ static void test_roller_mcu(void)
     CHECK(egui_roller_row_rect(&ctx, rl, 0, &r_center));
     cap_clear(0u);
     egui_render_frame(&ctx, g_tile_ptrs);
-    CHECK(px((int16_t)(r_center.x1 + 4), (int16_t)(r_center.y1 + 2)) == 0xE71Fu);
+    CHECK(px((int16_t)(r_center.x1 + 4), (int16_t)(r_center.y1 + 2)) == EGUI_COL(0xEF, 0xF6, 0xFF));
 }
 
 static int g_mcu_pv_changes;
@@ -298,7 +298,7 @@ static void test_pageview_mcu(void)
     egui_render_frame(&ctx, g_tile_ptrs);
     GuiRect d1;
     CHECK(egui_pageview_dot_rect(&ctx, pv, 1u, &d1));
-    CHECK(px((int16_t)((d1.x1 + d1.x2) / 2), (int16_t)((d1.y1 + d1.y2) / 2)) == 0x231Fu);
+    CHECK(px((int16_t)((d1.x1 + d1.x2) / 2), (int16_t)((d1.y1 + d1.y2) / 2)) == EGUI_COL(0x25, 0x63, 0xEB));
     /* Off-screen pages clipped at pageview right edge (matches CLS_SCREEN background) */
     GuiColor scr_bg = px(300, 20);
     CHECK(px((int16_t)(ctx.nodes[pv].x + ctx.nodes[pv].w + 8),
@@ -549,7 +549,7 @@ static void test_gauge_mcu(void)
     /* Top arc pixel at 270 deg (halfway) lies in zone 0 (green) */
     CHECK(px(cx, (int16_t)(cy - rad)) == 0x07E0u);
     /* Needle tip pixel is drawn in default red needle color */
-    CHECK(px(tx100, ty100) == 0xF800u);
+    CHECK(px(tx100, ty100) == EGUI_COL(0xEF, 0x44, 0x44));
 
     /* Smooth needle animation progresses via egui_tick and stops cleanly */
     egui_gauge_set_value(&ctx, g, 10);

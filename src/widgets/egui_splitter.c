@@ -15,38 +15,7 @@
 
 /* ----- Slot lookup ----- */
 
-/*
- * Find the splitter slot bound to node idx.
- *
- * @param ctx  context; the node must be alive and tagged TAG_SPLITTER.
- * @param idx  node index.
- * @return     pointer into ctx->splitters[], or 0 if no slot is bound to idx.
- */
-static GuiSplitterSlot *find_splitter_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_SPLITTER) {
-        return (GuiSplitterSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_SPLITTERS; i++) {
-        if (ctx->splitters[i].node == idx) return &ctx->splitters[i];
-    }
-    return (GuiSplitterSlot *)0;
-}
-
-/*
- * Const variant of find_splitter_slot() for read-only callers (measure,
- * paint, hit tests). Same liveness/tag checks, returns const pointer.
- */
-static const GuiSplitterSlot *find_splitter_slot_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_SPLITTER) {
-        return (const GuiSplitterSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_SPLITTERS; i++) {
-        if (ctx->splitters[i].node == idx) return &ctx->splitters[i];
-    }
-    return (const GuiSplitterSlot *)0;
-}
+EGUI_DECLARE_SLOT_FIND(splitter_slot, GuiSplitterSlot, splitters, TAG_SPLITTER, EGUI_MAX_SPLITTERS)
 
 /*
  * Find or lazily allocate the slot for node idx.

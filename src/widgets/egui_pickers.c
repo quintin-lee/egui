@@ -28,23 +28,6 @@
  */
 #include "core/egui_internal.h"
 
-/**
- * Pick a GuiColor literal for the active color depth.
- * @param argb   32-bit 0xAARRGGBB value (used when EGUI_COLOR_DEPTH == 32).
- * @param rgb565 16-bit RGB565 value (used in 16-bit mode).
- * @return The color in the current depth; the unused literal is cast away.
- */
-static GuiColor pk_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return (GuiColor)argb;
-#else
-    (void)argb;
-    return (GuiColor)rgb565;
-#endif
-}
-
 /* ================================================================ DatePicker */
 
 /**
@@ -247,52 +230,7 @@ static void dp_reset_slot(GuiDatePickerSlot *s)
  * Mutable slot lookup. Returns NULL unless idx is a live node tagged
  * TAG_DATEPICKER and some slot in ctx->datepickers is owned by it.
  */
-static GuiDatePickerSlot *find_dp_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_DATEPICKER) {
-        return (GuiDatePickerSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_DATEPICKERS; i++) {
-        if (ctx->datepickers[i].node == idx) return &ctx->datepickers[i];
-    }
-    return (GuiDatePickerSlot *)0;
-}
-
-/**
- * Const variant of find_dp_slot() for read-only paths (paint, getters).
- */
-static const GuiDatePickerSlot *find_dp_slot_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_DATEPICKER) {
-        return (const GuiDatePickerSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_DATEPICKERS; i++) {
-        if (ctx->datepickers[i].node == idx) return &ctx->datepickers[i];
-    }
-    return (const GuiDatePickerSlot *)0;
-}
-
-/**
- * Look up the slot owned by idx, or allocate a fresh one from
- * ctx->datepickers[] (reset to defaults and claimed). Returns NULL when
- * idx is not a live TAG_DATEPICKER node or all slots are taken.
- */
-static GuiDatePickerSlot *ensure_dp_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiDatePickerSlot *s = find_dp_slot(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_DATEPICKER) {
-        return (GuiDatePickerSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_DATEPICKERS; i++) {
-        if (ctx->datepickers[i].node == EGUI_NULL_IDX) {
-            dp_reset_slot(&ctx->datepickers[i]);
-            ctx->datepickers[i].node = idx;
-            return &ctx->datepickers[i];
-        }
-    }
-    return (GuiDatePickerSlot *)0;
-}
+EGUI_DECLARE_SLOT(dp_slot, GuiDatePickerSlot, datepickers, TAG_DATEPICKER, EGUI_MAX_DATEPICKERS, dp_reset_slot)
 
 /*
  * Compute the widget sub-rects for one datepicker render: prev/next nav
@@ -591,9 +529,9 @@ void egui__datepicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
                             const GuiNode *n, const CssComputed *st)
 {
     static const char *const k_wk[7] = { "Su", "Mo", "Tu", "We", "Th", "Fr", "Sa" };
-    GuiColor bg = st->has_bg ? st->bg_color : pk_col(0xFFFFFFFFu, 0xFFFFu);
-    GuiColor bd = st->border_w ? st->border_color : pk_col(0xFFCBD5E1u, 0xBDF7u);
-    if (n->state & ST_FOCUSED) bd = pk_col(0xFF2563EBu, 0x231Fu);
+    GuiColor bg = st->has_bg ? st->bg_color : EGUI_COL(0xFF, 0xFF, 0xFF);
+    GuiColor bd = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
+    if (n->state & ST_FOCUSED) bd = EGUI_COL(0x25, 0x63, 0xEB);
 
     GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
     uint8_t rad = st->radius ? st->radius : (EGUI_DESKTOP ? 6u : 4u);
@@ -608,11 +546,11 @@ void egui__datepicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
     int16_t vy = s ? s->view_year : 2025;
     uint8_t vm = s ? s->view_month : 1u;
 
-    GuiColor fg = (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : pk_col(0xFF0F172Au, 0x0841u);
-    GuiColor muted = pk_col(0xFF94A3B8u, 0x94B2u);
-    GuiColor accent = pk_col(0xFF2563EBu, 0x231Fu);
-    GuiColor nav_bg = pk_col(0xFFF1F5F9u, 0xEF7Du);
-    GuiColor hi_bg = pk_col(0xFFE0EAFFu, 0xD6BFu);
+    GuiColor fg = (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor muted = EGUI_COL(0x94, 0xA3, 0xB8);
+    GuiColor accent = EGUI_COL(0x25, 0x63, 0xEB);
+    GuiColor nav_bg = EGUI_COL(0xF1, 0xF5, 0xF9);
+    GuiColor hi_bg = EGUI_COL(0xE0, 0xEA, 0xFF);
 
     egui_draw_rrect(buf, stride, tile, clip, prev_r, 4u,
                     (s && s->hover_part == 100) ? hi_bg : nav_bg);
@@ -929,52 +867,7 @@ static void cp_reset_slot(GuiColorPickerSlot *s)
  * Mutable slot lookup for a live TAG_COLORPICKER node. Returns NULL when
  * no slot is claimed by idx.
  */
-static GuiColorPickerSlot *find_cp_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_COLORPICKER) {
-        return (GuiColorPickerSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_COLORPICKERS; i++) {
-        if (ctx->colorpickers[i].node == idx) return &ctx->colorpickers[i];
-    }
-    return (GuiColorPickerSlot *)0;
-}
-
-/*
- * Const variant of find_cp_slot() for read-only paths.
- */
-static const GuiColorPickerSlot *find_cp_slot_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_COLORPICKER) {
-        return (const GuiColorPickerSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_COLORPICKERS; i++) {
-        if (ctx->colorpickers[i].node == idx) return &ctx->colorpickers[i];
-    }
-    return (const GuiColorPickerSlot *)0;
-}
-
-/*
- * Look up or allocate a colorpicker slot for idx. A fresh slot is
- * initialized via cp_reset_slot before being claimed. Returns NULL when
- * idx is not a live TAG_COLORPICKER node or all slots are in use.
- */
-static GuiColorPickerSlot *ensure_cp_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiColorPickerSlot *s = find_cp_slot(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_COLORPICKER) {
-        return (GuiColorPickerSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_COLORPICKERS; i++) {
-        if (ctx->colorpickers[i].node == EGUI_NULL_IDX) {
-            cp_reset_slot(&ctx->colorpickers[i]);
-            ctx->colorpickers[i].node = idx;
-            return &ctx->colorpickers[i];
-        }
-    }
-    return (GuiColorPickerSlot *)0;
-}
+EGUI_DECLARE_SLOT(cp_slot, GuiColorPickerSlot, colorpickers, TAG_COLORPICKER, EGUI_MAX_COLORPICKERS, cp_reset_slot)
 
 /*
  * Compute the current color of a slot from its HSV components. If s is
@@ -1268,9 +1161,9 @@ void egui__colorpicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16
                              const GuiRect *tile, const GuiRect *clip,
                              const GuiNode *n, const CssComputed *st)
 {
-    GuiColor bg = st->has_bg ? st->bg_color : pk_col(0xFFFFFFFFu, 0xFFFFu);
-    GuiColor bd = st->border_w ? st->border_color : pk_col(0xFFCBD5E1u, 0xBDF7u);
-    if (n->state & ST_FOCUSED) bd = pk_col(0xFF2563EBu, 0x231Fu);
+    GuiColor bg = st->has_bg ? st->bg_color : EGUI_COL(0xFF, 0xFF, 0xFF);
+    GuiColor bd = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
+    if (n->state & ST_FOCUSED) bd = EGUI_COL(0x25, 0x63, 0xEB);
 
     GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
     uint8_t rad = st->radius ? st->radius : (EGUI_DESKTOP ? 6u : 4u);
@@ -1350,7 +1243,7 @@ void egui__colorpicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16
         GuiRect hbox = { (int16_t)(pbox.x2 + 6), prev_r.y1, prev_r.x2, prev_r.y2 };
         GuiColor fg = (st->text_color != EGUI_COLOR_WHITE)
                           ? st->text_color
-                          : pk_col(0xFF0F172Au, 0x0841u);
+                          : EGUI_COL(0x0F, 0x17, 0x2A);
         egui_paint_str_in_rect(ctx, buf, stride, tile, clip, hbox, hex,
                                st->font_size, fg, TEXT_ALIGN_LEFT);
     }

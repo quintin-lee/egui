@@ -39,38 +39,7 @@ typedef struct {
     bool hard_break;
 } TaLine;
 
-/*
- * Look up the mutable textarea slot bound to node idx.
- *
- * @param ctx  context; the node must be alive and tagged TAG_TEXTAREA.
- * @param idx  node index.
- * @return pointer into ctx->textareas[], or 0 when unbound.
- */
-static GuiTextAreaSlot *find_ta_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TEXTAREA) {
-        return (GuiTextAreaSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_TEXTAREAS; i++) {
-        if (ctx->textareas[i].node == idx) return &ctx->textareas[i];
-    }
-    return (GuiTextAreaSlot *)0;
-}
-
-/*
- * Const variant of find_ta_slot() for read-only callers (measure, paint,
- * hit tests). Same liveness/tag checks, returns a const pointer.
- */
-static const GuiTextAreaSlot *find_ta_slot_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TEXTAREA) {
-        return (const GuiTextAreaSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_TEXTAREAS; i++) {
-        if (ctx->textareas[i].node == idx) return &ctx->textareas[i];
-    }
-    return (const GuiTextAreaSlot *)0;
-}
+EGUI_DECLARE_SLOT_FIND(ta_slot, GuiTextAreaSlot, textareas, TAG_TEXTAREA, EGUI_MAX_TEXTAREAS)
 
 /*
  * Plain byte copy of n bytes from src to dst. No overlap handling; use

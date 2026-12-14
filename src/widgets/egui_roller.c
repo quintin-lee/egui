@@ -34,26 +34,6 @@
 /* ----- color helpers ----- */
 
 /*
- * Pick the right color literal for the active EGUI_COLOR_DEPTH.
- *
- * Parameters:
- *   argb   - 32-bit 0xAARRGGBB literal, used when depth == 32.
- *   rgb565 - 16-bit RGB565 literal, used when depth == 16.
- * Return: a GuiColor suitable for the current depth.
- * Side effects: none.
- */
-static GuiColor roller_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return (GuiColor)argb;
-#else
-    (void)argb;
-    return (GuiColor)rgb565;
-#endif
-}
-
-/*
  * Alpha-blend fg over bg with 8-bit coverage `alpha` (0..255).
  *
  * Parameters:
@@ -134,66 +114,7 @@ static void roller_reset_slot(GuiRollerSlot *s)
  *         live roller node or no slot has been claimed for it yet.
  * Side effects: none.
  */
-static GuiRollerSlot *find_roller_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_ROLLER) {
-        return (GuiRollerSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_ROLLERS; i++) {
-        if (ctx->rollers[i].node == idx) return &ctx->rollers[i];
-    }
-    return (GuiRollerSlot *)0;
-}
-
-/*
- * Const-context variant of find_roller_slot for read-only callers
- * (measure, paint).
- *
- * Parameters:
- *   ctx - const GUI context.
- *   idx - node index; must refer to a live TAG_ROLLER node.
- * Return: pointer to the owning GuiRollerSlot, or 0 if not found.
- * Side effects: none.
- */
-static const GuiRollerSlot *find_roller_slot_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_ROLLER) {
-        return (const GuiRollerSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_ROLLERS; i++) {
-        if (ctx->rollers[i].node == idx) return &ctx->rollers[i];
-    }
-    return (const GuiRollerSlot *)0;
-}
-
-/*
- * Look up the roller slot for `idx`, claiming a free one if none exists yet.
- *
- * Parameters:
- *   ctx - live GUI context.
- *   idx - node index; must refer to a live TAG_ROLLER node.
- * Return: pointer to the owning (or freshly claimed) GuiRollerSlot, or 0 if
- *         `idx` is not a live roller node or the pool is exhausted.
- * Side effects: may reset a free slot and bind it to `idx` (writes
- *               ctx->rollers[i]).
- */
-static GuiRollerSlot *ensure_roller_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiRollerSlot *s = find_roller_slot(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_ROLLER) {
-        return (GuiRollerSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_ROLLERS; i++) {
-        if (ctx->rollers[i].node == EGUI_NULL_IDX) {
-            s = &ctx->rollers[i];
-            roller_reset_slot(s);
-            s->node = idx;
-            return s;
-        }
-    }
-    return (GuiRollerSlot *)0;
-}
+EGUI_DECLARE_SLOT(roller_slot, GuiRollerSlot, rollers, TAG_ROLLER, EGUI_MAX_ROLLERS, roller_reset_slot)
 
 /*
  * Normalize the visible-rows count to the valid range and force it odd.
@@ -672,9 +593,9 @@ void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
 {
     // Background: CSS bg or white; border: CSS border, or the neutral
     // grey, or blue when the node holds keyboard focus.
-    GuiColor bg = st->has_bg ? st->bg_color : roller_col(0xFFFFFFFFu, 0xFFFF);
-    GuiColor bd = st->border_w ? st->border_color : roller_col(0xFFCBD5E1u, 0xBDF7);
-    if (n->state & ST_FOCUSED) bd = roller_col(0xFF2563EBu, 0x231F);
+    GuiColor bg = st->has_bg ? st->bg_color : EGUI_COL(0xFF, 0xFF, 0xFF);
+    GuiColor bd = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
+    if (n->state & ST_FOCUSED) bd = EGUI_COL(0x25, 0x63, 0xEB);
 
     GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
     uint8_t rad = st->radius ? st->radius : (EGUI_DESKTOP ? 6u : 4u);
@@ -692,8 +613,8 @@ void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
 
     // Selection band: a one-row-tall highlight centered on the middle row,
     // with 1-px guide lines on its top and bottom edges.
-    GuiColor sel_band = roller_col(0xFFEFF6FFu, 0xE71F);
-    GuiColor sel_line = roller_col(0xFF2563EBu, 0x231F);
+    GuiColor sel_band = EGUI_COL(0xEF, 0xF6, 0xFF);
+    GuiColor sel_line = EGUI_COL(0x25, 0x63, 0xEB);
     GuiRect band = { inner.x1, (int16_t)(cy - rh / 2), inner.x2, (int16_t)(cy - rh / 2 + rh - 1) };
     GuiRect band_draw;
     if (egui__rect_intersect(band, body_clip, &band_draw)) {
@@ -718,7 +639,7 @@ void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
     int32_t half_rows = (int32_t)(vr / 2u) + 1;
     GuiColor fg_base = (st->text_color != EGUI_COLOR_WHITE)
                            ? st->text_color
-                           : roller_col(0xFF0F172Au, 0x0841);
+                           : EGUI_COL(0x0F, 0x17, 0x2A);
     GuiColor fg_dim = roller_blend(fg_base, bg, 110u);
     uint8_t fs = st->font_size ? st->font_size : 0u;
 

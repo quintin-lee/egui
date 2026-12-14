@@ -5,17 +5,6 @@
 
 #define EGUI_GAUGE_ANIM_TAG 0x4201u
 
-static GuiColor gauge_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return (GuiColor)argb;
-#else
-    (void)argb;
-    return (GuiColor)rgb565;
-#endif
-}
-
 static void gauge_fmt_val_unit(int16_t val, const char *unit, char *buf, uint16_t cap)
 {
     if (!buf || cap == 0u) return;
@@ -57,7 +46,7 @@ static void gauge_reset_slot(GuiGaugeSlot *s)
     s->arc_width = EGUI_DESKTOP ? 8u : 6u;
     s->flags = (uint8_t)(EGUI_GAUGE_SHOW_VALUE | EGUI_GAUGE_SHOW_TICKS);
     s->unit = (const char *)0;
-    s->needle_color = gauge_col(0xFFEF4444u, 0xF800u);
+    s->needle_color = EGUI_COL(0xEF, 0x44, 0x44);
     for (uint8_t i = 0u; i < EGUI_GAUGE_MAX_ZONES; i++) {
         s->zones[i].from_val = 0;
         s->zones[i].to_val = 0;
@@ -66,51 +55,7 @@ static void gauge_reset_slot(GuiGaugeSlot *s)
     }
 }
 
-/* find_gauge_slot - find the gauge slot bound to node idx in a
- * mutable context; NULL when not found.
- */
-static GuiGaugeSlot *find_gauge_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_GAUGE) {
-        return (GuiGaugeSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_GAUGES; i++) {
-        if (ctx->gauges[i].node == idx) return &ctx->gauges[i];
-    }
-    return (GuiGaugeSlot *)0;
-}
-
-static const GuiGaugeSlot *find_gauge_slot_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_GAUGE) {
-        return (const GuiGaugeSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_GAUGES; i++) {
-        if (ctx->gauges[i].node == idx) return &ctx->gauges[i];
-    }
-    return (const GuiGaugeSlot *)0;
-}
-
-/* ensure_gauge_slot - find the slot or claim a free one from the
- * pool, initializing it with defaults. Returns NULL when the pool
- * is full and the slot was not previously bound.
- */
-static GuiGaugeSlot *ensure_gauge_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiGaugeSlot *s = find_gauge_slot(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_GAUGE) {
-        return (GuiGaugeSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_GAUGES; i++) {
-        if (ctx->gauges[i].node == EGUI_NULL_IDX) {
-            gauge_reset_slot(&ctx->gauges[i]);
-            ctx->gauges[i].node = idx;
-            return &ctx->gauges[i];
-        }
-    }
-    return (GuiGaugeSlot *)0;
-}
+EGUI_DECLARE_SLOT(gauge_slot, GuiGaugeSlot, gauges, TAG_GAUGE, EGUI_MAX_GAUGES, gauge_reset_slot)
 
 static int16_t gauge_clamp_val(const GuiGaugeSlot *s, int32_t v)
 {
@@ -222,14 +167,14 @@ void egui__gauge_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
     uint8_t arc_w = (s && s->arc_width >= 2u) ? s->arc_width : (EGUI_DESKTOP ? 8u : 6u);
     uint8_t flags = s ? s->flags : (uint8_t)(EGUI_GAUGE_SHOW_VALUE | EGUI_GAUGE_SHOW_TICKS);
 
-    GuiColor track_c = gauge_col(0xFFE2E8F0u, 0xDEFBu);
-    GuiColor tick_maj_c = gauge_col(0xFF475569u, 0x5AEBu);
-    GuiColor tick_min_c = gauge_col(0xFF94A3B8u, 0x94B2u);
-    GuiColor needle_c = s ? s->needle_color : gauge_col(0xFFEF4444u, 0xF800u);
-    GuiColor hub_c = gauge_col(0xFF1E293Bu, 0x18E7u);
+    GuiColor track_c = EGUI_COL(0xE2, 0xE8, 0xF0);
+    GuiColor tick_maj_c = EGUI_COL(0x47, 0x55, 0x69);
+    GuiColor tick_min_c = EGUI_COL(0x94, 0xA3, 0xB8);
+    GuiColor needle_c = s ? s->needle_color : EGUI_COL(0xEF, 0x44, 0x44);
+    GuiColor hub_c = EGUI_COL(0x1E, 0x29, 0x3B);
     GuiColor fg_c = (st->text_color != EGUI_COLOR_WHITE)
                         ? st->text_color
-                        : gauge_col(0xFF0F172Au, 0x0841u);
+                        : EGUI_COL(0x0F, 0x17, 0x2A);
 
     egui_draw_arc(buf, stride, tile, clip, cx, cy, rad, arc_w, start_d, sweep_d, track_c);
 

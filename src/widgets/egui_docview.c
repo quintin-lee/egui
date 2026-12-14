@@ -122,44 +122,7 @@ static void dv_reset(GuiDocViewSlot *s)
     s->on_block_action = (void (*)(GuiIdx, uint32_t, uint32_t, uint32_t, void *))0;
 }
 
-static GuiDocViewSlot *find_dv(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_DOCVIEW) {
-        return (GuiDocViewSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_DOCVIEWS; i++) {
-        if (ctx->docviews[i].node == idx) return &ctx->docviews[i];
-    }
-    return (GuiDocViewSlot *)0;
-}
-
-static const GuiDocViewSlot *find_dv_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_DOCVIEW) {
-        return (const GuiDocViewSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_DOCVIEWS; i++) {
-        if (ctx->docviews[i].node == idx) return &ctx->docviews[i];
-    }
-    return (const GuiDocViewSlot *)0;
-}
-
-static GuiDocViewSlot *ensure_dv(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiDocViewSlot *s = find_dv(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_DOCVIEW) {
-        return (GuiDocViewSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_DOCVIEWS; i++) {
-        if (ctx->docviews[i].node == EGUI_NULL_IDX) {
-            dv_reset(&ctx->docviews[i]);
-            ctx->docviews[i].node = idx;
-            return &ctx->docviews[i];
-        }
-    }
-    return (GuiDocViewSlot *)0;
-}
+EGUI_DECLARE_SLOT(dv, GuiDocViewSlot, docviews, TAG_DOCVIEW, EGUI_MAX_DOCVIEWS, dv_reset)
 
 static bool dv_block_collapsed_raw(const GuiDocViewSlot *s, uint32_t bi)
 {

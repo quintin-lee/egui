@@ -39,35 +39,18 @@
 /* ----- color helpers ----- */
 
 /*
- * chart_col - select the 32-bit ARGB or 16-bit RGB565 representation of a
- * color literal so the same call site compiles for either
- * EGUI_COLOR_DEPTH.
- */
-static GuiColor chart_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return (GuiColor)argb;
-#else
-    (void)argb;
-    return (GuiColor)rgb565;
-#endif
-}
-
-/*
  * chart_default_series_col - built-in series palette: blue, green, orange
  * and purple; the index wraps by EGUI_CHART_MAX_SERIES.
  */
 static GuiColor chart_default_series_col(uint8_t idx)
 {
-    static const uint32_t k_argb[EGUI_CHART_MAX_SERIES] = {
-        0xFF2563EBu, 0xFF16A34Au, 0xFFEA580Cu, 0xFF9333EAu
+    static const GuiColor k_col[EGUI_CHART_MAX_SERIES] = {
+        EGUI_COL(0x25, 0x63, 0xEB),
+        EGUI_COL(0x16, 0xA3, 0x4A),
+        EGUI_COL(0xEA, 0x58, 0x0C),
+        EGUI_COL(0x93, 0x33, 0xEA)
     };
-    static const uint16_t k_565[EGUI_CHART_MAX_SERIES] = {
-        0x231Fu, 0x1509u, 0xEA81u, 0x919Du
-    };
-    uint8_t s = (uint8_t)(idx % EGUI_CHART_MAX_SERIES);
-    return chart_col(k_argb[s], k_565[s]);
+    return k_col[(uint8_t)(idx % EGUI_CHART_MAX_SERIES)];
 }
 
 /*
@@ -150,54 +133,7 @@ static void chart_reset_slot(GuiChartSlot *s)
     s->on_select = (void (*)(GuiIdx, uint16_t, void *))0;
 }
 
-/*
- * find_chart_slot / find_chart_slot_c - locate the chart slot bound to a
- * live TAG_CHART node (mutable / const context); NULL when unbound or on
- * a pool miss.
- */
-static GuiChartSlot *find_chart_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_CHART) {
-        return (GuiChartSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_CHARTS; i++) {
-        if (ctx->charts[i].node == idx) return &ctx->charts[i];
-    }
-    return (GuiChartSlot *)0;
-}
-
-static const GuiChartSlot *find_chart_slot_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_CHART) {
-        return (const GuiChartSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_CHARTS; i++) {
-        if (ctx->charts[i].node == idx) return &ctx->charts[i];
-    }
-    return (const GuiChartSlot *)0;
-}
-
-/*
- * ensure_chart_slot - find or lazily claim a free chart slot for the
- * node, resetting it to defaults first. NULL on pool exhaustion or a
- * non-TAG_CHART node.
- */
-static GuiChartSlot *ensure_chart_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiChartSlot *s = find_chart_slot(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_CHART) {
-        return (GuiChartSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_CHARTS; i++) {
-        if (ctx->charts[i].node == EGUI_NULL_IDX) {
-            chart_reset_slot(&ctx->charts[i]);
-            ctx->charts[i].node = idx;
-            return &ctx->charts[i];
-        }
-    }
-    return (GuiChartSlot *)0;
-}
+EGUI_DECLARE_SLOT(chart_slot, GuiChartSlot, charts, TAG_CHART, EGUI_MAX_CHARTS, chart_reset_slot)
 
 /*
  * egui__chart_init - initialize every chart slot in `ctx` to its empty
@@ -648,9 +584,9 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
                        const GuiRect *tile, const GuiRect *clip,
                        const GuiNode *n, const CssComputed *st)
 {
-    GuiColor bg = st->has_bg ? st->bg_color : chart_col(0xFFFFFFFFu, 0xFFFFu);
-    GuiColor bd = st->border_w ? st->border_color : chart_col(0xFFCBD5E1u, 0xBDF7u);
-    if (n->state & ST_FOCUSED) bd = chart_col(0xFF2563EBu, 0x231Fu);
+    GuiColor bg = st->has_bg ? st->bg_color : EGUI_COL(0xFF, 0xFF, 0xFF);
+    GuiColor bd = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
+    if (n->state & ST_FOCUSED) bd = EGUI_COL(0x25, 0x63, 0xEB);
 
     GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
     uint8_t rad = st->radius ? st->radius : (EGUI_DESKTOP ? 6u : 4u);
@@ -666,11 +602,11 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
     uint8_t flags = s ? s->flags : (uint8_t)(EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES);
     uint8_t grid_h = s ? s->grid_h : 4u;
     uint8_t grid_v = s ? s->grid_v : 4u;
-    GuiColor grid_c = chart_col(0xFFE2E8F0u, 0xDEFBu);
-    GuiColor axis_c = chart_col(0xFF64748Bu, 0x632Cu);
+    GuiColor grid_c = EGUI_COL(0xE2, 0xE8, 0xF0);
+    GuiColor axis_c = EGUI_COL(0x64, 0x74, 0x8B);
     GuiColor label_c = (st->text_color != EGUI_COLOR_WHITE)
                            ? st->text_color
-                           : chart_col(0xFF475569u, 0x5AEBu);
+                           : EGUI_COL(0x47, 0x55, 0x69);
 
     /* Grid: interior horizontal and vertical lines only */
     GuiRect pclip;
@@ -723,7 +659,7 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
             hx = chart_pt_x(plot, mc, (uint16_t)s->hover_idx);
         }
         egui_draw_line(buf, stride, tile, &pclip, hx, plot.y1, hx, plot.y2, 1u,
-                       chart_col(0xFF94A3B8u, 0x94B2u));
+                       EGUI_COL(0x94, 0xA3, 0xB8));
     }
     /* Selection guide: darker line at the selected bucket X */
     if (s->selected_idx >= 0 && (uint32_t)s->selected_idx < mc) {
@@ -735,7 +671,7 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
             sx = chart_pt_x(plot, mc, (uint16_t)s->selected_idx);
         }
         egui_draw_line(buf, stride, tile, &pclip, sx, plot.y1, sx, plot.y2, 1u,
-                       chart_col(0xFF334155u, 0x31AAu));
+                       EGUI_COL(0x33, 0x41, 0x55));
     }
 
     /* Zero line: where bars/areas start. The effective range may be

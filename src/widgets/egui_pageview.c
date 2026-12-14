@@ -39,21 +39,6 @@
 /* ----- shared helpers ----- */
 
 /*
- * Pick the compile-time default color matching the active pixel format
- * (0xAARRGGBB in 32-bit mode, RGB565 in 16-bit mode).
- */
-static GuiColor pv_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return (GuiColor)argb;
-#else
-    (void)argb;
-    return (GuiColor)rgb565;
-#endif
-}
-
-/*
  * Reset a pageview slot to its pristine state: no node link, first page,
  * indicator dots enabled by default, no drag state, no callback.
  * EGUI_PAGEVIEW_INDICATORS (0x01) is the only flag set by default.
@@ -71,60 +56,7 @@ static void pv_reset_slot(GuiPageViewSlot *s)
     s->on_change = (void (*)(GuiIdx, uint16_t, void *))0;
 }
 
-/*
- * Look up the pageview slot claiming node `idx`.
- * Returns: the GuiPageViewSlot*, or NULL when `idx` is dead, is not a
- *          TAG_PAGEVIEW node, or no slot in the pool claims it.
- */
-static GuiPageViewSlot *find_pv_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_PAGEVIEW) {
-        return (GuiPageViewSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_PAGEVIEWS; i++) {
-        if (ctx->pageviews[i].node == idx) return &ctx->pageviews[i];
-    }
-    return (GuiPageViewSlot *)0;
-}
-
-/*
- * const-variant of find_pv_slot for read-only (measure/paint) paths.
- * Returns: const GuiPageViewSlot* or NULL as find_pv_slot.
- */
-static const GuiPageViewSlot *find_pv_slot_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_PAGEVIEW) {
-        return (const GuiPageViewSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_PAGEVIEWS; i++) {
-        if (ctx->pageviews[i].node == idx) return &ctx->pageviews[i];
-    }
-    return (const GuiPageViewSlot *)0;
-}
-
-/*
- * Find-or-create the pageview slot for node `idx`.
- * Returns: the claimed GuiPageViewSlot*, freshly pv_reset_slot() when a
- *          free pool entry was claimed; NULL when `idx` is not a live
- *          TAG_PAGEVIEW node or the pool (EGUI_MAX_PAGEVIEWS) is full.
- */
-static GuiPageViewSlot *ensure_pv_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiPageViewSlot *s = find_pv_slot(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_PAGEVIEW) {
-        return (GuiPageViewSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_PAGEVIEWS; i++) {
-        if (ctx->pageviews[i].node == EGUI_NULL_IDX) {
-            s = &ctx->pageviews[i];
-            pv_reset_slot(s);
-            s->node = idx;
-            return s;
-        }
-    }
-    return (GuiPageViewSlot *)0;
-}
+EGUI_DECLARE_SLOT(pv_slot, GuiPageViewSlot, pageviews, TAG_PAGEVIEW, EGUI_MAX_PAGEVIEWS, pv_reset_slot)
 
 /*
  * Effective behavior flags of a pageview.  Falls back to
@@ -658,10 +590,10 @@ void egui__pageview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     if (st->has_bg) {
         egui_draw_rrect(buf, stride, tile, clip, nb, st->radius, st->bg_color);
     }
-    GuiColor bd = st->border_w ? st->border_color : pv_col(0xFFCBD5E1u, 0xBDF7);
+    GuiColor bd = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
     if (n->state & ST_FOCUSED) {
         egui_draw_rrect_border(buf, stride, tile, clip, nb,
-                               st->radius ? st->radius : 4u, 1u, pv_col(0xFF2563EBu, 0x231F));
+                               st->radius ? st->radius : 4u, 1u, EGUI_COL(0x25, 0x63, 0xEB));
     } else if (st->border_w) {
         egui_draw_rrect_border(buf, stride, tile, clip, nb, st->radius, st->border_w, bd);
     }
@@ -673,8 +605,8 @@ void egui__pageview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     if (count == 0u) return;
     const GuiPageViewSlot *s = find_pv_slot_c(ctx, idx);
     uint16_t active = (s && s->page < count) ? s->page : 0u;
-    GuiColor dot_act = pv_col(0xFF2563EBu, 0x231F);
-    GuiColor dot_idle = pv_col(0xFF94A3B8u, 0x9537);
+    GuiColor dot_act = EGUI_COL(0x25, 0x63, 0xEB);
+    GuiColor dot_idle = EGUI_COL(0x94, 0xA3, 0xB8);
     int16_t r_dot = EGUI_DESKTOP ? 4 : 3;
 
     for (uint16_t p = 0u; p < count; p++) {

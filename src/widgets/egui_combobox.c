@@ -47,20 +47,6 @@
  */
 #include "core/egui_internal.h"
 
-/* combo_col - pick the 32-bit ARGB or 16-bit RGB565 representation of
- * a color literal so the same call site compiles for either
- * EGUI_COLOR_DEPTH. */
-static GuiColor combo_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return (GuiColor)argb;
-#else
-    (void)argb;
-    return (GuiColor)rgb565;
-#endif
-}
-
 /* combo_len_cap - length of `s`, capped at max_len bytes; 0 for a
  * NULL pointer. */
 static uint16_t combo_len_cap(const char *s, uint16_t max_len)
@@ -153,33 +139,7 @@ static void combo_reset_slot(GuiComboboxSlot *s)
     s->on_change = (void (*)(GuiIdx, const char *, void *))0;
 }
 
-/* find_combo_slot - locate the combo box slot bound to a live
- * TAG_COMBOBOX node (mutable context); NULL when unbound or on a
- * pool miss. */
-
-static GuiComboboxSlot *find_combo_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_COMBOBOX) {
-        return (GuiComboboxSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_COMBOBOXES; i++) {
-        if (ctx->comboboxes[i].node == idx) return &ctx->comboboxes[i];
-    }
-    return (GuiComboboxSlot *)0;
-}
-
-/* find_combo_slot_c - const-context variant of find_combo_slot. */
-
-static const GuiComboboxSlot *find_combo_slot_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_COMBOBOX) {
-        return (const GuiComboboxSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_COMBOBOXES; i++) {
-        if (ctx->comboboxes[i].node == idx) return &ctx->comboboxes[i];
-    }
-    return (const GuiComboboxSlot *)0;
-}
+EGUI_DECLARE_SLOT_FIND(combo_slot, GuiComboboxSlot, comboboxes, TAG_COMBOBOX, EGUI_MAX_COMBOBOXES)
 
 /* combo_arrow_x1 - left edge of the right-side chevron zone: 24px
  * wide on desktop, 20px embedded, measured from the right content
@@ -755,9 +715,9 @@ void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                           const GuiRect *tile, const GuiRect *clip,
                           const GuiNode *n, const CssComputed *st)
 {
-    GuiColor bg = st->has_bg ? st->bg_color : combo_col(0xFFFFFFFFu, 0xFFFFu);
-    GuiColor bd = st->border_w ? st->border_color : combo_col(0xFF94A3B8u, 0x8C71u);
-    if (n->state & ST_FOCUSED) bd = combo_col(0xFF2563EBu, 0x231Fu);
+    GuiColor bg = st->has_bg ? st->bg_color : EGUI_COL(0xFF, 0xFF, 0xFF);
+    GuiColor bd = st->border_w ? st->border_color : EGUI_COL(0x94, 0xA3, 0xB8);
+    if (n->state & ST_FOCUSED) bd = EGUI_COL(0x25, 0x63, 0xEB);
 
     GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
     uint8_t rad = st->radius ? st->radius : (EGUI_DESKTOP ? 6u : 4u);
@@ -775,8 +735,8 @@ void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     if (text_box.x2 >= text_box.x1 && egui__rect_intersect(text_box, *clip, &tclip)) {
         GuiColor fg = (st->text_color != EGUI_COLOR_WHITE)
                           ? st->text_color
-                          : combo_col(0xFF0F172Au, 0x0841u);
-        GuiColor ph_c = combo_col(0xFF94A3B8u, 0x94B2u);
+                          : EGUI_COL(0x0F, 0x17, 0x2A);
+        GuiColor ph_c = EGUI_COL(0x94, 0xA3, 0xB8);
         int16_t lh = egui_font_line_height(ctx, st->font_size);
         int16_t pen_y = (int16_t)(n->y + (n->h - lh) / 2);
         int16_t sx = s ? s->scroll_x : 0;
@@ -803,14 +763,14 @@ void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     if (div_x > n->x + inset && n->h > 8) {
         egui_draw_line(buf, stride, tile, clip, div_x, (int16_t)(n->y + 4),
                        div_x, (int16_t)(n->y + n->h - 5), 1u,
-                       combo_col(0xFFE2E8F0u, 0xDEFBu));
+                       EGUI_COL(0xE2, 0xE8, 0xF0));
     }
 
     int16_t acx = (int16_t)((ax1 + n->x + n->w - 1 - inset) / 2);
     int16_t acy = (int16_t)(n->y + n->h / 2);
     GuiColor chev_c = (st->text_color != EGUI_COLOR_WHITE)
                           ? st->text_color
-                          : combo_col(0xFF475569u, 0x5AEBu);
+                          : EGUI_COL(0x47, 0x55, 0x69);
     if (ctx->open_combo == idx) {
         egui_draw_line(buf, stride, tile, clip, (int16_t)(acx - 4), (int16_t)(acy + 2),
                        acx, (int16_t)(acy - 2), 2u, chev_c);
@@ -854,11 +814,11 @@ void egui__combobox_paint_popup(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, 
     const GuiNode *n = &ctx->nodes[idx];
     CssComputed st;
     egui_resolve_style(ctx, n, &st);
-    GuiColor bg = st.has_bg ? st.bg_color : combo_col(0xFFFFFFFFu, 0xFFFFu);
+    GuiColor bg = st.has_bg ? st.bg_color : EGUI_COL(0xFF, 0xFF, 0xFF);
 #if EGUI_COLOR_DEPTH == 32
     if (((bg >> 24) & 0xFFu) < 240u) bg |= 0xFF000000u;
 #endif
-    GuiColor edge = st.border_w ? st.border_color : combo_col(0xFF94A3B8u, 0x8C71u);
+    GuiColor edge = st.border_w ? st.border_color : EGUI_COL(0x94, 0xA3, 0xB8);
     uint8_t rad = st.radius ? st.radius : (EGUI_DESKTOP ? 6u : 4u);
     egui_draw_rrect(buf, stride, &tile, &pclip, pr, rad, bg);
     egui_draw_rrect_border(buf, stride, &tile, &pclip, pr, rad, 1u, edge);
@@ -869,9 +829,9 @@ void egui__combobox_paint_popup(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, 
     int16_t text_pad = (st.pad > 0) ? (int16_t)st.pad : 6;
     GuiColor fg = (st.text_color != EGUI_COLOR_WHITE)
                       ? st.text_color
-                      : combo_col(0xFF0F172Au, 0x0841u);
-    GuiColor hi_c = combo_col(0x262563EBu, 0xD6BFu);
-    GuiColor sel_c = combo_col(0x402563EBu, 0xAD5Fu);
+                      : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor hi_c = EGUI_COL(0x25, 0x63, 0xEB, 0x26);
+    GuiColor sel_c = EGUI_COL(0x25, 0x63, 0xEB, 0x40);
 
     for (uint16_t r = 0u; r < vis; r++) {
         uint16_t vis_i = (uint16_t)(s->scroll_item + r);
@@ -906,7 +866,7 @@ void egui__combobox_paint_popup(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, 
             int32_t th_y1 = tr_y1 + ((tr_h - th_h) * (int32_t)s->scroll_item) / max_s;
             GuiRect thumb = { tr_x1, (int16_t)th_y1, (int16_t)(tr_x1 + 2),
                               (int16_t)(th_y1 + th_h - 1) };
-            egui_draw_rect(buf, stride, &tile, &pclip, thumb, combo_col(0xFF94A3B8u, 0x94B2u));
+            egui_draw_rect(buf, stride, &tile, &pclip, thumb, EGUI_COL(0x94, 0xA3, 0xB8));
         }
     }
 }

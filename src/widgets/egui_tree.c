@@ -23,66 +23,22 @@
  * @param idx  node index.
  * @return     pointer into ctx->trees[], or 0 when unbound.
  */
-static GuiTreeSlot *find_tree_slot(GuiCtx *ctx, GuiIdx idx)
+static void tree_reset_slot(GuiTreeSlot *ts)
 {
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TREE) {
-        return (GuiTreeSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_TREES; i++) {
-        if (ctx->trees[i].node == idx) return &ctx->trees[i];
-    }
-    return (GuiTreeSlot *)0;
+    ts->node = EGUI_NULL_IDX;
+    ts->items = (GuiTreeItem *)0;
+    ts->count = 0u;
+    ts->row_height = EGUI_DESKTOP ? 26 : 20;
+    ts->indent_px = EGUI_DESKTOP ? 16 : 12;
+    ts->scroll_y = 0;
+    ts->selected_item = -1;
+    ts->hover_item = -1;
+    ts->on_select = (void (*)(GuiIdx, uint16_t, void *))0;
+    ts->on_toggle = (void (*)(GuiIdx, uint16_t, bool, void *))0;
+    ts->on_activate = (void (*)(GuiIdx, uint16_t, void *))0;
 }
 
-/*
- * Const variant of find_tree_slot() for read-only callers (measure, paint,
- * hit tests). Same liveness/tag checks, returns const pointer.
- */
-static const GuiTreeSlot *find_tree_slot_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TREE) {
-        return (const GuiTreeSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_TREES; i++) {
-        if (ctx->trees[i].node == idx) return &ctx->trees[i];
-    }
-    return (const GuiTreeSlot *)0;
-}
-
-/*
- * Find or lazily allocate the tree slot for node idx, initializing it with
- * the platform defaults: row height 26 (desktop) / 20 (mobile) px, indent
- * step 16 / 12 px, nothing selected or hovered.
- *
- * @return pointer to the slot, or 0 when the node is not an alive tree or
- *         the slot table (EGUI_MAX_TREES) is full.
- */
-static GuiTreeSlot *ensure_tree_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiTreeSlot *ts = find_tree_slot(ctx, idx);
-    if (ts) return ts;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TREE) {
-        return (GuiTreeSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_TREES; i++) {
-        if (ctx->trees[i].node == EGUI_NULL_IDX) {
-            ts = &ctx->trees[i];
-            ts->node = idx;
-            ts->items = (GuiTreeItem *)0;
-            ts->count = 0u;
-            ts->row_height = EGUI_DESKTOP ? 26 : 20;
-            ts->indent_px = EGUI_DESKTOP ? 16 : 12;
-            ts->scroll_y = 0;
-            ts->selected_item = -1;
-            ts->hover_item = -1;
-            ts->on_select = (void (*)(GuiIdx, uint16_t, void *))0;
-            ts->on_toggle = (void (*)(GuiIdx, uint16_t, bool, void *))0;
-            ts->on_activate = (void (*)(GuiIdx, uint16_t, void *))0;
-            return ts;
-        }
-    }
-    return (GuiTreeSlot *)0;
-}
+EGUI_DECLARE_SLOT(tree_slot, GuiTreeSlot, trees, TAG_TREE, EGUI_MAX_TREES, tree_reset_slot)
 
 /* ----- Visible-row geometry ----- */
 
@@ -516,29 +472,6 @@ void egui__tree_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     }
 }
 
-/*
- * Paint the tree: background/border, focus ring (ST_FOCUSED), every
- * visible row, and the scrollbar.
- *
- * Rows are walked once with the same "hiding" state machine as
- * tree_walk_visible(): a collapsed parent starts skipping its subtree.
- * Per row: selection (sel_bg) and hover (hov_bg) fills, a chevron drawn
- * as two short lines (down = expanded, right = collapsed) for parents,
- * and the label left-aligned at cx1 + 16 px. Disabled rows use fg_dis;
- * the selected row uses the darker fg_sel. Rows outside the clip are
- * skipped, and a row fully below the clip terminates the walk.
- */
-static GuiColor tree_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return (GuiColor)argb;
-#else
-    (void)argb;
-    return (GuiColor)rgb565;
-#endif
-}
-
 static bool tree_is_dark(GuiColor c)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -574,21 +507,21 @@ static GuiColor tree_file_accent(const char *label, bool dark)
 {
     if (tree_ends_with(label, ".c") || tree_ends_with(label, ".h") ||
         tree_ends_with(label, ".cpp") || tree_ends_with(label, ".hpp")) {
-        return dark ? tree_col(0xFF38BDF8u, 0x3DFEu) : tree_col(0xFF2563EBu, 0x231Du);
+        return dark ? EGUI_COL(0x38, 0xBD, 0xF8) : EGUI_COL(0x25, 0x63, 0xEB);
     }
     if (tree_ends_with(label, ".css")) {
-        return dark ? tree_col(0xFFC084FCu, 0xC43Fu) : tree_col(0xFF9333EAu, 0x919Du);
+        return dark ? EGUI_COL(0xC0, 0x84, 0xFC) : EGUI_COL(0x93, 0x33, 0xEA);
     }
     if (tree_ends_with(label, ".py")) {
-        return dark ? tree_col(0xFF4ADE80u, 0x4EEFu) : tree_col(0xFF16A34Au, 0x1509u);
+        return dark ? EGUI_COL(0x4A, 0xDE, 0x80) : EGUI_COL(0x16, 0xA3, 0x4A);
     }
     if (tree_ends_with(label, ".md") || tree_ends_with(label, ".txt")) {
-        return dark ? tree_col(0xFF60A5FAu, 0x653Fu) : tree_col(0xFF0284C7u, 0x0418u);
+        return dark ? EGUI_COL(0x60, 0xA5, 0xFA) : EGUI_COL(0x02, 0x84, 0xC7);
     }
     if (tree_ends_with(label, ".json") || tree_ends_with(label, ".cmake")) {
-        return dark ? tree_col(0xFFFBBF24u, 0xFD84u) : tree_col(0xFFD97706u, 0xDB00u);
+        return dark ? EGUI_COL(0xFB, 0xBF, 0x24) : EGUI_COL(0xD9, 0x77, 0x06);
     }
-    return dark ? tree_col(0xFF64748Bu, 0x6391u) : tree_col(0xFF94A3B8u, 0x9517u);
+    return dark ? EGUI_COL(0x64, 0x74, 0x8B) : EGUI_COL(0x94, 0xA3, 0xB8);
 }
 
 static void tree_paint_icon(GuiColor *buf, int16_t stride, const GuiRect *tile,
@@ -597,18 +530,18 @@ static void tree_paint_icon(GuiColor *buf, int16_t stride, const GuiRect *tile,
                             bool dark, bool is_dis)
 {
     if (is_dir) {
-        GuiColor fc = is_dis ? (dark ? tree_col(0xFF475569u, 0x4AABu)
-                                     : tree_col(0xFF94A3B8u, 0x9517u))
-                             : (dark ? (expanded ? tree_col(0xFFFBBF24u, 0xFD84u)
-                                                 : tree_col(0xFFF59E0Bu, 0xFCE0u))
-                                     : (expanded ? tree_col(0xFFD97706u, 0xDB00u)
-                                                 : tree_col(0xFFF59E0Bu, 0xFCE0u)));
+        GuiColor fc = is_dis ? (dark ? EGUI_COL(0x47, 0x55, 0x69)
+                                     : EGUI_COL(0x94, 0xA3, 0xB8))
+                             : (dark ? (expanded ? EGUI_COL(0xFB, 0xBF, 0x24)
+                                                 : EGUI_COL(0xF5, 0x9E, 0x0B))
+                                     : (expanded ? EGUI_COL(0xD9, 0x77, 0x06)
+                                                 : EGUI_COL(0xF5, 0x9E, 0x0B)));
         GuiRect tab = { ix, (int16_t)(cy - 4), (int16_t)(ix + 3), (int16_t)(cy - 3) };
         GuiRect body = { ix, (int16_t)(cy - 2), (int16_t)(ix + 8), (int16_t)(cy + 3) };
         egui_draw_rect(buf, stride, tile, clip, tab, fc);
         egui_draw_rrect(buf, stride, tile, clip, body, 1u, fc);
     } else {
-        GuiColor doc_bd = dark ? tree_col(0xFF475569u, 0x4AABu) : tree_col(0xFF94A3B8u, 0x9517u);
+        GuiColor doc_bd = dark ? EGUI_COL(0x47, 0x55, 0x69) : EGUI_COL(0x94, 0xA3, 0xB8);
         GuiColor acc = is_dis ? doc_bd : tree_file_accent(label, dark);
         GuiRect doc = { (int16_t)(ix + 1), (int16_t)(cy - 4), (int16_t)(ix + 7), (int16_t)(cy + 4) };
         GuiRect dot = { (int16_t)(ix + 3), (int16_t)(cy - 1), (int16_t)(ix + 5), (int16_t)(cy + 1) };
@@ -655,16 +588,16 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
     int16_t bg_x2 = (int16_t)(body.x2 - right_pad);
 
     bool dark = tree_is_dark(bg);
-    GuiColor sel_bg = dark ? tree_col(0xFF172554u, 0x112Au) : tree_col(0xFFDBEAFEu, 0xBDFEu);
-    GuiColor hov_bg = dark ? tree_col(0xFF1E293Bu, 0x1947u) : tree_col(0xFFF1F5F9u, 0xEF7Du);
+    GuiColor sel_bg = dark ? EGUI_COL(0x17, 0x25, 0x54) : EGUI_COL(0xDB, 0xEA, 0xFE);
+    GuiColor hov_bg = dark ? EGUI_COL(0x1E, 0x29, 0x3B) : EGUI_COL(0xF1, 0xF5, 0xF9);
     GuiColor fg_norm = (st->text_color != EGUI_COLOR_WHITE)
                            ? st->text_color
-                           : (dark ? tree_col(0xFFE2E8F0u, 0xE73Cu)
-                                   : tree_col(0xFF0F172Au, 0x0841u));
-    GuiColor fg_sel = dark ? tree_col(0xFF93C5FDu, 0x963Fu) : tree_col(0xFF1E3A8Au, 0x19D1u);
-    GuiColor fg_dis = dark ? tree_col(0xFF475569u, 0x4AABu) : tree_col(0xFF94A3B8u, 0x9517u);
-    GuiColor chev_c = dark ? tree_col(0xFF94A3B8u, 0x9517u) : tree_col(0xFF64748Bu, 0x7BEFu);
-    GuiColor guide_c = dark ? tree_col(0xFF253247u, 0x2188u) : tree_col(0xFFE2E8F0u, 0xE73Cu);
+                           : (dark ? EGUI_COL(0xE2, 0xE8, 0xF0)
+                                   : EGUI_COL(0x0F, 0x17, 0x2A));
+    GuiColor fg_sel = dark ? EGUI_COL(0x93, 0xC5, 0xFD) : EGUI_COL(0x1E, 0x3A, 0x8A);
+    GuiColor fg_dis = dark ? EGUI_COL(0x47, 0x55, 0x69) : EGUI_COL(0x94, 0xA3, 0xB8);
+    GuiColor chev_c = dark ? EGUI_COL(0x94, 0xA3, 0xB8) : EGUI_COL(0x64, 0x74, 0x8B);
+    GuiColor guide_c = dark ? EGUI_COL(0x25, 0x32, 0x47) : EGUI_COL(0xE2, 0xE8, 0xF0);
 
     // Same hiding walk as tree_walk_visible, but also computes each row's
     // screen rect (ry1/ry2) from the scroll offset, and bails out once the

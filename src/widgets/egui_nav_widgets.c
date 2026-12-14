@@ -30,22 +30,6 @@
 /* ----- Shared helpers ----- */
 
 /*
- * Pick a compile-time default color matching the active pixel format.
- * 32-bit mode: the 0xAARRGGBB `argb` value; 16-bit mode: the RGB565
- * `rgb565` value.
- */
-static GuiColor nav_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return (GuiColor)argb;
-#else
-    (void)argb;
-    return (GuiColor)rgb565;
-#endif
-}
-
-/*
  * Format an unsigned value into `buf` in decimal, without stdio.
  * Digits are produced in reverse into a scratch buffer and copied back,
  * truncating silently when `cap` is too small (the NUL is always written
@@ -98,60 +82,7 @@ static void seg_reset(GuiSegmentedSlot *s)
     s->on_change = (void (*)(GuiIdx, uint16_t, void *))0;
 }
 
-/*
- * Look up the segmented slot claiming node `idx`.
- * Returns: the GuiSegmentedSlot*, or NULL when `idx` is dead, is not a
- *          TAG_SEGMENTED node, or no slot in the pool claims it.
- */
-static GuiSegmentedSlot *find_seg(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_SEGMENTED) {
-        return (GuiSegmentedSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_SEGMENTEDS; i++) {
-        if (ctx->segmenteds[i].node == idx) return &ctx->segmenteds[i];
-    }
-    return (GuiSegmentedSlot *)0;
-}
-
-/*
- * const-variant of find_seg for read-only (measure/paint) paths.
- * Returns: const GuiSegmentedSlot* or NULL as find_seg.
- */
-static const GuiSegmentedSlot *find_seg_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_SEGMENTED) {
-        return (const GuiSegmentedSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_SEGMENTEDS; i++) {
-        if (ctx->segmenteds[i].node == idx) return &ctx->segmenteds[i];
-    }
-    return (const GuiSegmentedSlot *)0;
-}
-
-/*
- * Find-or-create the segmented slot for node `idx`.
- * Returns: the claimed GuiSegmentedSlot*, freshly seg_reset() if a free
- *          pool entry had to be claimed; NULL when `idx` is not a live
- *          TAG_SEGMENTED node or the pool (EGUI_MAX_SEGMENTEDS) is full.
- * Side effects: may reset one free pool entry and link its node field.
- */
-static GuiSegmentedSlot *ensure_seg(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiSegmentedSlot *s = find_seg(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_SEGMENTED) {
-        return (GuiSegmentedSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_SEGMENTEDS; i++) {
-        if (ctx->segmenteds[i].node == EGUI_NULL_IDX) {
-            seg_reset(&ctx->segmenteds[i]);
-            ctx->segmenteds[i].node = idx;
-            return &ctx->segmenteds[i];
-        }
-    }
-    return (GuiSegmentedSlot *)0;
-}
+EGUI_DECLARE_SLOT(seg, GuiSegmentedSlot, segmenteds, TAG_SEGMENTED, EGUI_MAX_SEGMENTEDS, seg_reset)
 
 /*
  * Set the option list of a segmented control.
@@ -389,19 +320,19 @@ void egui__segmented_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t
 {
     GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
     uint8_t rad = st->radius ? st->radius : (EGUI_DESKTOP ? 8u : 6u);
-    GuiColor track_c = st->has_bg ? st->bg_color : nav_col(0xFFE2E8F0u, 0xE73Cu);
-    GuiColor border_c = st->border_w ? st->border_color : nav_col(0xFFCBD5E1u, 0xCE79u);
+    GuiColor track_c = st->has_bg ? st->bg_color : EGUI_COL(0xE2, 0xE8, 0xF0);
+    GuiColor border_c = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
     egui_draw_rrect(buf, stride, tile, clip, nb, rad, track_c);
     egui_draw_rrect_border(buf, stride, tile, clip, nb, rad, st->border_w ? st->border_w : 1u, border_c);
 
     const GuiSegmentedSlot *s = find_seg_c(ctx, idx);
     if (!s || s->count == 0u) return;
 
-    GuiColor pill_sel = nav_col(0xFF2563EBu, 0x231Du);
-    GuiColor pill_hov = nav_col(0xFFF1F5F9u, 0xF7BEu);
+    GuiColor pill_sel = EGUI_COL(0x25, 0x63, 0xEB);
+    GuiColor pill_hov = EGUI_COL(0xF1, 0xF5, 0xF9);
     GuiColor fg_norm = (st->text_color != EGUI_COLOR_WHITE)
                            ? st->text_color
-                           : nav_col(0xFF334155u, 0x3186u);
+                           : EGUI_COL(0x33, 0x41, 0x55);
     GuiColor fg_sel = EGUI_COLOR_WHITE;
     uint8_t irad = (rad > 2u) ? (uint8_t)(rad - 2u) : 2u;
 
@@ -440,53 +371,7 @@ static void chip_reset(GuiChipSlot *s)
     s->on_close = (void (*)(GuiIdx, void *))0;
 }
 
-/*
- * Look up the chip slot claiming node `idx`.
- * Returns: the GuiChipSlot*, or NULL when `idx` is dead, is not a
- *          TAG_CHIP node, or no slot in the pool claims it.
- */
-static GuiChipSlot *find_chip(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_CHIP) return (GuiChipSlot *)0;
-    for (uint16_t i = 0u; i < EGUI_MAX_CHIPS; i++) {
-        if (ctx->chips[i].node == idx) return &ctx->chips[i];
-    }
-    return (GuiChipSlot *)0;
-}
-
-/*
- * const-variant of find_chip for read-only (measure/paint) paths.
- * Returns: const GuiChipSlot* or NULL as find_chip.
- */
-static const GuiChipSlot *find_chip_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_CHIP) return (const GuiChipSlot *)0;
-    for (uint16_t i = 0u; i < EGUI_MAX_CHIPS; i++) {
-        if (ctx->chips[i].node == idx) return &ctx->chips[i];
-    }
-    return (const GuiChipSlot *)0;
-}
-
-/*
- * Find-or-create the chip slot for node `idx`.
- * Returns: the claimed GuiChipSlot*, freshly chip_reset() when a free
- *          pool entry was claimed; NULL when `idx` is not a live TAG_CHIP
- *          node or the pool (EGUI_MAX_CHIPS) is exhausted.
- */
-static GuiChipSlot *ensure_chip(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiChipSlot *s = find_chip(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_CHIP) return (GuiChipSlot *)0;
-    for (uint16_t i = 0u; i < EGUI_MAX_CHIPS; i++) {
-        if (ctx->chips[i].node == EGUI_NULL_IDX) {
-            chip_reset(&ctx->chips[i]);
-            ctx->chips[i].node = idx;
-            return &ctx->chips[i];
-        }
-    }
-    return (GuiChipSlot *)0;
-}
+EGUI_DECLARE_SLOT(chip, GuiChipSlot, chips, TAG_CHIP, EGUI_MAX_CHIPS, chip_reset)
 
 /*
  * Set the chip behavior flags.
@@ -679,15 +564,15 @@ void egui__chip_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
     int16_t half_h = (int16_t)(n->h / 2);
     uint8_t rad = st->radius ? st->radius : (uint8_t)(half_h > 255 ? 255 : half_h);
 
-    GuiColor bg = checked ? nav_col(0xFFDBEAFEu, 0xD6FFu)
-                          : (hovered ? nav_col(0xFFE2E8F0u, 0xE73Cu)
-                                     : (st->has_bg ? st->bg_color : nav_col(0xFFF1F5F9u, 0xF7BEu)));
-    GuiColor bd = checked ? nav_col(0xFF2563EBu, 0x231Du)
-                          : (st->border_w ? st->border_color : nav_col(0xFFCBD5E1u, 0xCE79u));
-    GuiColor fg = checked ? nav_col(0xFF1D4ED8u, 0x1A7Bu)
+    GuiColor bg = checked ? EGUI_COL(0xDB, 0xEA, 0xFE)
+                          : (hovered ? EGUI_COL(0xE2, 0xE8, 0xF0)
+                                     : (st->has_bg ? st->bg_color : EGUI_COL(0xF1, 0xF5, 0xF9)));
+    GuiColor bd = checked ? EGUI_COL(0x25, 0x63, 0xEB)
+                          : (st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1));
+    GuiColor fg = checked ? EGUI_COL(0x1D, 0x4E, 0xD8)
                           : ((st->text_color != EGUI_COLOR_WHITE)
                                  ? st->text_color
-                                 : nav_col(0xFF0F172Au, 0x0841u));
+                                 : EGUI_COL(0x0F, 0x17, 0x2A));
 
     egui_draw_rrect(buf, stride, tile, clip, nb, rad, bg);
     egui_draw_rrect_border(buf, stride, tile, clip, nb, rad, st->border_w ? st->border_w : 1u, bd);
@@ -707,7 +592,7 @@ void egui__chip_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
             int16_t cr_r = (int16_t)((cr.x2 - cr.x1 + 1) / 2);
             egui_draw_circle(buf, stride, tile, clip, (int16_t)((cr.x1 + cr.x2) / 2),
                              (int16_t)((cr.y1 + cr.y2) / 2), cr_r,
-                             nav_col(0xFF94A3B8u, 0x94B2u), true);
+                             EGUI_COL(0x94, 0xA3, 0xB8), true);
         }
         int16_t pad = 3;
         int16_t x1 = (int16_t)(cr.x1 + pad), y1 = (int16_t)(cr.y1 + pad);
@@ -719,7 +604,7 @@ void egui__chip_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
     }
 
     if (n->state & ST_FOCUSED) {
-        egui_draw_rrect_border(buf, stride, tile, clip, nb, rad, 1u, nav_col(0xFF2563EBu, 0x231Du));
+        egui_draw_rrect_border(buf, stride, tile, clip, nb, rad, 1u, EGUI_COL(0x25, 0x63, 0xEB));
     }
 }
 
@@ -739,59 +624,7 @@ static void bc_reset(GuiBreadcrumbSlot *s)
     s->on_select = (void (*)(GuiIdx, uint16_t, void *))0;
 }
 
-/*
- * Look up the breadcrumb slot claiming node `idx`.
- * Returns: the GuiBreadcrumbSlot*, or NULL when `idx` is dead, is not a
- *          TAG_BREADCRUMB node, or no slot in the pool claims it.
- */
-static GuiBreadcrumbSlot *find_bc(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_BREADCRUMB) {
-        return (GuiBreadcrumbSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_BREADCRUMBS; i++) {
-        if (ctx->breadcrumbs[i].node == idx) return &ctx->breadcrumbs[i];
-    }
-    return (GuiBreadcrumbSlot *)0;
-}
-
-/*
- * const-variant of find_bc for read-only (measure/paint) paths.
- * Returns: const GuiBreadcrumbSlot* or NULL as find_bc.
- */
-static const GuiBreadcrumbSlot *find_bc_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_BREADCRUMB) {
-        return (const GuiBreadcrumbSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_BREADCRUMBS; i++) {
-        if (ctx->breadcrumbs[i].node == idx) return &ctx->breadcrumbs[i];
-    }
-    return (const GuiBreadcrumbSlot *)0;
-}
-
-/*
- * Find-or-create the breadcrumb slot for node `idx`.
- * Returns: the claimed GuiBreadcrumbSlot*, freshly bc_reset() when a free
- *          pool entry was claimed; NULL when `idx` is not a live
- *          TAG_BREADCRUMB node or the pool (EGUI_MAX_BREADCRUMBS) is full.
- */
-static GuiBreadcrumbSlot *ensure_bc(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiBreadcrumbSlot *s = find_bc(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_BREADCRUMB) {
-        return (GuiBreadcrumbSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_BREADCRUMBS; i++) {
-        if (ctx->breadcrumbs[i].node == EGUI_NULL_IDX) {
-            bc_reset(&ctx->breadcrumbs[i]);
-            ctx->breadcrumbs[i].node = idx;
-            return &ctx->breadcrumbs[i];
-        }
-    }
-    return (GuiBreadcrumbSlot *)0;
-}
+EGUI_DECLARE_SLOT(bc, GuiBreadcrumbSlot, breadcrumbs, TAG_BREADCRUMB, EGUI_MAX_BREADCRUMBS, bc_reset)
 
 /*
  * Set the breadcrumb path items.
@@ -1044,11 +877,11 @@ void egui__breadcrumb_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
     if (!s || !s->items || s->count == 0u) return;
 
     const char *sep = (s->separator && s->separator[0]) ? s->separator : "/";
-    GuiColor link_c = nav_col(0xFF2563EBu, 0x231Du);
-    GuiColor sep_c = nav_col(0xFF94A3B8u, 0x94B2u);
+    GuiColor link_c = EGUI_COL(0x25, 0x63, 0xEB);
+    GuiColor sep_c = EGUI_COL(0x94, 0xA3, 0xB8);
     GuiColor leaf_c = (st->text_color != EGUI_COLOR_WHITE)
                           ? st->text_color
-                          : nav_col(0xFF0F172Au, 0x0841u);
+                          : EGUI_COL(0x0F, 0x17, 0x2A);
 
     for (uint16_t i = 0u; i < s->count; i++) {
         GuiRect ir, sr;
@@ -1089,59 +922,7 @@ static void pg_reset(GuiPaginationSlot *s)
     s->on_change = (void (*)(GuiIdx, uint16_t, void *))0;
 }
 
-/*
- * Look up the pagination slot claiming node `idx`.
- * Returns: the GuiPaginationSlot*, or NULL when `idx` is dead, is not a
- *          TAG_PAGINATION node, or no slot in the pool claims it.
- */
-static GuiPaginationSlot *find_pg(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_PAGINATION) {
-        return (GuiPaginationSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_PAGINATIONS; i++) {
-        if (ctx->paginations[i].node == idx) return &ctx->paginations[i];
-    }
-    return (GuiPaginationSlot *)0;
-}
-
-/*
- * const-variant of find_pg for read-only (measure/paint) paths.
- * Returns: const GuiPaginationSlot* or NULL as find_pg.
- */
-static const GuiPaginationSlot *find_pg_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_PAGINATION) {
-        return (const GuiPaginationSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_PAGINATIONS; i++) {
-        if (ctx->paginations[i].node == idx) return &ctx->paginations[i];
-    }
-    return (const GuiPaginationSlot *)0;
-}
-
-/*
- * Find-or-create the pagination slot for node `idx`.
- * Returns: the claimed GuiPaginationSlot*, freshly pg_reset() when a free
- *          pool entry was claimed; NULL when `idx` is not a live
- *          TAG_PAGINATION node or the pool (EGUI_MAX_PAGINATIONS) is full.
- */
-static GuiPaginationSlot *ensure_pg(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiPaginationSlot *s = find_pg(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_PAGINATION) {
-        return (GuiPaginationSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_PAGINATIONS; i++) {
-        if (ctx->paginations[i].node == EGUI_NULL_IDX) {
-            pg_reset(&ctx->paginations[i]);
-            ctx->paginations[i].node = idx;
-            return &ctx->paginations[i];
-        }
-    }
-    return (GuiPaginationSlot *)0;
-}
+EGUI_DECLARE_SLOT(pg, GuiPaginationSlot, paginations, TAG_PAGINATION, EGUI_MAX_PAGINATIONS, pg_reset)
 
 /*
  * Build the list of up to 9 buttons that make up the pagination row.
@@ -1492,14 +1273,14 @@ void egui__pagination_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
     GuiRect rects[9];
     uint8_t cnt = pg_slot_rects(ctx, idx, ids, rects);
 
-    GuiColor btn_bg = nav_col(0xFFFFFFFFu, 0xFFFFu);
-    GuiColor btn_hov = nav_col(0xFFE2E8F0u, 0xE73Cu);
-    GuiColor btn_act = nav_col(0xFF2563EBu, 0x231Du);
-    GuiColor bd_c = nav_col(0xFFCBD5E1u, 0xCE79u);
+    GuiColor btn_bg = EGUI_COL(0xFF, 0xFF, 0xFF);
+    GuiColor btn_hov = EGUI_COL(0xE2, 0xE8, 0xF0);
+    GuiColor btn_act = EGUI_COL(0x25, 0x63, 0xEB);
+    GuiColor bd_c = EGUI_COL(0xCB, 0xD5, 0xE1);
     GuiColor fg_c = (st->text_color != EGUI_COLOR_WHITE)
                         ? st->text_color
-                        : nav_col(0xFF0F172Au, 0x0841u);
-    GuiColor dis_c = nav_col(0xFF94A3B8u, 0x94B2u);
+                        : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor dis_c = EGUI_COL(0x94, 0xA3, 0xB8);
     uint8_t rad = EGUI_DESKTOP ? 6u : 4u;
 
     for (uint8_t i = 0u; i < cnt; i++) {

@@ -714,8 +714,8 @@ static void test_tree_mcu(void)
     cap_clear(0u);
     egui_render_frame(&ctx, g_tile_ptrs);
     CHECK(egui_tree_item_rect(&ctx, tr, 0u, &r0, &c0));
-    /* selected row highlight on 16-bit is 0xBDFEu */
-    CHECK(px(r0.x1 + 3, (int16_t)((r0.y1 + r0.y2) / 2)) == 0xBDFEu);
+    /* selected row highlight matches EGUI_COL(0xDB, 0xEA, 0xFE) */
+    CHECK(px(r0.x1 + 3, (int16_t)((r0.y1 + r0.y2) / 2)) == EGUI_COL(0xDB, 0xEA, 0xFE));
 }
 
 static int g_mcu_ta_changes;

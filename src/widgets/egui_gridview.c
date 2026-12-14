@@ -38,20 +38,6 @@
  */
 #include "core/egui_internal.h"
 
-/* gv_col - pick the 32-bit ARGB or 16-bit RGB565
- * representation of a color, matching the EGUI_COLOR_DEPTH
- * build setting. */
-static GuiColor gv_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return (GuiColor)argb;
-#else
-    (void)argb;
-    return (GuiColor)rgb565;
-#endif
-}
-
 /* gv_fmt_hash - format \#\ + decimal into buf (capacity cap). */
 static void gv_fmt_hash(uint32_t v, char *buf, uint16_t cap)
 {
@@ -93,49 +79,7 @@ static void gv_reset(GuiGridViewSlot *s)
     s->on_activate = (void (*)(GuiIdx, uint32_t, void *))0;
 }
 
-/* find_gv - locate the gridview slot bound to a live
- * TAG_GRIDVIEW node (mutable context); NULL when unbound. */
-static GuiGridViewSlot *find_gv(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_GRIDVIEW) {
-        return (GuiGridViewSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_GRIDVIEWS; i++) {
-        if (ctx->gridviews[i].node == idx) return &ctx->gridviews[i];
-    }
-    return (GuiGridViewSlot *)0;
-}
-
-/* find_gv_c - const-context variant of find_gv. */
-static const GuiGridViewSlot *find_gv_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_GRIDVIEW) {
-        return (const GuiGridViewSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_GRIDVIEWS; i++) {
-        if (ctx->gridviews[i].node == idx) return &ctx->gridviews[i];
-    }
-    return (const GuiGridViewSlot *)0;
-}
-
-/* ensure_gv - find the slot, or claim a free pool entry for
- * the node and initialize it. NULL when the pool is full. */
-static GuiGridViewSlot *ensure_gv(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiGridViewSlot *s = find_gv(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_GRIDVIEW) {
-        return (GuiGridViewSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_GRIDVIEWS; i++) {
-        if (ctx->gridviews[i].node == EGUI_NULL_IDX) {
-            gv_reset(&ctx->gridviews[i]);
-            ctx->gridviews[i].node = idx;
-            return &ctx->gridviews[i];
-        }
-    }
-    return (GuiGridViewSlot *)0;
-}
+EGUI_DECLARE_SLOT(gv, GuiGridViewSlot, gridviews, TAG_GRIDVIEW, EGUI_MAX_GRIDVIEWS, gv_reset)
 
 /* gv_cols_for_width - the effective column count: the explicit
  * s->cols when set (> 0), otherwise auto-fit: floor((avail_w +
@@ -658,12 +602,12 @@ void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
 {
     GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
     uint8_t rad = st->radius ? st->radius : (EGUI_DESKTOP ? 8u : 6u);
-    GuiColor bg = st->has_bg ? st->bg_color : gv_col(0xFFF8FAFCu, 0xF7DFu);
-    GuiColor bd = st->border_w ? st->border_color : gv_col(0xFFCBD5E1u, 0xCE79u);
+    GuiColor bg = st->has_bg ? st->bg_color : EGUI_COL(0xF8, 0xFA, 0xFC);
+    GuiColor bd = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
     egui_draw_rrect(buf, stride, tile, clip, nb, rad, bg);
     egui_draw_rrect_border(buf, stride, tile, clip, nb, rad, st->border_w ? st->border_w : 1u, bd);
     if (n->state & ST_FOCUSED) {
-        egui_draw_rrect_border(buf, stride, tile, clip, nb, rad, 1u, gv_col(0xFF2563EBu, 0x231Du));
+        egui_draw_rrect_border(buf, stride, tile, clip, nb, rad, 1u, EGUI_COL(0x25, 0x63, 0xEB));
     }
 
     const GuiGridViewSlot *s = find_gv_c(ctx, idx);
@@ -698,15 +642,15 @@ void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     if (first_row >= total_rows) return;
     if (last_row >= total_rows) last_row = total_rows - 1u;
 
-    GuiColor cell_bg = gv_col(0xFFFFFFFFu, 0xFFFFu);
-    GuiColor cell_hov = gv_col(0xFFE2E8F0u, 0xE73Cu);
-    GuiColor cell_sel = gv_col(0xFFDBEAFEu, 0xD6FFu);
-    GuiColor bd_norm = gv_col(0xFFE2E8F0u, 0xE73Cu);
-    GuiColor bd_sel = gv_col(0xFF2563EBu, 0x231Du);
+    GuiColor cell_bg = EGUI_COL(0xFF, 0xFF, 0xFF);
+    GuiColor cell_hov = EGUI_COL(0xE2, 0xE8, 0xF0);
+    GuiColor cell_sel = EGUI_COL(0xDB, 0xEA, 0xFE);
+    GuiColor bd_norm = EGUI_COL(0xE2, 0xE8, 0xF0);
+    GuiColor bd_sel = EGUI_COL(0x25, 0x63, 0xEB);
     GuiColor fg_norm = (st->text_color != EGUI_COLOR_WHITE)
                            ? st->text_color
-                           : gv_col(0xFF0F172Au, 0x0841u);
-    GuiColor fg_sel = gv_col(0xFF1D4ED8u, 0x1A7Bu);
+                           : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor fg_sel = EGUI_COL(0x1D, 0x4E, 0xD8);
     uint8_t crad = EGUI_DESKTOP ? 6u : 4u;
 
     for (uint64_t row = first_row; row <= last_row; row++) {

@@ -150,22 +150,6 @@ static const uint8_t k_kb_numpad_cols[KB_ROW_COUNT] = { 4u, 4u, 4u, 4u };
 
 /* ----- Color helper ----- */
 
-/*
- * Pick a compile-time default color that matches the active pixel format.
- * In 32-bit mode `argb` (0xAARRGGBB) is used; in 16-bit mode `rgb565` is.
- * Returns: the color value to store as GuiColor for the current EGUI_COLOR_DEPTH.
- */
-static GuiColor kb_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return (GuiColor)argb;
-#else
-    (void)argb;
-    return (GuiColor)rgb565;
-#endif
-}
-
 /* ----- Slot management ----- */
 
 /*
@@ -190,63 +174,7 @@ static void kb_reset_slot(GuiKeyboardSlot *s)
     s->on_submit = (void (*)(GuiIdx, GuiIdx, void *))0;
 }
 
-/*
- * Look up the live keyboard slot for node `idx`.
- * Params: ctx - owning context; idx - a node handle.
- * Returns: the GuiKeyboardSlot* owned by `idx`, or NULL when `idx` is dead,
- *          is not a TAG_KEYBOARD node, or no slot claims it.
- */
-static GuiKeyboardSlot *find_kb_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_KEYBOARD) {
-        return (GuiKeyboardSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_KEYBOARDS; i++) {
-        if (ctx->keyboards[i].node == idx) return &ctx->keyboards[i];
-    }
-    return (GuiKeyboardSlot *)0;
-}
-
-/*
- * const-variant of find_kb_slot for read-only (paint/measure) paths.
- * Returns: const GuiKeyboardSlot* or NULL as find_kb_slot.
- */
-static const GuiKeyboardSlot *find_kb_slot_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_KEYBOARD) {
-        return (const GuiKeyboardSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_KEYBOARDS; i++) {
-        if (ctx->keyboards[i].node == idx) return &ctx->keyboards[i];
-    }
-    return (const GuiKeyboardSlot *)0;
-}
-
-/*
- * Find-or-create the keyboard slot for node `idx`.
- * Params: ctx - owning context; idx - a live TAG_KEYBOARD node.
- * Returns: the claimed GuiKeyboardSlot*, freshly zeroed (kb_reset_slot) if it
- *          had to claim a free slot; NULL when `idx` is not a keyboard node
- *          or the slot pool (EGUI_MAX_KEYBOARDS) is exhausted.
- * Side effects: may reset one free slot and link its node field to `idx`.
- */
-static GuiKeyboardSlot *ensure_kb_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiKeyboardSlot *s = find_kb_slot(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_KEYBOARD) {
-        return (GuiKeyboardSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_KEYBOARDS; i++) {
-        if (ctx->keyboards[i].node == EGUI_NULL_IDX) {
-            s = &ctx->keyboards[i];
-            kb_reset_slot(s);
-            s->node = idx;
-            return s;
-        }
-    }
-    return (GuiKeyboardSlot *)0;
-}
+EGUI_DECLARE_SLOT(kb_slot, GuiKeyboardSlot, keyboards, TAG_KEYBOARD, EGUI_MAX_KEYBOARDS, kb_reset_slot)
 
 /*
  * Resolve the key table of one row of a layout mode.
@@ -578,25 +506,25 @@ void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     GuiKeyboardMode mode = s ? (GuiKeyboardMode)s->mode : EGUI_KB_LOWER;
 
     // Panel chrome: use CSS values when present, otherwise built-in defaults.
-    GuiColor panel_bg = st->has_bg ? st->bg_color : kb_col(0xFFE2E8F0u, 0xDEFB);
-    GuiColor panel_bd = st->border_w ? st->border_color : kb_col(0xFFCBD5E1u, 0xBDF7);
+    GuiColor panel_bg = st->has_bg ? st->bg_color : EGUI_COL(0xE2, 0xE8, 0xF0);
+    GuiColor panel_bd = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
     GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
     egui_draw_rrect(buf, stride, tile, clip, nb, st->radius ? st->radius : 4u, panel_bg);
     egui_draw_rrect_border(buf, stride, tile, clip, nb, st->radius ? st->radius : 4u,
                            st->border_w ? st->border_w : 1u, panel_bd);
 
     // Key fills / labels per visual state (see the paint doc above).
-    GuiColor key_bg = kb_col(0xFFFFFFFFu, 0xFFFF);
-    GuiColor key_fn = kb_col(0xFFCBD5E1u, 0xCE79);
-    GuiColor key_hover = kb_col(0xFFEFF6FFu, 0xE71F);
-    GuiColor key_press = kb_col(0xFF2563EBu, 0x231F);
-    GuiColor key_ok = kb_col(0xFF2563EBu, 0x231F);
-    GuiColor key_ok_press = kb_col(0xFF1D4ED8u, 0x1A7B);
-    GuiColor key_bd = kb_col(0xFF94A3B8u, 0x9537);
+    GuiColor key_bg = EGUI_COL(0xFF, 0xFF, 0xFF);
+    GuiColor key_fn = EGUI_COL(0xCB, 0xD5, 0xE1);
+    GuiColor key_hover = EGUI_COL(0xEF, 0xF6, 0xFF);
+    GuiColor key_press = EGUI_COL(0x25, 0x63, 0xEB);
+    GuiColor key_ok = EGUI_COL(0x25, 0x63, 0xEB);
+    GuiColor key_ok_press = EGUI_COL(0x1D, 0x4E, 0xD8);
+    GuiColor key_bd = EGUI_COL(0x94, 0xA3, 0xB8);
     GuiColor fg_norm = (st->text_color != EGUI_COLOR_WHITE)
                            ? st->text_color
-                           : kb_col(0xFF0F172Au, 0x0841);
-    GuiColor fg_inv = kb_col(0xFFFFFFFFu, 0xFFFF);
+                           : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor fg_inv = EGUI_COL(0xFF, 0xFF, 0xFF);
 
     uint8_t fs = st->font_size ? st->font_size : 0u;
     uint8_t rc = egui_keyboard_row_count(mode);

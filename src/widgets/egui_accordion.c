@@ -47,74 +47,24 @@
 
 /* ----- slot lookup ----- */
 
-/*
- * find_acc_slot - locate the accordion slot bound to node `idx`.
- *
- * Returns the slot if the node is alive, tagged TAG_ACCORDION and registered
- * in ctx->accordions[]; NULL otherwise. O(EGUI_MAX_ACCORDIONS) scan.
- */
-static GuiAccordionSlot *find_acc_slot(GuiCtx *ctx, GuiIdx idx)
+static void acc_reset_slot(GuiAccordionSlot *as)
 {
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_ACCORDION) {
-        return (GuiAccordionSlot *)0;
+    as->node = EGUI_NULL_IDX;
+    as->titles = (const char *const *)0;
+    as->panels = (const GuiIdx *)0;
+    as->count = 0u;
+    as->open_mask = 0u;
+    as->flags = 0u;
+    as->header_height = 0;
+    as->active_idx = -1;
+    as->hover_idx = -1;
+    for (uint16_t k = 0u; k < EGUI_ACCORDION_MAX_SECTIONS; k++) {
+        as->header_off_y[k] = 0;
     }
-    for (uint16_t i = 0u; i < EGUI_MAX_ACCORDIONS; i++) {
-        if (ctx->accordions[i].node == idx) return &ctx->accordions[i];
-    }
-    return (GuiAccordionSlot *)0;
+    as->on_toggle = (void (*)(GuiIdx, uint16_t, bool, void *))0;
 }
 
-/*
- * find_acc_slot_c - const variant of find_acc_slot() for read-only paths
- * (measure / paint / hit-test) that take a const GuiCtx.
- */
-static const GuiAccordionSlot *find_acc_slot_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_ACCORDION) {
-        return (const GuiAccordionSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_ACCORDIONS; i++) {
-        if (ctx->accordions[i].node == idx) return &ctx->accordions[i];
-    }
-    return (const GuiAccordionSlot *)0;
-}
-
-/*
- * ensure_acc_slot - find or lazily create the slot for node `idx`.
- *
- * If no slot is bound to `idx` yet, one of the free EGUI_NULL_IDX entries in
- * ctx->accordions[] is claimed and reset to defaults (zero sections, no
- * callbacks, header height auto, no hover/active). Returns NULL if the node
- * is not a live TAG_ACCORDION or the slot pool is exhausted.
- */
-static GuiAccordionSlot *ensure_acc_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiAccordionSlot *as = find_acc_slot(ctx, idx);
-    if (as) return as;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_ACCORDION) {
-        return (GuiAccordionSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_ACCORDIONS; i++) {
-        if (ctx->accordions[i].node == EGUI_NULL_IDX) {
-            as = &ctx->accordions[i];
-            as->node = idx;
-            as->titles = (const char *const *)0;
-            as->panels = (const GuiIdx *)0;
-            as->count = 0u;
-            as->open_mask = 0u;
-            as->flags = 0u;
-            as->header_height = 0;
-            as->active_idx = -1;
-            as->hover_idx = -1;
-            for (uint16_t k = 0u; k < EGUI_ACCORDION_MAX_SECTIONS; k++) {
-                as->header_off_y[k] = 0;
-            }
-            as->on_toggle = (void (*)(GuiIdx, uint16_t, bool, void *))0;
-            return as;
-        }
-    }
-    return (GuiAccordionSlot *)0;
-}
+EGUI_DECLARE_SLOT(acc_slot, GuiAccordionSlot, accordions, TAG_ACCORDION, EGUI_MAX_ACCORDIONS, acc_reset_slot)
 
 /* ----- geometry helpers ----- */
 

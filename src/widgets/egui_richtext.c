@@ -24,29 +24,6 @@
  */
 #include "core/egui_internal.h"
 
-/*
- * Resolve one of two color representations to the active GuiColor type.
- *
- * 32-bit builds (EGUI_COLOR_DEPTH == 32) keep the ARGB value verbatim;
- * 16-bit builds use the pre-computed RGB565 approximation.
- * Callers pass BOTH forms so a single color literal works at either
- * compile-time depth.
- *
- * @param argb   0xAARRGGBB value used in 32-bit color mode.
- * @param rgb565 0xRRRGGGBB-approximation used in 16-bit color mode.
- * @return the matching GuiColor value.
- */
-static GuiColor rt_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return (GuiColor)argb;
-#else
-    (void)argb;
-    return (GuiColor)rgb565;
-#endif
-}
-
 /* ================================================================ RichText */
 
 /*
@@ -125,55 +102,7 @@ static int16_t rt_prefix_w(const GuiCtx *ctx, const char *str, uint16_t rel, uin
  * @param idx  node index.
  * @return pointer into ctx->richtexts[], or 0 when unbound.
  */
-static GuiRichTextSlot *find_rt(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_RICHTEXT) {
-        return (GuiRichTextSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_RICHTEXTS; i++) {
-        if (ctx->richtexts[i].node == idx) return &ctx->richtexts[i];
-    }
-    return (GuiRichTextSlot *)0;
-}
-
-/*
- * Const variant of find_rt() for read-only callers (measure, paint,
- * hit tests). Same liveness/tag checks, returns a const pointer.
- */
-static const GuiRichTextSlot *find_rt_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_RICHTEXT) {
-        return (const GuiRichTextSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_RICHTEXTS; i++) {
-        if (ctx->richtexts[i].node == idx) return &ctx->richtexts[i];
-    }
-    return (const GuiRichTextSlot *)0;
-}
-
-/*
- * Find or lazily allocate the rich-text slot for node idx, resetting it to
- * the unbound state first.
- *
- * @return pointer to the slot, or 0 when the node is not an alive
- *         TAG_RICHTEXT or the slot table (EGUI_MAX_RICHTEXTS) is full.
- */
-static GuiRichTextSlot *ensure_rt(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiRichTextSlot *s = find_rt(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_RICHTEXT) {
-        return (GuiRichTextSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_RICHTEXTS; i++) {
-        if (ctx->richtexts[i].node == EGUI_NULL_IDX) {
-            rt_reset(&ctx->richtexts[i]);
-            ctx->richtexts[i].node = idx;
-            return &ctx->richtexts[i];
-        }
-    }
-    return (GuiRichTextSlot *)0;
-}
+EGUI_DECLARE_SLOT(rt, GuiRichTextSlot, richtexts, TAG_RICHTEXT, EGUI_MAX_RICHTEXTS, rt_reset)
 
 /*
  * rt_walk() operating modes:
@@ -193,7 +122,7 @@ typedef enum {
 
 static GuiColor rt_code_bg(void)
 {
-    return rt_col(0x2264748Bu, 0xE73Cu);
+    return EGUI_COL(0x64, 0x74, 0x8B, 0x22);
 }
 
 /* Draw the 3px chamfered left cap for an EGUI_RICH_CODE line segment and
@@ -293,7 +222,7 @@ static void rt_paint_chunk_direct(const GuiCtx *ctx, GuiColor *buf, int16_t stri
     if (sp->flags & EGUI_RICH_HAS_COLOR) {
         fg = sp->color;
     } else if (is_link) {
-        fg = is_hov_link ? rt_col(0xFF1D4ED8u, 0x1A7Bu) : rt_col(0xFF2563EBu, 0x231Du);
+        fg = is_hov_link ? EGUI_COL(0x1D, 0x4E, 0xD8) : EGUI_COL(0x25, 0x63, 0xEB);
     }
 
     // Paint the chunk in codepoint-aligned sub-chunks of at most 127 bytes.
@@ -958,11 +887,11 @@ void egui__richtext_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
 
     GuiColor base_fg = (st->text_color != EGUI_COLOR_WHITE)
                            ? st->text_color
-                           : rt_col(0xFF0F172Au, 0x0841u);
+                           : EGUI_COL(0x0F, 0x17, 0x2A);
     uint32_t sel_a = 0u, sel_b = 0u;
     rt_sel_bounds(s, &sel_a, &sel_b);
     bool focused = ((n->state & ST_FOCUSED) != 0u) && (ctx->focused_node == idx);
-    GuiColor sel_col = focused ? rt_col(0x442563EBu, 0xBDFEu) : rt_col(0x2864748Bu, 0xD69Au);
+    GuiColor sel_col = focused ? EGUI_COL(0x25, 0x63, 0xEB, 0x44) : EGUI_COL(0x64, 0x74, 0x8B, 0x28);
     GuiRect inner = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
                       (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
     GuiRect iclip;
@@ -1326,14 +1255,14 @@ void egui__msgbox_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t 
     GuiRect bclip;
     if (!egui__rect_intersect(box, tile, &bclip)) return;
 
-    GuiColor bg = rt_col(0xFFFFFFFFu, 0xFFFFu);
-    GuiColor bd = rt_col(0xFFCBD5E1u, 0xCE79u);
-    GuiColor fg = rt_col(0xFF0F172Au, 0x0841u);
-    GuiColor sub_fg = rt_col(0xFF334155u, 0x3186u);
-    GuiColor div_c = rt_col(0xFFE2E8F0u, 0xE73Cu);
-    GuiColor pri_bg = rt_col(0xFF2563EBu, 0x231Du);
-    GuiColor sec_bg = rt_col(0xFFF1F5F9u, 0xF7BEu);
-    GuiColor hov_bg = rt_col(0xFFE2E8F0u, 0xE73Cu);
+    GuiColor bg = EGUI_COL(0xFF, 0xFF, 0xFF);
+    GuiColor bd = EGUI_COL(0xCB, 0xD5, 0xE1);
+    GuiColor fg = EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor sub_fg = EGUI_COL(0x33, 0x41, 0x55);
+    GuiColor div_c = EGUI_COL(0xE2, 0xE8, 0xF0);
+    GuiColor pri_bg = EGUI_COL(0x25, 0x63, 0xEB);
+    GuiColor sec_bg = EGUI_COL(0xF1, 0xF5, 0xF9);
+    GuiColor hov_bg = EGUI_COL(0xE2, 0xE8, 0xF0);
     uint8_t fs = EGUI_DESKTOP ? 13u : 12u;
 
     egui_draw_rrect(buf, stride, &tile, &bclip, box, 8u, bg);
@@ -1358,7 +1287,7 @@ void egui__msgbox_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t 
         bool is_foc = (ctx->msgbox.focus_btn == i);
         bool is_hov = (ctx->msgbox.hover_btn == (int8_t)i);
         GuiColor bfill = is_pri ? pri_bg : (is_hov ? hov_bg : sec_bg);
-        GuiColor bbd = is_foc ? rt_col(0xFF1E40AFu, 0x1236u) : (is_pri ? pri_bg : bd);
+        GuiColor bbd = is_foc ? EGUI_COL(0x1E, 0x40, 0xAF) : (is_pri ? pri_bg : bd);
         GuiColor bfg = is_pri ? EGUI_COLOR_WHITE : fg;
         egui_draw_rrect(buf, stride, &tile, &bclip, btns[i], 6u, bfill);
         egui_draw_rrect_border(buf, stride, &tile, &bclip, btns[i], 6u, is_foc ? 2u : 1u, bbd);

@@ -48,21 +48,6 @@
 /* ----- color helpers ----- */
 
 /*
- * al_col - pick the 32-bit ARGB or 16-bit RGB565 representation of a color
- * literal so the same call site compiles for either EGUI_COLOR_DEPTH.
- */
-static GuiColor al_col(uint32_t argb, uint16_t rgb565)
-{
-#if EGUI_COLOR_DEPTH == 32
-    (void)rgb565;
-    return (GuiColor)argb;
-#else
-    (void)argb;
-    return (GuiColor)rgb565;
-#endif
-}
-
-/*
  * al_scale_brightness - scale a color's RGB channels by bri/255 (0..255),
  * preserving the alpha channel (32-bit) or the exact bit pattern layout
  * (16-bit). Rounding is +127/255 (round-to-nearest).
@@ -173,108 +158,14 @@ static void arc_reset_slot(GuiArcSlot *s)
 static void led_reset_slot(GuiLedSlot *s)
 {
     s->node = EGUI_NULL_IDX;
-    s->color = al_col(0xFF22C55Eu, 0x262B);
+    s->color = EGUI_COL(0x22, 0xC5, 0x5E);
     s->brightness = 255u;
     s->on = true;
     s->blink_ms = 0u;
 }
 
-/*
- * find_arc_slot / find_arc_slot_c - locate the arc slot bound to a live
- * TAG_ARC node (mutable / const context); NULL if unbound or pool-miss.
- */
-static GuiArcSlot *find_arc_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_ARC) {
-        return (GuiArcSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_ARCS; i++) {
-        if (ctx->arcs[i].node == idx) return &ctx->arcs[i];
-    }
-    return (GuiArcSlot *)0;
-}
-
-static const GuiArcSlot *find_arc_slot_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_ARC) {
-        return (const GuiArcSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_ARCS; i++) {
-        if (ctx->arcs[i].node == idx) return &ctx->arcs[i];
-    }
-    return (const GuiArcSlot *)0;
-}
-
-/*
- * ensure_arc_slot - find or lazily claim a free slot for the node,
- * resetting it to defaults first. NULL on slot exhaustion or a
- * non-TAG_ARC node.
- */
-static GuiArcSlot *ensure_arc_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiArcSlot *s = find_arc_slot(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_ARC) {
-        return (GuiArcSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_ARCS; i++) {
-        if (ctx->arcs[i].node == EGUI_NULL_IDX) {
-            s = &ctx->arcs[i];
-            arc_reset_slot(s);
-            s->node = idx;
-            return s;
-        }
-    }
-    return (GuiArcSlot *)0;
-}
-
-/*
- * find_led_slot / find_led_slot_c - locate the LED slot bound to a live
- * TAG_LED node (mutable / const context); NULL if unbound or pool-miss.
- */
-static GuiLedSlot *find_led_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_LED) {
-        return (GuiLedSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_LEDS; i++) {
-        if (ctx->leds[i].node == idx) return &ctx->leds[i];
-    }
-    return (GuiLedSlot *)0;
-}
-
-static const GuiLedSlot *find_led_slot_c(const GuiCtx *ctx, GuiIdx idx)
-{
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_LED) {
-        return (const GuiLedSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_LEDS; i++) {
-        if (ctx->leds[i].node == idx) return &ctx->leds[i];
-    }
-    return (const GuiLedSlot *)0;
-}
-
-/*
- * ensure_led_slot - find or lazily claim a free LED slot, resetting it
- * to defaults first. NULL on slot exhaustion or a non-TAG_LED node.
- */
-static GuiLedSlot *ensure_led_slot(GuiCtx *ctx, GuiIdx idx)
-{
-    GuiLedSlot *s = find_led_slot(ctx, idx);
-    if (s) return s;
-    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_LED) {
-        return (GuiLedSlot *)0;
-    }
-    for (uint16_t i = 0u; i < EGUI_MAX_LEDS; i++) {
-        if (ctx->leds[i].node == EGUI_NULL_IDX) {
-            s = &ctx->leds[i];
-            led_reset_slot(s);
-            s->node = idx;
-            return s;
-        }
-    }
-    return (GuiLedSlot *)0;
-}
+EGUI_DECLARE_SLOT(arc_slot, GuiArcSlot, arcs, TAG_ARC, EGUI_MAX_ARCS, arc_reset_slot)
+EGUI_DECLARE_SLOT(led_slot, GuiLedSlot, leds, TAG_LED, EGUI_MAX_LEDS, led_reset_slot)
 
 /* ----- arc geometry / value helpers ----- */
 
@@ -555,10 +446,10 @@ void egui__arc_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t strid
     (void)step;
 
     /* Track = a CSS border color when available, else the neutral grey */
-    GuiColor track_c = st->border_w ? st->border_color : al_col(0xFFE2E8F0u, 0xDEFB);
-    GuiColor active_c = (n->state & ST_DISABLED) ? al_col(0xFF94A3B8u, 0x9537)
+    GuiColor track_c = st->border_w ? st->border_color : EGUI_COL(0xE2, 0xE8, 0xF0);
+    GuiColor active_c = (n->state & ST_DISABLED) ? EGUI_COL(0x94, 0xA3, 0xB8)
                       : (st->text_color != EGUI_COLOR_WHITE) ? st->text_color
-                      : al_col(0xFF2563EBu, 0x231F);
+                      : EGUI_COL(0x25, 0x63, 0xEB);
 
     egui_draw_arc(buf, stride, tile, clip, cx, cy, rad, thick, start_deg, sweep_deg, track_c);
     int16_t sw = arc_active_sweep(min_v, max_v, val, sweep_deg);
@@ -570,11 +461,11 @@ void egui__arc_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t strid
     if ((flags & EGUI_ARC_READONLY) == 0u && !(n->state & ST_DISABLED)) {
         int16_t tr = (int16_t)(thick / 2u + 2u);
         if (tr < 4) tr = 4;
-        GuiColor focus_c = (n->state & ST_FOCUSED) ? al_col(0xFF1D4ED8u, 0x1A7B) : active_c;
+        GuiColor focus_c = (n->state & ST_FOCUSED) ? EGUI_COL(0x1D, 0x4E, 0xD8) : active_c;
         egui_draw_circle(buf, stride, tile, clip, tx, ty, tr, focus_c, true);
         if (tr >= 4) {
             egui_draw_circle(buf, stride, tile, clip, tx, ty, (int16_t)(tr / 2),
-                             al_col(0xFFFFFFFFu, 0xFFFF), true);
+                             EGUI_COL(0xFF, 0xFF, 0xFF), true);
         }
     }
 
@@ -590,7 +481,7 @@ void egui__arc_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t strid
                        (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
         GuiColor fg = (st->text_color != EGUI_COLOR_WHITE)
                           ? st->text_color
-                          : al_col(0xFF0F172Au, 0x0841);
+                          : EGUI_COL(0x0F, 0x17, 0x2A);
         egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tb, label,
                                st->font_size, fg, TEXT_ALIGN_CENTER);
     }
@@ -627,7 +518,7 @@ void egui__led_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t strid
 {
     const GuiLedSlot *s = find_led_slot_c(ctx, idx);
     GuiColor base_c = s ? s->color
-                        : (st->has_bg ? st->bg_color : al_col(0xFF22C55Eu, 0x262B));
+                        : (st->has_bg ? st->bg_color : EGUI_COL(0x22, 0xC5, 0x5E));
     uint8_t bri = s ? s->brightness : 255u;
     bool on = s ? s->on : true;
     uint16_t blink_ms = s ? s->blink_ms : 0u;
@@ -669,7 +560,7 @@ void egui__led_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t strid
             int16_t hx = (int16_t)(cx - rad / 3);
             int16_t hy = (int16_t)(cy - rad / 3);
             egui_draw_circle(buf, stride, tile, clip, hx, hy, (int16_t)(rad / 4),
-                             al_col(0xFFFFFFFFu, 0xFFFF), true);
+                             EGUI_COL(0xFF, 0xFF, 0xFF), true);
         }
     }
 }
@@ -877,7 +768,7 @@ void egui_led_set_color(GuiCtx *ctx, GuiIdx idx, GuiColor color)
 GuiColor egui_led_get_color(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiLedSlot *s = find_led_slot_c(ctx, idx);
-    return s ? s->color : al_col(0xFF22C55Eu, 0x262B);
+    return s ? s->color : EGUI_COL(0x22, 0xC5, 0x5E);
 }
 
 /*
