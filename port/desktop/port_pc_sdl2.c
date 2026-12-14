@@ -20,7 +20,7 @@
 #include <commdlg.h>
 #endif
 
-typedef struct {
+struct PcPort {
     SDL_Window *win;
     SDL_Renderer *ren;
     SDL_Texture *tex;
@@ -47,6 +47,7 @@ typedef struct {
     int headless;
     int borderless;
     int maximized;
+    int sdl_inited;
     PcGpuCtx *gpu;
     int use_gpu;
     uint32_t last_tick_ms;
@@ -54,69 +55,97 @@ typedef struct {
     SDL_atomic_t wake_pending;
     PcDropFileFn on_drop_file;
     void *drop_file_user;
-} PcPort;
+};
 
-static PcPort g_pc;
+static PcPort g_default_port;
+static PcPort *g_active_port = NULL;
+static int g_sdl_video_refs = 0;
 
 __attribute__((weak)) void egui_pc_toggle_theme(void);
 void egui_pc_toggle_theme(void) { }
 
-static int alloc_tiles(int w)
+static void port_cleanup_in_place(PcPort *p)
 {
-    if (w <= g_pc.tile_cap_w && g_pc.tiles[0] && g_pc.tiles[1]) return 0;
+    if (!p) return;
+    if (p->cur_default) SDL_FreeCursor(p->cur_default);
+    if (p->cur_pointer) SDL_FreeCursor(p->cur_pointer);
+    if (p->cur_text) SDL_FreeCursor(p->cur_text);
+    if (p->cur_resize_h) SDL_FreeCursor(p->cur_resize_h);
+    if (p->cur_resize_v) SDL_FreeCursor(p->cur_resize_v);
+    if (p->cur_grab) SDL_FreeCursor(p->cur_grab);
+    if (p->cur_not_allowed) SDL_FreeCursor(p->cur_not_allowed);
+    if (p->gpu) pc_gpu_destroy(p->gpu);
+    if (p->screen) SDL_FreeSurface(p->screen);
+    if (p->tex) SDL_DestroyTexture(p->tex);
+    if (p->ren) SDL_DestroyRenderer(p->ren);
+    if (p->win) SDL_DestroyWindow(p->win);
+    free(p->tiles[0]);
+    free(p->tiles[1]);
+    if (p->sdl_inited) {
+        if (g_sdl_video_refs > 0) g_sdl_video_refs--;
+        if (g_sdl_video_refs == 0) SDL_Quit();
+    }
+    if (g_active_port == p) g_active_port = NULL;
+    memset(p, 0, sizeof(*p));
+}
+
+static int alloc_tiles(PcPort *p, int w)
+{
+    if (w <= p->tile_cap_w && p->tiles[0] && p->tiles[1]) return 0;
     size_t count = (size_t)w * EGUI_TILE_H;
-    GuiColor *t0 = (GuiColor *)realloc(g_pc.tiles[0], count * sizeof(GuiColor));
+    GuiColor *t0 = (GuiColor *)realloc(p->tiles[0], count * sizeof(GuiColor));
     if (!t0) return -1;
-    g_pc.tiles[0] = t0;
-    GuiColor *t1 = (GuiColor *)realloc(g_pc.tiles[1], count * sizeof(GuiColor));
+    p->tiles[0] = t0;
+    GuiColor *t1 = (GuiColor *)realloc(p->tiles[1], count * sizeof(GuiColor));
     if (!t1) return -1;
-    g_pc.tiles[1] = t1;
-    g_pc.tile_cap_w = w;
+    p->tiles[1] = t1;
+    p->tile_cap_w = w;
     return 0;
 }
 
-static int create_backing(int w, int h)
+static int create_backing(PcPort *p, int w, int h)
 {
     if (w < 1) w = 1;
     if (h < 1) h = 1;
-    if (alloc_tiles(w) != 0) return -1;
+    if (alloc_tiles(p, w) != 0) return -1;
 
     SDL_Surface *surf = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
     if (!surf) {
         fprintf(stderr, "pc_sdl2: surface error: %s\n", SDL_GetError());
         return -1;
     }
-    if (g_pc.screen) SDL_FreeSurface(g_pc.screen);
-    g_pc.screen = surf;
+    if (p->screen) SDL_FreeSurface(p->screen);
+    p->screen = surf;
 
-    if (!g_pc.headless && g_pc.ren) {
-        SDL_Texture *tex = SDL_CreateTexture(g_pc.ren, SDL_PIXELFORMAT_ARGB8888,
+    if (!p->headless && p->ren) {
+        SDL_Texture *tex = SDL_CreateTexture(p->ren, SDL_PIXELFORMAT_ARGB8888,
                                              SDL_TEXTUREACCESS_STREAMING, w, h);
         if (!tex) {
             fprintf(stderr, "pc_sdl2: texture error: %s\n", SDL_GetError());
             return -1;
         }
         SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
-        if (g_pc.tex) SDL_DestroyTexture(g_pc.tex);
-        g_pc.tex = tex;
+        if (p->tex) SDL_DestroyTexture(p->tex);
+        p->tex = tex;
     }
-    g_pc.width = w;
-    g_pc.height = h;
+    p->width = w;
+    p->height = h;
     return 0;
 }
 
 static void pc_flush(const GuiRect *area, const GuiColor *pixels)
 {
-    if (!g_pc.screen || !pixels || area->x2 < area->x1 || area->y2 < area->y1) return;
-    int w = g_pc.screen->w, h = g_pc.screen->h;
+    PcPort *p = g_active_port ? g_active_port : &g_default_port;
+    if (!p->screen || !pixels || area->x2 < area->x1 || area->y2 < area->y1) return;
+    int w = p->screen->w, h = p->screen->h;
     int32_t span = (int32_t)(area->x2 - area->x1 + 1);
-    uint8_t *base = (uint8_t *)g_pc.screen->pixels;
+    uint8_t *base = (uint8_t *)p->screen->pixels;
     for (int16_t y = area->y1; y <= area->y2 && y < h; y++) {
         if (y >= 0 && area->x1 < w) {
             int16_t x1 = area->x1 < 0 ? 0 : area->x1;
             int16_t x2 = area->x2 >= w ? (int16_t)(w - 1) : area->x2;
             if (x1 <= x2) {
-                uint32_t *dst = (uint32_t *)(base + (int32_t)y * g_pc.screen->pitch) + x1;
+                uint32_t *dst = (uint32_t *)(base + (int32_t)y * p->screen->pitch) + x1;
                 memcpy(dst, pixels + (x1 - area->x1), (size_t)(x2 - x1 + 1) * sizeof(GuiColor));
             }
         }
@@ -133,136 +162,184 @@ static uint16_t compute_scale_q8(int win_w, int out_w)
     return (uint16_t)sq;
 }
 
-int pc_init(const PcPortConfig *cfg)
+static int port_init_in_place(PcPort *p, const PcPortConfig *cfg)
 {
-    memset(&g_pc, 0, sizeof(g_pc));
-    SDL_AtomicSet(&g_pc.wake_pending, 0);
+    memset(p, 0, sizeof(*p));
+    SDL_AtomicSet(&p->wake_pending, 0);
     int w = (cfg && cfg->width > 0) ? cfg->width : 960;
     int h = (cfg && cfg->height > 0) ? cfg->height : 640;
     int mw = (cfg && cfg->min_width > 0) ? cfg->min_width : 480;
     int mh = (cfg && cfg->min_height > 0) ? cfg->min_height : 320;
     const char *title = (cfg && cfg->title) ? cfg->title : "eGUI Desktop";
-    g_pc.headless = (cfg && cfg->headless) ? 1 : 0;
-    g_pc.borderless = (cfg && cfg->borderless) ? 1 : 0;
-    g_pc.use_gpu = (cfg && cfg->use_gpu && !g_pc.headless) ? 1 : 0;
-    g_pc.win_w = w;
-    g_pc.win_h = h;
-    g_pc.dpi_scale_q8 = 256u;
+    p->headless = (cfg && cfg->headless) ? 1 : 0;
+    p->borderless = (cfg && cfg->borderless) ? 1 : 0;
+    p->use_gpu = (cfg && cfg->use_gpu && !p->headless) ? 1 : 0;
+    p->win_w = w;
+    p->win_h = h;
+    p->dpi_scale_q8 = 256u;
+    g_active_port = p;
 
-    if (g_pc.headless) {
+    if (p->headless) {
         const char *env_scale = getenv("EGUI_DPI_SCALE");
         if (env_scale && env_scale[0]) {
             double sc = atof(env_scale);
             if (sc >= 1.0 && sc <= 3.0) {
-                g_pc.dpi_scale_q8 = (uint16_t)(sc * 256.0 + 0.5);
+                p->dpi_scale_q8 = (uint16_t)(sc * 256.0 + 0.5);
             }
         }
-        int bw = (int)(((int32_t)w * (int32_t)g_pc.dpi_scale_q8 + 128) >> 8);
-        int bh = (int)(((int32_t)h * (int32_t)g_pc.dpi_scale_q8 + 128) >> 8);
-        return create_backing(bw, bh);
+        int bw = (int)(((int32_t)w * (int32_t)p->dpi_scale_q8 + 128) >> 8);
+        int bh = (int)(((int32_t)h * (int32_t)p->dpi_scale_q8 + 128) >> 8);
+        return create_backing(p, bw, bh);
     }
 
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-        fprintf(stderr, "pc_sdl2: %s\n", SDL_GetError());
-        return -1;
+    if (g_sdl_video_refs == 0) {
+        if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+            fprintf(stderr, "pc_sdl2: %s\n", SDL_GetError());
+            return -1;
+        }
     }
-    g_pc.wake_event = SDL_RegisterEvents(1);
+    p->sdl_inited = 1;
+    g_sdl_video_refs++;
+
+    p->wake_event = SDL_RegisterEvents(1);
     SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
 
     Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
-    if (g_pc.borderless) flags |= SDL_WINDOW_BORDERLESS;
-    if (g_pc.use_gpu) {
+    if (p->borderless) flags |= SDL_WINDOW_BORDERLESS;
+    if (p->use_gpu) {
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
         flags |= SDL_WINDOW_OPENGL;
     }
-    g_pc.win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                w, h, flags);
-    if (!g_pc.win) {
+    p->win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                              w, h, flags);
+    if (!p->win) {
         fprintf(stderr, "pc_sdl2: %s\n", SDL_GetError());
         return -1;
     }
-    SDL_SetWindowMinimumSize(g_pc.win, mw, mh);
+    SDL_SetWindowMinimumSize(p->win, mw, mh);
 
-    if (g_pc.use_gpu) {
-        g_pc.gpu = pc_gpu_create(g_pc.win);
-        if (g_pc.gpu) {
+    if (p->use_gpu) {
+        p->gpu = pc_gpu_create(p->win);
+        if (p->gpu) {
             int real_w = w, real_h = h, out_w = w, out_h = h;
-            SDL_GetWindowSize(g_pc.win, &real_w, &real_h);
-            SDL_GL_GetDrawableSize(g_pc.win, &out_w, &out_h);
-            g_pc.win_w = real_w;
-            g_pc.win_h = real_h;
-            g_pc.width = out_w > 0 ? out_w : real_w;
-            g_pc.height = out_h > 0 ? out_h : real_h;
-            g_pc.dpi_scale_q8 = compute_scale_q8(real_w, g_pc.width);
-            pc_gpu_resize(g_pc.gpu, g_pc.width, g_pc.height);
+            SDL_GetWindowSize(p->win, &real_w, &real_h);
+            SDL_GL_GetDrawableSize(p->win, &out_w, &out_h);
+            p->win_w = real_w;
+            p->win_h = real_h;
+            p->width = out_w > 0 ? out_w : real_w;
+            p->height = out_h > 0 ? out_h : real_h;
+            p->dpi_scale_q8 = compute_scale_q8(real_w, p->width);
+            pc_gpu_resize(p->gpu, p->width, p->height);
             goto init_cursors;
         }
-        g_pc.use_gpu = 0;
-        SDL_DestroyWindow(g_pc.win);
+        p->use_gpu = 0;
+        SDL_DestroyWindow(p->win);
         flags &= ~(Uint32)SDL_WINDOW_OPENGL;
-        g_pc.win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                    w, h, flags);
-        if (!g_pc.win) return -1;
-        SDL_SetWindowMinimumSize(g_pc.win, mw, mh);
+        p->win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                  w, h, flags);
+        if (!p->win) return -1;
+        SDL_SetWindowMinimumSize(p->win, mw, mh);
     }
 
-    g_pc.ren = SDL_CreateRenderer(g_pc.win, -1,
-                                  SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    if (!g_pc.ren) {
-        g_pc.ren = SDL_CreateRenderer(g_pc.win, -1, SDL_RENDERER_SOFTWARE);
+    p->ren = SDL_CreateRenderer(p->win, -1,
+                                SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!p->ren) {
+        p->ren = SDL_CreateRenderer(p->win, -1, SDL_RENDERER_SOFTWARE);
     }
-    if (!g_pc.ren) {
+    if (!p->ren) {
         fprintf(stderr, "pc_sdl2: %s\n", SDL_GetError());
         return -1;
     }
 
     int real_w = w, real_h = h;
-    SDL_GetWindowSize(g_pc.win, &real_w, &real_h);
+    SDL_GetWindowSize(p->win, &real_w, &real_h);
     int out_w = real_w, out_h = real_h;
-    SDL_GetRendererOutputSize(g_pc.ren, &out_w, &out_h);
+    SDL_GetRendererOutputSize(p->ren, &out_w, &out_h);
     if (out_w < 1) out_w = real_w;
     if (out_h < 1) out_h = real_h;
-    g_pc.win_w = real_w;
-    g_pc.win_h = real_h;
-    g_pc.dpi_scale_q8 = compute_scale_q8(real_w, out_w);
-    if (create_backing(out_w, out_h) != 0) return -1;
+    p->win_w = real_w;
+    p->win_h = real_h;
+    p->dpi_scale_q8 = compute_scale_q8(real_w, out_w);
+    if (create_backing(p, out_w, out_h) != 0) return -1;
 
 init_cursors:
-    g_pc.cur_default = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
-    g_pc.cur_pointer = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
-    g_pc.cur_text = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_IBEAM);
-    g_pc.cur_resize_h = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZEWE);
-    g_pc.cur_resize_v = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZENS);
-    g_pc.cur_grab = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZEALL);
-    g_pc.cur_not_allowed = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_NO);
-    g_pc.active_cursor = EGUI_CURSOR_DEFAULT;
+    p->cur_default = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
+    p->cur_pointer = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
+    p->cur_text = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_IBEAM);
+    p->cur_resize_h = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZEWE);
+    p->cur_resize_v = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZENS);
+    p->cur_grab = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZEALL);
+    p->cur_not_allowed = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_NO);
+    p->active_cursor = EGUI_CURSOR_DEFAULT;
     return 0;
 }
 
-GuiHal pc_hal(void)
+PcPort *pc_port_create(const PcPortConfig *cfg)
+{
+    PcPort *p = (PcPort *)calloc(1u, sizeof(PcPort));
+    if (!p) return NULL;
+    if (port_init_in_place(p, cfg) != 0) {
+        port_cleanup_in_place(p);
+        free(p);
+        return NULL;
+    }
+    return p;
+}
+
+void pc_port_destroy(PcPort *port)
+{
+    if (!port) return;
+    port_cleanup_in_place(port);
+    free(port);
+}
+
+int pc_init(const PcPortConfig *cfg)
+{
+    int rc = port_init_in_place(&g_default_port, cfg);
+    if (rc != 0) port_cleanup_in_place(&g_default_port);
+    return rc;
+}
+
+GuiHal pc_port_hal(PcPort *p)
 {
     GuiHal hal;
-    hal.screen_w = (int16_t)(g_pc.win_w > 0 ? g_pc.win_w : g_pc.width);
-    hal.screen_h = (int16_t)(g_pc.win_h > 0 ? g_pc.win_h : g_pc.height);
+    if (!p) {
+        memset(&hal, 0, sizeof(hal));
+        return hal;
+    }
+    g_active_port = p;
+    hal.screen_w = (int16_t)(p->win_w > 0 ? p->win_w : p->width);
+    hal.screen_h = (int16_t)(p->win_h > 0 ? p->win_h : p->height);
     hal.flush_cb = pc_flush;
     hal.fill_rect_cb = NULL;
     return hal;
 }
 
+GuiHal pc_hal(void)
+{
+    return pc_port_hal(&g_default_port);
+}
+
+uint16_t pc_port_dpi_scale_q8(const PcPort *p)
+{
+    if (!p) return 256u;
+    return (p->dpi_scale_q8 > 256u) ? p->dpi_scale_q8 : 256u;
+}
+
 uint16_t pc_dpi_scale_q8(void)
 {
-    return (g_pc.dpi_scale_q8 > 256u) ? g_pc.dpi_scale_q8 : 256u;
+    return pc_port_dpi_scale_q8(&g_default_port);
 }
 
 static SDL_HitTestResult SDLCALL pc_hit_test(SDL_Window *win, const SDL_Point *pt, void *data)
 {
     (void)win;
-    (void)data;
-    if (!g_pc.borderless || !g_pc.hit_ctx) return SDL_HITTEST_NORMAL;
-    int ww = g_pc.win_w, wh = g_pc.win_h;
+    const PcPort *p = (const PcPort *)data;
+    if (!p || !p->borderless || !p->hit_ctx) return SDL_HITTEST_NORMAL;
+    int ww = p->win_w, wh = p->win_h;
     const int edge = 6;
     bool l = pt->x < edge, r = pt->x >= ww - edge;
     bool t = pt->y < edge, b = pt->y >= wh - edge;
@@ -275,46 +352,62 @@ static SDL_HitTestResult SDLCALL pc_hit_test(SDL_Window *win, const SDL_Point *p
     if (t) return SDL_HITTEST_RESIZE_TOP;
     if (b) return SDL_HITTEST_RESIZE_BOTTOM;
     if (pt->y < 46) {
-        GuiIdx hit = egui_hit_test(g_pc.hit_ctx, (int16_t)pt->x, (int16_t)pt->y);
+        GuiIdx hit = egui_hit_test(p->hit_ctx, (int16_t)pt->x, (int16_t)pt->y);
         if (hit == EGUI_NULL_IDX ||
-            g_pc.hit_ctx->nodes[hit].tag == TAG_BOX ||
-            g_pc.hit_ctx->nodes[hit].tag == TAG_LABEL) {
+            p->hit_ctx->nodes[hit].tag == TAG_BOX ||
+            p->hit_ctx->nodes[hit].tag == TAG_LABEL) {
             return SDL_HITTEST_DRAGGABLE;
         }
     }
     return SDL_HITTEST_NORMAL;
 }
 
-void pc_sync_dpi(GuiCtx *ctx, EguiFtEngine *ft)
+void pc_port_sync_dpi(PcPort *p, GuiCtx *ctx, EguiFtEngine *ft)
 {
-    g_pc.ft_eng = ft;
-    g_pc.hit_ctx = ctx;
-    if (g_pc.win && g_pc.borderless) {
-        SDL_SetWindowHitTest(g_pc.win, pc_hit_test, NULL);
+    if (!p) return;
+    p->ft_eng = ft;
+    p->hit_ctx = ctx;
+    if (p->win && p->borderless) {
+        SDL_SetWindowHitTest(p->win, pc_hit_test, p);
     }
-    uint16_t s = pc_dpi_scale_q8();
+    uint16_t s = pc_port_dpi_scale_q8(p);
     if (ft) egui_ft_set_dpi_scale(ft, s);
     if (ctx) {
         egui_set_dpi_scale(ctx, s);
-        if (g_pc.gpu) egui_set_render_backend(ctx, pc_gpu_backend(g_pc.gpu));
+        if (p->gpu) egui_set_render_backend(ctx, pc_gpu_backend(p->gpu));
     }
+}
+
+void pc_sync_dpi(GuiCtx *ctx, EguiFtEngine *ft)
+{
+    pc_port_sync_dpi(&g_default_port, ctx, ft);
+}
+
+void pc_port_window_minimize(const PcPort *p)
+{
+    if (p && !p->headless && p->win) SDL_MinimizeWindow(p->win);
 }
 
 void pc_window_minimize(void)
 {
-    if (!g_pc.headless && g_pc.win) SDL_MinimizeWindow(g_pc.win);
+    pc_port_window_minimize(&g_default_port);
+}
+
+void pc_port_window_toggle_max(PcPort *p)
+{
+    if (!p || p->headless || !p->win) return;
+    if (p->maximized) {
+        SDL_RestoreWindow(p->win);
+        p->maximized = 0;
+    } else {
+        SDL_MaximizeWindow(p->win);
+        p->maximized = 1;
+    }
 }
 
 void pc_window_toggle_max(void)
 {
-    if (g_pc.headless || !g_pc.win) return;
-    if (g_pc.maximized) {
-        SDL_RestoreWindow(g_pc.win);
-        g_pc.maximized = 0;
-    } else {
-        SDL_MaximizeWindow(g_pc.win);
-        g_pc.maximized = 1;
-    }
+    pc_port_window_toggle_max(&g_default_port);
 }
 
 #if defined(__linux__) || defined(__APPLE__)
@@ -367,9 +460,9 @@ static int run_dialog_exec(char *const argv[], char *out_path, size_t cap)
 }
 #endif
 
-bool pc_open_file_dialog(const char *title, char *out_path, size_t cap)
+bool pc_port_open_file_dialog(const PcPort *p, const char *title, char *out_path, size_t cap)
 {
-    if (!out_path || cap == 0u || g_pc.headless) return false;
+    if (!p || !out_path || cap == 0u || p->headless) return false;
     out_path[0] = '\0';
     const char *t = (title && title[0]) ? title : "Select File";
 #if defined(__linux__)
@@ -422,63 +515,80 @@ bool pc_open_file_dialog(const char *title, char *out_path, size_t cap)
 #endif
 }
 
-GuiColor **pc_tile_bufs(void)
+bool pc_open_file_dialog(const char *title, char *out_path, size_t cap)
 {
-    return g_pc.tiles;
+    return pc_port_open_file_dialog(&g_default_port, title, out_path, cap);
 }
 
-int pc_resize_surface(GuiCtx *ctx, int w, int h)
+GuiColor **pc_port_tile_bufs(PcPort *p)
 {
+    return p ? p->tiles : NULL;
+}
+
+GuiColor **pc_tile_bufs(void)
+{
+    return pc_port_tile_bufs(&g_default_port);
+}
+
+int pc_port_resize_surface(PcPort *p, GuiCtx *ctx, int w, int h)
+{
+    if (!p) return -1;
     if (w < 1) w = 1;
     if (h < 1) h = 1;
-    g_pc.win_w = w;
-    g_pc.win_h = h;
+    p->win_w = w;
+    p->win_h = h;
+    g_active_port = p;
     int out_w = w, out_h = h;
-    if (g_pc.gpu) {
-        SDL_GL_GetDrawableSize(g_pc.win, &out_w, &out_h);
+    if (p->gpu) {
+        SDL_GL_GetDrawableSize(p->win, &out_w, &out_h);
         if (out_w < 1) out_w = w;
         if (out_h < 1) out_h = h;
-        g_pc.width = out_w;
-        g_pc.height = out_h;
-        g_pc.dpi_scale_q8 = compute_scale_q8(w, out_w);
-        pc_gpu_resize(g_pc.gpu, out_w, out_h);
-    } else if (!g_pc.headless && g_pc.ren) {
-        SDL_GetRendererOutputSize(g_pc.ren, &out_w, &out_h);
+        p->width = out_w;
+        p->height = out_h;
+        p->dpi_scale_q8 = compute_scale_q8(w, out_w);
+        pc_gpu_resize(p->gpu, out_w, out_h);
+    } else if (!p->headless && p->ren) {
+        SDL_GetRendererOutputSize(p->ren, &out_w, &out_h);
         if (out_w < 1) out_w = w;
         if (out_h < 1) out_h = h;
-        g_pc.dpi_scale_q8 = compute_scale_q8(w, out_w);
-        if (out_w != g_pc.width || out_h != g_pc.height) {
-            if (create_backing(out_w, out_h) != 0) return -1;
+        p->dpi_scale_q8 = compute_scale_q8(w, out_w);
+        if (out_w != p->width || out_h != p->height) {
+            if (create_backing(p, out_w, out_h) != 0) return -1;
         }
     } else {
-        out_w = (int)(((int32_t)w * (int32_t)pc_dpi_scale_q8() + 128) >> 8);
-        out_h = (int)(((int32_t)h * (int32_t)pc_dpi_scale_q8() + 128) >> 8);
-        if (out_w != g_pc.width || out_h != g_pc.height) {
-            if (create_backing(out_w, out_h) != 0) return -1;
+        out_w = (int)(((int32_t)w * (int32_t)pc_port_dpi_scale_q8(p) + 128) >> 8);
+        out_h = (int)(((int32_t)h * (int32_t)pc_port_dpi_scale_q8(p) + 128) >> 8);
+        if (out_w != p->width || out_h != p->height) {
+            if (create_backing(p, out_w, out_h) != 0) return -1;
         }
     }
-    if (g_pc.ft_eng) egui_ft_set_dpi_scale(g_pc.ft_eng, pc_dpi_scale_q8());
+    if (p->ft_eng) egui_ft_set_dpi_scale(p->ft_eng, pc_port_dpi_scale_q8(p));
     if (ctx) {
-        egui_set_dpi_scale(ctx, pc_dpi_scale_q8());
+        egui_set_dpi_scale(ctx, pc_port_dpi_scale_q8(p));
         egui_resize(ctx, (int16_t)w, (int16_t)h);
     }
     return 0;
 }
 
-static void sync_cursor(const GuiCtx *ctx)
+int pc_resize_surface(GuiCtx *ctx, int w, int h)
 {
-    if (g_pc.headless) return;
+    return pc_port_resize_surface(&g_default_port, ctx, w, h);
+}
+
+static void sync_cursor(PcPort *p, const GuiCtx *ctx)
+{
+    if (p->headless) return;
     GuiCursor c = egui_get_cursor(ctx);
-    if (c == g_pc.active_cursor) return;
-    g_pc.active_cursor = c;
-    SDL_Cursor *sc = g_pc.cur_default;
+    if (c == p->active_cursor) return;
+    p->active_cursor = c;
+    SDL_Cursor *sc = p->cur_default;
     switch (c) {
-    case EGUI_CURSOR_POINTER:     if (g_pc.cur_pointer) sc = g_pc.cur_pointer; break;
-    case EGUI_CURSOR_TEXT:        if (g_pc.cur_text) sc = g_pc.cur_text; break;
-    case EGUI_CURSOR_RESIZE_H:    if (g_pc.cur_resize_h) sc = g_pc.cur_resize_h; break;
-    case EGUI_CURSOR_RESIZE_V:    if (g_pc.cur_resize_v) sc = g_pc.cur_resize_v; break;
-    case EGUI_CURSOR_GRAB:        if (g_pc.cur_grab) sc = g_pc.cur_grab; break;
-    case EGUI_CURSOR_NOT_ALLOWED: if (g_pc.cur_not_allowed) sc = g_pc.cur_not_allowed; break;
+    case EGUI_CURSOR_POINTER:     if (p->cur_pointer) sc = p->cur_pointer; break;
+    case EGUI_CURSOR_TEXT:        if (p->cur_text) sc = p->cur_text; break;
+    case EGUI_CURSOR_RESIZE_H:    if (p->cur_resize_h) sc = p->cur_resize_h; break;
+    case EGUI_CURSOR_RESIZE_V:    if (p->cur_resize_v) sc = p->cur_resize_v; break;
+    case EGUI_CURSOR_GRAB:        if (p->cur_grab) sc = p->cur_grab; break;
+    case EGUI_CURSOR_NOT_ALLOWED: if (p->cur_not_allowed) sc = p->cur_not_allowed; break;
     default: break;
     }
     if (sc) SDL_SetCursor(sc);
@@ -495,23 +605,23 @@ static bool focused_is_text_entry(const GuiCtx *ctx)
     return tag == TAG_INPUT || tag == TAG_TEXTAREA || tag == TAG_COMBOBOX;
 }
 
-static void sync_ime(const GuiCtx *ctx)
+static void sync_ime(PcPort *p, const GuiCtx *ctx)
 {
-    if (g_pc.headless) return;
+    if (p->headless) return;
     bool want_input = focused_is_text_entry(ctx) || egui_cmdpalette_is_open(ctx);
     if (want_input) {
-        if (!g_pc.text_input_active) {
+        if (!p->text_input_active) {
             SDL_StartTextInput();
-            g_pc.text_input_active = true;
+            p->text_input_active = true;
         }
         GuiRect r;
         if (egui_input_get_ime_rect(ctx, &r)) {
             SDL_Rect sr = { r.x1, r.y1, r.x2 - r.x1 + 1, r.y2 - r.y1 + 1 };
             SDL_SetTextInputRect(&sr);
         }
-    } else if (g_pc.text_input_active) {
+    } else if (p->text_input_active) {
         SDL_StopTextInput();
-        g_pc.text_input_active = false;
+        p->text_input_active = false;
     }
 }
 
@@ -579,32 +689,49 @@ static uint8_t sdl_to_egui_mods(Uint16 mod)
     return m;
 }
 
-void pc_wake(void)
+void pc_port_wake(PcPort *p)
 {
-    if (!SDL_AtomicCAS(&g_pc.wake_pending, 0, 1)) return;
-    if (!g_pc.headless && g_pc.wake_event != 0u && g_pc.wake_event != (Uint32)-1) {
+    if (!p) return;
+    if (!SDL_AtomicCAS(&p->wake_pending, 0, 1)) return;
+    if (!p->headless && p->wake_event != 0u && p->wake_event != (Uint32)-1) {
         SDL_Event ev;
         memset(&ev, 0, sizeof(ev));
-        ev.type = g_pc.wake_event;
+        ev.type = p->wake_event;
         (void)SDL_PushEvent(&ev);
     }
 }
 
+void pc_wake(void)
+{
+    pc_port_wake(&g_default_port);
+}
+
+void pc_port_set_drop_file_cb(PcPort *p, PcDropFileFn cb, void *user)
+{
+    if (!p) return;
+    p->on_drop_file = cb;
+    p->drop_file_user = user;
+}
+
 void pc_set_drop_file_cb(PcDropFileFn cb, void *user)
 {
-    g_pc.on_drop_file = cb;
-    g_pc.drop_file_user = user;
+    pc_port_set_drop_file_cb(&g_default_port, cb, user);
+}
+
+void pc_port_set_clipboard_text(const PcPort *p, const char *utf8)
+{
+    if (p && !p->headless && utf8) SDL_SetClipboardText(utf8);
 }
 
 void pc_set_clipboard_text(const char *utf8)
 {
-    if (!g_pc.headless && utf8) SDL_SetClipboardText(utf8);
+    pc_port_set_clipboard_text(&g_default_port, utf8);
 }
 
-static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
+static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
 {
-    if (g_pc.wake_event != 0u && g_pc.wake_event != (Uint32)-1 &&
-        e->type == g_pc.wake_event) {
+    if (p->wake_event != 0u && p->wake_event != (Uint32)-1 &&
+        e->type == p->wake_event) {
         *redraw = 1;
         return 1;
     }
@@ -612,15 +739,15 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
     case SDL_QUIT:
         return 0;
     case SDL_DROPFILE:
-        if (g_pc.on_drop_file && e->drop.file) {
-            g_pc.on_drop_file(e->drop.file, g_pc.drop_file_user);
+        if (p->on_drop_file && e->drop.file) {
+            p->on_drop_file(e->drop.file, p->drop_file_user);
         }
         SDL_free(e->drop.file);
         *redraw = 1;
         break;
     case SDL_WINDOWEVENT:
         if (e->window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
-            pc_resize_surface(ctx, e->window.data1, e->window.data2);
+            pc_port_resize_surface(p, ctx, e->window.data1, e->window.data2);
             *redraw = 1;
         } else if (e->window.event == SDL_WINDOWEVENT_EXPOSED) {
             *redraw = 1;
@@ -631,14 +758,14 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
         break;
     case SDL_MOUSEMOTION:
         egui_input_pointer_move(ctx, (int16_t)e->motion.x, (int16_t)e->motion.y);
-        if (g_pc.mouse_down) {
+        if (p->mouse_down) {
             egui_input_touch(ctx, (int16_t)e->motion.x, (int16_t)e->motion.y, true);
         }
         *redraw = 1;
         break;
     case SDL_MOUSEBUTTONDOWN:
         if (e->button.button == SDL_BUTTON_LEFT) {
-            g_pc.mouse_down = true;
+            p->mouse_down = true;
             egui_input_pointer_move(ctx, (int16_t)e->button.x, (int16_t)e->button.y);
             egui_input_touch(ctx, (int16_t)e->button.x, (int16_t)e->button.y, true);
             *redraw = 1;
@@ -650,7 +777,7 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
         break;
     case SDL_MOUSEBUTTONUP:
         if (e->button.button == SDL_BUTTON_LEFT) {
-            g_pc.mouse_down = false;
+            p->mouse_down = false;
             egui_input_touch(ctx, (int16_t)e->button.x, (int16_t)e->button.y, false);
             egui_input_pointer_move(ctx, (int16_t)e->button.x, (int16_t)e->button.y);
             *redraw = 1;
@@ -708,6 +835,14 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
         }
         if (sym == SDLK_F2 || (ctrl && sym == SDLK_d)) {
             egui_pc_toggle_theme();
+            *redraw = 1;
+            break;
+        }
+        if (sym == SDLK_F12 && !e->key.repeat) {
+            uint8_t cur = egui_get_debug_flags(ctx);
+            egui_set_debug_flags(
+                ctx, cur ? EGUI_DEBUG_NONE
+                         : (uint8_t)(EGUI_DEBUG_BOUNDS | EGUI_DEBUG_DIRTY | EGUI_DEBUG_HUD));
             *redraw = 1;
             break;
         }
@@ -815,21 +950,23 @@ static int handle_event(GuiCtx *ctx, const SDL_Event *e, int *redraw)
     return 1;
 }
 
-int pc_poll(GuiCtx *ctx, int *redraw, int wait_ms)
+int pc_port_poll(PcPort *p, GuiCtx *ctx, int *redraw, int wait_ms)
 {
+    if (!p) return 0;
+    g_active_port = p;
     uint32_t now = SDL_GetTicks();
-    if (g_pc.last_tick_ms == 0u) g_pc.last_tick_ms = now;
-    uint32_t dt = now - g_pc.last_tick_ms;
-    g_pc.last_tick_ms = now;
+    if (p->last_tick_ms == 0u) p->last_tick_ms = now;
+    uint32_t dt = now - p->last_tick_ms;
+    p->last_tick_ms = now;
     bool timer_active = egui_tick(ctx, dt);
     if ((timer_active || ctx->sb_active_node != EGUI_NULL_IDX) &&
         (wait_ms <= 0 || wait_ms > 30)) {
         wait_ms = 30;
     }
 
-    if (SDL_AtomicSet(&g_pc.wake_pending, 0) != 0) *redraw = 1;
+    if (SDL_AtomicSet(&p->wake_pending, 0) != 0) *redraw = 1;
     if (ctx->has_dirty) *redraw = 1;
-    if (g_pc.headless) return 1;
+    if (p->headless) return 1;
 
     SDL_Event e;
     int have = 0;
@@ -839,35 +976,46 @@ int pc_poll(GuiCtx *ctx, int *redraw, int wait_ms)
         have = SDL_WaitEventTimeout(&e, wait_ms);
     }
     while (have) {
-        if (!handle_event(ctx, &e, redraw)) return 0;
+        if (!handle_event(p, ctx, &e, redraw)) return 0;
         have = SDL_PollEvent(&e);
     }
-    if (SDL_AtomicSet(&g_pc.wake_pending, 0) != 0) *redraw = 1;
+    if (SDL_AtomicSet(&p->wake_pending, 0) != 0) *redraw = 1;
     if (ctx->has_dirty) *redraw = 1;
-    sync_cursor(ctx);
-    sync_ime(ctx);
+    sync_cursor(p, ctx);
+    sync_ime(p, ctx);
     return 1;
+}
+
+int pc_poll(GuiCtx *ctx, int *redraw, int wait_ms)
+{
+    return pc_port_poll(&g_default_port, ctx, redraw, wait_ms);
+}
+
+void pc_port_present(PcPort *p)
+{
+    if (!p || p->gpu || p->headless || !p->ren || !p->tex || !p->screen) return;
+    g_active_port = p;
+    SDL_UpdateTexture(p->tex, NULL, p->screen->pixels, p->screen->pitch);
+    SDL_RenderClear(p->ren);
+    SDL_RenderCopy(p->ren, p->tex, NULL, NULL);
+    SDL_RenderPresent(p->ren);
 }
 
 void pc_present(void)
 {
-    if (g_pc.gpu || g_pc.headless || !g_pc.ren || !g_pc.tex || !g_pc.screen) return;
-    SDL_UpdateTexture(g_pc.tex, NULL, g_pc.screen->pixels, g_pc.screen->pitch);
-    SDL_RenderClear(g_pc.ren);
-    SDL_RenderCopy(g_pc.ren, g_pc.tex, NULL, NULL);
-    SDL_RenderPresent(g_pc.ren);
+    pc_port_present(&g_default_port);
 }
 
-void pc_dump_ppm(const char *path)
+void pc_port_dump_ppm(const PcPort *p, const char *path)
 {
-    if (!g_pc.screen || !path) return;
+    if (!p || !p->screen || !path) return;
     FILE *f = fopen(path, "wb");
     if (!f) return;
-    fprintf(f, "P6\n%d %d\n255\n", g_pc.screen->w, g_pc.screen->h);
-    const uint8_t *base = (const uint8_t *)g_pc.screen->pixels;
-    for (int y = 0; y < g_pc.screen->h; y++) {
-        const uint32_t *row = (const uint32_t *)(base + (size_t)y * (size_t)g_pc.screen->pitch);
-        for (int x = 0; x < g_pc.screen->w; x++) {
+    fprintf(f, "P6\n%d %d\n255\n", p->screen->w, p->screen->h);
+    const uint8_t *base = (const uint8_t *)p->screen->pixels;
+    for (int y = 0; y < p->screen->h; y++) {
+        const uint32_t *row = (const uint32_t *)(base + (size_t)y * (size_t)p->screen->pitch);
+        for (int x = 0; x < p->screen->w; x++) {
             uint32_t px = row[x];
             fputc((int)((px >> 16) & 0xFFu), f);
             fputc((int)((px >> 8) & 0xFFu), f);
@@ -877,22 +1025,12 @@ void pc_dump_ppm(const char *path)
     fclose(f);
 }
 
+void pc_dump_ppm(const char *path)
+{
+    pc_port_dump_ppm(&g_default_port, path);
+}
+
 void pc_shutdown(void)
 {
-    if (g_pc.cur_default) SDL_FreeCursor(g_pc.cur_default);
-    if (g_pc.cur_pointer) SDL_FreeCursor(g_pc.cur_pointer);
-    if (g_pc.cur_text) SDL_FreeCursor(g_pc.cur_text);
-    if (g_pc.cur_resize_h) SDL_FreeCursor(g_pc.cur_resize_h);
-    if (g_pc.cur_resize_v) SDL_FreeCursor(g_pc.cur_resize_v);
-    if (g_pc.cur_grab) SDL_FreeCursor(g_pc.cur_grab);
-    if (g_pc.cur_not_allowed) SDL_FreeCursor(g_pc.cur_not_allowed);
-    if (g_pc.gpu) pc_gpu_destroy(g_pc.gpu);
-    if (g_pc.screen) SDL_FreeSurface(g_pc.screen);
-    if (g_pc.tex) SDL_DestroyTexture(g_pc.tex);
-    if (g_pc.ren) SDL_DestroyRenderer(g_pc.ren);
-    if (g_pc.win) SDL_DestroyWindow(g_pc.win);
-    free(g_pc.tiles[0]);
-    free(g_pc.tiles[1]);
-    if (!g_pc.headless) SDL_Quit();
-    memset(&g_pc, 0, sizeof(g_pc));
+    port_cleanup_in_place(&g_default_port);
 }

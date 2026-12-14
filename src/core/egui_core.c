@@ -318,6 +318,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->relayout = true;
     ctx->touch_active = false;
     ctx->key_mods = EGUI_MOD_NONE;
+    ctx->debug_flags = 0u;
 #if EGUI_DESKTOP
     ctx->dpi_scale_q8 = 256u;
     ctx->sb_clock_ms = 0u;
@@ -1037,6 +1038,21 @@ void egui_invalidate_node(GuiCtx *ctx, GuiIdx idx)
     const GuiNode *n = &ctx->nodes[idx];
     if (n->w <= 0 || n->h <= 0) return;
     egui_invalidate(ctx, (GuiRect) { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) });
+}
+
+void egui_set_debug_flags(GuiCtx *ctx, uint8_t flags)
+{
+    if (!ctx) return;
+    if (ctx->debug_flags != flags) {
+        ctx->debug_flags = flags;
+        egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                         (int16_t)(ctx->hal.screen_h - 1) });
+    }
+}
+
+uint8_t egui_get_debug_flags(const GuiCtx *ctx)
+{
+    return ctx ? ctx->debug_flags : 0u;
 }
 
 /**

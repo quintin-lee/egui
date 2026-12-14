@@ -13,6 +13,8 @@
 extern "C" {
 #endif
 
+typedef struct PcPort PcPort;
+
 typedef struct {
     const char *title;
     int width;
@@ -24,6 +26,27 @@ typedef struct {
     int use_gpu;
 } PcPortConfig;
 
+typedef void (*PcDropFileFn)(const char *path, void *user);
+
+/* Multi-instance / handle-based API. */
+PcPort *pc_port_create(const PcPortConfig *cfg);
+void pc_port_destroy(PcPort *port);
+GuiHal pc_port_hal(PcPort *port);
+GuiColor **pc_port_tile_bufs(PcPort *port);
+int pc_port_resize_surface(PcPort *port, GuiCtx *ctx, int w, int h);
+int pc_port_poll(PcPort *port, GuiCtx *ctx, int *redraw, int wait_ms);
+void pc_port_present(PcPort *port);
+void pc_port_dump_ppm(const PcPort *port, const char *path);
+void pc_port_wake(PcPort *port);
+void pc_port_set_drop_file_cb(PcPort *port, PcDropFileFn cb, void *user);
+void pc_port_set_clipboard_text(const PcPort *port, const char *utf8);
+uint16_t pc_port_dpi_scale_q8(const PcPort *port);
+void pc_port_sync_dpi(PcPort *port, GuiCtx *ctx, EguiFtEngine *ft);
+bool pc_port_open_file_dialog(const PcPort *port, const char *title, char *out_path, size_t cap);
+void pc_port_window_minimize(const PcPort *port);
+void pc_port_window_toggle_max(PcPort *port);
+
+/* Legacy single-instance wrappers operating on the default port. */
 int pc_init(const PcPortConfig *cfg);
 GuiHal pc_hal(void);
 GuiColor **pc_tile_bufs(void);
@@ -33,7 +56,6 @@ void pc_present(void);
 void pc_dump_ppm(const char *path);
 void pc_shutdown(void);
 
-typedef void (*PcDropFileFn)(const char *path, void *user);
 void pc_wake(void);
 void pc_set_drop_file_cb(PcDropFileFn cb, void *user);
 void pc_set_clipboard_text(const char *utf8);

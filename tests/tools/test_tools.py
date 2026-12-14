@@ -188,6 +188,18 @@ class Css2cTests(unittest.TestCase):
         self.assertIn("PROP_MIN_WIDTH, 0, {.i16 = 320}", out)
         self.assertIn("PROP_ELEVATION, 0, {.i16 = 2}", out)
 
+    def test_opacity_property(self) -> None:
+        css = """
+        box.half { opacity: 0.5; }
+        box.pct { opacity: 50%; }
+        box.zero { opacity: 0; }
+        """
+        out = css2c.compile_css(css, prefix="g_op")
+        self.assertIn("PROP_OPACITY, 0, {.i16 = 128}", out)
+        self.assertIn("PROP_OPACITY, 0, {.i16 = 0}", out)
+        with self.assertRaises(css2c.CssError):
+            css2c.compile_css("box { opacity: 1.5; }", prefix="g_bad_op")
+
     def test_menubar_tag(self) -> None:
         out = css2c.compile_css("menubar { height: 28px; }", prefix="g_mb")
         self.assertRegex(out, r"\{\s*\d+u,\s*19u,\s*0u,")

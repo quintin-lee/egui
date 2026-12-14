@@ -185,6 +185,7 @@ typedef enum {
     PROP_MAX_WIDTH,
     PROP_MIN_WIDTH,
     PROP_ELEVATION,
+    PROP_OPACITY,
     PROP_ID_COUNT
 } CssPropId;
 
@@ -242,6 +243,7 @@ typedef struct {
     int16_t left, top;
     uint8_t pad, margin, gap, radius, border_w;
     uint8_t justify, align, flex_grow, font_size;
+    uint8_t opacity_inv; /* 0 = opaque (1.0), 255 = transparent (0.0) */
     uint8_t w_unit : 2;
     uint8_t h_unit : 2;
     uint8_t max_w_unit : 2;

@@ -938,6 +938,7 @@ typedef struct GuiCtx {
     bool relayout;                    /* a re-layout is pending */
     bool touch_active;                /* a touch is in flight */
     uint8_t key_mods;                 /* active EGUI_MOD_* mask during key dispatch */
+    uint8_t debug_flags;              /* EGUI_DEBUG_* overlay flags */
 } GuiCtx;
 
 #ifdef __cplusplus

@@ -69,6 +69,7 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
         .white_space = WHITE_SPACE_NOWRAP,
         .flex_wrap = FLEX_NOWRAP,
         .elevation = 0u,
+        .opacity_inv = 0u,
         .has_bg = 0u,
     };
 
@@ -124,6 +125,13 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
             case PROP_MAX_WIDTH:    out->max_w = p->v.i16; out->max_w_unit = (uint8_t)(p->unit & 3u); break;
             case PROP_MIN_WIDTH:    out->min_w = p->v.i16; out->min_w_unit = (uint8_t)(p->unit & 3u); break;
             case PROP_ELEVATION:    out->elevation = (uint8_t)(p->v.i16 > 3 ? 3 : (p->v.i16 < 0 ? 0 : p->v.i16)) & 3u; break;
+            case PROP_OPACITY: {
+                int16_t ov = p->v.i16;
+                if (ov < 0) ov = 0;
+                if (ov > 255) ov = 255;
+                out->opacity_inv = (uint8_t)(255 - ov);
+                break;
+            }
             default: break; /* unknown ids are ignored, never crash */
             }
         }

@@ -124,6 +124,7 @@ PROPS = {
     "max-width": ("PROP_MAX_WIDTH", "dim"),
     "min-width": ("PROP_MIN_WIDTH", "dim"),
     "elevation": ("PROP_ELEVATION", "u8"),
+    "opacity": ("PROP_OPACITY", "opacity"),
 }
 MAX_CLASS_BITS = 16
 
@@ -378,6 +379,19 @@ def compile_css(
             elif kind == "u8":
                 val = parse_u8_px(v, k)
                 decls.append((pid, 0, val, "i16"))
+            elif kind == "opacity":
+                vs = v.strip()
+                try:
+                    if vs.endswith("%"):
+                        f = float(vs[:-1].strip()) / 100.0
+                    else:
+                        f = float(vs)
+                except ValueError:
+                    raise CssError(f"{k}: cannot parse opacity '{v}'") from None
+                if not 0.0 <= f <= 1.0:
+                    raise CssError(f"{k}: opacity '{v}' out of 0..1 range")
+                alpha = int(round(f * 255.0))
+                decls.append((pid, 0, alpha, "i16"))
             else:  # enum
                 enum_map = PROP_ENUMS[k]
                 if v not in enum_map:

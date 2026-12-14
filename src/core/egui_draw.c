@@ -2,23 +2,93 @@
  * egui_draw.c - tile rasterizer, node tree traversal, and render loop.
  */
 #include "core/egui_internal.h"
+#if EGUI_DESKTOP
+#include <stdio.h>
+#endif
+
+static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
+                         GuiColor *buf, int16_t stride, uint8_t parent_alpha);
+
+#if EGUI_COLOR_DEPTH == 32
+static GuiColor scale_color_alpha(GuiColor c, uint8_t alpha)
+{
+    uint8_t a = (uint8_t)((c >> 24) & 0xFFu);
+    uint8_t na = (uint8_t)(((uint16_t)a * alpha + 127u) / 255u);
+    return (c & 0x00FFFFFFu) | ((GuiColor)na << 24);
+}
+#endif
+
+#if EGUI_DESKTOP
+static void debug_draw_outline(GuiColor *buf, int16_t stride, const GuiRect *tile,
+                               const GuiRect *clip, GuiRect nb, GuiColor c)
+{
+    if (nb.x2 < nb.x1 || nb.y2 < nb.y1) return;
+    egui_draw_rect(buf, stride, tile, clip, (GuiRect){ nb.x1, nb.y1, nb.x2, nb.y1 }, c);
+    if (nb.y2 > nb.y1) {
+        egui_draw_rect(buf, stride, tile, clip, (GuiRect){ nb.x1, nb.y2, nb.x2, nb.y2 }, c);
+    }
+    if (nb.y2 - nb.y1 > 1) {
+        int16_t iy1 = (int16_t)(nb.y1 + 1);
+        int16_t iy2 = (int16_t)(nb.y2 - 1);
+        egui_draw_rect(buf, stride, tile, clip, (GuiRect){ nb.x1, iy1, nb.x1, iy2 }, c);
+        if (nb.x2 > nb.x1) {
+            egui_draw_rect(buf, stride, tile, clip, (GuiRect){ nb.x2, iy1, nb.x2, iy2 }, c);
+        }
+    }
+}
+
+static void debug_draw_overlay(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
+                               const GuiRect *tile, GuiRect dirty_r)
+{
+    if (ctx->debug_flags == 0u) return;
+    GuiRect full = { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                     (int16_t)(ctx->hal.screen_h - 1) };
+    if (full.x2 < full.x1 || full.y2 < full.y1) return;
+    if (ctx->debug_flags & EGUI_DEBUG_DIRTY) {
+        debug_draw_outline(buf, stride, tile, &full, dirty_r, 0xCCFF4466u);
+    }
+    if (ctx->debug_flags & EGUI_DEBUG_HUD) {
+        uint16_t live = 0u;
+        for (uint16_t i = 0u; i < ctx->node_count; i++) {
+            if (!(ctx->nodes[i].reserved & EGUI_NODE_FREE)) live++;
+        }
+        char msg[128];
+        int32_t dw = (int32_t)dirty_r.x2 - dirty_r.x1 + 1;
+        int32_t dh = (int32_t)dirty_r.y2 - dirty_r.y1 + 1;
+        if (dw < 0) dw = 0;
+        if (dh < 0) dh = 0;
+        int hov = (ctx->hovered_node == EGUI_NULL_IDX) ? -1 : (int)ctx->hovered_node;
+        int foc = (ctx->focused_node == EGUI_NULL_IDX) ? -1 : (int)ctx->focused_node;
+        (void)snprintf(msg, sizeof(msg),
+                       "HUD  n:%u/%u  hov:%d  foc:%d  dirty:%dx%d  %s",
+                       (unsigned)live, (unsigned)EGUI_MAX_NODES, hov, foc,
+                       (int)dw, (int)dh, ctx->render_backend ? "GPU" : "SW");
+        int16_t tw = 0, th = 0;
+        egui_measure_text(ctx, msg, 11u, &tw, &th);
+        int16_t pw = (int16_t)(tw + 16);
+        if (pw < 160) pw = 160;
+        if (pw > (int16_t)(ctx->hal.screen_w - 16)) pw = (int16_t)(ctx->hal.screen_w - 16);
+        int16_t ph = (int16_t)(th + 10);
+        if (ph < 22) ph = 22;
+        if (pw > 24 && ctx->hal.screen_h > ph + 16) {
+            GuiRect box = { (int16_t)(ctx->hal.screen_w - 8 - pw), 8,
+                            (int16_t)(ctx->hal.screen_w - 9), (int16_t)(8 + ph - 1) };
+            egui_draw_rrect(buf, stride, tile, &full, box, 6u, 0xD811141Au);
+            debug_draw_outline(buf, stride, tile, &full, box, 0x9938BDF8u);
+            GuiRect tbox = { (int16_t)(box.x1 + 8), (int16_t)(box.y1 + 4),
+                             (int16_t)(box.x2 - 8), (int16_t)(box.y2 - 4) };
+            egui_paint_str_in_rect(ctx, buf, stride, tile, &full, tbox, msg, 11u,
+                                   0xFFF1F5F9u, TEXT_ALIGN_LEFT);
+        }
+    }
+}
+#endif
 
 static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
-                       GuiColor *buf, int16_t stride);
-
-
-/*
- * paint_node - full node paint dispatch (forward declaration; see the body
- * below).  Paints one node's visuals into a tile: background, border, then
- * the tag-specific content (text, widgets, lists, scrollbars, toasts, ...).
- *
- * ctx: context; idx: node index.
- * tile: tile being rendered (all indexing is tile-local).
- * clip_bounds: global clip window.
- * buf, stride: tile buffer and row pitch.
- */
-static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
-                       GuiColor *buf, int16_t stride);
+                       GuiColor *buf, int16_t stride)
+{
+    paint_node_a(ctx, idx, tile, clip_bounds, buf, stride, 255u);
+}
 
 /*
  * egui__paint_node - public entry: paint one node into a tile.
@@ -151,8 +221,8 @@ EGUI_STATIC_ASSERT(TAG_DOCVIEW + 1u == TAG_COUNT,
 EGUI_STATIC_ASSERT(sizeof(k_widget_paint_ops) / sizeof(k_widget_paint_ops[0]) == TAG_COUNT,
                    "k_widget_paint_ops size must match TAG_COUNT");
 
-static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
-                       GuiColor *buf, int16_t stride)
+static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
+                         GuiColor *buf, int16_t stride, uint8_t parent_alpha)
 {
     GuiNode *n = &ctx->nodes[idx];
     if (n->w <= 0 || n->h <= 0) return; /* hidden (display:none) or unsized */
@@ -164,7 +234,19 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
     egui_resolve_style(ctx, n, &st);
     if (st.display == 1) return;
 
-    if (st.elevation > 0u && n->tag != TAG_MODAL) {
+    uint8_t self_alpha = (uint8_t)(255u - st.opacity_inv);
+    uint8_t eff_alpha = (uint8_t)(((uint16_t)parent_alpha * self_alpha + 127u) / 255u);
+    if (eff_alpha == 0u) return;
+    if (eff_alpha < 255u) {
+#if EGUI_COLOR_DEPTH == 32
+        st.bg_color = scale_color_alpha(st.bg_color, eff_alpha);
+        st.text_color = scale_color_alpha(st.text_color, eff_alpha);
+        st.border_color = scale_color_alpha(st.border_color, eff_alpha);
+#endif
+        st.opacity_inv = (uint8_t)(255u - eff_alpha);
+    }
+
+    if (st.elevation > 0u && n->tag != TAG_MODAL && eff_alpha >= 128u) {
         egui_draw_shadow_rrect(buf, stride, &tile, &clip_bounds, nb, st.radius, st.elevation);
     }
 
@@ -237,7 +319,7 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             CssComputed cst;
             egui_resolve_style(ctx, &ctx->nodes[c], &cst);
             if (cst.display != 1 && cst.position != POS_ABSOLUTE) {
-                paint_node(ctx, c, tile, child_clip, buf, stride);
+                paint_node_a(ctx, c, tile, child_clip, buf, stride, eff_alpha);
             }
         }
         for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
@@ -246,7 +328,7 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
             CssComputed cst;
             egui_resolve_style(ctx, &ctx->nodes[c], &cst);
             if (cst.display != 1 && cst.position == POS_ABSOLUTE) {
-                paint_node(ctx, c, tile, child_clip, buf, stride);
+                paint_node_a(ctx, c, tile, child_clip, buf, stride, eff_alpha);
             }
         }
     }
@@ -254,6 +336,12 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
 #if EGUI_DESKTOP
     if (visible && st.overflow != OVERFLOW_VISIBLE) {
         egui__scrollbar_paint(ctx, idx, buf, stride, &tile, &clip_bounds);
+    }
+    if (visible && (ctx->debug_flags & EGUI_DEBUG_BOUNDS)) {
+        GuiColor bc = (idx == ctx->focused_node) ? 0xCCFFAA00u
+                    : (idx == ctx->hovered_node) ? 0xCC00DDFFu
+                    : (n->first_child != EGUI_NULL_IDX) ? 0x7744DD88u : 0x774488FFu;
+        debug_draw_outline(buf, stride, &tile, &clip_bounds, nb, bc);
     }
 #endif
 }
@@ -290,7 +378,7 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
     const GuiNode *rnode = &ctx->nodes[ctx->root];
     CssComputed root_st;
     egui_resolve_style(ctx, rnode, &root_st);
-    bool root_opaque_color = root_st.has_bg;
+    bool root_opaque_color = root_st.has_bg && (root_st.opacity_inv == 0u);
 #if EGUI_COLOR_DEPTH == 32
     root_opaque_color = root_opaque_color && (((root_st.bg_color >> 24) & 0xFFu) == 0xFFu);
 #endif
@@ -330,6 +418,7 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
 #endif
             if (ctx->tooltip_node != EGUI_NULL_IDX) egui__tooltip_paint(ctx, full, &gpu_dummy_px, 1);
             if (egui_toast_is_visible(ctx)) egui__toast_paint(ctx, full, &gpu_dummy_px, 1);
+            debug_draw_overlay(ctx, &gpu_dummy_px, 1, &full, r);
             egui__gpu_end_frame();
             if (ctx->render_backend->end_frame) {
                 ctx->render_backend->end_frame(ctx->render_backend->user);
@@ -415,6 +504,7 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
             egui__toast_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
 #if EGUI_DESKTOP
+        debug_draw_overlay(ctx, tile_bufs[buf_idx], stride, &tile, r);
         if (scale_q8 > 256u) {
             egui__dpi_end_tile();
         }

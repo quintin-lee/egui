@@ -1034,6 +1034,76 @@ static void test_anim_and_flex_wrap_desktop(void)
     CHECK(anim_val == 36);
 }
 
+static void test_css_opacity_and_debug_hud(void)
+{
+    static const CssProp props[] = {
+        /* 0: root white 240x160 */
+        { PROP_WIDTH, UNIT_PX, {.i16 = 240} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 160} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFFFFFFFu} },
+        /* 3: translucent child 40x40 blue @ 50% opacity (alpha ~128) */
+        { PROP_WIDTH, UNIT_PX, {.i16 = 40} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 40} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFF0000FFu} },
+        { PROP_OPACITY, UNIT_PX, {.i16 = 128} },
+        /* 7: nested opaque green inside 50% parent inherits opacity */
+        { PROP_WIDTH, UNIT_PX, {.i16 = 20} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 20} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFF00FF00u} },
+        /* 10: invisible child opacity=0 */
+        { PROP_WIDTH, UNIT_PX, {.i16 = 40} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 40} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFFF0000u} },
+        { PROP_OPACITY, UNIT_PX, {.i16 = 0} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x00000001u, 0, 3 },
+        { 0x0101u, TAG_BOX, 0u, 0x00000002u, 3, 4 },
+        { 0x0102u, TAG_BOX, 0u, 0x00000004u, 7, 3 },
+        { 0x0103u, TAG_BOX, 0u, 0x00000008u, 10, 4 },
+    };
+    static const GuiStylesheet sheet = { rules, 4, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(240, 160), &sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x1u);
+    GuiIdx half = egui_add_node(&ctx, root, TAG_BOX, 0x2u);
+    (void)egui_add_node(&ctx, half, TAG_BOX, 0x4u);
+    (void)egui_add_node(&ctx, root, TAG_BOX, 0x8u);
+    egui_layout(&ctx);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    /* (25, 25) is only in half-blue box (inside 40x40, outside 20x20 green child):
+     * blended half blue over white -> R~127, G~127, B=255 */
+    uint32_t p_half = px_at(25, 25);
+    uint8_t r_half = (uint8_t)((p_half >> 16) & 0xFFu);
+    uint8_t b_half = (uint8_t)(p_half & 0xFFu);
+    CHECK(r_half > 100u && r_half < 155u);
+    CHECK(b_half == 255u);
+
+    /* (5, 5) is inside the 20x20 child inheriting 50% opacity: green over ~white/blue mix */
+    uint32_t p_child = px_at(5, 5);
+    uint8_t g_child = (uint8_t)((p_child >> 8) & 0xFFu);
+    CHECK(g_child > 160u && ((p_child >> 16) & 0xFFu) > 32u);
+
+    /* opacity: 0 red box below (y=45) must leave white background untouched */
+    CHECK(px_at(10, 50) == 0xFFFFFFFFu);
+
+    /* Debug HUD + bounds + dirty toggle */
+    CHECK(egui_get_debug_flags(&ctx) == EGUI_DEBUG_NONE);
+    uint32_t before_hud = px_at(200, 12);
+    egui_set_debug_flags(&ctx, (uint8_t)(EGUI_DEBUG_BOUNDS | EGUI_DEBUG_DIRTY | EGUI_DEBUG_HUD));
+    CHECK(egui_get_debug_flags(&ctx) == (uint8_t)(EGUI_DEBUG_BOUNDS | EGUI_DEBUG_DIRTY | EGUI_DEBUG_HUD));
+    egui_render_frame(&ctx, g_tile_ptrs);
+    /* Top-right HUD pill renders dark translucent backdrop over white root */
+    CHECK(px_at(200, 12) != before_hud);
+    /* Dirty border at screen top-left edge (0,0) changed */
+    CHECK(px_at(0, 0) != 0xFFFFFFFFu);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -1054,4 +1124,5 @@ void run_desktop_core_tests(void)
     test_scrollbar_menu_and_drag_select_desktop();
     test_extended_cursors_and_h_scrollbar();
     test_anim_and_flex_wrap_desktop();
+    test_css_opacity_and_debug_hud();
 }

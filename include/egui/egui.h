@@ -721,6 +721,15 @@ void egui_set_file_dialog_handler(GuiCtx *ctx, GuiFileDialogFn handler, void *us
 bool egui_open_file_dialog(GuiCtx *ctx, const GuiFileDialogOpts *opts,
                            char *out_path, uint16_t out_cap);
 
+/* Rendering and debug overlay flags. */
+#define EGUI_DEBUG_NONE   0u
+#define EGUI_DEBUG_BOUNDS (1u << 0)
+#define EGUI_DEBUG_DIRTY  (1u << 1)
+#define EGUI_DEBUG_HUD    (1u << 2)
+
+void egui_set_debug_flags(GuiCtx *ctx, uint8_t flags);
+uint8_t egui_get_debug_flags(const GuiCtx *ctx);
+
 /* Rendering: paints the dirty region into tile buffers. */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2]);
 void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2]);
