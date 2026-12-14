@@ -31,6 +31,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#if defined(__linux__) || defined(__APPLE__)
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 #define AGENT_MODEL      "GPT-5-Codex"
 #define AGENT_WORKDIR    "~/workspace/source/c/egui"
@@ -44,14 +48,16 @@ static GuiIdx g_theme_btn = EGUI_NULL_IDX;
 static GuiIdx g_attach_btn = EGUI_NULL_IDX;
 
 /* composer / palette / status buffers */
+#define AGENT_MAX_ATTACH 4u
 static char g_prompt_buf[1024];
-static char g_attach_path[256];
-static char g_attach_label[64];
-static char g_mention_label[72];
-static char g_mention_insert[76];
+static char g_attach_paths[AGENT_MAX_ATTACH][256];
+static char g_attach_labels[AGENT_MAX_ATTACH][64];
+static uint32_t g_attach_count;
+static char g_mention_label[AGENT_MAX_ATTACH][72];
+static char g_mention_insert[AGENT_MAX_ATTACH][76];
 static char g_copy_buf[4096];
 static char g_status_buf[128] =
-    "Ready · / 斜杠命令 · @ 文件提及 · Ctrl+K 面板 · Enter 发送";
+    "Ready · / 斜杠 · @ 文件 · Ctrl+K 面板 · Ctrl+F 搜索 · Enter 发送";
 
 /* multi-session store + dynamic DocView block vector */
 typedef struct {
@@ -79,7 +85,7 @@ static char g_prompt_hist[AGENT_HIST_MAX][512];
 static uint32_t g_prompt_hist_count;
 static int32_t g_prompt_hist_pos = -1;
 static char g_prompt_queue[AGENT_QUEUE_MAX][512];
-static char g_queue_attach[AGENT_QUEUE_MAX][256];
+static char g_queue_attach[AGENT_QUEUE_MAX][512];
 static uint32_t g_prompt_queue_count;
 
 /* sidebar session history UI slots */
@@ -93,16 +99,30 @@ static AgentSessSlot g_sess_slots[AGENT_SESS_SLOTS];
 
 /* node handles */
 static GuiIdx g_docview, g_prompt, g_status_label;
-static GuiIdx g_send_btn, g_stop_btn, g_attach_chip, g_status_led;
-static GuiIdx g_model_sel, g_newtask_btn, g_sidebar, g_sandbox_chip;
-static GuiIdx g_cmd_btn, g_bottom_btn, g_sidebar_btn, g_tree, g_sidebar_div;
+static GuiIdx g_action_btn, g_queue_btn, g_stream_spinner;
+static GuiIdx g_attach_row, g_attach_chips[AGENT_MAX_ATTACH];
+static GuiIdx g_model_sel, g_effort_sel, g_newtask_btn, g_sidebar, g_sandbox_chip;
+static GuiIdx g_cmd_btn, g_more_btn, g_sidebar_btn, g_tree, g_sidebar_div;
+static GuiIdx g_thread_title_lbl, g_usage_lbl, g_jump_bar, g_jump_btn;
+static GuiIdx g_find_bar, g_find_in, g_find_cnt_lbl;
 static GuiIdx g_main_split, g_inspector, g_insp_tabs, g_diff_toggle_btn;
 static GuiIdx g_diff_list, g_diff_doc, g_file_doc, g_file_lbl, g_term_doc, g_term_in, g_dir_lbl;
 static bool g_sidebar_visible = true;
 static bool g_inspector_visible = false;
+static bool g_find_visible = false;
 static int16_t g_insp_ratio = 620;
 static uint32_t g_preview_px[48 * 24];
 static GuiImage g_preview_img;
+
+/* Find-in-session state */
+static char g_find_buf[128];
+static char g_find_cnt_text[32] = "0 / 0";
+static uint32_t g_find_hits[64];
+static uint32_t g_find_hit_count;
+static uint32_t g_find_hit_cur;
+static char g_thread_title_buf[48] = "Codex Agent";
+static char g_usage_text[64] = "";
+static char g_sandbox_btn_label[32] = "Sandbox: Workspace";
 
 /* Git & Inspector state */
 #define AGENT_GIT_MAX_FILES 64u
@@ -126,6 +146,14 @@ static void refresh_git_inspector(bool reload_diff);
 static void reload_workspace_tree(void);
 static void set_inspector_visible(bool vis);
 static void append_term_log(const char *chunk, uint32_t len);
+static void open_file_in_inspector(const char *rel_path);
+static void sync_topbar_and_usage(void);
+static void sync_jump_bar(void);
+static void run_find_query(bool jump_first);
+static void sync_attach_ui(void);
+static void clear_attachments(void);
+static void join_attachments(char *out, size_t cap);
+static void focus_widget(GuiIdx target);
 
 /* autocomplete scratch */
 enum { AC_NONE = 0, AC_SLASH = 1, AC_MENTION = 2 };
@@ -161,7 +189,27 @@ static void set_status(const char *msg)
 static void set_streaming_ui(bool streaming)
 {
     g_streaming = streaming;
-    if (g_stop_btn != EGUI_NULL_IDX) egui_set_state(&g_ctx, g_stop_btn, ST_DISABLED, !streaming);
+    if (g_stream_spinner != EGUI_NULL_IDX) {
+        egui_set_visible(&g_ctx, g_stream_spinner, streaming);
+    }
+    if (g_queue_btn != EGUI_NULL_IDX) {
+        egui_set_visible(&g_ctx, g_queue_btn, streaming);
+    }
+    if (g_action_btn != EGUI_NULL_IDX) {
+        if (streaming) {
+            egui_remove_class(&g_ctx, g_action_btn, CLS_PRIMARY);
+            egui_add_class(&g_ctx, g_action_btn, CLS_ACTION);
+            egui_set_text(&g_ctx, g_action_btn, "Stop");
+            egui_set_icon(&g_ctx, g_action_btn, EGUI_ICON_STOP);
+            egui_set_tooltip(&g_ctx, g_action_btn, "Stop generation (Esc)");
+        } else {
+            egui_remove_class(&g_ctx, g_action_btn, CLS_ACTION);
+            egui_add_class(&g_ctx, g_action_btn, CLS_PRIMARY);
+            egui_set_text(&g_ctx, g_action_btn, "Send");
+            egui_set_icon(&g_ctx, g_action_btn, EGUI_ICON_SEND);
+            egui_set_tooltip(&g_ctx, g_action_btn, "Send prompt (Enter)");
+        }
+    }
 }
 
 static bool ensure_block_cap(uint32_t needed)
@@ -317,6 +365,9 @@ static void rebuild_blocks(bool follow_bottom)
     } else {
         egui_docview_notify_changed(&g_ctx, g_docview, follow_bottom);
     }
+    sync_topbar_and_usage();
+    sync_jump_bar();
+    if (g_find_visible) run_find_query(false);
 }
 
 /* ============================ seed + worker ============================ */
@@ -502,7 +553,7 @@ static void on_worker_event(const GuiWorkerEvent *ev, void *user)
         (void)agent_store_save(&g_store);
         if (g_prompt_queue_count > 0u) {
             char q_prompt[512];
-            char q_att[256];
+            char q_att[512];
             snprintf(q_prompt, sizeof(q_prompt), "%s", g_prompt_queue[0]);
             snprintf(q_att, sizeof(q_att), "%s", g_queue_attach[0]);
             if (g_prompt_queue_count > 1u) {
@@ -664,10 +715,30 @@ static void record_prompt_history(const char *trimmed)
 static void dispatch_prompt_now(AgentSession *sess, const char *trimmed, const char *attach_path)
 {
     if (!sess || !trimmed) return;
-    const char *att_base = (attach_path && attach_path[0]) ? agent_basename(attach_path) : NULL;
-    char prompt_full[768];
-    if (att_base) {
-        snprintf(prompt_full, sizeof(prompt_full), "%.500s\n[Attached: %.96s]", trimmed, att_base);
+    char prompt_full[896];
+    if (attach_path && attach_path[0]) {
+        char att_summary[256];
+        att_summary[0] = '\0';
+        size_t off = 0u;
+        const char *p = attach_path;
+        while (*p && off + 16u < sizeof(att_summary)) {
+            const char *nl = strchr(p, '\n');
+            size_t seg = nl ? (size_t)(nl - p) : strlen(p);
+            char one[256];
+            if (seg >= sizeof(one)) seg = sizeof(one) - 1u;
+            if (seg > 0u) {
+                memcpy(one, p, seg);
+                one[seg] = '\0';
+                const char *bn = agent_basename(one);
+                int n = snprintf(att_summary + off, sizeof(att_summary) - off,
+                                 "%s%.48s", off > 0u ? ", " : "", bn);
+                if (n > 0) off += (size_t)n;
+            }
+            if (!nl) break;
+            p = nl + 1;
+        }
+        snprintf(prompt_full, sizeof(prompt_full), "%.500s\n[Attached: %.250s]",
+                 trimmed, att_summary);
     } else {
         snprintf(prompt_full, sizeof(prompt_full), "%s", trimmed);
     }
@@ -732,8 +803,7 @@ static void submit_prompt(const char *raw)
     trimmed[tlen] = '\0';
 
     if (strcmp(trimmed, "/clear") == 0) {
-        g_attach_path[0] = '\0';
-        if (g_attach_chip != EGUI_NULL_IDX) egui_set_visible(&g_ctx, g_attach_chip, false);
+        clear_attachments();
         if (g_prompt != EGUI_NULL_IDX) {
             egui_textarea_set_text(&g_ctx, g_prompt, "");
             egui_textarea_clear_history(&g_ctx, g_prompt);
@@ -772,20 +842,19 @@ static void submit_prompt(const char *raw)
         return;
     }
 
-    if (trimmed[0] == '\0' && g_attach_path[0] == '\0') {
+    if (trimmed[0] == '\0' && g_attach_count == 0u) {
         set_status("请输入指令或拖入文件 · Enter a prompt or drop a file");
         return;
     }
     if (trimmed[0] == '\0') {
-        snprintf(trimmed, sizeof(trimmed), "Inspect attached file and summarize key points.");
+        snprintf(trimmed, sizeof(trimmed), "Inspect attached file(s) and summarize key points.");
     }
 
     record_prompt_history(trimmed);
-    char att_copy[256];
-    snprintf(att_copy, sizeof(att_copy), "%s", g_attach_path);
+    char att_copy[512];
+    join_attachments(att_copy, sizeof(att_copy));
+    clear_attachments();
 
-    g_attach_path[0] = '\0';
-    if (g_attach_chip != EGUI_NULL_IDX) egui_set_visible(&g_ctx, g_attach_chip, false);
     if (g_prompt != EGUI_NULL_IDX) {
         egui_textarea_set_text(&g_ctx, g_prompt, "");
         egui_textarea_clear_history(&g_ctx, g_prompt);
@@ -817,7 +886,7 @@ static void submit_prompt(const char *raw)
     }
 
     AgentSession *sess = agent_store_active(&g_store);
-    if (!sess) sess = agent_store_new_session(&g_store, trimmed, ".", "master");
+    if (!sess) sess = agent_store_new_session(&g_store, trimmed, active_cwd(), "master");
     if (sess) dispatch_prompt_now(sess, trimmed, att_copy);
 }
 
@@ -827,7 +896,15 @@ static void on_prompt_submit(GuiIdx node, const char *text, void *user)
     submit_prompt(text ? text : egui_textarea_get_text(&g_ctx, node));
 }
 
-static void on_send_click(GuiIdx node, void *user)
+static void on_action_btn_click(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    if (g_streaming) on_stop_click(EGUI_NULL_IDX, NULL);
+    else submit_prompt(egui_textarea_get_text(&g_ctx, g_prompt));
+}
+
+static void on_queue_btn_click(GuiIdx node, void *user)
 {
     (void)node;
     (void)user;
@@ -868,6 +945,7 @@ static void on_bottom_click(GuiIdx node, void *user)
     (void)node;
     (void)user;
     if (g_docview != EGUI_NULL_IDX) egui_docview_scroll_to_bottom(&g_ctx, g_docview);
+    sync_jump_bar();
 }
 
 static void on_model_select(GuiIdx node, uint16_t idx, void *user)
@@ -879,6 +957,19 @@ static void on_model_select(GuiIdx node, uint16_t idx, void *user)
     snprintf(g_store.model, sizeof(g_store.model), "%s", m);
     char msg[64];
     snprintf(msg, sizeof(msg), "Model: %s", m);
+    set_status(msg);
+    (void)agent_store_save(&g_store);
+}
+
+static void on_effort_select(GuiIdx node, uint16_t idx, void *user)
+{
+    (void)node;
+    (void)user;
+    static const char *effs[3] = { "low", "medium", "high" };
+    const char *e = effs[idx < 3u ? idx : 1u];
+    snprintf(g_store.effort, sizeof(g_store.effort), "%s", e);
+    char msg[64];
+    snprintf(msg, sizeof(msg), "Reasoning effort: %s", e);
     set_status(msg);
     (void)agent_store_save(&g_store);
 }
@@ -911,10 +1002,23 @@ static void on_newtask_click(GuiIdx node, void *user)
 static void on_sandbox_toggle(GuiIdx node, void *user)
 {
     (void)user;
-    bool on = !egui_chip_is_checked(&g_ctx, node);
-    egui_set_state(&g_ctx, node, ST_CHECKED, on);
-    snprintf(g_store.sandbox, sizeof(g_store.sandbox), "%s", on ? "read-only" : "workspace-write");
-    set_status(on ? "Sandbox: read-only · 只读沙箱" : "Sandbox: workspace write · 可写工作区");
+    if (strcmp(g_store.sandbox, "workspace-write") == 0) {
+        snprintf(g_store.sandbox, sizeof(g_store.sandbox), "read-only");
+        snprintf(g_sandbox_btn_label, sizeof(g_sandbox_btn_label), "Sandbox: Read-only");
+        egui_set_state(&g_ctx, node, ST_CHECKED, true);
+        set_status("Sandbox: read-only · 只读沙箱");
+    } else if (strcmp(g_store.sandbox, "read-only") == 0) {
+        snprintf(g_store.sandbox, sizeof(g_store.sandbox), "full-access");
+        snprintf(g_sandbox_btn_label, sizeof(g_sandbox_btn_label), "Sandbox: Full");
+        egui_set_state(&g_ctx, node, ST_CHECKED, false);
+        set_status("Sandbox: full-access · 完全权限");
+    } else {
+        snprintf(g_store.sandbox, sizeof(g_store.sandbox), "workspace-write");
+        snprintf(g_sandbox_btn_label, sizeof(g_sandbox_btn_label), "Sandbox: Workspace");
+        egui_set_state(&g_ctx, node, ST_CHECKED, false);
+        set_status("Sandbox: workspace-write · 可写工作区");
+    }
+    egui_set_text(&g_ctx, node, g_sandbox_btn_label);
     (void)agent_store_save(&g_store);
 }
 
@@ -929,12 +1033,15 @@ static const GuiAutoItem g_slash_items[] = {
     { "/clear",  "New agent session",     "/clear",   6u }
 };
 
-static GuiAutoItem g_mention_items[6] = {
+static GuiAutoItem g_mention_items[5u + AGENT_MAX_ATTACH] = {
     { "@src/core/egui_core.c",    "Node pool & tree",   "@src/core/egui_core.c ",    10u },
     { "@src/core/egui_layout.c",  "Integer flexbox",    "@src/core/egui_layout.c ", 11u },
     { "@src/async/egui_async.c",  "SPSC worker ring",   "@src/async/egui_async.c ", 12u },
     { "@include/egui/egui.h",     "Public API & types", "@include/egui/egui.h ",    13u },
     { "@CMakeLists.txt",          "Build & ctest",      "@CMakeLists.txt ",         14u },
+    { NULL, NULL, NULL, 0u },
+    { NULL, NULL, NULL, 0u },
+    { NULL, NULL, NULL, 0u },
     { NULL, NULL, NULL, 0u }
 };
 
@@ -996,15 +1103,15 @@ static void on_prompt_change(GuiIdx node, const char *text, void *user)
                                    filter, on_ac_select, on_ac_close);
         } else {
             uint16_t mcnt = 5u;
-            if (g_attach_path[0] != '\0') {
-                const char *base = agent_basename(g_attach_path);
-                snprintf(g_mention_label, sizeof(g_mention_label), "@%.60s", base);
-                snprintf(g_mention_insert, sizeof(g_mention_insert), "@%.60s ", base);
-                g_mention_items[5].label = g_mention_label;
-                g_mention_items[5].detail = "Attached file";
-                g_mention_items[5].insert = g_mention_insert;
-                g_mention_items[5].id = 15u;
-                mcnt = 6u;
+            for (uint32_t i = 0u; i < g_attach_count && i < AGENT_MAX_ATTACH; i++) {
+                const char *base = agent_basename(g_attach_paths[i]);
+                snprintf(g_mention_label[i], sizeof(g_mention_label[i]), "@%.60s", base);
+                snprintf(g_mention_insert[i], sizeof(g_mention_insert[i]), "@%.60s ", base);
+                g_mention_items[mcnt].label = g_mention_label[i];
+                g_mention_items[mcnt].detail = "Attached file";
+                g_mention_items[mcnt].insert = g_mention_insert[i];
+                g_mention_items[mcnt].id = (uint32_t)(15u + i);
+                mcnt++;
             }
             egui_autocomplete_open(&g_ctx, node, anchor, "Context files (@)", g_mention_items,
                                    mcnt, filter, on_ac_select, on_ac_close);
@@ -1056,12 +1163,74 @@ static void on_toggle_block(GuiIdx node, uint32_t block_idx, bool collapsed, voi
     set_status(msg);
 }
 
+static bool file_exists_in_cwd(const char *rel_or_abs, char *out_rel, size_t cap)
+{
+    if (!rel_or_abs || !rel_or_abs[0]) return false;
+    const char *p = rel_or_abs;
+    if (strncmp(p, "egui://", 7) == 0) p += 7;
+    if (!p[0]) return false;
+    char full[512];
+    if (p[0] == '/' || strcmp(active_cwd(), ".") == 0) {
+        snprintf(full, sizeof(full), "%.500s", p);
+    } else {
+        snprintf(full, sizeof(full), "%.240s/%.240s", active_cwd(), p);
+    }
+    struct stat st;
+    if (stat(full, &st) == 0 && S_ISREG(st.st_mode)) {
+        snprintf(out_rel, cap, "%s", p);
+        return true;
+    }
+    return false;
+}
+
+static void launch_url_external(const char *url)
+{
+#if defined(__linux__) || defined(__APPLE__)
+    if (g_headless_mode || !url || !url[0]) return;
+    pid_t pid = fork();
+    if (pid == 0) {
+        pid_t grand = fork();
+        if (grand == 0) {
+#if defined(__APPLE__)
+            execlp("open", "open", url, (char *)NULL);
+#else
+            execlp("xdg-open", "xdg-open", url, (char *)NULL);
+#endif
+            _exit(127);
+        }
+        _exit(0);
+    } else if (pid > 0) {
+        int st = 0;
+        (void)waitpid(pid, &st, 0);
+    }
+#else
+    (void)url;
+#endif
+}
+
 static void on_link_click(GuiIdx node, uint32_t block_idx, const char *url, uint32_t url_len,
-                         const char *label, uint32_t label_len, void *user)
+                          const char *label, uint32_t label_len, void *user)
 {
     (void)node;
     (void)block_idx;
     (void)user;
+    char ubuf[320];
+    uint32_t ucopy = (url && url_len < sizeof(ubuf)) ? url_len : (uint32_t)(sizeof(ubuf) - 1u);
+    if (url && ucopy > 0u) memcpy(ubuf, url, ucopy);
+    ubuf[ucopy] = '\0';
+
+    char local_rel[320];
+    if (file_exists_in_cwd(ubuf, local_rel, sizeof(local_rel))) {
+        open_file_in_inspector(local_rel);
+        char msg[128];
+        snprintf(msg, sizeof(msg), "Opened %.96s in Files inspector", local_rel);
+        set_status(msg);
+        return;
+    }
+    if ((strncmp(ubuf, "http://", 7) == 0 || strncmp(ubuf, "https://", 8) == 0) &&
+        !g_headless_mode) {
+        launch_url_external(ubuf);
+    }
     int ln = (label && label_len > 0u) ? (int)(label_len > 24u ? 24u : label_len) : 0;
     int un = (url && url_len > 0u) ? (int)(url_len > 64u ? 64u : url_len) : 0;
     char msg[128];
@@ -1110,48 +1279,346 @@ static void on_block_action(GuiIdx node, uint32_t block_idx, uint32_t block_id,
     (void)agent_store_save(&g_store);
 }
 
+static void sync_attach_ui(void)
+{
+    if (g_attach_row != EGUI_NULL_IDX) {
+        egui_set_visible(&g_ctx, g_attach_row, g_attach_count > 0u);
+    }
+    for (uint32_t i = 0u; i < AGENT_MAX_ATTACH; i++) {
+        if (g_attach_chips[i] == EGUI_NULL_IDX) continue;
+        bool vis = (i < g_attach_count);
+        egui_set_visible(&g_ctx, g_attach_chips[i], vis);
+        if (vis) {
+            snprintf(g_attach_labels[i], sizeof(g_attach_labels[i]), "%.54s",
+                     agent_basename(g_attach_paths[i]));
+            egui_set_text(&g_ctx, g_attach_chips[i], g_attach_labels[i]);
+        }
+    }
+}
+
+static void clear_attachments(void)
+{
+    g_attach_count = 0u;
+    for (uint32_t i = 0u; i < AGENT_MAX_ATTACH; i++) g_attach_paths[i][0] = '\0';
+    sync_attach_ui();
+}
+
+static void join_attachments(char *out, size_t cap)
+{
+    if (!out || cap == 0u) return;
+    out[0] = '\0';
+    size_t off = 0u;
+    for (uint32_t i = 0u; i < g_attach_count; i++) {
+        if (!g_attach_paths[i][0]) continue;
+        int n = snprintf(out + off, cap - off, "%s%s", (off > 0u) ? "\n" : "",
+                         g_attach_paths[i]);
+        if (n <= 0 || off + (size_t)n >= cap) {
+            off = cap - 1u;
+            break;
+        }
+        off += (size_t)n;
+    }
+    out[off] = '\0';
+}
+
 static void on_attach_close(GuiIdx node, void *user)
 {
-    (void)node;
     (void)user;
-    g_attach_path[0] = '\0';
-    if (g_attach_chip != EGUI_NULL_IDX) egui_set_visible(&g_ctx, g_attach_chip, false);
-    set_status("附件已移除 · Attachment removed");
+    for (uint32_t i = 0u; i < g_attach_count; i++) {
+        if (g_attach_chips[i] == node) {
+            if (i + 1u < g_attach_count) {
+                memmove(&g_attach_paths[i], &g_attach_paths[i + 1u],
+                        (g_attach_count - i - 1u) * sizeof(g_attach_paths[0]));
+            }
+            g_attach_count--;
+            g_attach_paths[g_attach_count][0] = '\0';
+            sync_attach_ui();
+            set_status("附件已移除 · Attachment removed");
+            break;
+        }
+    }
 }
 
 static void on_drop_file(const char *path, void *user)
 {
     (void)user;
     if (!path || !path[0]) return;
-    snprintf(g_attach_path, sizeof(g_attach_path), "%s", path);
-    snprintf(g_attach_label, sizeof(g_attach_label), "File: %.56s", agent_basename(path));
-    if (g_attach_chip != EGUI_NULL_IDX) {
-        egui_set_text(&g_ctx, g_attach_chip, g_attach_label);
-        egui_set_visible(&g_ctx, g_attach_chip, true);
+    for (uint32_t i = 0u; i < g_attach_count; i++) {
+        if (strcmp(g_attach_paths[i], path) == 0) {
+            set_status("该文件已在附件列表");
+            return;
+        }
     }
+    if (g_attach_count >= AGENT_MAX_ATTACH) {
+        set_status("最多附加 4 个文件 · Attachment limit reached");
+        egui_toast_show(&g_ctx, "Max 4 attachments", EGUI_TOAST_WARN, 1500u);
+        return;
+    }
+    snprintf(g_attach_paths[g_attach_count], sizeof(g_attach_paths[0]), "%s", path);
+    g_attach_count++;
+    sync_attach_ui();
     char msg[128];
-    snprintf(msg, sizeof(msg), "已附加 %s · 按 Enter 发送", agent_basename(path));
+    snprintf(msg, sizeof(msg), "已附加 %s (%u/%u) · 按 Enter 发送",
+             agent_basename(path), (unsigned)g_attach_count, (unsigned)AGENT_MAX_ATTACH);
     set_status(msg);
     egui_toast_show(&g_ctx, "File attached to agent", EGUI_TOAST_INFO, 1600u);
     pc_wake();
+}
+
+/* ============================ find, jump, topbar, menu ============================ */
+
+static void sync_topbar_and_usage(void)
+{
+    const AgentSession *as = agent_store_active(&g_store);
+    if (g_thread_title_lbl != EGUI_NULL_IDX) {
+        snprintf(g_thread_title_buf, sizeof(g_thread_title_buf), "%.42s",
+                 (as && as->title[0]) ? as->title : "Codex Agent");
+        egui_set_text(&g_ctx, g_thread_title_lbl, g_thread_title_buf);
+    }
+    if (g_usage_lbl != EGUI_NULL_IDX) {
+        const char *u = "";
+        if (as && as->turn_count > 0u) {
+            const AgentTurn *lt = &as->turns[as->turn_count - 1u];
+            if (lt->usage_label[0]) u = lt->usage_label;
+        }
+        snprintf(g_usage_text, sizeof(g_usage_text), "%s", u);
+        egui_set_text(&g_ctx, g_usage_lbl, g_usage_text);
+    }
+}
+
+static void sync_jump_bar(void)
+{
+    if (g_jump_bar == EGUI_NULL_IDX || g_docview == EGUI_NULL_IDX) return;
+    GuiRect vp;
+    int32_t ch = 0, sy = 0;
+    bool show = false;
+    if (egui_docview_viewport(&g_ctx, g_docview, &vp, &ch, &sy)) {
+        int32_t vh = (int32_t)vp.y2 - (int32_t)vp.y1 + 1;
+        if (ch > vh + 8 && !egui_docview_is_at_bottom(&g_ctx, g_docview)) show = true;
+    }
+    if (egui_is_visible(&g_ctx, g_jump_bar) != show) {
+        egui_set_visible(&g_ctx, g_jump_bar, show);
+    }
+}
+
+static bool ci_contains(const char *hay, uint32_t hlen, const char *needle)
+{
+    if (!hay || !needle || !needle[0]) return false;
+    size_t nlen = strlen(needle);
+    if (hlen < nlen) return false;
+    for (uint32_t i = 0u; i <= hlen - (uint32_t)nlen; i++) {
+        size_t j = 0u;
+        while (j < nlen && tolower((unsigned char)hay[i + j]) == tolower((unsigned char)needle[j])) {
+            j++;
+        }
+        if (j == nlen) return true;
+    }
+    return false;
+}
+
+static void scroll_to_find_hit(uint32_t hit_idx)
+{
+    if (hit_idx >= g_find_hit_count || g_docview == EGUI_NULL_IDX) return;
+    g_find_hit_cur = hit_idx;
+    uint32_t bidx = g_find_hits[hit_idx];
+    GuiRect br, vp;
+    int32_t ch = 0, sy = 0;
+    if (egui_docview_block_rect(&g_ctx, g_docview, bidx, &br) &&
+        egui_docview_viewport(&g_ctx, g_docview, &vp, &ch, &sy)) {
+        int32_t target = sy + ((int32_t)br.y1 - (int32_t)vp.y1) - 12;
+        if (target < 0) target = 0;
+        egui_docview_scroll_to(&g_ctx, g_docview, target);
+    }
+    snprintf(g_find_cnt_text, sizeof(g_find_cnt_text), "%u / %u",
+             (unsigned)(g_find_hit_cur + 1u), (unsigned)g_find_hit_count);
+    if (g_find_cnt_lbl != EGUI_NULL_IDX) egui_set_text(&g_ctx, g_find_cnt_lbl, g_find_cnt_text);
+    sync_jump_bar();
+}
+
+static void run_find_query(bool jump_first)
+{
+    g_find_hit_count = 0u;
+    g_find_hit_cur = 0u;
+    if (g_find_buf[0]) {
+        for (uint32_t i = 0u; i < g_block_count && g_find_hit_count < 64u; i++) {
+            const GuiDocBlock *b = &g_blocks[i];
+            bool hit = (b->text && ci_contains(b->text, b->text_len, g_find_buf)) ||
+                       (b->title && ci_contains(b->title, b->title_len, g_find_buf));
+            if (hit) g_find_hits[g_find_hit_count++] = i;
+        }
+    }
+    if (g_find_hit_count == 0u) {
+        snprintf(g_find_cnt_text, sizeof(g_find_cnt_text), "0 / 0");
+        if (g_find_cnt_lbl != EGUI_NULL_IDX) egui_set_text(&g_ctx, g_find_cnt_lbl, g_find_cnt_text);
+    } else if (jump_first) {
+        scroll_to_find_hit(0u);
+    } else {
+        if (g_find_hit_cur >= g_find_hit_count) g_find_hit_cur = 0u;
+        snprintf(g_find_cnt_text, sizeof(g_find_cnt_text), "%u / %u",
+                 (unsigned)(g_find_hit_cur + 1u), (unsigned)g_find_hit_count);
+        if (g_find_cnt_lbl != EGUI_NULL_IDX) egui_set_text(&g_ctx, g_find_cnt_lbl, g_find_cnt_text);
+    }
+}
+
+static void open_find_bar(void)
+{
+    g_find_visible = true;
+    if (g_find_bar != EGUI_NULL_IDX) egui_set_visible(&g_ctx, g_find_bar, true);
+    if (g_find_in != EGUI_NULL_IDX) focus_widget(g_find_in);
+    run_find_query(true);
+}
+
+static void close_find_bar(void)
+{
+    g_find_visible = false;
+    if (g_find_bar != EGUI_NULL_IDX) egui_set_visible(&g_ctx, g_find_bar, false);
+    if (g_prompt != EGUI_NULL_IDX) focus_widget(g_prompt);
+}
+
+static void on_find_change(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)text;
+    (void)user;
+    run_find_query(true);
+}
+
+static void on_find_submit(GuiIdx node, const char *text, void *user)
+{
+    (void)node;
+    (void)text;
+    (void)user;
+    if (g_find_hit_count > 0u) {
+        scroll_to_find_hit((g_find_hit_cur + 1u) % g_find_hit_count);
+    }
+}
+
+static void on_find_prev_click(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    if (g_find_hit_count > 0u) {
+        uint32_t prev = (g_find_hit_cur == 0u) ? (g_find_hit_count - 1u) : (g_find_hit_cur - 1u);
+        scroll_to_find_hit(prev);
+    }
+}
+
+static void on_find_next_click(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    if (g_find_hit_count > 0u) {
+        scroll_to_find_hit((g_find_hit_cur + 1u) % g_find_hit_count);
+    }
+}
+
+static void on_find_close_click(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    close_find_bar();
+}
+
+static void on_more_menu_select(uint16_t index, void *user)
+{
+    (void)user;
+    AgentSession *as = agent_store_active(&g_store);
+    if (!as) return;
+    if (index == 0u) {
+        if (as->turn_count > 0u && as->turns[as->turn_count - 1u].reply_md.len > 0u) {
+            pc_set_clipboard_text(as->turns[as->turn_count - 1u].reply_md.data);
+            set_status("Copied last reply to clipboard");
+            egui_toast_show(&g_ctx, "Copied last reply", EGUI_TOAST_SUCCESS, 1500u);
+        }
+    } else if (index == 1u) {
+        if (as->turn_count > 0u && as->turns[as->turn_count - 1u].user_prompt.data) {
+            char rp[512];
+            snprintf(rp, sizeof(rp), "%s", as->turns[as->turn_count - 1u].user_prompt.data);
+            char *nl = strstr(rp, "\n[Attached:");
+            if (nl) *nl = '\0';
+            submit_prompt(rp);
+        }
+    } else if (index == 2u) {
+        if (agent_store_fork_session(&g_store, g_store.active)) {
+            g_blocks_bound = false;
+            sync_streaming_from_active();
+            refresh_sessions_ui();
+            rebuild_blocks(false);
+            set_status("Forked current session");
+            egui_toast_show(&g_ctx, "Session forked", EGUI_TOAST_INFO, 1500u);
+            (void)agent_store_save(&g_store);
+        }
+    } else if (index == 3u) {
+        char path[96];
+        snprintf(path, sizeof(path), "/tmp/codex_session_%u.md", (unsigned)as->id);
+        FILE *fp = fopen(path, "w");
+        if (fp) {
+            for (uint32_t i = 0u; i < as->turn_count; i++) {
+                const AgentTurn *t = &as->turns[i];
+                (void)fprintf(fp, "## User\n%s\n\n## Codex\n%s\n\n---\n\n",
+                              t->user_prompt.data ? t->user_prompt.data : "",
+                              t->reply_md.data ? t->reply_md.data : "");
+            }
+            (void)fclose(fp);
+            char msg[128];
+            snprintf(msg, sizeof(msg), "Exported -> %s", path);
+            set_status(msg);
+            egui_toast_show(&g_ctx, "Exported Markdown", EGUI_TOAST_SUCCESS, 1600u);
+        }
+    } else if (index == 4u) {
+        if (g_streaming) on_stop_click(EGUI_NULL_IDX, NULL);
+        (void)agent_store_delete_session(&g_store, g_store.active);
+        if (g_store.count == 0u) reset_to_welcome_session();
+        else {
+            g_blocks_bound = false;
+            sync_streaming_from_active();
+            refresh_sessions_ui();
+            rebuild_blocks(false);
+        }
+        set_status("Session deleted");
+        (void)agent_store_save(&g_store);
+    }
+}
+
+static void on_more_btn_click(GuiIdx node, void *user)
+{
+    (void)user;
+    static const GuiMenuItem k_more_items[5] = {
+        { "Copy Last Reply",  0u, NULL, NULL, 0u },
+        { "Retry Last Turn",  0u, NULL, NULL, 0u },
+        { "Fork Session",     0u, NULL, NULL, 0u },
+        { "Export Markdown",  0u, NULL, NULL, 0u },
+        { "Delete Session",   0u, NULL, NULL, 0u }
+    };
+    int16_t mx = 700, my = 46;
+    if (node != EGUI_NULL_IDX) {
+        mx = (int16_t)(g_ctx.nodes[node].x - 110);
+        if (mx < 8) mx = 8;
+        my = (int16_t)(g_ctx.nodes[node].y + g_ctx.nodes[node].h + 4);
+    }
+    egui_menu_open(&g_ctx, mx, my, k_more_items, 5u, on_more_menu_select);
 }
 
 /* ============================ command palette ============================ */
 
 enum {
     CMD_THEME = 1, CMD_SUBMIT = 2, CMD_STOP = 3, CMD_BOTTOM = 4, CMD_CLEAR = 5,
-    CMD_HELP = 6, CMD_DIFF = 7, CMD_TABLE = 8, CMD_NEWTASK = 9
+    CMD_HELP = 6, CMD_DIFF = 7, CMD_TABLE = 8, CMD_NEWTASK = 9,
+    CMD_INSPECTOR = 10, CMD_FIND = 11, CMD_FORK = 12
 };
 
 static const GuiCmdItem g_cmd_items[] = {
-    { "Toggle Light / Dark",  "Theme",  "Ctrl+D",  CMD_THEME   },
-    { "New Task / Clear",     "Agent",  "Cmd+K",   CMD_NEWTASK },
-    { "Submit Prompt",        "Agent",  "Enter",   CMD_SUBMIT  },
-    { "Stop Generation",      "Agent",  "Esc",     CMD_STOP    },
-    { "Scroll to Bottom",     "Agent",  NULL,      CMD_BOTTOM  },
-    { "Show /help",           "Help",   NULL,      CMD_HELP    },
-    { "Preview /diff",        "Help",   NULL,      CMD_DIFF    },
-    { "Preview /table",       "Help",   NULL,      CMD_TABLE   }
+    { "Toggle Light / Dark",  "Theme",     "Ctrl+D",  CMD_THEME     },
+    { "Toggle Inspector",     "Workspace", "Ctrl+I",  CMD_INSPECTOR },
+    { "Find in Conversation", "Agent",     "Ctrl+F",  CMD_FIND      },
+    { "New Task",             "Agent",     "Ctrl+N",  CMD_NEWTASK   },
+    { "Fork Session",         "Agent",     NULL,      CMD_FORK      },
+    { "Submit Prompt",        "Agent",     "Enter",   CMD_SUBMIT    },
+    { "Stop Generation",      "Agent",     "Esc",     CMD_STOP      },
+    { "Scroll to Bottom",     "Agent",     NULL,      CMD_BOTTOM    },
+    { "Show /help",           "Help",      NULL,      CMD_HELP      },
+    { "Preview /diff",        "Help",      NULL,      CMD_DIFF      },
+    { "Preview /table",       "Help",      NULL,      CMD_TABLE     }
 };
 
 static void open_cmd_palette(void)
@@ -1166,14 +1633,17 @@ static void on_cmd_select(uint16_t item_idx, uint32_t id, void *user)
     (void)item_idx;
     (void)user;
     switch (id) {
-    case CMD_THEME:   toggle_theme(); break;
-    case CMD_NEWTASK: on_newtask_click(EGUI_NULL_IDX, NULL); break;
-    case CMD_SUBMIT:  submit_prompt(egui_textarea_get_text(&g_ctx, g_prompt)); break;
-    case CMD_STOP:    on_stop_click(EGUI_NULL_IDX, NULL); break;
-    case CMD_BOTTOM:  on_bottom_click(EGUI_NULL_IDX, NULL); break;
-    case CMD_HELP:    submit_prompt("/help"); break;
-    case CMD_DIFF:    submit_prompt("/diff"); break;
-    case CMD_TABLE:   submit_prompt("/table"); break;
+    case CMD_THEME:     toggle_theme(); break;
+    case CMD_INSPECTOR: set_inspector_visible(!g_inspector_visible); break;
+    case CMD_FIND:      open_find_bar(); break;
+    case CMD_NEWTASK:   on_newtask_click(EGUI_NULL_IDX, NULL); break;
+    case CMD_FORK:      on_more_menu_select(2u, NULL); break;
+    case CMD_SUBMIT:    submit_prompt(egui_textarea_get_text(&g_ctx, g_prompt)); break;
+    case CMD_STOP:      on_stop_click(EGUI_NULL_IDX, NULL); break;
+    case CMD_BOTTOM:    on_bottom_click(EGUI_NULL_IDX, NULL); break;
+    case CMD_HELP:      submit_prompt("/help"); break;
+    case CMD_DIFF:      submit_prompt("/diff"); break;
+    case CMD_TABLE:     submit_prompt("/table"); break;
     default: break;
     }
 }
@@ -1229,12 +1699,20 @@ static bool on_shortcut(GuiKey key, uint8_t mods, void *user)
             g_ac_suppress = false;
             return true;
         }
+        if ((int)key == 'f') {
+            open_find_bar();
+            return true;
+        }
         if ((int)key == '/') {
             egui_toast_show(&g_ctx,
-                            "Ctrl+K 面板 · Ctrl+B 侧栏 · Ctrl+N 新任务 · Ctrl+D 主题",
+                            "Ctrl+K 面板 · Ctrl+B 侧栏 · Ctrl+I 检查器 · Ctrl+F 搜索",
                             EGUI_TOAST_INFO, 2600u);
             return true;
         }
+    }
+    if (key == EGUI_KEY_ESCAPE && g_find_visible) {
+        close_find_bar();
+        return true;
     }
     return false;
 }
@@ -1792,31 +2270,27 @@ static void build_ui(void)
 
     GuiIdx root = egui_add_node(&g_ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
 
-    /* ---- top bar: model picker + status + actions ---- */
+    /* ---- streamlined Codex top bar ---- */
     GuiIdx top = egui_add_node(&g_ctx, root, TAG_BOX, CLS_TOPBAR);
-    GuiIdx brand = egui_add_node(&g_ctx, top, TAG_LABEL, CLS_BRAND);
-    egui_set_text(&g_ctx, brand, "Codex");
 
     g_sidebar_btn = egui_add_node(&g_ctx, top, TAG_BTN, CLS_GHOST);
-    egui_set_text(&g_ctx, g_sidebar_btn, "Sidebar");
     egui_set_icon(&g_ctx, g_sidebar_btn, EGUI_ICON_SIDEBAR);
     egui_set_on_click(&g_ctx, g_sidebar_btn, on_sidebar_toggle);
     egui_set_tooltip(&g_ctx, g_sidebar_btn, "Toggle sidebar (Ctrl+B)");
 
-    g_model_sel = egui_add_node(&g_ctx, top, TAG_SELECT, 0);
-    static const char *const model_opts[3] = { "GPT-5-Codex", "GPT-5-Codex-Lite", "o4-mini" };
-    egui_select_set_options(&g_ctx, g_model_sel, model_opts, 3u, 0);
-    egui_select_set_on_change(&g_ctx, g_model_sel, on_model_select);
+    GuiIdx brand = egui_add_node(&g_ctx, top, TAG_LABEL, CLS_BRAND);
+    egui_set_text(&g_ctx, brand, "Codex");
 
-    g_sandbox_chip = egui_add_node(&g_ctx, top, TAG_CHIP, 0);
-    egui_set_text(&g_ctx, g_sandbox_chip, "Sandbox");
-    egui_chip_set_flags(&g_ctx, g_sandbox_chip, EGUI_CHIP_CHECKABLE);
-    egui_set_on_click(&g_ctx, g_sandbox_chip, on_sandbox_toggle);
+    g_thread_title_lbl = egui_add_node(&g_ctx, top, TAG_LABEL, CLS_HEADING);
+    egui_set_text(&g_ctx, g_thread_title_lbl, g_thread_title_buf);
 
     g_dir_lbl = egui_add_node(&g_ctx, top, TAG_LABEL, CLS_MUTED);
     egui_set_text(&g_ctx, g_dir_lbl, AGENT_WORKDIR);
 
     (void)egui_add_node(&g_ctx, top, TAG_BOX, CLS_GROW);
+
+    g_stream_spinner = egui_add_node(&g_ctx, top, TAG_SPINNER, 0);
+    egui_set_visible(&g_ctx, g_stream_spinner, false);
 
     g_diff_toggle_btn = egui_add_node(&g_ctx, top, TAG_BTN, CLS_ACTION);
     egui_set_text(&g_ctx, g_diff_toggle_btn, g_diff_btn_label);
@@ -1824,19 +2298,17 @@ static void build_ui(void)
     egui_set_on_click(&g_ctx, g_diff_toggle_btn, on_diff_toggle_click);
     egui_set_tooltip(&g_ctx, g_diff_toggle_btn, "Toggle Git & File Inspector (Ctrl+I)");
 
-    (void)egui_add_node(&g_ctx, top, TAG_SPINNER, 0);
-    g_status_led = egui_add_node(&g_ctx, top, TAG_LED, 0);
-    egui_set_size(&g_ctx, g_status_led, 10, 10);
-    egui_led_configure(&g_ctx, g_status_led, 0xFF16a34au, true, 255u);
+    g_more_btn = egui_add_node(&g_ctx, top, TAG_BTN, CLS_GHOST);
+    egui_set_text(&g_ctx, g_more_btn, "...");
+    egui_set_on_click(&g_ctx, g_more_btn, on_more_btn_click);
+    egui_set_tooltip(&g_ctx, g_more_btn, "Session actions");
 
     g_cmd_btn = egui_add_node(&g_ctx, top, TAG_BTN, CLS_GHOST);
-    egui_set_text(&g_ctx, g_cmd_btn, "Ctrl+K");
     egui_set_icon(&g_ctx, g_cmd_btn, EGUI_ICON_COMMAND);
     egui_set_on_click(&g_ctx, g_cmd_btn, on_open_cmd_btn);
-    egui_set_tooltip(&g_ctx, g_cmd_btn, "Open command palette (Ctrl+K)");
+    egui_set_tooltip(&g_ctx, g_cmd_btn, "Command palette (Ctrl+K)");
 
     g_theme_btn = egui_add_node(&g_ctx, top, TAG_BTN, CLS_GHOST);
-    egui_set_text(&g_ctx, g_theme_btn, "Theme");
     egui_set_icon(&g_ctx, g_theme_btn, EGUI_ICON_MOON);
     egui_set_on_click(&g_ctx, g_theme_btn, on_theme_btn);
     egui_set_tooltip(&g_ctx, g_theme_btn, "Toggle light / dark (F2)");
@@ -1903,14 +2375,24 @@ static void build_ui(void)
     /* centered single-column conversation */
     GuiIdx conv = egui_add_node(&g_ctx, main_pane, TAG_BOX, CLS_CONV);
 
-    GuiIdx head = egui_add_node(&g_ctx, conv, TAG_BOX, CLS_ROW);
-    GuiIdx head_lbl = egui_add_node(&g_ctx, head, TAG_LABEL, CLS_HEADING);
-    egui_set_text(&g_ctx, head_lbl, "Codex Agent · eGUI Workbench");
-    (void)egui_add_node(&g_ctx, head, TAG_BOX, CLS_GROW);
-    g_bottom_btn = egui_add_node(&g_ctx, head, TAG_BTN, CLS_ACTION);
-    egui_set_text(&g_ctx, g_bottom_btn, "Bottom");
-    egui_set_icon(&g_ctx, g_bottom_btn, EGUI_ICON_ARROW_DOWN);
-    egui_set_on_click(&g_ctx, g_bottom_btn, on_bottom_click);
+    /* inline conversation find bar (Ctrl+F, hidden by default) */
+    g_find_bar = egui_add_node(&g_ctx, conv, TAG_BOX, CLS_FIND_BAR);
+    egui_set_visible(&g_ctx, g_find_bar, false);
+    g_find_in = egui_add_node(&g_ctx, g_find_bar, TAG_INPUT, CLS_GROW);
+    egui_input_bind(&g_ctx, g_find_in, g_find_buf, (uint16_t)sizeof(g_find_buf),
+                    "Find in conversation...");
+    egui_input_set_callbacks(&g_ctx, g_find_in, on_find_change, on_find_submit);
+    g_find_cnt_lbl = egui_add_node(&g_ctx, g_find_bar, TAG_LABEL, CLS_MUTED);
+    egui_set_text(&g_ctx, g_find_cnt_lbl, g_find_cnt_text);
+    GuiIdx f_prev = egui_add_node(&g_ctx, g_find_bar, TAG_BTN, CLS_GHOST);
+    egui_set_text(&g_ctx, f_prev, "Prev");
+    egui_set_on_click(&g_ctx, f_prev, on_find_prev_click);
+    GuiIdx f_next = egui_add_node(&g_ctx, g_find_bar, TAG_BTN, CLS_GHOST);
+    egui_set_text(&g_ctx, f_next, "Next");
+    egui_set_on_click(&g_ctx, f_next, on_find_next_click);
+    GuiIdx f_cls = egui_add_node(&g_ctx, g_find_bar, TAG_BTN, CLS_GHOST);
+    egui_set_icon(&g_ctx, f_cls, EGUI_ICON_CLOSE);
+    egui_set_on_click(&g_ctx, f_cls, on_find_close_click);
 
     /* agent session stream (virtualized DocView) */
     g_docview = egui_add_node(&g_ctx, conv, TAG_DOCVIEW, CLS_GROW);
@@ -1922,11 +2404,29 @@ static void build_ui(void)
     egui_docview_set_on_link_click(&g_ctx, g_docview, on_link_click);
     egui_docview_set_on_block_action(&g_ctx, g_docview, on_block_action);
 
-    /* composer card */
+    /* smart jump-to-latest pill (only visible when scrolled up) */
+    g_jump_bar = egui_add_node(&g_ctx, conv, TAG_BOX, CLS_JUMP_BAR);
+    egui_set_visible(&g_ctx, g_jump_bar, false);
+    g_jump_btn = egui_add_node(&g_ctx, g_jump_bar, TAG_BTN, CLS_ACTION);
+    egui_set_text(&g_ctx, g_jump_btn, "Jump to latest");
+    egui_set_icon(&g_ctx, g_jump_btn, EGUI_ICON_ARROW_DOWN);
+    egui_set_on_click(&g_ctx, g_jump_btn, on_bottom_click);
+
+    /* Codex-style composer card */
     GuiIdx comp = egui_add_node(&g_ctx, conv, TAG_BOX, CLS_COMPOSER);
+
+    g_attach_row = egui_add_node(&g_ctx, comp, TAG_BOX, CLS_ROW);
+    egui_set_visible(&g_ctx, g_attach_row, false);
+    for (uint32_t i = 0u; i < AGENT_MAX_ATTACH; i++) {
+        g_attach_chips[i] = egui_add_node(&g_ctx, g_attach_row, TAG_CHIP, 0);
+        egui_chip_set_flags(&g_ctx, g_attach_chips[i], EGUI_CHIP_CLOSABLE);
+        egui_chip_set_on_close(&g_ctx, g_attach_chips[i], on_attach_close);
+        egui_set_visible(&g_ctx, g_attach_chips[i], false);
+    }
+
     g_prompt = egui_add_node(&g_ctx, comp, TAG_TEXTAREA, 0);
     egui_textarea_bind(&g_ctx, g_prompt, g_prompt_buf, (uint16_t)sizeof(g_prompt_buf),
-                       "Describe the task for Codex... (/ commands, @ files, Ctrl+K)");
+                       "Ask Codex to build, inspect, or edit... (/ commands, @ files, Ctrl+F find)");
     egui_textarea_set_flags(&g_ctx, g_prompt,
                             (uint8_t)(EGUI_TEXTAREA_ENTER_SUBMIT | EGUI_TEXTAREA_MONO));
     egui_textarea_set_auto_grow(&g_ctx, g_prompt, true, 2u, 6u);
@@ -1934,27 +2434,45 @@ static void build_ui(void)
     egui_textarea_set_on_submit(&g_ctx, g_prompt, on_prompt_submit);
 
     GuiIdx btn_row = egui_add_node(&g_ctx, comp, TAG_BOX, CLS_ROW);
-    g_attach_btn = egui_add_node(&g_ctx, btn_row, TAG_BTN, CLS_ACTION);
-    egui_set_text(&g_ctx, g_attach_btn, "Attach");
+    g_attach_btn = egui_add_node(&g_ctx, btn_row, TAG_BTN, CLS_GHOST);
     egui_set_icon(&g_ctx, g_attach_btn, EGUI_ICON_PAPERCLIP);
     egui_set_on_click(&g_ctx, g_attach_btn, on_attach_btn);
     egui_set_tooltip(&g_ctx, g_attach_btn, "Attach local file");
-    g_attach_chip = egui_add_node(&g_ctx, btn_row, TAG_CHIP, 0);
-    egui_chip_set_flags(&g_ctx, g_attach_chip, EGUI_CHIP_CLOSABLE);
-    egui_chip_set_on_close(&g_ctx, g_attach_chip, on_attach_close);
-    egui_set_visible(&g_ctx, g_attach_chip, false);
-    g_status_label = egui_add_node(&g_ctx, btn_row, TAG_LABEL, CLS_MUTED);
-    egui_set_text(&g_ctx, g_status_label, g_status_buf);
+
+    g_model_sel = egui_add_node(&g_ctx, btn_row, TAG_SELECT, 0);
+    static const char *const model_opts[3] = { "GPT-5-Codex", "GPT-5-Codex-Lite", "o4-mini" };
+    egui_select_set_options(&g_ctx, g_model_sel, model_opts, 3u, 0);
+    egui_select_set_on_change(&g_ctx, g_model_sel, on_model_select);
+
+    g_effort_sel = egui_add_node(&g_ctx, btn_row, TAG_SELECT, 0);
+    static const char *const effort_opts[3] = { "Low", "Medium", "High" };
+    egui_select_set_options(&g_ctx, g_effort_sel, effort_opts, 3u, 1);
+    egui_select_set_on_change(&g_ctx, g_effort_sel, on_effort_select);
+
+    g_sandbox_chip = egui_add_node(&g_ctx, btn_row, TAG_CHIP, 0);
+    egui_set_text(&g_ctx, g_sandbox_chip, g_sandbox_btn_label);
+    egui_chip_set_flags(&g_ctx, g_sandbox_chip, EGUI_CHIP_CHECKABLE);
+    egui_set_on_click(&g_ctx, g_sandbox_chip, on_sandbox_toggle);
+
     (void)egui_add_node(&g_ctx, btn_row, TAG_BOX, CLS_GROW);
-    g_stop_btn = egui_add_node(&g_ctx, btn_row, TAG_BTN, CLS_ACTION);
-    egui_set_text(&g_ctx, g_stop_btn, "Stop");
-    egui_set_icon(&g_ctx, g_stop_btn, EGUI_ICON_STOP);
-    egui_set_state(&g_ctx, g_stop_btn, ST_DISABLED, true);
-    egui_set_on_click(&g_ctx, g_stop_btn, on_stop_click);
-    g_send_btn = egui_add_node(&g_ctx, btn_row, TAG_BTN, CLS_PRIMARY);
-    egui_set_text(&g_ctx, g_send_btn, "Send");
-    egui_set_icon(&g_ctx, g_send_btn, EGUI_ICON_SEND);
-    egui_set_on_click(&g_ctx, g_send_btn, on_send_click);
+
+    g_usage_lbl = egui_add_node(&g_ctx, btn_row, TAG_LABEL, CLS_MUTED);
+    egui_set_text(&g_ctx, g_usage_lbl, g_usage_text);
+
+    g_queue_btn = egui_add_node(&g_ctx, btn_row, TAG_BTN, CLS_ACTION);
+    egui_set_text(&g_ctx, g_queue_btn, "Queue");
+    egui_set_on_click(&g_ctx, g_queue_btn, on_queue_btn_click);
+    egui_set_visible(&g_ctx, g_queue_btn, false);
+    egui_set_tooltip(&g_ctx, g_queue_btn, "Queue follow-up prompt");
+
+    g_action_btn = egui_add_node(&g_ctx, btn_row, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&g_ctx, g_action_btn, "Send");
+    egui_set_icon(&g_ctx, g_action_btn, EGUI_ICON_SEND);
+    egui_set_on_click(&g_ctx, g_action_btn, on_action_btn_click);
+    egui_set_tooltip(&g_ctx, g_action_btn, "Send prompt (Enter)");
+
+    g_status_label = egui_add_node(&g_ctx, conv, TAG_LABEL, CLS_MUTED);
+    egui_set_text(&g_ctx, g_status_label, g_status_buf);
 
     /* ---- right inspector pane (Changes / Files / Terminal) ---- */
     g_inspector = egui_add_node(&g_ctx, g_main_split, TAG_BOX, CLS_INSPECTOR);
@@ -2148,6 +2666,7 @@ int main(int argc, char **argv)
         for (;;) {
             if (!pc_poll(&g_ctx, &redraw, 100)) break;
             if (drain_worker_events()) redraw = 1;
+            sync_jump_bar();
             if (redraw || g_ctx.has_dirty) {
                 egui_render_frame(&g_ctx, pc_tile_bufs());
                 pc_present();

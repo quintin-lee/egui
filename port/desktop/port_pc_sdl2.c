@@ -824,10 +824,14 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
             }
             break;
         }
-        if (ctrl && (sym == SDLK_b || sym == SDLK_n || sym == SDLK_SLASH)) {
+        if (ctrl && (sym == SDLK_b || sym == SDLK_n || sym == SDLK_f ||
+                     sym == SDLK_i || sym == SDLK_SLASH)) {
             if (!e->key.repeat) {
                 GuiKey gk = (sym == SDLK_b) ? (GuiKey)'b'
-                            : (sym == SDLK_n) ? (GuiKey)'n' : (GuiKey)'/';
+                            : (sym == SDLK_n) ? (GuiKey)'n'
+                            : (sym == SDLK_f) ? (GuiKey)'f'
+                            : (sym == SDLK_i) ? (GuiKey)'i'
+                                              : (GuiKey)'/';
                 egui_input_key_mod(ctx, gk, emods, true);
                 *redraw = 1;
             }
