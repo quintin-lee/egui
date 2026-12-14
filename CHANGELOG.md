@@ -15,19 +15,45 @@ categories below map to the `feat` / `fix` / `refactor` / `perf` / `test` /
 
 ## [Unreleased]
 
-Commits landed after the `v0.1.0` tag but not yet released:
+Commits landed after the `v0.1.0` tag:
 
 ### Added
-- Tag-dispatch table guards: `EGUI_STATIC_ASSERT` checks that every widget
-  dispatch table (`k_widget_paint_ops`, `k_widget_key_handlers`,
-  `k_layout_specs`) stays sized to `TAG_COUNT`, so a new widget that forgets a
-  table fails the build instead of silently mis-dispatching. (`9ff0559`)
+- Modular public headers & MCU compile-time trim flags (`include/egui/egui_config.h`,
+  `egui_types.h`, `egui_widgets.h`, plus umbrella `egui.h`): 10 `EGUI_USE_*` flags
+  (`DOCVIEW`, `RICHTEXT`, `TEXTAREA`, `CHART`, `GAUGE`, `KEYBOARD`, `PICKERS`,
+  `GRIDVIEW`, `TREE`, `OVERLAYS`) plus `egui_core_min` / `egui_mcu_minimal` tests
+  shrinking MCU `sizeof(GuiCtx)` from 15,152 B to 10,840 B.
+- `PcPort` handle API (`pc_port_create`, `pc_port_destroy`, `pc_port_*`) alongside
+  backwards-compatible `pc_*` global wrappers (`port/desktop/pc_port.h`).
+- CSS `opacity` property (`0..1` / `%`) with subtree alpha inheritance (`PROP_OPACITY`,
+  `CssComputed.opacity_inv` preserving 32 B MCU `CssComputed` budget).
+- Runtime Debug Inspector HUD (`egui_set_debug_flags` / `egui_get_debug_flags` with
+  `EGUI_DEBUG_BOUNDS | EGUI_DEBUG_DIRTY | EGUI_DEBUG_HUD`, toggled in desktop apps
+  with `F12`).
+- Pluggable `--backend-cmd <cmd>` POSIX streaming subprocess adapter in `PcWorker`
+  and `examples/agent/agent_main.c` (`fork`/`exec`/`poll`, UTF-8 chunking, `SIGTERM`
+  cancellation).
+- Quality & regression gates: `.clang-format`, `cppcheck` (`src/core/`), Clang + macOS
+  CI matrix jobs, `tests/tools/test_visual_regression.py` (`egui_visual_regression`),
+  and libFuzzer + smoke harnesses (`tests/fuzz/{fuzz_markdown,fuzz_utf8}.c`).
+
+### Performance
+- OpenGL 3.3 SDF backend (`port/desktop/port_pc_gpu.c`): single-quad `mode == 4`
+  `sdSegment` SDF capsule diagonal lines, VBO preallocation + orphaning via
+  `glBufferSubData`, luminance-adapted glyph gamma curve, and LRU 32-entry image cache.
+
+### Fixed
+- GPU batch flush (`gpu_flush`) before glyph-atlas clears and image-cache texture
+  evictions to prevent stale draw reads; replaced shell `popen` in `pc_open_file_dialog`
+  with safe `fork`/`execvp` (Linux/macOS) and `GetOpenFileNameA` (Windows).
+- Upgraded `port/mcu/port_esp32.c` and `port/mcu/port_stm32.c` hardware paths with
+  ping-pong DMA tile buffer synchronization (`on_color_trans_done` / `HAL_SPI_TxCpltCallback`).
 
 ### Changed
-- Documentation: added `doc/ARCHITECTURE.md`, `doc/PORTING.md`, `doc/CSS.md`
-  (maintainer architecture reference, platform porting guide, and full CSS
-  subset reference) and refreshed the README directory layout to match the
-  split input layer (`egui_input_{hit,pointer,touch,scroll,focus,key,edit}.c`).
+- Split monolithic modules into focused TUs: `egui_datepicker.c` + `egui_colorpicker.c`,
+  `egui_primitives.c` + `egui_vector.c`, and `egui_docview.c` + `egui_docview_input.c`.
+- Added `EGUI_STATIC_ASSERT` dispatch table size guards (`k_widget_paint_ops`,
+  `k_widget_key_handlers`, `k_layout_specs`) and documentation guides (`doc/`).
 
 ---
 

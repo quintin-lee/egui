@@ -17,6 +17,10 @@
 
 #ifdef EGUI_PORT_STM32_STUB
 /* Syntax-only stub so the port can be checked without the vendor HAL. */
+static GuiColor s_stub_tile0[320 * EGUI_TILE_H];
+static GuiColor s_stub_tile1[320 * EGUI_TILE_H];
+static GuiColor *s_stub_ptrs[2] = { s_stub_tile0, s_stub_tile1 };
+
 static void stub_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor c)
 {
     (void)buf; (void)stride; (void)r; (void)c;
@@ -27,6 +31,7 @@ static void stub_flush(const GuiRect *area, const GuiColor *pixels)
     (void)pixels;
 }
 GuiHal egui_port_hal(void);
+GuiColor **egui_port_tile_bufs(void);
 
 GuiHal egui_port_hal(void)
 {
@@ -37,6 +42,11 @@ GuiHal egui_port_hal(void)
     hal.fill_rect_cb = stub_fill;
     return hal;
 }
+
+GuiColor **egui_port_tile_bufs(void)
+{
+    return s_stub_ptrs;
+}
 #else
 #include "stm32f4xx_hal.h"
 
@@ -45,9 +55,41 @@ GuiHal egui_port_hal(void)
 
 extern SPI_HandleTypeDef hspi1;
 
+static GuiColor s_dma_tile0[LCD_W * EGUI_TILE_H];
+static GuiColor s_dma_tile1[LCD_W * EGUI_TILE_H];
+static GuiColor *s_dma_ptrs[2] = { s_dma_tile0, s_dma_tile1 };
+static volatile uint8_t s_spi_dma_busy;
+static const uint8_t *s_spi_rem_ptr;
+static uint32_t s_spi_rem_bytes;
+
+void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi);
+GuiColor **egui_port_tile_bufs(void);
+GuiHal egui_port_hal(void);
+int egui_port_init_touch(void);
+
 static void lcd_set_window(int16_t x1, int16_t y1, int16_t x2, int16_t y2)
 {
     (void)x1; (void)y1; (void)x2; (void)y2;
+}
+
+static void lcd_cs_set(bool active)
+{
+    (void)active;
+}
+
+void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi)
+{
+    if (hspi != &hspi1) return;
+    if (s_spi_rem_bytes > 0u) {
+        uint16_t chunk = (s_spi_rem_bytes > 0xFFFFu) ? 0xFFFFu : (uint16_t)s_spi_rem_bytes;
+        const uint8_t *cur = s_spi_rem_ptr;
+        s_spi_rem_ptr += chunk;
+        s_spi_rem_bytes -= chunk;
+        (void)HAL_SPI_Transmit_DMA(&hspi1, (uint8_t *)(uintptr_t)cur, chunk);
+    } else {
+        lcd_cs_set(false);
+        s_spi_dma_busy = 0u;
+    }
 }
 
 static void dma2d_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor c)
@@ -69,17 +111,25 @@ static void dma2d_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor
 static void spi_flush_tile(const GuiRect *area, const GuiColor *pixels)
 {
     if (!area || !pixels || area->x1 > area->x2 || area->y1 > area->y2) return;
-    lcd_set_window(area->x1, area->y1, area->x2, area->y2);
-    uint32_t rem = (uint32_t)(area->x2 - area->x1 + 1) *
-                   (uint32_t)(area->y2 - area->y1 + 1) * 2u;
-    const uint8_t *p = (const uint8_t *)pixels;
-    /* DMA + DC/wait sequence is board specific; chunked for 16-bit HAL length */
-    while (rem > 0u) {
-        uint16_t chunk = (rem > 0xFFFFu) ? 0xFFFFu : (uint16_t)rem;
-        (void)HAL_SPI_Transmit_DMA(&hspi1, (uint8_t *)p, chunk);
-        p += chunk;
-        rem -= chunk;
+    /* Wait only for any prior DMA upload; next tile is already rasterizing in alternate buffer. */
+    while (s_spi_dma_busy) {
+        __WFI();
     }
+    lcd_set_window(area->x1, area->y1, area->x2, area->y2);
+    lcd_cs_set(true);
+    uint32_t total = (uint32_t)(area->x2 - area->x1 + 1) *
+                     (uint32_t)(area->y2 - area->y1 + 1) * 2u;
+    uint16_t first = (total > 0xFFFFu) ? 0xFFFFu : (uint16_t)total;
+    const uint8_t *p = (const uint8_t *)pixels;
+    s_spi_rem_ptr = p + first;
+    s_spi_rem_bytes = total - first;
+    s_spi_dma_busy = 1u;
+    (void)HAL_SPI_Transmit_DMA(&hspi1, (uint8_t *)(uintptr_t)p, first);
+}
+
+GuiColor **egui_port_tile_bufs(void)
+{
+    return s_dma_ptrs;
 }
 
 GuiHal egui_port_hal(void)

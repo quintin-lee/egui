@@ -92,9 +92,11 @@ HAL for a real build.
 
 Wiring summary (kept explicit, no BSP layered on top):
 
-- `flush_cb` = `spi_flush_tile`: set the LCD GRAM window, then stream the tile
-  over SPI (`HAL_SPI_Transmit_DMA`) in `0xFFFF`-sized chunks to satisfy the
-  16-bit HAL length limit. The CPU is free while DMA runs.
+- `flush_cb` = `spi_flush_tile`: blocks only if a previous DMA transfer is
+  still in flight (`while (s_spi_dma_busy) { __WFI(); }`), sets the LCD GRAM
+  window + CS, then kicks off `HAL_SPI_Transmit_DMA`. `HAL_SPI_TxCpltCallback`
+  chains any remaining `0xFFFF` chunks and clears `s_spi_dma_busy` + CS on
+  completion so CPU overlaps the alternate `egui_port_tile_bufs()` buffer.
 - `fill_rect_cb` = `dma2d_fill`: `DMA2D` register→memory fill
   (`DMA2D_OUTPUT_RGB565`, `OutputOffset = stride - w`).
 - Touch (e.g. XPT2046 / FT6236) is IRQ-to-queue in your BSP; feed the result
@@ -109,8 +111,12 @@ your port with `-DEGUI_CHECK_MCU_PORTS=ON` (syntax/warning check, no link).
 
 Same shape as STM32, using `esp_lcd` instead of vendor HAL SPI:
 
-- `flush_cb` uploads a tile with `esp_lcd_panel_draw_bitmap` (or the `esp_lcd`
-  DMA path) and returns as soon as the transfer is queued.
+- `egui_port_init()` allocates two internal DMA-capable ping-pong tile buffers
+  (`MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL`, exposed via `egui_port_tile_bufs()`)
+  and creates a binary semaphore (`s_flush_done`) released by
+  `egui_port_on_color_trans_done` (`IRAM_ATTR` ISR callback).
+- `flush_cb` waits on `s_flush_done` only for the previous transfer, then calls
+  `esp_lcd_panel_draw_bitmap` and returns immediately so DMA overlaps CPU work.
 - `fill_rect_cb` uses `esp_lcd` fill / PPA if available, else `NULL`.
 - `screen_w`/`screen_h` come from your `esp_lcd` panel config.
 - Touch: `touch_element`/`touch_sensor` results → `egui_input_touch`.
@@ -131,8 +137,10 @@ The desktop family uses SDL2 and runs the **32-bit** profile
 
 Differences from the MCU ports:
 
-- **Resize:** the desktop port supports `egui_resize` and re-doubles the tile
-  buffers when the window grows; the MCU size is fixed at boot.
+- **Resize & Handles:** the desktop port supports both multi-instance `PcPort *`
+  handles (`pc_port_create` .. `pc_port_destroy`) and legacy global `pc_*`
+  wrappers, handles `egui_resize`, and re-doubles tile buffers when enlarged;
+  `F12` toggles the runtime Debug Inspector HUD (`EGUI_DEBUG_*`).
 - **`flush_cb`** blits the tile into the SDL surface (or texture) and calls
   `SDL_UpdateWindowSurface`-style upload.
 - **Event intake:** `SDL_PollEvent` → `egui_input_pointer_*`, `egui_input_key`,

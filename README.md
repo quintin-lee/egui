@@ -60,7 +60,10 @@ eGUI includes dedicated primitives for building responsive AI coding/agent workb
 include/
   egui.h, egui_async.h, egui_ft.h   Compatibility forwarding headers
   egui/
-    egui.h            Public C11 API, MCU/Desktop profile macros, 42 widget tags & style types
+    egui.h            Umbrella C11 API (plus EGUI_DEBUG_* overlay helpers)
+    egui_config.h     Profile limits, EGUI_DESKTOP, and EGUI_USE_* MCU trim flags
+    egui_types.h      Core types, widget tags, stylesheet/CSS property & HAL structs
+    egui_widgets.h    Per-widget state slots, overlay states, and GuiCtx
     async.h           Zero-malloc C11 lock-free SPSC worker event ring queue & GuiCancelToken
     ft.h              FreeType2 + Fontconfig UTF-8 / CJK / Mono font backend API (PC desktop)
 cmake/
@@ -184,6 +187,7 @@ Registered `ctest` suite (7 targets):
 - `egui_pc_demo_headless` — PC workbench headless interaction & resize smoke test
 - `egui_pc_ai_headless` — AI Worker tab (`--tab 7`), `--drop`, `--ai-prompt`, streaming `--tick`, and dark-theme PPM smoke test
 - `egui_agent_headless` — Codex-style AI agent desktop app headless smoke test (`--drop`, `--ai-prompt`, `--wait-ai`, `--toggle-sidebar`, `--cmd-palette`, `--theme dark`)
+- `egui_fuzz_markdown_smoke` / `egui_fuzz_utf8_smoke` & `egui_visual_regression` — libFuzzer smoke inputs and deterministic headless PPM regression checks (`tests/fuzz/`, `tests/tools/test_visual_regression.py`)
 
 Run with AddressSanitizer + UndefinedBehaviorSanitizer:
 
@@ -212,10 +216,10 @@ Headless scripted mode supports:
 
 ### Run the Codex-Style AI Agent Desktop App (`egui_agent`)
 
-Standalone split-pane AI coding agent workspace (`examples/agent/agent_main.c`) featuring a collapsible session/workspace file-tree sidebar, streaming Markdown/diff/table `TAG_DOCVIEW`, elevated composer card with `/` & `@` autocomplete, `Ctrl+K` command palette, drag-and-drop attachments, and `--borderless` / `--gpu` options:
+Standalone split-pane AI coding agent workspace (`examples/agent/agent_main.c`) featuring a collapsible session/workspace file-tree sidebar, streaming Markdown/diff/table `TAG_DOCVIEW`, elevated composer card with `/` & `@` autocomplete, `Ctrl+K` command palette, `F12` Debug Inspector HUD, drag-and-drop attachments, `--borderless` / `--gpu`, and pluggable `--backend-cmd <cmd>` POSIX streaming subprocess adapters:
 
 ```bash
-./build-sim/egui_agent
+./build-sim/egui_agent --backend-cmd "claude -p"
 ```
 
 Headless verification & screenshot dump:
@@ -257,7 +261,7 @@ Headless scripted mode renders deterministic 320x240 PPM frames without opening 
   - Dimensions (`px`, `%`, `auto`): `width`, `height`
   - Box spacing/borders (`0..255` `px`): `padding`, `margin`, `gap`, `border-radius`, `border-width`
   - Layout & scrolling: `flex-direction` (`row` | `column`), `flex-wrap` (`nowrap` | `wrap`), `justify-content` (`start` | `center` | `end` | `space-between`), `align-items` (`start` | `center` | `end` | `stretch`), `flex-grow` (`0..255`), `display` (`flex` | `none`), `position` (`static` | `absolute`), `left`, `top` (`px`), `overflow` (`visible` | `hidden` | `scroll` | `auto`)
-  - Typography & UX: `text-align` (`auto` | `left` | `center` | `right`), `white-space` (`nowrap` | `normal`), `font-size` (`px`), `cursor` (`default` | `pointer` | `text` | `ew-resize` | `col-resize` | `ns-resize` | `row-resize` | `grab` | `not-allowed`)
+  - Effects & UX: `elevation` (`0..3`), `opacity` (`0..1` / `%`), `text-align` (`auto` | `left` | `center` | `right`), `white-space` (`nowrap` | `normal`), `font-size` (`px`), `cursor` (`default` | `pointer` | `text` | `ew-resize` | `col-resize` | `ns-resize` | `row-resize` | `grab` | `not-allowed`)
 
 Multi-theme builds share identical class bit masks by seeding secondary stylesheets from the base theme:
 
@@ -267,7 +271,8 @@ python3 tools/css2c.py examples/pc_workbench/pc_dark.css --classes-from examples
 
 ## Core API Overview
 
-- **Lifecycle & tree (`include/egui/egui.h`)**: `egui_init`, `egui_clear`, `egui_resize`, `egui_add_node`, `egui_remove_node` (reclaims subtrees into a static free-list), `egui_set_theme`, `egui_set_font`, `egui_set_font_backend`, `egui_set_user_data`
+- **Lifecycle & tree (`include/egui/egui.h`)**: `egui_init`, `egui_clear`, `egui_resize`, `egui_add_node`, `egui_remove_node` (reclaims subtrees into a static free-list), `egui_set_theme`, `egui_set_font`, `egui_set_font_backend`, `egui_set_user_data`, `egui_set_debug_flags` / `egui_get_debug_flags`
+- **Desktop port (`port/desktop/pc_port.h`)**: handle-based `pc_port_create` / `pc_port_destroy` / `pc_port_*` API plus legacy `pc_*` wrappers, `F12` Debug Inspector HUD toggle
 - **Node properties**: `egui_set_text`, `egui_set_on_click`, `egui_set_size`, `egui_set_visible`, `egui_is_visible`, `egui_add_class`, `egui_remove_class`, `egui_toggle_class`, `egui_set_state`, `egui_toggle_state`
 - **Layout & rendering**: `egui_layout`, `egui_layout_subtree`, `egui_measure`, `egui_measure_text_wrapped`, `egui_paint_str_wrapped`, `egui_draw_image`, `egui_draw_rect`, `egui_draw_rrect`, `egui_draw_rrect_border`, `egui_draw_line`, `egui_draw_circle`, `egui_draw_arc`, `egui_invalidate`, `egui_invalidate_node`, `egui_request_relayout`, `egui_render_frame`, `egui_render_rect`
 - **Input, text & editors**: `egui_input_touch`, `egui_input_pointer_move`, `egui_input_pointer_leave`, `egui_input_context_menu`, `egui_set_on_context_menu`, `egui_get_cursor`, `egui_input_focus_next`, `egui_input_focus_prev`, `egui_input_key`, `egui_input_key_mod`, `egui_hit_test`, `egui_input_wheel`, `egui_scrollbar_rects`, `egui_input_bind`, `egui_input_text`, `egui_input_set_composition`, `egui_textarea_*` (binding, flags, caret/selection, `append`, `undo`/`redo`, `replace_range`, `on_submit`)

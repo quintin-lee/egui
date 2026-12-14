@@ -1,11 +1,23 @@
 /*
  * pc_worker.c - Real background SDL2 worker thread for the eGUI PC Workbench.
  */
+#if (defined(__linux__) || defined(__APPLE__)) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "pc_worker.h"
 #include "egui/egui.h"
 
 #include <stdio.h>
 #include <string.h>
+#if defined(__linux__) || defined(__APPLE__)
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 static const char *worker_basename(const char *path)
 {
@@ -44,6 +56,180 @@ static bool worker_push_blocking(PcWorker *w, uint32_t job_id, const GuiWorkerEv
         SDL_Delay(1u);
     }
 }
+
+static bool worker_push_chunked_blocking(PcWorker *w, uint32_t job_id, uint8_t kind,
+                                         uint8_t flags, const char *text, uint32_t len,
+                                         uint32_t chunk_bytes, uint32_t step_delay_ms);
+
+#if defined(__linux__) || defined(__APPLE__)
+static bool worker_emit_text(PcWorker *w, uint32_t job_id, uint8_t kind,
+                             uint8_t flags, const char *text)
+{
+    GuiWorkerEvent ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.job_id = job_id;
+    ev.kind = kind;
+    ev.flags = flags;
+    size_t len = text ? strlen(text) : 0u;
+    if (len >= EGUI_WORKER_CHUNK_CAP) len = EGUI_WORKER_CHUNK_CAP - 1u;
+    ev.len = (uint16_t)len;
+    if (len > 0u) memcpy(ev.text, text, len);
+    ev.text[len] = '\0';
+    return worker_push_blocking(w, job_id, &ev);
+}
+
+static size_t utf8_safe_prefix(const char *buf, size_t total)
+{
+    if (total == 0u) return 0u;
+    size_t emit_len = total;
+    size_t back = 0u;
+    while (back < 3u && emit_len > 0u && (((uint8_t)buf[emit_len - 1u] & 0xC0u) == 0x80u)) {
+        emit_len--;
+        back++;
+    }
+    if (emit_len == 0u) return total;
+    uint8_t lead = (uint8_t)buf[emit_len - 1u];
+    size_t expect = (lead < 0x80u) ? 1u
+                  : ((lead & 0xE0u) == 0xC0u) ? 2u
+                  : ((lead & 0xF0u) == 0xE0u) ? 3u
+                  : ((lead & 0xF8u) == 0xF0u) ? 4u : 1u;
+    if (total - (emit_len - 1u) < expect) return emit_len - 1u;
+    return total;
+}
+
+static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
+{
+    snprintf(w->work_tool_title, sizeof(w->work_tool_title), "cli(\"%.80s\")", w->work_backend_cmd);
+    if (!worker_emit_text(w, job_id, EGUI_WORKER_EV_TOOL_START, (uint8_t)EGUI_DOC_STATUS_RUNNING,
+                          w->work_tool_title)) {
+        return 0;
+    }
+
+    int in_pipe[2] = { -1, -1 };
+    int out_pipe[2] = { -1, -1 };
+    if (pipe(in_pipe) != 0 || pipe(out_pipe) != 0) {
+        if (in_pipe[0] >= 0) close(in_pipe[0]);
+        if (in_pipe[1] >= 0) close(in_pipe[1]);
+        if (out_pipe[0] >= 0) close(out_pipe[0]);
+        if (out_pipe[1] >= 0) close(out_pipe[1]);
+        (void)worker_emit_text(w, job_id, EGUI_WORKER_EV_ERROR, 0u,
+                               "Failed to open backend pipes");
+        return -1;
+    }
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(in_pipe[0]); close(in_pipe[1]);
+        close(out_pipe[0]); close(out_pipe[1]);
+        (void)worker_emit_text(w, job_id, EGUI_WORKER_EV_ERROR, 0u,
+                               "fork() failed for backend command");
+        return -1;
+    }
+    if (pid == 0) {
+        (void)dup2(in_pipe[0], STDIN_FILENO);
+        (void)dup2(out_pipe[1], STDOUT_FILENO);
+        (void)dup2(out_pipe[1], STDERR_FILENO);
+        close(in_pipe[0]); close(in_pipe[1]);
+        close(out_pipe[0]); close(out_pipe[1]);
+        (void)setenv("EGUI_PROMPT", w->work_prompt, 1);
+        if (w->work_attach[0]) (void)setenv("EGUI_ATTACH", w->work_attach, 1);
+        execl("/bin/sh", "sh", "-c", w->work_backend_cmd, (char *)NULL);
+        _exit(127);
+    }
+
+    close(in_pipe[0]);
+    close(out_pipe[1]);
+
+    size_t plen = strlen(w->work_prompt);
+    size_t woff = 0u;
+    while (woff < plen) {
+        ssize_t wn = write(in_pipe[1], w->work_prompt + woff, plen - woff);
+        if (wn > 0) woff += (size_t)wn;
+        else if (wn < 0 && errno == EINTR) continue;
+        else break;
+    }
+    (void)write(in_pipe[1], "\n", 1u);
+    close(in_pipe[1]);
+
+    int fl = fcntl(out_pipe[0], F_GETFL, 0);
+    if (fl >= 0) (void)fcntl(out_pipe[0], F_SETFL, fl | O_NONBLOCK);
+
+    char raw[256];
+    char carry[4];
+    size_t carry_len = 0u;
+    bool cancelled = false;
+
+    for (;;) {
+        if (worker_is_cancelled(w, job_id)) {
+            cancelled = true;
+            break;
+        }
+        struct pollfd pfd;
+        pfd.fd = out_pipe[0];
+        pfd.events = POLLIN | POLLHUP;
+        pfd.revents = 0;
+        int pr = poll(&pfd, 1, 20);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (pr == 0) continue;
+
+        if (carry_len > 0u) memcpy(raw, carry, carry_len);
+        ssize_t rn = read(out_pipe[0], raw + carry_len, sizeof(raw) - carry_len - 1u);
+        if (rn > 0) {
+            size_t total = carry_len + (size_t)rn;
+            size_t emit_len = utf8_safe_prefix(raw, total);
+            carry_len = total - emit_len;
+            if (carry_len > 0u) memcpy(carry, raw + emit_len, carry_len);
+            if (emit_len > 0u) {
+                if (!worker_push_chunked_blocking(w, job_id, EGUI_WORKER_EV_TEXT_DELTA, 0u,
+                                                  raw, (uint32_t)emit_len, 96u, 0u)) {
+                    cancelled = true;
+                    break;
+                }
+            }
+        } else if (rn == 0) {
+            break;
+        } else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+            break;
+        }
+    }
+
+    if (!cancelled && carry_len > 0u) {
+        (void)worker_push_chunked_blocking(w, job_id, EGUI_WORKER_EV_TEXT_DELTA, 0u,
+                                           carry, (uint32_t)carry_len, 96u, 0u);
+    }
+
+    close(out_pipe[0]);
+    if (cancelled) {
+        (void)kill(pid, SIGTERM);
+        int st = 0;
+        if (waitpid(pid, &st, WNOHANG) == 0) {
+            SDL_Delay(20u);
+            if (waitpid(pid, &st, WNOHANG) == 0) {
+                (void)kill(pid, SIGKILL);
+                while (waitpid(pid, &st, 0) < 0 && errno == EINTR) { }
+            }
+        }
+        return 0;
+    }
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
+    int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    snprintf(w->work_tool_output, sizeof(w->work_tool_output),
+             "Backend process exited with status %d", code);
+    if (code != 0) {
+        (void)worker_emit_text(w, job_id, EGUI_WORKER_EV_ERROR, 0u, w->work_tool_output);
+        return -1;
+    }
+    return worker_emit_text(w, job_id, EGUI_WORKER_EV_TOOL_OUTPUT,
+                            (uint8_t)EGUI_DOC_STATUS_OK, w->work_tool_output)
+               ? 1
+               : 0;
+}
+#endif
 
 static bool worker_push_chunked_blocking(PcWorker *w, uint32_t job_id, uint8_t kind,
                                          uint8_t flags, const char *text, uint32_t len,
@@ -214,6 +400,7 @@ static int pc_worker_thread_fn(void *arg)
         step_ms = w->step_delay_ms;
         memcpy(w->work_prompt, w->pending_prompt, sizeof(w->work_prompt));
         memcpy(w->work_attach, w->pending_attach, sizeof(w->work_attach));
+        memcpy(w->work_backend_cmd, w->backend_cmd, sizeof(w->work_backend_cmd));
         w->has_pending = false;
         w->busy = true;
         SDL_UnlockMutex(w->req_mu);
@@ -230,48 +417,61 @@ static int pc_worker_thread_fn(void *arg)
             continue;
         }
 
-        worker_build_payload(w, variant, mono_loaded);
+        int res = 1;
+#if defined(__linux__) || defined(__APPLE__)
+        if (w->work_backend_cmd[0] != '\0') {
+            res = worker_run_posix_backend(w, job_id);
+        } else
+#endif
+        {
+            worker_build_payload(w, variant, mono_loaded);
 
-        /* Phase 1: Announce tool start */
-        GuiWorkerEvent tev;
-        memset(&tev, 0, sizeof(tev));
-        tev.job_id = job_id;
-        tev.kind = EGUI_WORKER_EV_TOOL_START;
-        tev.flags = EGUI_DOC_STATUS_RUNNING;
-        size_t tlen = strlen(w->work_tool_title);
-        if (tlen >= EGUI_WORKER_CHUNK_CAP) tlen = EGUI_WORKER_CHUNK_CAP - 1u;
-        tev.len = (uint16_t)tlen;
-        if (tlen > 0u) memcpy(tev.text, w->work_tool_title, tlen);
-        tev.text[tlen] = '\0';
+            /* Phase 1: Announce tool start */
+            GuiWorkerEvent tev;
+            memset(&tev, 0, sizeof(tev));
+            tev.job_id = job_id;
+            tev.kind = EGUI_WORKER_EV_TOOL_START;
+            tev.flags = (uint8_t)EGUI_DOC_STATUS_RUNNING;
+            size_t tlen = strlen(w->work_tool_title);
+            if (tlen >= EGUI_WORKER_CHUNK_CAP) tlen = EGUI_WORKER_CHUNK_CAP - 1u;
+            tev.len = (uint16_t)tlen;
+            if (tlen > 0u) memcpy(tev.text, w->work_tool_title, tlen);
+            tev.text[tlen] = '\0';
 
-        bool ok = worker_push_blocking(w, job_id, &tev);
-        if (ok && step_ms > 2u) {
-            ok = worker_sleep_cancelable(w, job_id, step_ms * 3u);
+            bool ok = worker_push_blocking(w, job_id, &tev);
+            if (ok && step_ms > 2u) {
+                ok = worker_sleep_cancelable(w, job_id, step_ms * 3u);
+            }
+
+            /* Phase 2: Tool output & status flip to OK */
+            if (ok) {
+                uint32_t out_len = (uint32_t)strlen(w->work_tool_output);
+                ok = worker_push_chunked_blocking(w, job_id, EGUI_WORKER_EV_TOOL_OUTPUT,
+                                                  (uint8_t)EGUI_DOC_STATUS_OK,
+                                                  w->work_tool_output,
+                                                  out_len, 96u, step_ms > 2u ? step_ms : 0u);
+            }
+
+            /* Phase 3: Stream Markdown deltas cleanly aligned to UTF-8 boundaries */
+            if (ok) {
+                uint32_t md_len = (uint32_t)strlen(w->work_reply_md);
+                uint32_t chunk_sz = (step_ms > 2u) ? 28u : 96u;
+                ok = worker_push_chunked_blocking(w, job_id, EGUI_WORKER_EV_TEXT_DELTA,
+                                                  0u, w->work_reply_md, md_len,
+                                                  chunk_sz, step_ms);
+            }
+            res = ok ? 1 : 0;
         }
 
-        /* Phase 2: Tool output & status flip to OK */
-        if (ok) {
-            uint32_t out_len = (uint32_t)strlen(w->work_tool_output);
-            ok = worker_push_chunked_blocking(w, job_id, EGUI_WORKER_EV_TOOL_OUTPUT,
-                                              EGUI_DOC_STATUS_OK, w->work_tool_output,
-                                              out_len, 96u, step_ms > 2u ? step_ms : 0u);
+        /* Phase 4: Emit terminal event unless ERROR already closed the job */
+        if (res >= 0) {
+            GuiWorkerEvent fin;
+            memset(&fin, 0, sizeof(fin));
+            fin.job_id = job_id;
+            fin.kind = (res > 0) ? (uint8_t)EGUI_WORKER_EV_DONE
+                                 : (uint8_t)EGUI_WORKER_EV_CANCELLED;
+            (void)egui_worker_queue_push(&w->queue, &fin);
         }
-
-        /* Phase 3: Stream Markdown deltas cleanly aligned to UTF-8 boundaries */
-        if (ok) {
-            uint32_t md_len = (uint32_t)strlen(w->work_reply_md);
-            uint32_t chunk_sz = (step_ms > 2u) ? 28u : 96u;
-            ok = worker_push_chunked_blocking(w, job_id, EGUI_WORKER_EV_TEXT_DELTA,
-                                              0u, w->work_reply_md, md_len,
-                                              chunk_sz, step_ms);
-        }
-
-        /* Phase 4: Emit terminal event (DONE or CANCELLED) */
-        GuiWorkerEvent fin;
-        memset(&fin, 0, sizeof(fin));
-        fin.job_id = job_id;
-        fin.kind = ok ? (uint8_t)EGUI_WORKER_EV_DONE : (uint8_t)EGUI_WORKER_EV_CANCELLED;
-        (void)egui_worker_queue_push(&w->queue, &fin);
 
         SDL_LockMutex(w->req_mu);
         w->busy = false;
@@ -307,6 +507,14 @@ bool pc_worker_init(PcWorker *w, GuiWakeFn wake_cb, void *wake_user, uint32_t st
         return false;
     }
     return true;
+}
+
+void pc_worker_set_backend_cmd(PcWorker *w, const char *cmd)
+{
+    if (!w || !w->req_mu) return;
+    SDL_LockMutex(w->req_mu);
+    snprintf(w->backend_cmd, sizeof(w->backend_cmd), "%s", cmd ? cmd : "");
+    SDL_UnlockMutex(w->req_mu);
 }
 
 void pc_worker_shutdown(PcWorker *w)

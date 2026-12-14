@@ -1,13 +1,18 @@
 /*
- * port_esp32.c - ESP32 / ESP32-S3 with an ESP-IDF LCD panel.
+ * port_esp32.c - ESP32 / ESP32-S3 with an ESP-IDF LCD panel + DMA ping-pong.
  *
- * flush_cb pulls the tile through the panel IO driver; on S3/P4 the PPA or the
- * LCD CAM DMA path can accelerate the copy. Requires ESP-IDF headers, so it
- * compiles only on the toolchain that ships them.
+ * Uses two internal DMA-capable tile buffers rotated by eGUI (`buf_idx ^= 1`)
+ * and a binary FreeRTOS semaphore posted from `on_color_trans_done` so CPU
+ * tile rasterization overlaps cleanly with SPI / LCD-CAM DMA transfers.
+ * Requires ESP-IDF headers when built without EGUI_PORT_ESP32_STUB.
  */
 #include "egui/egui.h"
 
 #ifdef EGUI_PORT_ESP32_STUB
+static GuiColor s_stub_tile0[320 * EGUI_TILE_H];
+static GuiColor s_stub_tile1[320 * EGUI_TILE_H];
+static GuiColor *s_stub_ptrs[2] = { s_stub_tile0, s_stub_tile1 };
+
 static void stub_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor c)
 {
     (void)buf; (void)stride; (void)r; (void)c;
@@ -18,6 +23,7 @@ static void stub_flush(const GuiRect *area, const GuiColor *pixels)
     (void)pixels;
 }
 GuiHal egui_port_hal(void);
+GuiColor **egui_port_tile_bufs(void);
 
 GuiHal egui_port_hal(void)
 {
@@ -28,23 +34,86 @@ GuiHal egui_port_hal(void)
     hal.fill_rect_cb = stub_fill;
     return hal;
 }
+
+GuiColor **egui_port_tile_bufs(void)
+{
+    return s_stub_ptrs;
+}
 #else
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "esp_heap_caps.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 
-esp_lcd_panel_handle_t g_panel;
+#define ESP32_LCD_W 320
+#define ESP32_LCD_H 240
+
+extern esp_lcd_panel_handle_t g_panel;
+
+static SemaphoreHandle_t s_flush_done;
+static GuiColor *s_dma_tiles[2];
+static volatile bool s_dma_inflight;
+
+bool egui_port_on_color_trans_done(esp_lcd_panel_io_handle_t panel_io,
+                                   esp_lcd_panel_io_event_data_t *edata, void *user_ctx);
+void egui_port_init(void);
+GuiColor **egui_port_tile_bufs(void);
+GuiHal egui_port_hal(void);
+int egui_port_main(void);
+
+bool IRAM_ATTR egui_port_on_color_trans_done(esp_lcd_panel_io_handle_t panel_io,
+                                             esp_lcd_panel_io_event_data_t *edata,
+                                             void *user_ctx)
+{
+    (void)panel_io;
+    (void)edata;
+    (void)user_ctx;
+    BaseType_t woken = pdFALSE;
+    s_dma_inflight = false;
+    if (s_flush_done) {
+        (void)xSemaphoreGiveFromISR(s_flush_done, &woken);
+    }
+    return woken == pdTRUE;
+}
+
+void egui_port_init(void)
+{
+    if (!s_flush_done) {
+        s_flush_done = xSemaphoreCreateBinary();
+        if (s_flush_done) (void)xSemaphoreGive(s_flush_done);
+    }
+    size_t tile_bytes = (size_t)ESP32_LCD_W * (size_t)EGUI_TILE_H * sizeof(GuiColor);
+    for (int i = 0; i < 2; i++) {
+        if (!s_dma_tiles[i]) {
+            s_dma_tiles[i] = (GuiColor *)heap_caps_malloc(
+                tile_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        }
+    }
+}
+
+GuiColor **egui_port_tile_bufs(void)
+{
+    return s_dma_tiles;
+}
 
 static void panel_flush_tile(const GuiRect *area, const GuiColor *pixels)
 {
     if (!g_panel || !area || !pixels) return;
-    (void)esp_lcd_panel_draw_bitmap(g_panel, area->x1, area->y1, area->x2 + 1, area->y2 + 1, pixels);
+    /* Wait only for the previous DMA transfer so CPU overlaps the next tile. */
+    if (s_flush_done) {
+        (void)xSemaphoreTake(s_flush_done, portMAX_DELAY);
+    }
+    s_dma_inflight = true;
+    (void)esp_lcd_panel_draw_bitmap(g_panel, area->x1, area->y1,
+                                    area->x2 + 1, area->y2 + 1, pixels);
 }
 
 GuiHal egui_port_hal(void)
 {
     GuiHal hal;
-    hal.screen_w = 320;
-    hal.screen_h = 240;
+    hal.screen_w = ESP32_LCD_W;
+    hal.screen_h = ESP32_LCD_H;
     hal.flush_cb = panel_flush_tile;
     hal.fill_rect_cb = NULL;
     return hal;
@@ -52,6 +121,7 @@ GuiHal egui_port_hal(void)
 
 int egui_port_main(void)
 {
+    egui_port_init();
     return 0;
 }
 #endif

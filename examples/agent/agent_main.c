@@ -1218,6 +1218,7 @@ int main(int argc, char **argv)
     const char *dump = NULL;
     const char *ai_prompt = NULL;
     const char *drop = NULL;
+    const char *backend_cmd = NULL;
     int w = 0, h = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--headless")) cfg.headless = 1;
@@ -1229,6 +1230,7 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dump = argv[++i];
         else if (!strcmp(argv[i], "--ai-prompt") && i + 1 < argc) ai_prompt = argv[++i];
         else if (!strcmp(argv[i], "--drop") && i + 1 < argc) drop = argv[++i];
+        else if (!strcmp(argv[i], "--backend-cmd") && i + 1 < argc) backend_cmd = argv[++i];
     }
     g_headless_mode = (cfg.headless != 0);
     g_borderless_mode = (cfg.borderless != 0);
@@ -1239,6 +1241,7 @@ int main(int argc, char **argv)
         pc_shutdown();
         return 1;
     }
+    if (backend_cmd) pc_worker_set_backend_cmd(&g_worker, backend_cmd);
 
     build_ui();
 
@@ -1270,6 +1273,8 @@ int main(int argc, char **argv)
                 const char *th = argv[++i];
                 g_dark = (strcmp(th, "dark") == 0);
                 egui_set_theme(&g_ctx, g_dark ? &g_agent_dark_sheet : &g_agent_light_sheet);
+            } else if (!strcmp(argv[i], "--backend-cmd") && i + 1 < argc) {
+                i++;
             }
             (void)drain_worker_events();
             egui_render_frame(&g_ctx, pc_tile_bufs());

@@ -37,10 +37,12 @@ typedef struct {
     bool             pending_mono_loaded;
     char             pending_prompt[512];
     char             pending_attach[256];
+    char             backend_cmd[256];
 
     /* Worker-thread-private formatting buffers (zero malloc) */
     char             work_prompt[512];
     char             work_attach[256];
+    char             work_backend_cmd[256];
     char             work_tool_title[96];
     char             work_tool_output[384];
     char             work_reply_md[2048];
@@ -48,6 +50,9 @@ typedef struct {
 
 /* Initializes synchronization primitives, ring queue, and starts worker thread. */
 bool pc_worker_init(PcWorker *w, GuiWakeFn wake_cb, void *wake_user, uint32_t step_delay_ms);
+
+/* Configures an optional POSIX shell command executed per prompt (streams stdout). */
+void pc_worker_set_backend_cmd(PcWorker *w, const char *cmd);
 
 /* Signals stop, cancels active work, joins worker thread, and frees OS primitives. */
 void pc_worker_shutdown(PcWorker *w);
