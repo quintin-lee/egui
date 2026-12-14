@@ -25,6 +25,7 @@ jobs:
 
       - name: Static analysis (cppcheck)
         run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
           sudo apt-get update
           sudo apt-get install -y cppcheck
           cppcheck --enable=warning,performance,portability --error-exitcode=1 --std=c11 \
@@ -39,6 +40,7 @@ jobs:
 
       - name: Install dependencies
         run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
           sudo apt-get update
           sudo apt-get install -y cmake build-essential libsdl2-dev python3
 
@@ -64,6 +66,7 @@ jobs:
 
       - name: Install dependencies
         run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
           sudo apt-get update
           sudo apt-get install -y cmake build-essential libsdl2-dev libfreetype-dev libfontconfig1-dev python3 python3-pip || \
           sudo apt-get install -y cmake build-essential libsdl2-dev libfreetype2-dev libfontconfig1-dev python3 python3-pip
@@ -106,8 +109,11 @@ jobs:
 
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake build-essential
+          if ! command -v cmake >/dev/null 2>&1 || ! command -v cc >/dev/null 2>&1; then
+            sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+            sudo apt-get update
+            sudo apt-get install -y cmake build-essential
+          fi
 
       - name: Build MCU port stubs (STM32 / ESP32)
         run: cmake -S . -B build-stubs -DEGUI_BUILD_TESTS=OFF -DEGUI_BUILD_SIM=OFF -DEGUI_BUILD_DESKTOP=OFF -DEGUI_CHECK_MCU_PORTS=ON && cmake --build build-stubs -j
@@ -119,6 +125,7 @@ jobs:
 
       - name: Install dependencies
         run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
           sudo apt-get update
           sudo apt-get install -y cmake clang libsdl2-dev libfreetype-dev libfontconfig1-dev python3
 

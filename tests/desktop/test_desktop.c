@@ -46,6 +46,7 @@ GuiHal make_hal(int16_t w, int16_t h)
 
 int main(void)
 {
+    setvbuf(stdout, NULL, _IONBF, 0);
     g_tile_ptrs[0] = g_tiles[0];
     g_tile_ptrs[1] = g_tiles[1];
 

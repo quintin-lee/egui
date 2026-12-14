@@ -177,28 +177,33 @@ static bool file_exists(const char *p)
 static char *discover_font(const char *fc_query, const char *const *fallbacks, size_t fallback_cnt)
 {
 #ifdef EGUI_HAVE_FONTCONFIG
-    FcConfig *cfg = FcInitLoadConfigAndFonts();
-    if (cfg) {
-        FcPattern *pat = FcNameParse((const FcChar8 *)fc_query);
-        if (pat) {
-            FcConfigSubstitute(cfg, pat, FcMatchPattern);
-            FcDefaultSubstitute(pat);
-            FcResult res = FcResultNoMatch;
-            FcPattern *match = FcFontMatch(cfg, pat, &res);
-            if (match) {
-                FcChar8 *file = NULL;
-                if (FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch && file) {
-                    char *out = dup_str((const char *)file);
+    if (FcInit()) {
+        FcConfig *cfg = FcConfigReference(NULL);
+        if (cfg) {
+            FcPattern *pat = FcNameParse((const FcChar8 *)fc_query);
+            if (pat) {
+                FcConfigSubstitute(cfg, pat, FcMatchPattern);
+                FcDefaultSubstitute(pat);
+                FcResult res = FcResultNoMatch;
+                FcPattern *match = FcFontMatch(cfg, pat, &res);
+                if (match) {
+                    FcChar8 *file = NULL;
+                    char *out = NULL;
+                    if (FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch && file &&
+                        file_exists((const char *)file)) {
+                        out = dup_str((const char *)file);
+                    }
                     FcPatternDestroy(match);
-                    FcPatternDestroy(pat);
-                    FcConfigDestroy(cfg);
-                    if (out) return out;
+                    if (out) {
+                        FcPatternDestroy(pat);
+                        FcConfigDestroy(cfg);
+                        return out;
+                    }
                 }
-                FcPatternDestroy(match);
+                FcPatternDestroy(pat);
             }
-            FcPatternDestroy(pat);
+            FcConfigDestroy(cfg);
         }
-        FcConfigDestroy(cfg);
     }
 #else
     (void)fc_query;
@@ -503,19 +508,28 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint16_t 
         uint8_t *alpha = (uint8_t *)malloc(total);
         if (alpha) {
             int pitch = gs->bitmap.pitch;
+            unsigned int abs_pitch = (pitch >= 0) ? (unsigned int)pitch : -(unsigned int)pitch;
             for (unsigned int y = 0; y < bh; y++) {
-                const uint8_t *src_row =
-                    gs->bitmap.buffer + ((pitch >= 0) ? (size_t)y * (size_t)pitch
-                                                      : (size_t)(bh - 1u - y) * (size_t)(-pitch));
+                size_t src_row_idx = (pitch >= 0) ? (size_t)y : (size_t)(bh - 1u - y);
+                const uint8_t *src_row = gs->bitmap.buffer + src_row_idx * (size_t)abs_pitch;
                 uint8_t *dst_row = alpha + (size_t)y * bw;
                 if (gs->bitmap.pixel_mode == FT_PIXEL_MODE_MONO) {
                     for (unsigned int x = 0; x < bw; x++) {
-                        uint8_t bit =
-                            (uint8_t)(((unsigned int)src_row[x >> 3] >> (7u - (x & 7u))) & 1u);
+                        unsigned int byte_idx = x >> 3;
+                        uint8_t bit = (uint8_t)((byte_idx < abs_pitch)
+                            ? (((unsigned int)src_row[byte_idx] >> (7u - (x & 7u))) & 1u)
+                            : 0u);
                         dst_row[x] = bit ? 255u : 0u;
                     }
+                } else if (gs->bitmap.pixel_mode == FT_PIXEL_MODE_BGRA) {
+                    for (unsigned int x = 0; x < bw; x++) {
+                        size_t off = (size_t)x * 4u + 3u;
+                        dst_row[x] = (off < (size_t)abs_pitch) ? src_row[off] : 0u;
+                    }
                 } else {
-                    memcpy(dst_row, src_row, bw);
+                    unsigned int copy_w = (abs_pitch < bw) ? abs_pitch : bw;
+                    if (copy_w > 0u) memcpy(dst_row, src_row, copy_w);
+                    if (copy_w < bw) memset(dst_row + copy_w, 0, (size_t)(bw - copy_w));
                 }
             }
             dst->alpha = alpha;
@@ -856,6 +870,28 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
  * primary.  NULL when allocation fails, FreeType cannot be
  * initialized, or no face could be opened at all.
  */
+static void open_face_with_fallbacks(FT_Library ft, char **path_slot, FT_Face *face_slot,
+                                     const char *skip_path, const char *const *fallbacks,
+                                     size_t fallback_cnt)
+{
+    if (*path_slot && (!skip_path || strcmp(*path_slot, skip_path) != 0)) {
+        if (FT_New_Face(ft, *path_slot, 0, face_slot) == 0) return;
+        *face_slot = NULL;
+    }
+    for (size_t i = 0; i < fallback_cnt; i++) {
+        const char *cand = fallbacks[i];
+        if (skip_path && strcmp(cand, skip_path) == 0) continue;
+        if (*path_slot && strcmp(cand, *path_slot) == 0) continue;
+        if (!file_exists(cand)) continue;
+        if (FT_New_Face(ft, cand, 0, face_slot) == 0) {
+            free(*path_slot);
+            *path_slot = dup_str(cand);
+            return;
+        }
+        *face_slot = NULL;
+    }
+}
+
 EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cjk_ttf,
                                 const char *mono_ttf)
 {
@@ -863,6 +899,9 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
         "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
         "/usr/share/fonts/TTF/DejaVuSans.ttf",
         "/usr/share/fonts/gnu-free/FreeSans.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+        "/System/Library/Fonts/SFNS.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
     };
     static const char *const bold_fallbacks[] = {
         "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
@@ -874,6 +913,10 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc",
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/wenquanyi/wqy-zenhei/wqy-zenhei.ttc",
+        "/System/Library/Fonts/PingFang.ttc",
+        "/System/Library/Fonts/Hiragino Sans GB.ttc",
+        "/System/Library/Fonts/STHeiti Light.ttc",
+        "/System/Library/Fonts/Supplemental/Songti.ttc",
     };
     static const char *const mono_fallbacks[] = {
         "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
@@ -881,6 +924,10 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
         "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
         "/usr/share/fonts/gnu-free/FreeMono.ttf",
         "/usr/share/fonts/gsfonts/NimbusMonoPS-Regular.otf",
+        "/System/Library/Fonts/Menlo.ttc",
+        "/System/Library/Fonts/Monaco.ttf",
+        "/System/Library/Fonts/SFNSMono.ttf",
+        "/System/Library/Fonts/Supplemental/Courier New.ttf",
     };
 
     EguiFtEngine *eng = (EguiFtEngine *)calloc(1, sizeof(*eng));
@@ -890,38 +937,32 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
         return NULL;
     }
 
+    size_t prim_cnt = sizeof(prim_fallbacks) / sizeof(prim_fallbacks[0]);
+    size_t bold_cnt = sizeof(bold_fallbacks) / sizeof(bold_fallbacks[0]);
+    size_t cjk_cnt = sizeof(cjk_fallbacks) / sizeof(cjk_fallbacks[0]);
+    size_t mono_cnt = sizeof(mono_fallbacks) / sizeof(mono_fallbacks[0]);
+
     eng->primary_path = primary_ttf ? dup_str(primary_ttf)
-                                    : discover_font("sans-serif", prim_fallbacks,
-                                                    sizeof(prim_fallbacks) / sizeof(prim_fallbacks[0]));
-    eng->bold_path = discover_font("sans-serif:weight=bold", bold_fallbacks,
-                                   sizeof(bold_fallbacks) / sizeof(bold_fallbacks[0]));
+                                    : discover_font("sans-serif", prim_fallbacks, prim_cnt);
+    eng->bold_path = discover_font("sans-serif:weight=bold", bold_fallbacks, bold_cnt);
     eng->cjk_path = fallback_cjk_ttf
                         ? dup_str(fallback_cjk_ttf)
-                        : discover_font(":lang=zh:family=sans-serif", cjk_fallbacks,
-                                        sizeof(cjk_fallbacks) / sizeof(cjk_fallbacks[0]));
+                        : discover_font(":lang=zh:family=sans-serif", cjk_fallbacks, cjk_cnt);
     eng->mono_path = mono_ttf
                          ? dup_str(mono_ttf)
-                         : discover_font(":lang=en:family=monospace", mono_fallbacks,
-                                         sizeof(mono_fallbacks) / sizeof(mono_fallbacks[0]));
+                         : discover_font(":lang=en:family=monospace", mono_fallbacks, mono_cnt);
 
-    if (eng->primary_path && FT_New_Face(eng->ft, eng->primary_path, 0, &eng->primary) != 0) {
-        eng->primary = NULL;
-    }
-    if (eng->bold_path &&
-        (!eng->primary_path || strcmp(eng->bold_path, eng->primary_path) != 0) &&
-        FT_New_Face(eng->ft, eng->bold_path, 0, &eng->bold) != 0) {
-        eng->bold = NULL;
-    }
-    if (eng->cjk_path &&
-        (!eng->primary_path || strcmp(eng->cjk_path, eng->primary_path) != 0) &&
-        FT_New_Face(eng->ft, eng->cjk_path, 0, &eng->cjk) != 0) {
-        eng->cjk = NULL;
-    }
-    if (eng->mono_path &&
-        (mono_ttf || !eng->primary_path || strcmp(eng->mono_path, eng->primary_path) != 0) &&
-        FT_New_Face(eng->ft, eng->mono_path, 0, &eng->mono) != 0) {
-        eng->mono = NULL;
-    }
+    open_face_with_fallbacks(eng->ft, &eng->primary_path, &eng->primary, NULL,
+                             primary_ttf ? NULL : prim_fallbacks, primary_ttf ? 0u : prim_cnt);
+    open_face_with_fallbacks(eng->ft, &eng->bold_path, &eng->bold, eng->primary_path,
+                             bold_fallbacks, bold_cnt);
+    open_face_with_fallbacks(eng->ft, &eng->cjk_path, &eng->cjk, eng->primary_path,
+                             fallback_cjk_ttf ? NULL : cjk_fallbacks,
+                             fallback_cjk_ttf ? 0u : cjk_cnt);
+    open_face_with_fallbacks(eng->ft, &eng->mono_path, &eng->mono,
+                             mono_ttf ? NULL : eng->primary_path,
+                             mono_ttf ? NULL : mono_fallbacks, mono_ttf ? 0u : mono_cnt);
+
     if (!eng->primary && eng->cjk) {
         eng->primary = eng->cjk;
         eng->cjk = NULL;
@@ -929,6 +970,10 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
     if (!eng->primary && eng->mono) {
         eng->primary = eng->mono;
         eng->mono = NULL;
+    }
+    if (!eng->primary && eng->bold) {
+        eng->primary = eng->bold;
+        eng->bold = NULL;
     }
     if (!eng->primary) {
         egui_ft_destroy(eng);

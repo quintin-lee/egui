@@ -268,36 +268,38 @@ static void test_freetype_utf8_and_multisize(void)
     const GuiFontBackend *fb = egui_ft_backend(ft);
     CHECK(fb != NULL);
 
-    int16_t w14 = 0, h14 = 0, w24 = 0, h24 = 0;
-    const char *sample = "Hello \xE4\xB8\xAD\xE6\x96\x87";
-    fb->measure(fb->user, sample, 14, &w14, &h14);
-    fb->measure(fb->user, sample, 24, &w24, &h24);
-    CHECK(w14 > 20 && h14 >= 14);
-    CHECK(w24 > w14 && h24 > h14);
+    if (fb) {
+        int16_t w14 = 0, h14 = 0, w24 = 0, h24 = 0;
+        const char *sample = "Hello \xE4\xB8\xAD\xE6\x96\x87";
+        fb->measure(fb->user, sample, 14, &w14, &h14);
+        fb->measure(fb->user, sample, 24, &w24, &h24);
+        CHECK(w14 > 20 && h14 >= 14);
+        CHECK(w24 > w14 && h24 > h14);
 
-    GuiCtx ctx;
-    egui_init(&ctx, make_hal(480, 240), &g_pc_light_sheet);
-    egui_set_font_backend(&ctx, fb);
-    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
-    GuiIdx lbl = egui_add_node(&ctx, root, TAG_LABEL, CLS_BRAND);
-    egui_set_text(&ctx, lbl, sample);
-    egui_layout(&ctx);
-    CHECK(ctx.nodes[lbl].w > 0 && ctx.nodes[lbl].h >= 18);
+        GuiCtx ctx;
+        egui_init(&ctx, make_hal(480, 240), &g_pc_light_sheet);
+        egui_set_font_backend(&ctx, fb);
+        GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+        GuiIdx lbl = egui_add_node(&ctx, root, TAG_LABEL, CLS_BRAND);
+        egui_set_text(&ctx, lbl, sample);
+        egui_layout(&ctx);
+        CHECK(ctx.nodes[lbl].w > 0 && ctx.nodes[lbl].h >= 18);
 
-    cap_clear(0u);
-    egui_render_frame(&ctx, g_tile_ptrs);
-    /* verify text painted non-background pixels inside label box */
-    GuiColor bg = px_at(ctx.nodes[lbl].x, ctx.nodes[lbl].y);
-    bool painted = false;
-    for (int y = ctx.nodes[lbl].y; y < ctx.nodes[lbl].y + ctx.nodes[lbl].h && !painted; y++) {
-        for (int x = ctx.nodes[lbl].x; x < ctx.nodes[lbl].x + ctx.nodes[lbl].w; x++) {
-            if (px_at(x, y) != bg) {
-                painted = true;
-                break;
+        cap_clear(0u);
+        egui_render_frame(&ctx, g_tile_ptrs);
+        /* verify text painted non-background pixels inside label box */
+        GuiColor bg = px_at(ctx.nodes[lbl].x, ctx.nodes[lbl].y);
+        bool painted = false;
+        for (int y = ctx.nodes[lbl].y; y < ctx.nodes[lbl].y + ctx.nodes[lbl].h && !painted; y++) {
+            for (int x = ctx.nodes[lbl].x; x < ctx.nodes[lbl].x + ctx.nodes[lbl].w; x++) {
+                if (px_at(x, y) != bg) {
+                    painted = true;
+                    break;
+                }
             }
         }
+        CHECK(painted);
     }
-    CHECK(painted);
 
     egui_ft_destroy(ft);
 }
