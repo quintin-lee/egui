@@ -388,7 +388,7 @@ void egui__tree_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
             ts->selected_item = (int32_t)uidx;
             egui_invalidate_node(ctx, idx);
             if (ts->on_select) ts->on_select(idx, uidx, ctx->user_data);
-        } else if (shift && ts->selected_item >= 0 && (uint16_t)ts->selected_item < ts->count) {
+        } else if (shift && ts->selected_item >= 0 && ts->selected_item < (int32_t)ts->count) {
             int32_t va = -1, vb = -1;
             tree_walk_visible(ts, (uint16_t)ts->selected_item, &va);
             tree_walk_visible(ts, uidx, &vb);
@@ -455,7 +455,7 @@ static int32_t tree_step_visible(const GuiTreeSlot *ts, int32_t cur_item, int32_
     if (vis_cnt == 0u) return -1;
 
     int32_t cur_vis = -1;
-    if (cur_item >= 0 && (uint16_t)cur_item < ts->count) {
+    if (cur_item >= 0 && cur_item < (int32_t)ts->count) {
         tree_walk_visible(ts, (uint16_t)cur_item, &cur_vis);
     }
     if (cur_vis < 0) {
@@ -548,7 +548,7 @@ void egui__tree_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
         return;
     }
 
-    if (cur < 0 || (uint16_t)cur >= ts->count) return;
+    if (cur < 0 || cur >= (int32_t)ts->count) return;
     uint16_t uidx = (uint16_t)cur;
     if (ts->items[uidx].flags & EGUI_TREE_DISABLED) return;
 
@@ -930,7 +930,7 @@ void egui_tree_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t item_index)
 {
     GuiTreeSlot *ts = find_tree_slot(ctx, idx);
     if (!ts) return;
-    if (item_index < 0 || (uint16_t)item_index >= ts->count) item_index = -1;
+    if (item_index < 0 || item_index >= (int32_t)ts->count) item_index = -1;
     if (item_index >= 0 && (ts->items[item_index].flags & EGUI_TREE_DISABLED)) return;
     if (ts->selected_item == item_index) return;
     ts->selected_item = item_index;
@@ -983,7 +983,7 @@ void egui_tree_set_expanded(GuiCtx *ctx, GuiIdx idx, uint16_t item_index, bool e
         uint8_t parent_d = ts->items[item_index].depth;
         uint16_t sub_end = (uint16_t)(item_index + 1u);
         while (sub_end < ts->count && ts->items[sub_end].depth > parent_d) sub_end++;
-        if (ts->selected_item > (int32_t)item_index && (uint16_t)ts->selected_item < sub_end) {
+        if (ts->selected_item > (int32_t)item_index && ts->selected_item < (int32_t)sub_end) {
             ts->selected_item = (int32_t)item_index;
             sel_moved = true;
         }
