@@ -1,0 +1,271 @@
+/*
+ * phone.css - MCU phone-style home screen + 6 apps (320x240, RGB565).
+ *
+ * Built by tools/css2c.py into generated/phone_style.h (g_phone_sheet +
+ * CLS_* macros).  The MCU profile has a 16-class limit, so tag selectors
+ * provide widget-wide dark-theme defaults (0 class bits) and 16 shared
+ * utility/layout classes handle structure and accents.
+ *
+ * 16 classes:
+ *   1. screen     - root container, full panel, dark bg
+ *   2. statusbar  - top 20px status bar
+ *   3. page       - home / app full-height flex column page
+ *   4. dock       - home bottom dock bar
+ *   5. dockbtn    - dock button
+ *   6. navbar     - app top navigation bar
+ *   7. navback    - nav "< Home" button
+ *   8. navtitle   - centered nav title
+ *   9. appbody    - app content area below navbar
+ *  10. card       - rounded dark card container
+ *  11. row        - horizontal flex row
+ *  12. setrow     - settings toggle row
+ *  13. grow       - flex-grow: 1
+ *  14. dimtxt     - muted secondary text
+ *  15. right      - right-aligned text / items
+ *  16. accentbtn  - primary blue action button
+ */
+
+:root {
+    --bg:     #0B1220;
+    --bar:    #101A30;
+    --card:   #14203C;
+    --row:    #141F38;
+    --edge:   #2E4066;
+    --text:   #DCE6F8;
+    --dim:    #8FA8D0;
+    --accent: #3B82F6;
+}
+
+/* ---- tag defaults (0 class bits) ---------------------------------------- */
+label {
+    color: var(--text);
+}
+
+btn {
+    background-color: #1A2740;
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 8px;
+    color: var(--text);
+    text-align: center;
+}
+btn:hover {
+    background-color: #243456;
+    border-color: #4E6BA8;
+}
+btn:pressed {
+    background-color: #16213A;
+    border-color: var(--accent);
+}
+
+switch {
+    background-color: #334155;
+}
+switch:checked {
+    background-color: #22C55E;
+}
+
+/* Never use #FFFFFF as `color:` on slider/progress/chart/gauge/list/segmented:
+ * painters treat EGUI_COLOR_WHITE as the "unset" sentinel. */
+slider {
+    background-color: #243554;
+    color: var(--accent);
+}
+
+progress {
+    background-color: #243554;
+    color: #E05290;
+}
+
+gridview {
+    width: 100%;
+    flex-grow: 1;
+    background-color: var(--bg);
+    border-color: var(--bg);
+    border-width: 1px;
+    padding: 4px;
+}
+
+list {
+    width: 100%;
+    flex-grow: 1;
+    background-color: var(--card);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 8px;
+    color: var(--text);
+}
+
+chart {
+    width: 100%;
+    flex-grow: 1;
+    background-color: var(--card);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 8px;
+    color: var(--dim);
+}
+
+gauge {
+    color: var(--text);
+}
+
+segmented {
+    width: 100%;
+    height: 24px;
+    background-color: var(--card);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 6px;
+    color: var(--dim);
+}
+
+/* ---- 16 shared classes -------------------------------------------------- */
+.screen {
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg);
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.statusbar {
+    width: 100%;
+    height: 20px;
+    background-color: var(--bar);
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    padding: 2px;
+}
+
+.page {
+    flex-grow: 1;
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.dock {
+    width: 100%;
+    height: 36px;
+    background-color: var(--bar);
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+}
+
+.dockbtn {
+    width: 84px;
+    height: 26px;
+    border-radius: 10px;
+}
+.dockbtn:hover {
+    background-color: #243456;
+    border-color: #4E6BA8;
+}
+.dockbtn:pressed {
+    background-color: #16213A;
+    border-color: var(--accent);
+}
+
+.navbar {
+    width: 100%;
+    height: 28px;
+    background-color: var(--bar);
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 3px;
+}
+
+.navback {
+    width: 58px;
+    height: 22px;
+    background-color: #1E2C4A;
+    border-radius: 7px;
+}
+.navback:hover {
+    background-color: #2A3D64;
+}
+.navback:pressed {
+    background-color: #1A2740;
+    border-color: var(--accent);
+}
+
+.navtitle {
+    flex-grow: 1;
+    color: #FFFFFF;
+    text-align: center;
+}
+
+.appbody {
+    width: 100%;
+    flex-grow: 1;
+    background-color: #0D1526;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    padding: 6px;
+}
+
+.card {
+    background-color: var(--card);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 8px;
+    flex-direction: column;
+    justify-content: center;
+    padding: 4px;
+    gap: 2px;
+}
+
+.row {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+}
+
+.setrow {
+    width: 100%;
+    height: 26px;
+    background-color: var(--row);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 8px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px;
+}
+
+.grow {
+    flex-grow: 1;
+}
+
+.dimtxt {
+    color: var(--dim);
+}
+
+.right {
+    text-align: right;
+    align-items: end;
+}
+
+.accentbtn {
+    background-color: var(--accent);
+    border-color: #60A5FA;
+    border-width: 1px;
+    border-radius: 8px;
+    color: #FFFFFF;
+    text-align: center;
+}
+.accentbtn:hover {
+    background-color: #2563EB;
+    border-color: #93C5FD;
+}
+.accentbtn:pressed {
+    background-color: #1D4ED8;
+    border-color: #FFFFFF;
+}

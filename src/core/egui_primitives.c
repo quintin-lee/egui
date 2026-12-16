@@ -1199,11 +1199,30 @@ void egui__paint_scrollbar_box(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int
     (void)axis;
     GuiRect tclip;
     if (egui__rect_intersect(track, *clip, &tclip)) {
-        GuiColor tr_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x2664748Bu : 0xDEFBu);
+        bool dark_bg = false;
+#if EGUI_COLOR_DEPTH == 16
+        if (egui__node_alive(ctx, idx)) {
+            CssComputed sb_st;
+            egui_resolve_style(ctx, &ctx->nodes[idx], &sb_st);
+            if (sb_st.has_bg) {
+                GuiColor c = sb_st.bg_color;
+                uint32_t lum = ((uint32_t)(c >> 11) & 0x1Fu) * 8u +
+                               ((uint32_t)(c >> 5) & 0x3Fu) * 4u +
+                               ((uint32_t)c & 0x1Fu) * 8u;
+                dark_bg = (lum < 300u);
+            }
+        }
+        GuiColor tr_c = dark_bg ? EGUI_COL(0x10, 0x1A, 0x30) : (GuiColor)0xDEFBu;
         bool hot = (ctx->sb_hover_node == idx || ctx->sb_drag_node == idx);
         GuiColor th_c = hot
-                            ? (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xCC2563EBu : 0x1A7Bu)
-                            : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x9964748Bu : 0x7BEFu);
+                            ? (dark_bg ? EGUI_COL(0x3B, 0x82, 0xF6) : (GuiColor)0x1A7Bu)
+                            : (dark_bg ? EGUI_COL(0x47, 0x55, 0x69) : (GuiColor)0x7BEFu);
+#else
+        (void)dark_bg;
+        GuiColor tr_c = (GuiColor)0x2664748Bu;
+        bool hot = (ctx->sb_hover_node == idx || ctx->sb_drag_node == idx);
+        GuiColor th_c = hot ? (GuiColor)0xCC2563EBu : (GuiColor)0x9964748Bu;
+#endif
         egui_draw_rrect(buf, stride, tile, &tclip, track, 2u, tr_c);
         GuiRect hclip;
         if (egui__rect_intersect(thumb, *clip, &hclip)) {

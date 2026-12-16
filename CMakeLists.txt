@@ -220,12 +220,37 @@ if(EGUI_BUILD_SIM)
   target_include_directories(egui_sim PRIVATE ${GEN_DIR} port/sim)
   target_link_libraries(egui_sim PRIVATE egui_core SDL2::SDL2)
   target_compile_options(egui_sim PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
+
+  # Phone demo: home screen + 6 apps
+  file(MAKE_DIRECTORY ${GEN_DIR})
+  set(PHONE_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/mcu_phone/phone.css)
+  set(PHONE_STYLE_H ${GEN_DIR}/phone_style.h)
+  add_custom_command(
+    OUTPUT  ${PHONE_STYLE_H}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
+            ${PHONE_CSS} ${PHONE_STYLE_H}
+            --prefix g_phone --class-bits 16 --color-format rgb565
+    DEPENDS ${PHONE_CSS} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
+    COMMENT "css2c: phone.css -> phone_style.h (MCU 16-class)"
+  )
+  add_custom_target(phone_gen DEPENDS ${PHONE_STYLE_H})
+
+  add_executable(egui_phone port/sim/port_sdl2.c examples/mcu_phone/phone_demo.c)
+  target_include_directories(egui_phone PRIVATE ${GEN_DIR} port/sim)
+  target_link_libraries(egui_phone PRIVATE egui_core SDL2::SDL2)
+  target_compile_options(egui_phone PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
+  add_dependencies(egui_phone phone_gen)
   if(EGUI_BUILD_TESTS)
     add_test(NAME egui_sim_headless
              COMMAND ${Python3_EXECUTABLE} -c
              "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--key', 'tab', '--key', 'enter', '--key', 'd', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n320 240\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 320 * 240 * 3; p.unlink()"
              $<TARGET_FILE:egui_sim>
              ${CMAKE_CURRENT_BINARY_DIR}/headless_smoke.ppm)
+    add_test(NAME egui_phone_headless
+             COMMAND ${Python3_EXECUTABLE} -c
+             "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--app', 'weather', '--tick', '400', '--app', 'calc', '--key', 'd', '--tick', '100', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n320 240\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 320 * 240 * 3; body = data[len(hdr):]; assert len(set(body)) > 16; p.unlink()"
+             $<TARGET_FILE:egui_phone>
+             ${CMAKE_CURRENT_BINARY_DIR}/phone_headless_smoke.ppm)
   endif()
 endif()
 

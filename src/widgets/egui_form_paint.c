@@ -568,10 +568,23 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
         GuiColor def_fg = (st->text_color != EGUI_COLOR_WHITE)
                               ? st->text_color
                               : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF0F172Au : 0x0000u);
-        GuiColor sel_bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x262563EBu : 0xD6BFu);
-        GuiColor sel_fg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF1D4ED8u : 0x1A7Bu);
-        GuiColor hov_bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x1464748Bu : 0xEF7Du);
-        GuiColor row_div = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x1864748Bu : 0xEF7Du);
+#if EGUI_COLOR_DEPTH == 16
+        bool dark_bg = st->has_bg &&
+                       ((((uint32_t)(bg >> 11) & 0x1Fu) * 8u +
+                         ((uint32_t)(bg >> 5) & 0x3Fu) * 4u +
+                         ((uint32_t)bg & 0x1Fu) * 8u) < 300u);
+        GuiColor sel_bg = dark_bg ? EGUI_COL(0x1D, 0x35, 0x62) : (GuiColor)0xD6BFu;
+        GuiColor sel_fg = dark_bg ? EGUI_COL(0x93, 0xC5, 0xFD) : (GuiColor)0x1A7Bu;
+        GuiColor hov_bg = dark_bg ? EGUI_COL(0x1E, 0x29, 0x3B) : (GuiColor)0xEF7Du;
+        GuiColor row_div = dark_bg
+                               ? (st->border_w ? st->border_color : EGUI_COL(0x2E, 0x40, 0x66))
+                               : (GuiColor)0xEF7Du;
+#else
+        GuiColor sel_bg = (GuiColor)0x262563EBu;
+        GuiColor sel_fg = (GuiColor)0xFF1D4ED8u;
+        GuiColor hov_bg = (GuiColor)0x1464748Bu;
+        GuiColor row_div = (GuiColor)0x1864748Bu;
+#endif
         char cell_buf[96];
 
         for (uint32_t row = (uint32_t)r0; (int64_t)row <= r1; row++) {

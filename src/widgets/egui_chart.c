@@ -873,8 +873,9 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
     if (!s) return;
     chart_paint_legend(ctx, buf, stride, tile, clip, n, st, s, plot, label_c);
     uint16_t mc = chart_max_count(s);
-    if (mc == 0u || !egui__rect_intersect(plot, *clip, &pclip)) return;
+    if (mc == 0u) return;
     chart_paint_x_labels(ctx, buf, stride, tile, clip, n, st, s, plot, mc, label_c);
+    if (!egui__rect_intersect(plot, *clip, &pclip)) return;
 
     /* Hover guide: full-height line at the hovered bucket X */
     if (s->hover_idx >= 0 && (uint32_t)s->hover_idx < mc) {
