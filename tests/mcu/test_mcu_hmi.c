@@ -1313,6 +1313,53 @@ static void test_richtext_dialogs_mcu(void)
     egui_remove_node(&ctx, root);
 }
 
+static void test_chart_legend_labels_tooltip_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, CAP_W, CAP_H);
+    GuiIdx ch = egui_add_node(&ctx, root, TAG_CHART, 0);
+    egui_set_size(&ctx, ch, 240, 140);
+
+    static const int16_t v0[3] = { 12, 48, 30 };
+    static const char *const xl[3] = { "T0", "T1", "T2" };
+    CHECK(egui_chart_configure(&ctx, ch, EGUI_CHART_BAR, 0, 60,
+                               EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES));
+    CHECK(egui_chart_set_series(&ctx, ch, 0u, v0, 3u, EGUI_COL(0x25, 0x63, 0xEB)));
+    egui_layout(&ctx);
+
+    GuiRect p0, p1;
+    int16_t emin = 0, emax = 0;
+    CHECK(egui_chart_plot_rect(&ctx, ch, &p0, &emin, &emax));
+
+    egui_chart_set_series_name(&ctx, ch, 0u, "Rate");
+    egui_chart_set_x_labels(&ctx, ch, xl, 3u);
+    egui_chart_set_flags(&ctx, ch,
+                         EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES |
+                         EGUI_CHART_SHOW_LEGEND | EGUI_CHART_SHOW_TOOLTIP);
+    CHECK(egui_chart_plot_rect(&ctx, ch, &p1, &emin, &emax));
+    CHECK(p1.y1 > p0.y1 && p1.y2 < p0.y2);
+
+    int16_t bx = 0, by = 0;
+    CHECK(egui_chart_point_pos(&ctx, ch, 0u, 1u, &bx, &by));
+    egui_input_pointer_move(&ctx, bx, (int16_t)((p1.y1 + p1.y2) / 2));
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    bool found_tip = false;
+    for (int16_t y = p1.y1; y <= p1.y2 && !found_tip; y++) {
+        for (int16_t x = p1.x1; x <= p1.x2; x++) {
+            if (px(x, y) == EGUI_COL(0x0F, 0x17, 0x2A)) {
+                found_tip = true;
+                break;
+            }
+        }
+    }
+    CHECK(found_tip);
+}
+
 void run_mcu_hmi_tests(void)
 {
     test_keyboard_mcu();
@@ -1320,6 +1367,7 @@ void run_mcu_hmi_tests(void)
     test_pageview_mcu();
     test_arc_led_mcu();
     test_chart_mcu();
+    test_chart_legend_labels_tooltip_mcu();
     test_gauge_mcu();
     test_combobox_mcu();
     test_pickers_mcu();

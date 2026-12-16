@@ -496,6 +496,8 @@ bool egui_chart_configure(GuiCtx *ctx, GuiIdx idx, GuiChartType type,
 bool egui_chart_set_series(GuiCtx *ctx, GuiIdx idx, uint8_t series_idx,
                            const int16_t *values, uint16_t count, GuiColor color);
 void egui_chart_clear_series(GuiCtx *ctx, GuiIdx idx, uint8_t series_idx);
+void egui_chart_set_series_name(GuiCtx *ctx, GuiIdx idx, uint8_t series_idx, const char *name);
+void egui_chart_set_x_labels(GuiCtx *ctx, GuiIdx idx, const char *const *labels, uint16_t count);
 void egui_chart_set_type(GuiCtx *ctx, GuiIdx idx, GuiChartType type);
 GuiChartType egui_chart_get_type(const GuiCtx *ctx, GuiIdx idx);
 void egui_chart_set_range(GuiCtx *ctx, GuiIdx idx, int16_t min_y, int16_t max_y);

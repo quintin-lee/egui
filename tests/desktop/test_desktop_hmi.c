@@ -766,6 +766,89 @@ static void test_richtext_dialogs_desktop(void)
     CHECK(strcmp(fbuf, "/tmp/out.txt") == 0);
 }
 
+static void test_chart_legend_labels_tooltip_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx ch = egui_add_node(&ctx, root, TAG_CHART, CLS_CARD);
+    egui_set_size(&ctx, ch, 320, 200);
+
+    static const int16_t s0[4] = { 10, 40, 25, 60 };
+    static const int16_t s1[4] = { 20, 15, 50, 35 };
+    static const char *const x_lbls[4] = { "Jan", "Feb", "Mar", "Apr" };
+
+    CHECK(egui_chart_configure(&ctx, ch, EGUI_CHART_LINE, 0, 100,
+                               EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES |
+                               EGUI_CHART_AUTO_RANGE));
+    CHECK(egui_chart_set_series(&ctx, ch, 0u, s0, 4u, EGUI_COL(0xEF, 0x44, 0x44)));
+    CHECK(egui_chart_set_series(&ctx, ch, 1u, s1, 4u, EGUI_COL(0x16, 0xA3, 0x4A)));
+    egui_layout(&ctx);
+
+    GuiRect p_plain, p_full;
+    int16_t emin = 0, emax = 0;
+    CHECK(egui_chart_plot_rect(&ctx, ch, &p_plain, &emin, &emax));
+
+    egui_chart_set_series_name(&ctx, ch, 0u, "CPU");
+    egui_chart_set_series_name(&ctx, ch, 1u, "MEM");
+    egui_chart_set_x_labels(&ctx, ch, x_lbls, 4u);
+    egui_chart_set_flags(&ctx, ch,
+                         EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES |
+                         EGUI_CHART_AUTO_RANGE | EGUI_CHART_SHOW_LEGEND |
+                         EGUI_CHART_SHOW_TOOLTIP);
+    CHECK(egui_chart_plot_rect(&ctx, ch, &p_full, &emin, &emax));
+    CHECK(p_full.y1 > p_plain.y1);
+    CHECK(p_full.y2 < p_plain.y2);
+
+    /* Hover bucket 1 to activate tooltip */
+    int16_t bx = 0, by = 0;
+    CHECK(egui_chart_point_pos(&ctx, ch, 0u, 1u, &bx, &by));
+    egui_input_pointer_move(&ctx, bx, (int16_t)((p_full.y1 + p_full.y2) / 2));
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    /* Verify legend swatch pixel above plot */
+    bool found_leg = false;
+    for (int16_t y = ctx.nodes[ch].y; y < p_full.y1 && !found_leg; y++) {
+        for (int16_t x = p_full.x1; x <= p_full.x2; x++) {
+            if (px_at(x, y) == EGUI_COL(0xEF, 0x44, 0x44)) {
+                found_leg = true;
+                break;
+            }
+        }
+    }
+    CHECK(found_leg);
+
+    /* Verify tooltip dark box rendered inside plot */
+    bool found_tip = false;
+    for (int16_t y = p_full.y1; y <= p_full.y2 && !found_tip; y++) {
+        for (int16_t x = p_full.x1; x <= p_full.x2; x++) {
+            if (px_at(x, y) == EGUI_COL(0x0F, 0x17, 0x2A)) {
+                found_tip = true;
+                break;
+            }
+        }
+    }
+    CHECK(found_tip);
+
+    /* Verify non-bg X-axis label pixels painted below plot.y2 */
+    GuiColor bg = px_at(p_full.x1 + 2, p_full.y2 + 4);
+    (void)bg;
+    bool found_xlbl = false;
+    for (int16_t y = (int16_t)(p_full.y2 + 2); y < ctx.nodes[ch].y + ctx.nodes[ch].h && !found_xlbl; y++) {
+        for (int16_t x = p_full.x1; x <= p_full.x2; x++) {
+            GuiColor p = px_at(x, y);
+            if (p != EGUI_COLOR_WHITE && p != EGUI_COL(0xF8, 0xFA, 0xFC) && p != 0u) {
+                found_xlbl = true;
+                break;
+            }
+        }
+    }
+    CHECK(found_xlbl);
+}
+
 void run_desktop_hmi_tests(void)
 {
     test_keyboard_desktop();
@@ -773,6 +856,7 @@ void run_desktop_hmi_tests(void)
     test_pageview_desktop();
     test_arc_led_desktop();
     test_chart_desktop();
+    test_chart_legend_labels_tooltip_desktop();
     test_gauge_desktop();
     test_combobox_desktop();
     test_pickers_desktop();

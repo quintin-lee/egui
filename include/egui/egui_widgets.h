@@ -492,6 +492,7 @@ typedef struct {
     uint16_t count;
     GuiColor color;
     uint8_t active;
+    const char *name;
 } GuiChartSeries;
 
 /* Multi-series chart state (TAG_CHART). */
@@ -506,6 +507,8 @@ typedef struct {
     int32_t selected_idx;
     int32_t hover_idx;
     GuiChartSeries series[EGUI_CHART_MAX_SERIES];
+    const char *const *x_labels;
+    uint16_t x_label_count;
     void (*on_select)(GuiIdx node, uint16_t point_idx, void *user);
 } GuiChartSlot;
 

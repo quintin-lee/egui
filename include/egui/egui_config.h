@@ -340,10 +340,12 @@
 #endif
 #endif
 #define EGUI_CHART_MAX_SERIES  4 /* max data series per chart */
-#define EGUI_CHART_SHOW_GRID   0x01u /* flags: draw grid lines */
-#define EGUI_CHART_SHOW_POINTS 0x02u /* flags: draw point markers */
-#define EGUI_CHART_SHOW_AXES   0x04u /* flags: draw X/Y axes */
-#define EGUI_CHART_AUTO_RANGE  0x08u /* flags: ignore min_y/max_y, fit to data */
+#define EGUI_CHART_SHOW_GRID    0x01u /* flags: draw grid lines */
+#define EGUI_CHART_SHOW_POINTS  0x02u /* flags: draw point markers */
+#define EGUI_CHART_SHOW_AXES    0x04u /* flags: draw X/Y axes */
+#define EGUI_CHART_AUTO_RANGE   0x08u /* flags: ignore min_y/max_y, fit to data */
+#define EGUI_CHART_SHOW_LEGEND  0x10u /* flags: draw top legend strip for named series */
+#define EGUI_CHART_SHOW_TOOLTIP 0x20u /* flags: draw built-in hover tooltip */
 
 #ifndef EGUI_MAX_GAUGES
 #if EGUI_DESKTOP
