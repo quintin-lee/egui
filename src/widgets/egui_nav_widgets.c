@@ -960,7 +960,7 @@ static uint8_t pg_build_slots(uint16_t total, uint16_t cur, int32_t out_ids[9])
     } else if (cur >= (uint16_t)(total - 3u)) {
         out_ids[n++] = 1;
         out_ids[n++] = 0;
-        for (uint16_t p = (uint16_t)(total - 4u); p <= total; p++) out_ids[n++] = (int32_t)p;
+        for (uint32_t p = (uint32_t)total - 4u; p <= (uint32_t)total; p++) out_ids[n++] = (int32_t)p;
     } else {
         out_ids[n++] = 1;
         out_ids[n++] = 0;
