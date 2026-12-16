@@ -1,17 +1,22 @@
 /*
- * phone_demo.c - eGUI MCU profile: phone-style home screen + 6 apps.
+ * phone_demo.c - eGUI MCU profile: phone-style home screen + 6 apps + slides.
  *
  * Runs on the SDL2 simulator (port/sim) with a 320x240 RGB565 panel -
  * the exact memory budget of an MCU build (static pools, no malloc,
  * integer-only math, <=16 CSS classes, <=128 nodes).  The same node-tree
  * code compiles for a real MCU by swapping sim_hal() for a port/mcu HAL.
  *
- * Home screen:
- *   - status bar (live clock, Wi-Fi / BT / DND flags, battery %)
- *   - 4x2 app icon grid with custom vector icons & single-tap launch
- *   - quick-launch dock (Phone, Calc, Msg)
+ * Sliding & swipe gestures:
+ *   - Home carousel (TAG_PAGEVIEW): swipe left/right between the 4x2 app
+ *     icon grid (Page 0) and live interactive widgets (Page 1), or tap the
+ *     bottom page indicator dots.
+ *   - App slide transition & swipe-back (outer TAG_PAGEVIEW): tapping an app
+ *     slides it in from the right (180ms EASE_OUT_QUAD); tapping "< Home",
+ *     pressing Backspace, or swiping right inside any app slides back Home.
+ *   - Control Center pull-down (TAG_DRAWER): tapping the status bar slides
+ *     down quick Wi-Fi / Bluetooth / DND toggles and brightness slider.
  *
- * Apps (full-screen pages, mutually exclusive with Home):
+ * Apps:
  *   - Weather:  city selector, live metrics card, animated humidity gauge, 7-day chart
  *   - Music:    animated vinyl/EQ canvas, 3-track playlist, progress bar, volume slider
  *   - Settings: Wi-Fi / Bluetooth / DND switches, brightness slider, About dialog
@@ -19,14 +24,10 @@
  *   - People:   scrollable custom-painted contacts list, Call confirm & Message actions
  *   - Clock:    analog watch canvas (integer LUT) + digital clock + interactive stopwatch
  *
- * Navigation:
- *   - Tap an icon to launch its app; tap "< Home" or press Backspace to return.
- *   - Key 'D' cycles Home -> Weather -> Music -> Settings -> Calc -> People -> Clock.
- *
  * Build & run:
  *   cmake -B build && cmake --build build --target egui_phone
  *   ./build/egui_phone
- *   ./build/egui_phone --headless --app weather --tick 400 --dump phone.ppm
+ *   ./build/egui_phone --headless --swipe 260,110,40,110 --tick 200 --dump phone.ppm
  */
 #include "egui/egui.h"
 #include "font_ui.h"
@@ -98,6 +99,10 @@ typedef struct {
 } ContactInfo;
 
 /* ---------------------------------------------------------------- datasets */
+static const char *const g_app_titles[APP_COUNT] = {
+    "Weather", "Music", "Settings", "Calc", "People", "Clock",
+};
+
 static const AppIcon g_icons[8] = {
     { "Wthr",  APP_WEATHER,  ICON_ACTION_APP,   0, EGUI_COL_RGB(0x3A, 0x82, 0xF6) },
     { "Music", APP_MUSIC,    ICON_ACTION_APP,   1, EGUI_COL_RGB(0xE0, 0x52, 0x90) },
@@ -161,26 +166,32 @@ static GuiColor g_tiles[2][PHONE_W * EGUI_TILE_H];
 static GuiColor *g_tile_bufs[2];
 static bool g_node_overflow = false;
 
-/* Root / navigation nodes. */
-static GuiIdx g_home, g_grid, g_dock;
+/* Root / navigation / drawer nodes. */
+static GuiIdx g_nav_pv, g_home, g_home_pv, g_grid, g_dock;
+static GuiIdx g_app_host, g_nav_title;
 static GuiIdx g_lbl_clock, g_lbl_flags, g_lbl_battery;
 static GuiIdx g_app_panel[APP_COUNT];
+static GuiIdx g_drawer, g_cc_wifi, g_cc_blu, g_cc_dnd, g_cc_bright, g_cc_bright_lbl;
+
+/* Home Page 1 widgets. */
+static GuiIdx g_w_wx_city, g_w_wx_val, g_w_clk_val;
+static GuiIdx g_w_mus_title, g_w_mus_artist, g_w_mus_play;
 
 /* App widgets. */
 static GuiIdx g_wx_seg, g_wx_temp, g_wx_feels, g_wx_hilo, g_wx_gauge, g_wx_chart;
 static GuiIdx g_music_art, g_music_title, g_music_artist, g_music_prog;
 static GuiIdx g_music_elapsed, g_music_dur, g_music_play_btn, g_music_vol, g_music_vol_lbl;
-static GuiIdx g_set_bright, g_set_bright_lbl;
+static GuiIdx g_sw_wifi, g_sw_blu, g_sw_dnd, g_set_bright, g_set_bright_lbl;
 static GuiIdx g_calc_expr, g_calc_disp, g_calc_grid;
 static GuiIdx g_list_contacts, g_contact_sel_lbl;
 static GuiIdx g_clk_canvas, g_clk_digital, g_sw_lbl, g_sw_start_btn;
 
 /* Text slots & msgbox buffers (all static lifetime). */
 static TextSlot g_ts_clock, g_ts_flags, g_ts_batt;
-static TextSlot g_ts_wx_temp, g_ts_wx_feels, g_ts_wx_hilo;
+static TextSlot g_ts_wx_temp, g_ts_wx_feels, g_ts_wx_hilo, g_ts_w_wx_val;
 static TextSlot g_ts_music_el, g_ts_music_dur, g_ts_music_vol;
-static TextSlot g_ts_bright, g_ts_calc_expr, g_ts_calc_disp;
-static TextSlot g_ts_contact_sel, g_ts_clk_dig, g_ts_sw;
+static TextSlot g_ts_bright, g_ts_cc_bright, g_ts_calc_expr, g_ts_calc_disp;
+static TextSlot g_ts_contact_sel, g_ts_clk_dig, g_ts_w_clk, g_ts_sw;
 static char g_msgbox_title[32];
 static char g_msgbox_body[160];
 
@@ -254,6 +265,20 @@ static uint16_t count_active_nodes(void)
     return cnt;
 }
 
+static void sync_toggles_ui(void)
+{
+    egui_set_state(&g_ctx, g_sw_wifi, ST_CHECKED, g_wifi_on != 0);
+    egui_set_state(&g_ctx, g_sw_blu,  ST_CHECKED, g_blu_on  != 0);
+    egui_set_state(&g_ctx, g_sw_dnd,  ST_CHECKED, g_dnd_on  != 0);
+
+    if (g_wifi_on) egui_add_class(&g_ctx, g_cc_wifi, CLS_ACCENTBTN);
+    else egui_remove_class(&g_ctx, g_cc_wifi, CLS_ACCENTBTN);
+    if (g_blu_on) egui_add_class(&g_ctx, g_cc_blu, CLS_ACCENTBTN);
+    else egui_remove_class(&g_ctx, g_cc_blu, CLS_ACCENTBTN);
+    if (g_dnd_on) egui_add_class(&g_ctx, g_cc_dnd, CLS_ACCENTBTN);
+    else egui_remove_class(&g_ctx, g_cc_dnd, CLS_ACCENTBTN);
+}
+
 static void update_status_bar(void)
 {
     char buf[24];
@@ -278,42 +303,82 @@ static void update_status_bar(void)
 }
 
 /* ------------------------------------------------------ navigation */
-static void show_app(int app)
+static void show_app(int app, bool animated)
 {
     if (app < 0 || app >= APP_COUNT) return;
-    egui_set_visible(&g_ctx, g_home, false);
+    if (egui_drawer_is_open(&g_ctx)) egui_drawer_close(&g_ctx);
+    egui_set_text(&g_ctx, g_nav_title, g_app_titles[app]);
     for (int i = 0; i < APP_COUNT; i++)
         egui_set_visible(&g_ctx, g_app_panel[i], i == app);
     g_active_app = app;
     egui_gridview_set_selected(&g_ctx, g_grid, -1);
-    egui_layout(&g_ctx);
-    egui_invalidate(&g_ctx, (GuiRect){ 0, 0, PHONE_W - 1, PHONE_H - 1 });
+    egui_pageview_set_flags(&g_ctx, g_nav_pv, 0u);
+    egui_layout_subtree(&g_ctx, g_app_host);
+    if (animated && egui_pageview_get_page(&g_ctx, g_nav_pv) == 0u) {
+        egui_pageview_scroll_to(&g_ctx, g_nav_pv, 1u, 180u);
+    } else {
+        egui_pageview_set_page(&g_ctx, g_nav_pv, 1u);
+        egui_invalidate(&g_ctx, (GuiRect){ 0, 0, PHONE_W - 1, PHONE_H - 1 });
+    }
 }
 
-static void go_home(void)
+static void go_home(bool animated)
 {
-    g_active_app = APP_NONE;
-    for (int i = 0; i < APP_COUNT; i++)
-        egui_set_visible(&g_ctx, g_app_panel[i], false);
-    egui_set_visible(&g_ctx, g_home, true);
     egui_gridview_set_selected(&g_ctx, g_grid, -1);
-    egui_layout(&g_ctx);
-    egui_invalidate(&g_ctx, (GuiRect){ 0, 0, PHONE_W - 1, PHONE_H - 1 });
+    if (animated && egui_pageview_get_page(&g_ctx, g_nav_pv) != 0u) {
+        egui_pageview_scroll_to(&g_ctx, g_nav_pv, 0u, 180u);
+    } else {
+        g_active_app = APP_NONE;
+        egui_pageview_set_flags(&g_ctx, g_nav_pv, EGUI_PAGEVIEW_NO_SWIPE);
+        egui_pageview_set_page(&g_ctx, g_nav_pv, 0u);
+        egui_invalidate(&g_ctx, (GuiRect){ 0, 0, PHONE_W - 1, PHONE_H - 1 });
+    }
+}
+
+static void on_nav_page_change(GuiIdx node, uint16_t page, void *user)
+{
+    (void)node; (void)user;
+    if (page == 0u) {
+        g_active_app = APP_NONE;
+        egui_pageview_set_flags(&g_ctx, g_nav_pv, EGUI_PAGEVIEW_NO_SWIPE);
+        egui_gridview_set_selected(&g_ctx, g_grid, -1);
+    }
 }
 
 static void on_back_home(GuiIdx n, void *u)
 {
     (void)n; (void)u;
-    go_home();
+    go_home(true);
+}
+
+static void on_statusbar_click(GuiIdx n, void *u)
+{
+    (void)n; (void)u;
+    if (egui_drawer_is_open(&g_ctx)) {
+        egui_drawer_close_animated(&g_ctx, 160u);
+    } else {
+        egui_drawer_open_animated(&g_ctx, g_drawer, EGUI_DRAWER_TOP, 108, true, 180u, NULL);
+    }
+}
+
+static void on_drawer_close(GuiIdx n, void *u)
+{
+    (void)n; (void)u;
+    egui_drawer_close_animated(&g_ctx, 160u);
 }
 
 static bool on_shortcut(GuiKey key, uint8_t mods, void *user)
 {
     (void)mods; (void)user;
-    if (key == EGUI_KEY_BACKSPACE && g_active_app != APP_NONE &&
-        !egui_msgbox_is_open(&g_ctx)) {
-        go_home();
-        return true;
+    if (key == EGUI_KEY_BACKSPACE && !egui_msgbox_is_open(&g_ctx)) {
+        if (egui_drawer_is_open(&g_ctx)) {
+            egui_drawer_close_animated(&g_ctx, 160u);
+            return true;
+        }
+        if (g_active_app != APP_NONE) {
+            go_home(true);
+            return true;
+        }
     }
     return false;
 }
@@ -458,13 +523,16 @@ static void on_icon_launch(GuiIdx node, uint32_t item_idx, void *user)
         return;
     }
     if (g_icons[item_idx].app != APP_NONE) {
-        show_app(g_icons[item_idx].app);
+        show_app(g_icons[item_idx].app, true);
     }
 }
 
+static void on_widget_weather_click(GuiIdx n, void *u) { (void)n; (void)u; show_app(APP_WEATHER, true); }
+static void on_widget_clock_click(GuiIdx n, void *u)   { (void)n; (void)u; show_app(APP_CLOCK, true); }
+
 /* ------------------------------------------------------ dock */
-static void on_dock_phone(GuiIdx n, void *u)    { (void)n; (void)u; show_app(APP_CONTACTS); }
-static void on_dock_calc(GuiIdx n, void *u)     { (void)n; (void)u; show_app(APP_CALC); }
+static void on_dock_phone(GuiIdx n, void *u)    { (void)n; (void)u; show_app(APP_CONTACTS, true); }
+static void on_dock_calc(GuiIdx n, void *u)     { (void)n; (void)u; show_app(APP_CALC, true); }
 static void on_dock_messages(GuiIdx n, void *u) { (void)n; (void)u; open_inbox_dialog(); }
 
 /* ------------------------------------------------------ app: weather */
@@ -478,6 +546,9 @@ static void apply_weather_city(int idx, bool animate_gauge)
     set_slot_text(g_wx_temp, &g_ts_wx_temp, buf);
     set_slot_text(g_wx_feels, &g_ts_wx_feels, c->feels);
     set_slot_text(g_wx_hilo, &g_ts_wx_hilo, c->hilo);
+
+    egui_set_text(&g_ctx, g_w_wx_city, c->city);
+    set_slot_text(g_w_wx_val, &g_ts_w_wx_val, buf);
 
     if (animate_gauge) {
         egui_gauge_animate_to(&g_ctx, g_wx_gauge, c->humidity, 350, EGUI_EASE_OUT_QUAD);
@@ -530,6 +601,8 @@ static void refresh_music_ui(void)
     const TrackInfo *tr = &g_tracks[g_track_idx];
     egui_set_text(&g_ctx, g_music_title, tr->title);
     egui_set_text(&g_ctx, g_music_artist, tr->artist);
+    egui_set_text(&g_ctx, g_w_mus_title, tr->title);
+    egui_set_text(&g_ctx, g_w_mus_artist, tr->artist);
 
     uint32_t el_s = g_track_pos_ms / 1000u;
     if (el_s > tr->dur_sec) el_s = tr->dur_sec;
@@ -541,7 +614,9 @@ static void refresh_music_ui(void)
     set_slot_text(g_music_elapsed, &g_ts_music_el, buf);
     snprintf(buf, sizeof(buf), "%02u:%02u", (unsigned)(tr->dur_sec / 60u), (unsigned)(tr->dur_sec % 60u));
     set_slot_text(g_music_dur, &g_ts_music_dur, buf);
-    egui_set_text(&g_ctx, g_music_play_btn, g_playing ? "Pause" : "Play");
+    const char *p_lbl = g_playing ? "Pause" : "Play";
+    egui_set_text(&g_ctx, g_music_play_btn, p_lbl);
+    egui_set_text(&g_ctx, g_w_mus_play, p_lbl);
     egui_invalidate_node(&g_ctx, g_music_art);
 }
 
@@ -577,38 +652,56 @@ static void on_volume_change(GuiIdx n, int16_t value, void *u)
     set_slot_text(g_music_vol_lbl, &g_ts_music_vol, buf);
 }
 
-/* ------------------------------------------------------ app: settings */
-static void on_switch_wifi(GuiIdx n, void *u)
+/* ------------------------------------------------------ app: settings & control center */
+static void apply_wifi(int on, bool show_toast)
 {
-    (void)u;
-    g_wifi_on = (g_ctx.nodes[n].state & ST_CHECKED) ? 1 : 0;
+    g_wifi_on = on ? 1 : 0;
+    sync_toggles_ui();
     update_status_bar();
-    egui_toast_show(&g_ctx, g_wifi_on ? "Wi-Fi ON" : "Wi-Fi OFF", EGUI_TOAST_INFO, 900);
+    if (show_toast) egui_toast_show(&g_ctx, g_wifi_on ? "Wi-Fi ON" : "Wi-Fi OFF", EGUI_TOAST_INFO, 900);
 }
 
-static void on_switch_blu(GuiIdx n, void *u)
+static void apply_blu(int on, bool show_toast)
 {
-    (void)u;
-    g_blu_on = (g_ctx.nodes[n].state & ST_CHECKED) ? 1 : 0;
+    g_blu_on = on ? 1 : 0;
+    sync_toggles_ui();
     update_status_bar();
-    egui_toast_show(&g_ctx, g_blu_on ? "Bluetooth ON" : "Bluetooth OFF", EGUI_TOAST_INFO, 900);
+    if (show_toast) egui_toast_show(&g_ctx, g_blu_on ? "Bluetooth ON" : "Bluetooth OFF", EGUI_TOAST_INFO, 900);
 }
 
-static void on_switch_dnd(GuiIdx n, void *u)
+static void apply_dnd(int on, bool show_toast)
 {
-    (void)u;
-    g_dnd_on = (g_ctx.nodes[n].state & ST_CHECKED) ? 1 : 0;
+    g_dnd_on = on ? 1 : 0;
+    sync_toggles_ui();
     update_status_bar();
-    egui_toast_show(&g_ctx, g_dnd_on ? "DND enabled" : "DND disabled", EGUI_TOAST_INFO, 900);
+    if (show_toast) egui_toast_show(&g_ctx, g_dnd_on ? "DND enabled" : "DND disabled", EGUI_TOAST_INFO, 900);
 }
+
+static void apply_brightness(int val)
+{
+    if (val < 0) val = 0;
+    if (val > 100) val = 100;
+    g_brightness = val;
+    egui_set_value(&g_ctx, g_set_bright, (int16_t)g_brightness);
+    egui_set_value(&g_ctx, g_cc_bright, (int16_t)g_brightness);
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%d%%", g_brightness);
+    set_slot_text(g_set_bright_lbl, &g_ts_bright, buf);
+    set_slot_text(g_cc_bright_lbl, &g_ts_cc_bright, buf);
+}
+
+static void on_switch_wifi(GuiIdx n, void *u) { (void)u; apply_wifi((g_ctx.nodes[n].state & ST_CHECKED) != 0, true); }
+static void on_switch_blu(GuiIdx n, void *u)  { (void)u; apply_blu((g_ctx.nodes[n].state & ST_CHECKED) != 0, true); }
+static void on_switch_dnd(GuiIdx n, void *u)  { (void)u; apply_dnd((g_ctx.nodes[n].state & ST_CHECKED) != 0, true); }
+
+static void on_cc_wifi(GuiIdx n, void *u) { (void)n; (void)u; apply_wifi(!g_wifi_on, false); }
+static void on_cc_blu(GuiIdx n, void *u)  { (void)n; (void)u; apply_blu(!g_blu_on, false); }
+static void on_cc_dnd(GuiIdx n, void *u)  { (void)n; (void)u; apply_dnd(!g_dnd_on, false); }
 
 static void on_bright_change(GuiIdx n, int16_t value, void *u)
 {
     (void)n; (void)u;
-    g_brightness = (int)value;
-    char buf[8];
-    snprintf(buf, sizeof(buf), "%d%%", g_brightness);
-    set_slot_text(g_set_bright_lbl, &g_ts_bright, buf);
+    apply_brightness((int)value);
 }
 
 static void on_about_click(GuiIdx n, void *u)
@@ -900,6 +993,7 @@ static void refresh_clock_ui(void)
              (unsigned)((g_clock_sec % 3600u) / 60u),
              (unsigned)(g_clock_sec % 60u));
     set_slot_text(g_clk_digital, &g_ts_clk_dig, buf);
+    set_slot_text(g_w_clk_val, &g_ts_w_clk, buf);
 
     uint32_t tenths = (g_sw_ms / 100u) % 10u;
     uint32_t sw_s = g_sw_ms / 1000u;
@@ -941,7 +1035,7 @@ static void app_tick(uint32_t dt_ms)
     }
     if (sec_ticked) {
         update_status_bar();
-        if (g_active_app == APP_CLOCK) refresh_clock_ui();
+        refresh_clock_ui();
     }
 
     if (g_sw_running) {
@@ -973,22 +1067,6 @@ static void app_tick(uint32_t dt_ms)
 }
 
 /* ================================================================ build */
-static GuiIdx make_app_page(GuiIdx root, int app_idx, const char *title)
-{
-    GuiIdx page = safe_add_node(root, TAG_BOX, CLS_PAGE);
-    g_app_panel[app_idx] = page;
-
-    GuiIdx nav = safe_add_node(page, TAG_BOX, CLS_NAVBAR);
-    GuiIdx back = safe_add_node(nav, TAG_BTN, CLS_NAVBACK);
-    egui_set_text(&g_ctx, back, "< Home");
-    egui_set_on_click(&g_ctx, back, on_back_home);
-    add_label(nav, CLS_NAVTITLE, title);
-    GuiIdx sp = safe_add_node(nav, TAG_BOX, 0);
-    egui_set_size(&g_ctx, sp, 58, 1);
-
-    return safe_add_node(page, TAG_BOX, CLS_APPBODY);
-}
-
 static void build_ui(void)
 {
     egui_init(&g_ctx, sim_hal(), &g_phone_sheet);
@@ -998,21 +1076,68 @@ static void build_ui(void)
     /* ---- root screen ---------------------------------------------------- */
     GuiIdx root = safe_add_node(EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
 
-    /* ---- status bar (20px) ---------------------------------------------- */
+    /* ---- status bar (20px, tap to pull down Control Center) ------------- */
     GuiIdx sb = safe_add_node(root, TAG_BOX, CLS_STATUSBAR);
+    egui_set_on_click(&g_ctx, sb, on_statusbar_click);
     g_lbl_clock = add_label(sb, CLS_DIMTXT, "12:34");
     g_lbl_flags = add_label(sb, CLS_DIMTXT, "WiFi BT");
     g_lbl_battery = add_label(sb, CLS_DIMTXT, "86%");
 
-    /* ---- home screen ---------------------------------------------------- */
-    g_home = safe_add_node(root, TAG_BOX, CLS_PAGE);
-    g_grid = safe_add_node(g_home, TAG_GRIDVIEW, 0);
+    /* ---- outer navigation carousel (Home <-> Active App) ---------------- */
+    g_nav_pv = safe_add_node(root, TAG_PAGEVIEW, 0);
+    egui_pageview_configure(&g_ctx, g_nav_pv, EGUI_PAGEVIEW_NO_SWIPE);
+    egui_pageview_set_on_change(&g_ctx, g_nav_pv, on_nav_page_change);
+
+    /* ---- Page 0: Home screen (2-page swipeable carousel + dock) --------- */
+    g_home = safe_add_node(g_nav_pv, TAG_BOX, CLS_PAGE);
+
+    g_home_pv = safe_add_node(g_home, TAG_PAGEVIEW, 0);
+    egui_pageview_configure(&g_ctx, g_home_pv, EGUI_PAGEVIEW_INDICATORS);
+
+    /* Home Page 0: 4x2 app icon grid */
+    g_grid = safe_add_node(g_home_pv, TAG_GRIDVIEW, 0);
     egui_gridview_set_model(&g_ctx, g_grid, 8, icon_label);
     egui_gridview_set_cell_size(&g_ctx, g_grid, 70, 74, 6);
     egui_gridview_set_cols(&g_ctx, g_grid, 4);
     egui_gridview_set_draw_cell(&g_ctx, g_grid, draw_app_icon);
     egui_gridview_set_on_select(&g_ctx, g_grid, on_icon_launch);
     egui_gridview_set_on_activate(&g_ctx, g_grid, on_icon_launch);
+
+    /* Home Page 1: Interactive Widgets dashboard */
+    {
+        GuiIdx wp = safe_add_node(g_home_pv, TAG_BOX, CLS_APPBODY);
+
+        GuiIdx trow = safe_add_node(wp, TAG_BOX, CLS_ROW);
+        egui_set_size(&g_ctx, trow, 308, 74);
+
+        GuiIdx wcard = safe_add_node(trow, TAG_BOX, CLS_CARD);
+        egui_set_size(&g_ctx, wcard, 151, 74);
+        egui_set_on_click(&g_ctx, wcard, on_widget_weather_click);
+        g_w_wx_city = add_label(wcard, CLS_DIMTXT, "Shanghai");
+        g_w_wx_val = add_label(wcard, 0, "24 C  Sunny");
+
+        GuiIdx ccard = safe_add_node(trow, TAG_BOX, CLS_CARD);
+        egui_set_size(&g_ctx, ccard, 151, 74);
+        egui_set_on_click(&g_ctx, ccard, on_widget_clock_click);
+        add_label(ccard, CLS_DIMTXT, "Clock");
+        g_w_clk_val = add_label(ccard, 0, "12:34:56");
+
+        GuiIdx mcard = safe_add_node(wp, TAG_BOX, CLS_CARD | CLS_ROW);
+        egui_set_size(&g_ctx, mcard, 308, 74);
+        GuiIdx mcol = safe_add_node(mcard, TAG_BOX, CLS_GROW);
+        g_w_mus_title = add_label(mcol, 0, g_tracks[0].title);
+        g_w_mus_artist = add_label(mcol, CLS_DIMTXT, g_tracks[0].artist);
+
+        g_w_mus_play = safe_add_node(mcard, TAG_BTN, CLS_ACCENTBTN);
+        egui_set_size(&g_ctx, g_w_mus_play, 58, 28);
+        egui_set_text(&g_ctx, g_w_mus_play, "Play");
+        egui_set_on_click(&g_ctx, g_w_mus_play, on_music_play);
+
+        GuiIdx mnext = safe_add_node(mcard, TAG_BTN, 0);
+        egui_set_size(&g_ctx, mnext, 36, 28);
+        egui_set_text(&g_ctx, mnext, ">|");
+        egui_set_on_click(&g_ctx, mnext, on_music_next);
+    }
 
     g_dock = safe_add_node(g_home, TAG_BOX, CLS_DOCK);
     GuiIdx d_phone = safe_add_node(g_dock, TAG_BTN, CLS_DOCKBTN);
@@ -1025,9 +1150,23 @@ static void build_ui(void)
     egui_set_text(&g_ctx, d_msg, "Msg");
     egui_set_on_click(&g_ctx, d_msg, on_dock_messages);
 
+    /* ---- Page 1: Shared App Host (navbar + active app body) ------------ */
+    g_app_host = safe_add_node(g_nav_pv, TAG_BOX, CLS_PAGE);
+    {
+        GuiIdx nav = safe_add_node(g_app_host, TAG_BOX, CLS_NAVBAR);
+        GuiIdx back = safe_add_node(nav, TAG_BTN, CLS_NAVBACK);
+        egui_set_text(&g_ctx, back, "< Home");
+        egui_set_on_click(&g_ctx, back, on_back_home);
+        g_nav_title = add_label(nav, CLS_NAVTITLE, "App");
+        GuiIdx sp = safe_add_node(nav, TAG_BOX, 0);
+        egui_set_size(&g_ctx, sp, 58, 1);
+    }
+
     /* --- 1. Weather ------------------------------------------------------ */
     {
-        GuiIdx body = make_app_page(root, APP_WEATHER, "Weather");
+        GuiIdx body = safe_add_node(g_app_host, TAG_BOX, CLS_APPBODY);
+        g_app_panel[APP_WEATHER] = body;
+
         g_wx_seg = safe_add_node(body, TAG_SEGMENTED, 0);
         egui_segmented_set_options(&g_ctx, g_wx_seg, g_city_names, 3, 0);
         egui_segmented_set_on_change(&g_ctx, g_wx_seg, on_city_change);
@@ -1059,7 +1198,8 @@ static void build_ui(void)
 
     /* --- 2. Music -------------------------------------------------------- */
     {
-        GuiIdx body = make_app_page(root, APP_MUSIC, "Music");
+        GuiIdx body = safe_add_node(g_app_host, TAG_BOX, CLS_APPBODY);
+        g_app_panel[APP_MUSIC] = body;
 
         GuiIdx card = safe_add_node(body, TAG_BOX, CLS_CARD | CLS_ROW);
         egui_set_size(&g_ctx, card, 308, 66);
@@ -1077,8 +1217,7 @@ static void build_ui(void)
 
         GuiIdx trow = safe_add_node(body, TAG_BOX, CLS_ROW);
         egui_set_size(&g_ctx, trow, 308, 18);
-        g_music_elapsed = add_label(trow, CLS_DIMTXT, "00:52");
-        safe_add_node(trow, TAG_BOX, CLS_GROW);
+        g_music_elapsed = add_label(trow, CLS_DIMTXT | CLS_GROW, "00:52");
         g_music_dur = add_label(trow, CLS_DIMTXT | CLS_RIGHT, "03:05");
 
         GuiIdx crow = safe_add_node(body, TAG_BOX, CLS_ROW);
@@ -1113,26 +1252,26 @@ static void build_ui(void)
 
     /* --- 3. Settings ----------------------------------------------------- */
     {
-        GuiIdx body = make_app_page(root, APP_SETTINGS, "Settings");
+        GuiIdx body = safe_add_node(g_app_host, TAG_BOX, CLS_APPBODY);
+        g_app_panel[APP_SETTINGS] = body;
 
-        struct { const char *label; void (*cb)(GuiIdx, void *); int on; } rows[3] = {
-            { "Wi-Fi",         on_switch_wifi, 1 },
-            { "Bluetooth",     on_switch_blu,  1 },
-            { "Do Not Disturb",on_switch_dnd,  0 },
+        struct { const char *label; void (*cb)(GuiIdx, void *); GuiIdx *slot; } rows[3] = {
+            { "Wi-Fi",          on_switch_wifi, &g_sw_wifi },
+            { "Bluetooth",      on_switch_blu,  &g_sw_blu  },
+            { "Do Not Disturb", on_switch_dnd,  &g_sw_dnd  },
         };
         for (int r = 0; r < 3; r++) {
             GuiIdx row = safe_add_node(body, TAG_BOX, CLS_SETROW);
             add_label(row, 0, rows[r].label);
             GuiIdx sw = safe_add_node(row, TAG_SWITCH, 0);
-            if (rows[r].on) egui_set_state(&g_ctx, sw, ST_CHECKED, true);
+            *rows[r].slot = sw;
             egui_set_on_click(&g_ctx, sw, rows[r].cb);
         }
 
         GuiIdx bcard = safe_add_node(body, TAG_BOX, CLS_CARD);
         egui_set_size(&g_ctx, bcard, 308, 50);
         GuiIdx bhdr = safe_add_node(bcard, TAG_BOX, CLS_ROW);
-        add_label(bhdr, 0, "Brightness");
-        safe_add_node(bhdr, TAG_BOX, CLS_GROW);
+        add_label(bhdr, CLS_GROW, "Brightness");
         g_set_bright_lbl = add_label(bhdr, CLS_DIMTXT | CLS_RIGHT, "80%");
 
         g_set_bright = safe_add_node(bcard, TAG_SLIDER, 0);
@@ -1151,7 +1290,8 @@ static void build_ui(void)
 
     /* --- 4. Calculator --------------------------------------------------- */
     {
-        GuiIdx body = make_app_page(root, APP_CALC, "Calc");
+        GuiIdx body = safe_add_node(g_app_host, TAG_BOX, CLS_APPBODY);
+        g_app_panel[APP_CALC] = body;
 
         GuiIdx dcard = safe_add_node(body, TAG_BOX, CLS_CARD | CLS_RIGHT);
         egui_set_size(&g_ctx, dcard, 308, 44);
@@ -1170,7 +1310,8 @@ static void build_ui(void)
 
     /* --- 5. Contacts ----------------------------------------------------- */
     {
-        GuiIdx body = make_app_page(root, APP_CONTACTS, "People");
+        GuiIdx body = safe_add_node(g_app_host, TAG_BOX, CLS_APPBODY);
+        g_app_panel[APP_CONTACTS] = body;
 
         g_list_contacts = safe_add_node(body, TAG_LIST, 0);
         egui_list_configure(&g_ctx, g_list_contacts, 8, 28, contact_cell);
@@ -1194,7 +1335,8 @@ static void build_ui(void)
 
     /* --- 6. Clock & Stopwatch -------------------------------------------- */
     {
-        GuiIdx body = make_app_page(root, APP_CLOCK, "Clock");
+        GuiIdx body = safe_add_node(g_app_host, TAG_BOX, CLS_APPBODY);
+        g_app_panel[APP_CLOCK] = body;
 
         GuiIdx mrow = safe_add_node(body, TAG_BOX, CLS_ROW | CLS_GROW);
         g_clk_canvas = safe_add_node(mrow, TAG_CANVAS, 0);
@@ -1228,9 +1370,51 @@ static void build_ui(void)
         refresh_clock_ui();
     }
 
-    /* Start on Home screen. */
+    /* ---- Top Slide-Down Control Center Drawer --------------------------- */
+    {
+        g_drawer = safe_add_node(root, TAG_DRAWER, 0);
+
+        GuiIdx hrow = safe_add_node(g_drawer, TAG_BOX, CLS_ROW);
+        egui_set_size(&g_ctx, hrow, 306, 24);
+        add_label(hrow, CLS_GROW, "Control Center");
+        GuiIdx close_b = safe_add_node(hrow, TAG_BTN, 0);
+        egui_set_size(&g_ctx, close_b, 54, 22);
+        egui_set_text(&g_ctx, close_b, "Close");
+        egui_set_on_click(&g_ctx, close_b, on_drawer_close);
+
+        GuiIdx trow = safe_add_node(g_drawer, TAG_BOX, CLS_ROW);
+        egui_set_size(&g_ctx, trow, 306, 28);
+        g_cc_wifi = safe_add_node(trow, TAG_BTN, 0);
+        egui_set_size(&g_ctx, g_cc_wifi, 98, 26);
+        egui_set_text(&g_ctx, g_cc_wifi, "Wi-Fi");
+        egui_set_on_click(&g_ctx, g_cc_wifi, on_cc_wifi);
+
+        g_cc_blu = safe_add_node(trow, TAG_BTN, 0);
+        egui_set_size(&g_ctx, g_cc_blu, 98, 26);
+        egui_set_text(&g_ctx, g_cc_blu, "Bluetooth");
+        egui_set_on_click(&g_ctx, g_cc_blu, on_cc_blu);
+
+        g_cc_dnd = safe_add_node(trow, TAG_BTN, 0);
+        egui_set_size(&g_ctx, g_cc_dnd, 98, 26);
+        egui_set_text(&g_ctx, g_cc_dnd, "DND");
+        egui_set_on_click(&g_ctx, g_cc_dnd, on_cc_dnd);
+
+        GuiIdx brow = safe_add_node(g_drawer, TAG_BOX, CLS_ROW);
+        egui_set_size(&g_ctx, brow, 306, 26);
+        add_label(brow, CLS_DIMTXT, "Brt");
+        g_cc_bright = safe_add_node(brow, TAG_SLIDER, CLS_GROW);
+        egui_set_size(&g_ctx, g_cc_bright, 224, 22);
+        egui_set_range(&g_ctx, g_cc_bright, 0, 100, g_brightness, 5);
+        egui_set_on_value_change(&g_ctx, g_cc_bright, on_bright_change);
+        g_cc_bright_lbl = add_label(brow, CLS_DIMTXT | CLS_RIGHT, "80%");
+    }
+
+    /* Hide all app panels except index 0 (revealed by show_app). */
     for (int i = 0; i < APP_COUNT; i++)
-        egui_set_visible(&g_ctx, g_app_panel[i], false);
+        egui_set_visible(&g_ctx, g_app_panel[i], i == 0);
+
+    sync_toggles_ui();
+    apply_brightness(g_brightness);
 
     g_tile_bufs[0] = g_tiles[0];
     g_tile_bufs[1] = g_tiles[1];
@@ -1244,8 +1428,8 @@ static void build_ui(void)
 void egui_demo_toggle_theme(void)
 {
     int next = (g_active_app == APP_NONE) ? 0 : (g_active_app + 1);
-    if (next >= APP_COUNT) go_home();
-    else show_app(next);
+    if (next >= APP_COUNT) go_home(false);
+    else show_app(next, false);
 }
 
 static int parse_app_name(const char *s)
@@ -1260,6 +1444,20 @@ static int parse_app_name(const char *s)
     return -2;
 }
 
+static void run_headless_swipe(int x1, int y1, int x2, int y2)
+{
+    egui_input_touch(&g_ctx, (int16_t)x1, (int16_t)y1, true);
+    egui_render_frame(&g_ctx, g_tile_bufs);
+    const int steps = 8;
+    for (int s = 1; s <= steps; s++) {
+        int x = x1 + ((x2 - x1) * s) / steps;
+        int y = y1 + ((y2 - y1) * s) / steps;
+        egui_input_touch(&g_ctx, (int16_t)x, (int16_t)y, true);
+        egui_render_frame(&g_ctx, g_tile_bufs);
+    }
+    egui_input_touch(&g_ctx, (int16_t)x2, (int16_t)y2, false);
+}
+
 static void run_headless_script(int argc, char **argv, int frames)
 {
     egui_render_frame(&g_ctx, g_tile_bufs);
@@ -1271,11 +1469,16 @@ static void run_headless_script(int argc, char **argv, int frames)
     }
 
     for (int i = 1; i < argc; i++) {
-        int x, y, ms;
+        int x, y, x2, y2, ms;
         if (!strcmp(argv[i], "--app") && i + 1 < argc) {
             int app = parse_app_name(argv[++i]);
-            if (app == APP_NONE) go_home();
-            else if (app >= 0) show_app(app);
+            if (app == APP_NONE) go_home(false);
+            else if (app >= 0) show_app(app, false);
+        } else if (!strcmp(argv[i], "--drawer")) {
+            egui_drawer_open_animated(&g_ctx, g_drawer, EGUI_DRAWER_TOP, 108, true, 180u, NULL);
+        } else if (!strcmp(argv[i], "--swipe") && i + 1 < argc &&
+                   sscanf(argv[++i], "%d,%d,%d,%d", &x, &y, &x2, &y2) == 4) {
+            run_headless_swipe(x, y, x2, y2);
         } else if (!strcmp(argv[i], "--click") && i + 1 < argc &&
                    sscanf(argv[++i], "%d,%d", &x, &y) == 2) {
             egui_input_touch(&g_ctx, (int16_t)x, (int16_t)y, true);
@@ -1286,6 +1489,7 @@ static void run_headless_script(int argc, char **argv, int frames)
             while (ms > 0) {
                 uint32_t step = (ms > 16) ? 16u : (uint32_t)ms;
                 app_tick(step);
+                if (g_ctx.has_dirty) egui_render_frame(&g_ctx, g_tile_bufs);
                 ms -= (int)step;
             }
         } else if (!strcmp(argv[i], "--key") && i + 1 < argc) {

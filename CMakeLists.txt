@@ -248,7 +248,7 @@ if(EGUI_BUILD_SIM)
              ${CMAKE_CURRENT_BINARY_DIR}/headless_smoke.ppm)
     add_test(NAME egui_phone_headless
              COMMAND ${Python3_EXECUTABLE} -c
-             "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--app', 'weather', '--tick', '400', '--app', 'calc', '--key', 'd', '--tick', '100', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n320 240\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 320 * 240 * 3; body = data[len(hdr):]; assert len(set(body)) > 16; p.unlink()"
+             "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--swipe', '260,110,40,110', '--tick', '200', '--app', 'weather', '--tick', '400', '--swipe', '30,130,240,130', '--tick', '200', '--click', '160,10', '--tick', '220', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n320 240\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 320 * 240 * 3; body = data[len(hdr):]; assert len(set(body)) > 16; p.unlink()"
              $<TARGET_FILE:egui_phone>
              ${CMAKE_CURRENT_BINARY_DIR}/phone_headless_smoke.ppm)
   endif()
