@@ -44,18 +44,27 @@ static void rgb565_to_rgb(uint16_t c, uint8_t *r, uint8_t *g, uint8_t *b)
 
 static void sim_flush(const GuiRect *area, const GuiColor *pixels)
 {
-    if (area->x2 < area->x1 || area->y2 < area->y1) return;
+    if (!area || !pixels || area->x2 < area->x1 || area->y2 < area->y1) return;
     if (!g_sim.screen) return;
     int w = g_sim.screen->w, h = g_sim.screen->h;
     if (g_sim.screen->format->BytesPerPixel != 4) return; /* RGBX8888 only */
+    int32_t span = (int32_t)(area->x2 - area->x1 + 1);
     uint8_t *base = (uint8_t *)g_sim.screen->pixels;
     for (int16_t y = area->y1; y <= area->y2 && y < h; y++) {
-        uint32_t *row = (uint32_t *)(base + (int32_t)y * g_sim.screen->pitch) + area->x1;
-        for (int16_t x = area->x1; x <= area->x2 && x < w; x++) {
-            uint8_t r, g, b;
-            rgb565_to_rgb(*pixels++, &r, &g, &b);
-            *row++ = SDL_MapRGB(g_sim.screen->format, r, g, b);
+        if (y >= 0 && area->x1 < w) {
+            int16_t x1 = (area->x1 < 0) ? 0 : area->x1;
+            int16_t x2 = (area->x2 >= w) ? (int16_t)(w - 1) : area->x2;
+            if (x1 <= x2) {
+                uint32_t *row = (uint32_t *)(base + (int32_t)y * g_sim.screen->pitch) + x1;
+                const GuiColor *src = pixels + (x1 - area->x1);
+                for (int16_t x = x1; x <= x2; x++) {
+                    uint8_t r, g, b;
+                    rgb565_to_rgb(*src++, &r, &g, &b);
+                    *row++ = SDL_MapRGB(g_sim.screen->format, r, g, b);
+                }
+            }
         }
+        pixels += span;
     }
 }
 
@@ -75,17 +84,17 @@ int sim_init(int headless, int frames)
     }
     g_sim.win = SDL_CreateWindow("eGUI", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                  SIM_W * 2, SIM_H * 2, SDL_WINDOW_RESIZABLE);
-    if (!g_sim.win) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); return -1; }
+    if (!g_sim.win) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); sim_shutdown(); return -1; }
     g_sim.ren = SDL_CreateRenderer(g_sim.win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    if (!g_sim.ren) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); return -1; }
+    if (!g_sim.ren) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); sim_shutdown(); return -1; }
     /* scale the 320x240 canvas to any window size; SDL then reports mouse
      * coordinates in canvas pixels, so hit testing survives a resize */
     SDL_RenderSetLogicalSize(g_sim.ren, SIM_W, SIM_H);
     g_sim.tex = SDL_CreateTexture(g_sim.ren, SDL_PIXELFORMAT_RGBX8888, SDL_TEXTUREACCESS_STREAMING,
                                   SIM_W, SIM_H);
-    if (!g_sim.tex) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); return -1; }
+    if (!g_sim.tex) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); sim_shutdown(); return -1; }
     g_sim.screen = SDL_CreateRGBSurfaceWithFormat(0, SIM_W, SIM_H, 32, SDL_PIXELFORMAT_RGBX8888);
-    if (!g_sim.screen) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); return -1; }
+    if (!g_sim.screen) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); sim_shutdown(); return -1; }
     SDL_SetTextureBlendMode(g_sim.tex, SDL_BLENDMODE_NONE);
     return 0;
 }
@@ -115,7 +124,7 @@ void sim_dump(const char *path)
 
 void sim_present(void)
 {
-    if (g_sim.headless) return;
+    if (g_sim.headless || !g_sim.screen || !g_sim.tex || !g_sim.ren) return;
     SDL_UpdateTexture(g_sim.tex, NULL, g_sim.screen->pixels, g_sim.screen->pitch);
     SDL_RenderClear(g_sim.ren);
     SDL_RenderCopy(g_sim.ren, g_sim.tex, NULL, NULL);

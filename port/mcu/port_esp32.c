@@ -81,32 +81,41 @@ void egui_port_init(void)
 {
     if (!s_flush_done) {
         s_flush_done = xSemaphoreCreateBinary();
-        if (s_flush_done) (void)xSemaphoreGive(s_flush_done);
+        if (!s_flush_done) return;
+        (void)xSemaphoreGive(s_flush_done);
     }
     size_t tile_bytes = (size_t)ESP32_LCD_W * (size_t)EGUI_TILE_H * sizeof(GuiColor);
     for (int i = 0; i < 2; i++) {
         if (!s_dma_tiles[i]) {
             s_dma_tiles[i] = (GuiColor *)heap_caps_malloc(
                 tile_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+            if (!s_dma_tiles[i]) {
+                for (int j = 0; j < i; j++) {
+                    heap_caps_free(s_dma_tiles[j]);
+                    s_dma_tiles[j] = NULL;
+                }
+                return;
+            }
         }
     }
 }
 
 GuiColor **egui_port_tile_bufs(void)
 {
-    return s_dma_tiles;
+    return (s_dma_tiles[0] && s_dma_tiles[1]) ? s_dma_tiles : NULL;
 }
 
 static void panel_flush_tile(const GuiRect *area, const GuiColor *pixels)
 {
-    if (!g_panel || !area || !pixels) return;
+    if (!g_panel || !area || !pixels || !s_flush_done) return;
     /* Wait only for the previous DMA transfer so CPU overlaps the next tile. */
-    if (s_flush_done) {
-        (void)xSemaphoreTake(s_flush_done, portMAX_DELAY);
-    }
+    if (xSemaphoreTake(s_flush_done, portMAX_DELAY) != pdTRUE) return;
     s_dma_inflight = true;
-    (void)esp_lcd_panel_draw_bitmap(g_panel, area->x1, area->y1,
-                                    area->x2 + 1, area->y2 + 1, pixels);
+    if (esp_lcd_panel_draw_bitmap(g_panel, area->x1, area->y1,
+                                  area->x2 + 1, area->y2 + 1, pixels) != ESP_OK) {
+        s_dma_inflight = false;
+        (void)xSemaphoreGive(s_flush_done);
+    }
 }
 
 GuiHal egui_port_hal(void)

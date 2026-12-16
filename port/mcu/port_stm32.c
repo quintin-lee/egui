@@ -59,8 +59,8 @@ static GuiColor s_dma_tile0[LCD_W * EGUI_TILE_H];
 static GuiColor s_dma_tile1[LCD_W * EGUI_TILE_H];
 static GuiColor *s_dma_ptrs[2] = { s_dma_tile0, s_dma_tile1 };
 static volatile uint8_t s_spi_dma_busy;
-static const uint8_t *s_spi_rem_ptr;
-static uint32_t s_spi_rem_bytes;
+static const uint8_t *volatile s_spi_rem_ptr;
+static volatile uint32_t s_spi_rem_bytes;
 
 void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi);
 GuiColor **egui_port_tile_bufs(void);
@@ -85,7 +85,11 @@ void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi)
         const uint8_t *cur = s_spi_rem_ptr;
         s_spi_rem_ptr += chunk;
         s_spi_rem_bytes -= chunk;
-        (void)HAL_SPI_Transmit_DMA(&hspi1, (uint8_t *)(uintptr_t)cur, chunk);
+        if (HAL_SPI_Transmit_DMA(&hspi1, (uint8_t *)(uintptr_t)cur, chunk) != HAL_OK) {
+            s_spi_rem_bytes = 0u;
+            lcd_cs_set(false);
+            s_spi_dma_busy = 0u;
+        }
     } else {
         lcd_cs_set(false);
         s_spi_dma_busy = 0u;
@@ -124,7 +128,11 @@ static void spi_flush_tile(const GuiRect *area, const GuiColor *pixels)
     s_spi_rem_ptr = p + first;
     s_spi_rem_bytes = total - first;
     s_spi_dma_busy = 1u;
-    (void)HAL_SPI_Transmit_DMA(&hspi1, (uint8_t *)(uintptr_t)p, first);
+    if (HAL_SPI_Transmit_DMA(&hspi1, (uint8_t *)(uintptr_t)p, first) != HAL_OK) {
+        s_spi_rem_bytes = 0u;
+        lcd_cs_set(false);
+        s_spi_dma_busy = 0u;
+    }
 }
 
 GuiColor **egui_port_tile_bufs(void)
