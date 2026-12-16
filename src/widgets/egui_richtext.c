@@ -431,7 +431,8 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
                 uint16_t clen = 0u;
                 int16_t cw = egui__cp_width(ctx, w_start + w_bytes, &clen, sp_fs);
                 if (clen == 0u) clen = 1u;
-                ww += cw;
+                if ((uint32_t)w_bytes + (uint32_t)clen > 65535u) break;
+                if (cw > 0 && ww <= 0x7FFFFFFF - (int32_t)cw) ww += cw;
                 w_bytes = (uint16_t)(w_bytes + clen);
             }
             if (sp->flags & EGUI_RICH_BOLD) ww += 1;
