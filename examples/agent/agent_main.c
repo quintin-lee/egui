@@ -2077,7 +2077,7 @@ static void on_revert_click(GuiIdx node, void *user)
     (void)node;
     (void)user;
     if (g_selected_diff_row < 0 || (uint32_t)g_selected_diff_row >= g_git_info.file_count) return;
-    char msg[320];
+    static char msg[320];
     snprintf(msg, sizeof(msg), "Discard uncommitted changes in %.220s?",
              g_git_files[g_selected_diff_row].path);
     egui_msgbox_open(&g_ctx, "Revert File", msg, EGUI_MSGBOX_YES | EGUI_MSGBOX_NO,
