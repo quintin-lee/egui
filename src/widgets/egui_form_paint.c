@@ -25,6 +25,7 @@ static const GuiSelectSlot *find_draw_select(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiSelectSlot *)0;
 }
 
+#if EGUI_USE_TABS
 /*
  * find_draw_tabs - look up the tab strip slot that a tabs node owns, by
  * node index.  Same scan semantics as find_draw_range over ctx->tabs; NULL
@@ -37,6 +38,7 @@ static const GuiTabsSlot *find_draw_tabs(const GuiCtx *ctx, GuiIdx idx)
     }
     return (const GuiTabsSlot *)0;
 }
+#endif
 
 
 /*
@@ -211,6 +213,7 @@ static void i16_to_str(int16_t val, const char *suffix, char *out, uint16_t cap)
     out[pos] = '\0';
 }
 
+#if EGUI_USE_TABS
 /*
  * paint_tabs - render a tab strip node: frame, tab pills, close buttons,
  * and the prev/next scroll arrows for an overflowing strip.
@@ -352,6 +355,7 @@ void egui__tabs_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
         egui__draw_box_with_border(buf, stride, tile, clip, nb, rad, fc, false, 2, fc);
     }
 }
+#endif /* EGUI_USE_TABS */
 
 /*
  * paint_spinbox - render a stepper node: value text flanked by -/+ buttons.
@@ -449,6 +453,7 @@ void egui__spinbox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
     }
 }
 
+#if EGUI_USE_LIST
 /*
  * find_draw_list - look up the list-view slot that a list node owns, by
  * node index.  Same scan semantics as find_draw_range over ctx->lists;
@@ -670,4 +675,5 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
         }
     }
 }
+#endif /* EGUI_USE_LIST */
 

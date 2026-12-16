@@ -25,6 +25,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_NAV
+
 #include <stddef.h>
 
 /* ----- Shared helpers ----- */
@@ -1355,3 +1357,7 @@ void egui__nav_free(GuiCtx *ctx, GuiIdx idx)
         if (ctx->paginations[i].node == idx) pg_reset(&ctx->paginations[i]);
     }
 }
+
+#else
+typedef int egui_disabled_tu_nav_t;
+#endif /* EGUI_USE_NAV */

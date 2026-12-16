@@ -28,6 +28,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_PAGEVIEW
+
 /*
  * Tag used to register / stop the page transition animation
  * (EGUI_EASE_OUT_QUAD, on the pageview node, id 0x3301).  The animation
@@ -788,3 +790,7 @@ bool egui_pageview_dot_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t page, GuiRec
     out_rect->y2 = (int16_t)(cy + hit_r);
     return true;
 }
+
+#else
+typedef int egui_disabled_tu_pageview_t;
+#endif /* EGUI_USE_PAGEVIEW */

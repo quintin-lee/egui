@@ -3,6 +3,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_TABS
+
 GuiTabsSlot *egui__tabs_find_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx)) return (GuiTabsSlot *)0;
@@ -570,4 +572,8 @@ bool egui_tabs_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t tab_index,
     if (out_tab) *out_tab = seg;
     return seg.x1 <= seg.x2 && seg.y1 <= seg.y2;
 }
+
+#else
+typedef int egui_disabled_tu_tabs_t;
+#endif /* EGUI_USE_TABS */
 

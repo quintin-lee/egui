@@ -3,6 +3,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_LIST
+
 GuiListSlot *egui__list_find_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx)) return (GuiListSlot *)0;
@@ -345,6 +347,8 @@ void egui__list_toggle_multi(GuiListSlot *ls, uint32_t row)
     if (ls->multi_count < EGUI_LIST_MAX_MULTI) ls->multi_rows[ls->multi_count++] = row;
 }
 
+#endif /* EGUI_USE_LIST */
+
 /* ------------------------- canvas & list widget API ------------------------- */
 /**
  * Set the custom draw callback on a CANVAS node.  The callback is
@@ -373,6 +377,8 @@ bool egui_canvas_set_draw(GuiCtx *ctx, GuiIdx idx, GuiCanvasDrawFn on_draw)
     egui_invalidate_node(ctx, idx);
     return true;
 }
+
+#if EGUI_USE_LIST
 
 /**
  * Compute the scrollable body rect of a LIST node (excluding the
@@ -850,4 +856,6 @@ uint8_t egui_list_col_rects(const GuiCtx *ctx, GuiIdx idx,
     }
     return cols;
 }
+
+#endif /* EGUI_USE_LIST */
 

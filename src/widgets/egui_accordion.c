@@ -45,6 +45,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_ACCORDION
+
 /* ----- slot lookup ----- */
 
 static void acc_reset_slot(GuiAccordionSlot *as)
@@ -714,3 +716,7 @@ bool egui_accordion_header_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t index, G
     if (out_rect) *out_rect = (GuiRect){ hx1, hy1, hx2, hy2 };
     return true;
 }
+
+#else
+typedef int egui_disabled_tu_accordion_t;
+#endif /* EGUI_USE_ACCORDION */

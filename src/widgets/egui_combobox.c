@@ -47,6 +47,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_COMBOBOX
+
 /* combo_len_cap - length of `s`, capped at max_len bytes; 0 for a
  * NULL pointer. */
 static uint16_t combo_len_cap(const char *s, uint16_t max_len)
@@ -1365,3 +1367,7 @@ void egui_combobox_set_callbacks(GuiCtx *ctx, GuiIdx idx,
     s->on_select = on_select;
     s->on_change = on_change;
 }
+
+#else
+typedef int egui_disabled_tu_combobox_t;
+#endif /* EGUI_USE_COMBOBOX */

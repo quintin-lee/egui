@@ -1053,7 +1053,9 @@ void egui_msgbox_open(GuiCtx *ctx, const char *title, const char *message,
 {
     if (!ctx) return;
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
+#if EGUI_USE_MENU
     if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
+#endif
     egui__clear_hover(ctx);
 
     if (buttons_mask == 0u) buttons_mask = EGUI_MSGBOX_OK;

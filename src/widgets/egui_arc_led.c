@@ -45,6 +45,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_ARC_LED
+
 /* ----- color helpers ----- */
 
 /*
@@ -804,3 +806,7 @@ void egui_led_set_blink(GuiCtx *ctx, GuiIdx idx, uint16_t period_ms)
     s->blink_ms = period_ms;
     egui_invalidate_node(ctx, idx);
 }
+
+#else
+typedef int egui_disabled_tu_arc_led_t;
+#endif /* EGUI_USE_ARC_LED */

@@ -13,6 +13,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_SPLITTER
+
 /* ----- Slot lookup ----- */
 
 EGUI_DECLARE_SLOT_FIND(splitter_slot, GuiSplitterSlot, splitters, TAG_SPLITTER, EGUI_MAX_SPLITTERS)
@@ -550,3 +552,7 @@ bool egui_splitter_sash_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_sash)
 {
     return egui__splitter_compute_rects(ctx, idx, (GuiRect *)0, out_sash, (GuiRect *)0);
 }
+
+#else
+typedef int egui_disabled_tu_splitter_t;
+#endif /* EGUI_USE_SPLITTER */

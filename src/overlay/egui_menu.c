@@ -3,6 +3,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_MENU
+
 GuiMenubarSlot *egui__menubar_find_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx)) return (GuiMenubarSlot *)0;
@@ -372,6 +374,8 @@ void egui__menu_open_bar_item(GuiCtx *ctx, GuiIdx bar_idx, uint16_t item_idx)
     }
 }
 
+#endif /* EGUI_USE_MENU */
+
 /* ------------------------- modal dialog ------------------------- */
 /**
  * @return true if a modal dialog is currently open and its node is
@@ -529,6 +533,7 @@ void egui_modal_close(GuiCtx *ctx)
 }
 
 
+#if EGUI_USE_MENU
 /* ------------------------- context menu & menubar ------------------------- */
 /**
  * @return true if a context menu is currently open.
@@ -881,4 +886,6 @@ void egui_input_context_menu(GuiCtx *ctx, int16_t x, int16_t y)
     GuiIdx hit = egui_hit_test(ctx, x, y);
     if (ctx->on_context_menu) ctx->on_context_menu(hit, x, y, ctx->user_data);
 }
+
+#endif /* EGUI_USE_MENU */
 

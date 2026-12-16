@@ -28,6 +28,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_ROLLER
+
 /* Animation-system tag used for the roller's snap-to-row settle animation. */
 #define EGUI_ROLLER_ANIM_TAG 0x3201u
 
@@ -855,3 +857,7 @@ bool egui_roller_row_rect(const GuiCtx *ctx, GuiIdx idx, int8_t rel_row, GuiRect
     out_rect->y2 = (int16_t)y2;
     return true;
 }
+
+#else
+typedef int egui_disabled_tu_roller_t;
+#endif /* EGUI_USE_ROLLER */

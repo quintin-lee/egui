@@ -403,7 +403,9 @@ void egui_cmdpalette_open(GuiCtx *ctx, const GuiCmdItem *items, uint16_t count,
 {
     if (!ctx) return;
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
+#if EGUI_USE_MENU
     if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
+#endif
     if (egui_autocomplete_is_open(ctx)) egui_autocomplete_close(ctx);
     egui__clear_hover(ctx);
 

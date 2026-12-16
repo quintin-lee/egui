@@ -24,6 +24,8 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_POPOVER_DRAWER
+
 /*
  * Tag used to register / stop the drawer slide animation
  * (EGUI_EASE_OUT_QUAD, on the drawer node, id 0x5101).
@@ -817,3 +819,7 @@ int16_t egui_drawer_get_offset(const GuiCtx *ctx)
     if (!egui_drawer_is_open(ctx)) return 0;
     return ctx->drawer.anim_offset;
 }
+
+#else
+typedef int egui_disabled_tu_overlays_t;
+#endif /* EGUI_USE_POPOVER_DRAWER */

@@ -4,6 +4,7 @@
  */
 #include "core/egui_internal.h"
 
+#if EGUI_USE_MENU
 
 /*
  * paint_menu - render every open menu level (menubar drop-downs, including
@@ -219,6 +220,8 @@ void egui__menubar_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
         }
     }
 }
+
+#endif /* EGUI_USE_MENU */
 
 /*
  * egui__paint_backdrop - fill a tile with the modal/dim backdrop.
