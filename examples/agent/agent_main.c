@@ -146,6 +146,8 @@ static char g_diff_btn_label[32] = "Diff";
 static const char *active_cwd(void);
 static void refresh_git_inspector(bool reload_diff);
 static void reload_workspace_tree(void);
+static void refresh_term_doc(void);
+
 static void set_inspector_visible(bool vis);
 static void append_term_log(const char *chunk, uint32_t len);
 static void open_file_in_inspector(const char *rel_path);
@@ -1971,6 +1973,8 @@ static void refresh_git_inspector(bool reload_diff)
     if (reload_diff) refresh_diff_viewer();
 }
 
+static void refresh_term_doc(void);
+
 static void set_inspector_visible(bool vis)
 {
     g_inspector_visible = vis;
@@ -1982,6 +1986,9 @@ static void set_inspector_visible(bool vis)
         egui_splitter_set_sash_size(&g_ctx, g_main_split, 4);
         egui_splitter_set_ratio(&g_ctx, g_main_split, g_insp_ratio);
         refresh_git_inspector(true);
+        if (g_insp_tabs != EGUI_NULL_IDX && egui_tabs_get_active(&g_ctx, g_insp_tabs) == 2u) {
+            refresh_term_doc();
+        }
     } else {
         g_insp_ratio = egui_splitter_get_ratio(&g_ctx, g_main_split);
         if (g_insp_ratio < 350 || g_insp_ratio > 800) g_insp_ratio = 620;
@@ -2164,6 +2171,8 @@ static void append_term_log(const char *chunk, uint32_t len)
     if (!chunk || len == 0u) return;
     if (g_term_buf.len > 65536u) agent_buf_clear(&g_term_buf);
     (void)agent_buf_append(&g_term_buf, chunk, len);
+    g_term_blk[0].text = g_term_buf.data ? g_term_buf.data : "(No command output yet)";
+    g_term_blk[0].text_len = g_term_buf.data ? g_term_buf.len : 24u;
     if (g_inspector_visible && g_insp_tabs != EGUI_NULL_IDX &&
         egui_tabs_get_active(&g_ctx, g_insp_tabs) == 2u) {
         refresh_term_doc();
