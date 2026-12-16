@@ -74,6 +74,7 @@ static void key_range(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
     if (d != 0) egui__slider_apply_value(ctx, f, rs, base + d);
 }
 
+#if EGUI_USE_TABS
 static void key_tabs(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
     if (!pressed) return;
@@ -92,7 +93,9 @@ static void key_tabs(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
         egui__tabs_commit_active(ctx, f, (uint16_t)(ts->count - 1));
     }
 }
+#endif
 
+#if EGUI_USE_LIST
 static void key_list(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
     if (!pressed) return;
@@ -131,6 +134,7 @@ static void key_list(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
     egui__list_commit_select(ctx, f, ls, next);
     if (next >= 0) egui_list_scroll_to_row(ctx, f, (uint32_t)next);
 }
+#endif
 
 static void key_select(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
@@ -365,25 +369,37 @@ static void key_docview(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
     static void key_##name(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed) \
     { if (pressed) fn(ctx, f, key); }
 
+#if EGUI_USE_ACCORDION
 EGUI_WRAP_KEY(accordion,   egui__accordion_key)
+#endif
 #if EGUI_USE_TREE
 EGUI_WRAP_KEY(tree,        egui__tree_key)
 #endif
+#if EGUI_USE_ROLLER
 EGUI_WRAP_KEY(roller,      egui__roller_key)
+#endif
+#if EGUI_USE_PAGEVIEW
 EGUI_WRAP_KEY(pageview,    egui__pageview_key)
+#endif
+#if EGUI_USE_ARC_LED
 EGUI_WRAP_KEY(arc,         egui__arc_key)
+#endif
 #if EGUI_USE_CHART
 EGUI_WRAP_KEY(chart,       egui__chart_key)
 #endif
+#if EGUI_USE_COMBOBOX
 EGUI_WRAP_KEY(combobox,    egui__combobox_key)
+#endif
 #if EGUI_USE_PICKERS
 EGUI_WRAP_KEY(datepicker,  egui__datepicker_key)
 EGUI_WRAP_KEY(colorpicker, egui__colorpicker_key)
 #endif
+#if EGUI_USE_NAV
 EGUI_WRAP_KEY(segmented,   egui__segmented_key)
 EGUI_WRAP_KEY(chip,        egui__chip_key)
 EGUI_WRAP_KEY(breadcrumb,  egui__breadcrumb_key)
 EGUI_WRAP_KEY(pagination,  egui__pagination_key)
+#endif
 #if EGUI_USE_GRIDVIEW
 EGUI_WRAP_KEY(gridview,    egui__gridview_key)
 #endif
@@ -391,30 +407,46 @@ EGUI_WRAP_KEY(gridview,    egui__gridview_key)
 static const WidgetKeyFn k_widget_key_handlers[TAG_DOCVIEW + 1u] = {
     [TAG_SLIDER]      = key_range,
     [TAG_SPINBOX]     = key_range,
+#if EGUI_USE_TABS
     [TAG_TABS]        = key_tabs,
+#endif
+#if EGUI_USE_ACCORDION
     [TAG_ACCORDION]   = key_accordion,
+#endif
 #if EGUI_USE_TREE
     [TAG_TREE]        = key_tree,
 #endif
+#if EGUI_USE_ROLLER
     [TAG_ROLLER]      = key_roller,
+#endif
+#if EGUI_USE_PAGEVIEW
     [TAG_PAGEVIEW]    = key_pageview,
+#endif
+#if EGUI_USE_ARC_LED
     [TAG_ARC]         = key_arc,
+#endif
 #if EGUI_USE_CHART
     [TAG_CHART]       = key_chart,
 #endif
+#if EGUI_USE_COMBOBOX
     [TAG_COMBOBOX]    = key_combobox,
+#endif
 #if EGUI_USE_PICKERS
     [TAG_DATEPICKER]  = key_datepicker,
     [TAG_COLORPICKER] = key_colorpicker,
 #endif
+#if EGUI_USE_NAV
     [TAG_SEGMENTED]   = key_segmented,
     [TAG_CHIP]        = key_chip,
     [TAG_BREADCRUMB]  = key_breadcrumb,
     [TAG_PAGINATION]  = key_pagination,
+#endif
 #if EGUI_USE_GRIDVIEW
     [TAG_GRIDVIEW]    = key_gridview,
 #endif
+#if EGUI_USE_LIST
     [TAG_LIST]        = key_list,
+#endif
     [TAG_SELECT]      = key_select,
     [TAG_INPUT]       = key_input,
 #if EGUI_USE_TEXTAREA
@@ -438,6 +470,7 @@ static WidgetKeyFn find_widget_key_handler(uint8_t tag)
     return (tag <= TAG_DOCVIEW) ? k_widget_key_handlers[tag] : (WidgetKeyFn)0;
 }
 
+#if EGUI_USE_MENU
 static void dispatch_menu_key(GuiCtx *ctx, GuiKey key)
 {
     uint8_t top = (uint8_t)(egui_menu_depth(ctx) - 1u);
@@ -493,6 +526,7 @@ static void dispatch_menu_key(GuiCtx *ctx, GuiKey key)
         egui_menu_close(ctx);
     }
 }
+#endif
 
 /**
  * Handle a key press/release event via the overlay stack and the
@@ -514,11 +548,17 @@ static void dispatch_key_event(GuiCtx *ctx, GuiKey key, bool pressed)
     if (key == EGUI_KEY_ESCAPE) {
         if (pressed) {
             if (egui_dnd_is_active(ctx)) egui_dnd_cancel(ctx);
+#if EGUI_USE_MENU
             else if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
+#endif
             else if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
+#if EGUI_USE_POPOVER_DRAWER
             else if (egui_popover_is_open(ctx)) egui_popover_close(ctx);
+#endif
             else if (egui_modal_is_open(ctx)) egui_modal_close(ctx);
+#if EGUI_USE_POPOVER_DRAWER
             else if (egui_drawer_is_open(ctx)) egui_drawer_close(ctx);
+#endif
             else if (ctx->focused_node != EGUI_NULL_IDX && egui__is_focusable(ctx, ctx->focused_node) &&
                      (ctx->nodes[ctx->focused_node].tag == TAG_RICHTEXT ||
                       ctx->nodes[ctx->focused_node].tag == TAG_DOCVIEW)) {
@@ -528,10 +568,12 @@ static void dispatch_key_event(GuiCtx *ctx, GuiKey key, bool pressed)
         }
         return;
     }
+#if EGUI_USE_MENU
     if (egui_menu_is_open(ctx)) {
         if (pressed) dispatch_menu_key(ctx, key);
         return;
     }
+#endif
     if (key == EGUI_KEY_TAB) {
         if (pressed) {
             if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);

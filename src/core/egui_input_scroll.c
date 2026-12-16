@@ -127,10 +127,12 @@ void egui__scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, uint8_t axis, int16_t po
     if (rel < 0) rel = 0;
     if (rel > span) rel = span;
     int32_t scroll = (int32_t)((int64_t)rel * ms / span);
+#if EGUI_USE_LIST
     if (ctx->nodes[idx].tag == TAG_LIST) {
         egui_list_set_scroll(ctx, idx, scroll);
         return;
     }
+#endif
 #if EGUI_USE_TREE
     if (ctx->nodes[idx].tag == TAG_TREE) {
         egui_tree_set_scroll(ctx, idx, scroll);
@@ -163,6 +165,8 @@ void egui__scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, uint8_t axis, int16_t po
         egui_layout_subtree(ctx, idx);
         egui_invalidate_node(ctx, idx);
     }
+#else
+    (void)scroll;
 #endif
 }
 
@@ -198,6 +202,7 @@ void egui__set_sb_hover(GuiCtx *ctx, GuiIdx idx, uint8_t axis)
  * @param ctx   Context.
  * @param idx   Splitter node, or EGUI_NULL_IDX.
  */
+#if EGUI_USE_SPLITTER
 void egui__set_split_hover(GuiCtx *ctx, GuiIdx idx)
 {
     if (ctx->split_hover_node == idx) return;
@@ -209,6 +214,7 @@ void egui__set_split_hover(GuiCtx *ctx, GuiIdx idx)
         egui_invalidate_node(ctx, idx);
     }
 }
+#endif
 
 
 
@@ -311,8 +317,12 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
     if (egui__cmdpalette_wheel(ctx, x, y, dy)) return;
     if (egui__autocomplete_wheel(ctx, x, y, dy)) return;
 #endif
+#if EGUI_USE_MENU
     if (egui__menu_wheel(ctx, x, y, dy)) return;
+#endif
+#if EGUI_USE_COMBOBOX
     if (egui__combobox_popup_wheel(ctx, x, y, dy)) return;
+#endif
     if (egui__select_popup_wheel(ctx, x, y, dy)) return;
     GuiIdx cur = egui_hit_test(ctx, x, y);
     GuiIdx act = egui__pressable_from(ctx, cur);
@@ -330,6 +340,7 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
         }
     }
     while (cur != EGUI_NULL_IDX && egui__node_alive(ctx, cur)) {
+#if EGUI_USE_TABS
         if (ctx->nodes[cur].tag == TAG_TABS) {
             GuiTabsSlot *ts = egui__tabs_find_slot(ctx, cur);
             if (ts && (ts->flags & EGUI_TABS_SCROLLABLE) != 0u) {
@@ -339,6 +350,8 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
                 if (ts->scroll_offset != prev) return;
             }
         }
+#endif
+#if EGUI_USE_LIST
         if (ctx->nodes[cur].tag == TAG_LIST) {
             if (dy != 0) {
                 GuiListSlot *ls = egui__list_find_slot(ctx, cur);
@@ -354,6 +367,7 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
                 if (egui_list_get_scroll_x(ctx, cur) != prev_x) { egui__scrollbar_poke(ctx, cur); return; }
             }
         }
+#endif
 #if EGUI_USE_TREE
         if (ctx->nodes[cur].tag == TAG_TREE) {
             if (dy != 0) {
@@ -407,12 +421,16 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
             if (egui_docview_get_scroll(ctx, cur) != prev) { egui__scrollbar_poke(ctx, cur); return; }
         }
 #endif
+#if EGUI_USE_ROLLER
         if (ctx->nodes[cur].tag == TAG_ROLLER && dy != 0) {
             if (egui__roller_wheel(ctx, cur, dy)) return;
         }
+#endif
+#if EGUI_USE_ARC_LED
         if (ctx->nodes[cur].tag == TAG_ARC && dy != 0) {
             if (egui__arc_wheel(ctx, cur, dy)) return;
         }
+#endif
         if (egui__scroll_node_by(ctx, cur, dx, dy)) { egui__scrollbar_poke(ctx, cur); return; }
         cur = ctx->nodes[cur].parent;
     }
@@ -446,7 +464,9 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
     int16_t tx1, ty1, tx2, ty2;
     int32_t max_s = 0;
     int32_t track_h = 0, thumb_h = 0, cur_scroll = 0;
-    if (n->tag == TAG_LIST) {
+    if (0) {
+#if EGUI_USE_LIST
+    } else if (n->tag == TAG_LIST) {
         GuiRect body;
         if (!egui_list_viewport(ctx, idx, &body, &max_s) || max_s <= 0) return false;
         const GuiListSlot *ls = egui__list_find_slot_c(ctx, idx);
@@ -463,6 +483,7 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
         if (thumb_h < 16) thumb_h = 16;
         if (thumb_h > track_h) thumb_h = track_h;
         cur_scroll = ls->scroll_y;
+#endif
 #if EGUI_USE_TREE
     } else if (n->tag == TAG_TREE) {
         GuiRect body;

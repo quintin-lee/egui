@@ -40,9 +40,12 @@ static inline bool is_overlay_tag(uint8_t tag)
  */
 static bool overlay_is_active(const GuiCtx *ctx, GuiIdx idx)
 {
-    return egui__modal_contains(ctx, idx) ||
-           (egui_popover_is_open(ctx) && ctx->popover.node == idx) ||
-           (egui_drawer_is_open(ctx) && ctx->drawer.node == idx);
+    return egui__modal_contains(ctx, idx)
+#if EGUI_USE_POPOVER_DRAWER
+           || (egui_popover_is_open(ctx) && ctx->popover.node == idx) ||
+           (egui_drawer_is_open(ctx) && ctx->drawer.node == idx)
+#endif
+           ;
 }
 
 /**
@@ -206,6 +209,7 @@ static bool measure_image(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
     return false;
 }
 
+#if EGUI_USE_TABS
 static bool measure_tabs(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                          int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -250,6 +254,7 @@ static bool measure_tabs(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
     }
     return false;
 }
+#endif
 
 static bool measure_spinbox(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                             int16_t avail_w, int32_t *cw, int32_t *ch)
@@ -264,6 +269,7 @@ static bool measure_spinbox(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st
     return false;
 }
 
+#if EGUI_USE_MENU
 static bool measure_menubar(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                             int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -292,13 +298,16 @@ static bool measure_menubar(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st
     if (*ch < want_h) *ch = want_h;
     return false;
 }
+#endif
 
+#if EGUI_USE_ACCORDION
 static bool measure_accordion(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                               int16_t avail_w, int32_t *cw, int32_t *ch)
 {
     egui__accordion_measure(ctx, idx, st, avail_w, cw, ch);
     return true;
 }
+#endif
 
 #if EGUI_USE_TEXTAREA
 static bool measure_textarea(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
@@ -313,13 +322,16 @@ static bool measure_textarea(const GuiCtx *ctx, GuiIdx idx, const CssComputed *s
 }
 #endif
 
+#if EGUI_USE_PAGEVIEW
 static bool measure_pageview(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                              int16_t avail_w, int32_t *cw, int32_t *ch)
 {
     egui__pageview_measure(ctx, idx, st, avail_w, cw, ch);
     return true;
 }
+#endif
 
+#if EGUI_USE_ROLLER
 static bool measure_roller(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                            int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -330,7 +342,9 @@ static bool measure_roller(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
     if (*ch < rh) *ch = rh;
     return false;
 }
+#endif
 
+#if EGUI_USE_NAV
 static bool measure_segmented(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                               int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -374,6 +388,7 @@ static bool measure_pagination(const GuiCtx *ctx, GuiIdx idx, const CssComputed 
     if (*ch < sh) *ch = sh;
     return false;
 }
+#endif
 
 #if EGUI_USE_RICHTEXT
 static bool measure_richtext(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
@@ -398,21 +413,31 @@ static const LayoutTagSpec k_layout_specs[TAG_DOCVIEW + 1u] = {
     [TAG_SELECT]      = {   0,   0, measure_select      },
     [TAG_DIVIDER]     = {   1,   1, (LayoutMeasureFn)0  },
     [TAG_IMAGE]       = {   0,   0, measure_image       },
+#if EGUI_USE_TABS
     [TAG_TABS]        = {   0,   0, measure_tabs        },
+#endif
     [TAG_SPINBOX]     = {   0,   0, measure_spinbox     },
     [TAG_CANVAS]      = { 120,  80, (LayoutMeasureFn)0  },
     [TAG_SPINNER]     = { EGUI_DESKTOP ? 28 : 24, EGUI_DESKTOP ? 28 : 24, (LayoutMeasureFn)0 },
     [TAG_LIST]        = { EGUI_DESKTOP ? 240 : 160, EGUI_DESKTOP ? 160 : 100, (LayoutMeasureFn)0 },
+#if EGUI_USE_MENU
     [TAG_MENUBAR]     = {   0,   0, measure_menubar     },
+#endif
     [TAG_SPLITTER]    = { EGUI_DESKTOP ? 200 : 140, EGUI_DESKTOP ? 120 : 80, (LayoutMeasureFn)0 },
+#if EGUI_USE_ACCORDION
     [TAG_ACCORDION]   = {   0,   0, measure_accordion   },
+#endif
     [TAG_TREE]        = { EGUI_DESKTOP ? 220 : 150, EGUI_DESKTOP ? 160 : 100, (LayoutMeasureFn)0 },
 #if EGUI_USE_TEXTAREA
     [TAG_TEXTAREA]    = {   0,   0, measure_textarea    },
 #endif
     [TAG_KEYBOARD]    = { EGUI_DESKTOP ? 320 : 220, EGUI_DESKTOP ? 160 : 108, (LayoutMeasureFn)0 },
+#if EGUI_USE_ROLLER
     [TAG_ROLLER]      = {   0,   0, measure_roller      },
+#endif
+#if EGUI_USE_PAGEVIEW
     [TAG_PAGEVIEW]    = {   0,   0, measure_pageview    },
+#endif
     [TAG_ARC]         = { EGUI_DESKTOP ? 88 : 68, EGUI_DESKTOP ? 88 : 68, (LayoutMeasureFn)0 },
     [TAG_LED]         = { EGUI_DESKTOP ? 18 : 14, EGUI_DESKTOP ? 18 : 14, (LayoutMeasureFn)0 },
     [TAG_CHART]       = { EGUI_DESKTOP ? 260 : 180, EGUI_DESKTOP ? 160 : 110, (LayoutMeasureFn)0 },
@@ -420,10 +445,12 @@ static const LayoutTagSpec k_layout_specs[TAG_DOCVIEW + 1u] = {
     [TAG_COMBOBOX]    = { EGUI_DESKTOP ? 180 : 130, EGUI_DESKTOP ? 32 : 26, (LayoutMeasureFn)0 },
     [TAG_DATEPICKER]  = { EGUI_DESKTOP ? 238 : 182, EGUI_DESKTOP ? 210 : 156, (LayoutMeasureFn)0 },
     [TAG_COLORPICKER] = { EGUI_DESKTOP ? 200 : 150, EGUI_DESKTOP ? 190 : 146, (LayoutMeasureFn)0 },
+#if EGUI_USE_NAV
     [TAG_SEGMENTED]   = {   0,   0, measure_segmented   },
     [TAG_CHIP]        = {   0,   0, measure_chip        },
     [TAG_BREADCRUMB]  = {   0,   0, measure_breadcrumb  },
     [TAG_PAGINATION]  = {   0,   0, measure_pagination  },
+#endif
     [TAG_GRIDVIEW]    = { EGUI_DESKTOP ? 260 : 180, EGUI_DESKTOP ? 180 : 120, (LayoutMeasureFn)0 },
 #if EGUI_USE_RICHTEXT
     [TAG_RICHTEXT]    = {   0,   0, measure_richtext    },
@@ -1022,6 +1049,7 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
     if (inner_h < 0) inner_h = 0;
     bool is_row = (st.flex_dir == FLEX_ROW);
 
+#if EGUI_USE_SPLITTER
     if (n->tag == TAG_SPLITTER) {
         /* the two panes are placed at the rects the splitter widget owns;
          * any extra in-flow children are hidden (a splitter has exactly
@@ -1061,11 +1089,19 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
         n->scroll_x = 0;
         n->scroll_y = 0;
 #endif
-    } else if (n->tag == TAG_ACCORDION) {
+    } else
+#endif
+#if EGUI_USE_ACCORDION
+    if (n->tag == TAG_ACCORDION) {
         egui__accordion_layout(ctx, idx, &st, inset, inner_w, inner_h);
-    } else if (n->tag == TAG_PAGEVIEW) {
+    } else
+#endif
+#if EGUI_USE_PAGEVIEW
+    if (n->tag == TAG_PAGEVIEW) {
         egui__pageview_layout(ctx, idx, &st, inset, inner_w, inner_h);
-    } else if (st.flex_wrap == FLEX_WRAP) {
+    } else
+#endif
+    if (st.flex_wrap == FLEX_WRAP) {
         layout_wrapped_children(ctx, idx, &st, inset, inner_w, inner_h);
     } else {
 
@@ -1282,8 +1318,10 @@ void egui_layout(GuiCtx *ctx)
             layout_node(ctx, m, mx, my, mw, mh);
         }
     }
+#if EGUI_USE_POPOVER_DRAWER
     /* popovers and drawers share one pass via the overlay subsystem */
     egui__overlays_layout(ctx);
+#endif
 
     /* the layout pass consumed every pending dirty mark */
     for (GuiIdx i = 0; i < ctx->node_count; i++) ctx->nodes[i].dirty = 0;

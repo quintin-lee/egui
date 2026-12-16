@@ -167,6 +167,7 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
 #if EGUI_USE_OVERLAYS
     if (egui__cmdpalette_move(ctx, x, y)) return;
 #endif
+#if EGUI_USE_MENU
     if (egui_menu_is_open(ctx)) {
         uint8_t depth = egui_menu_depth(ctx);
         bool in_any = false;
@@ -211,37 +212,50 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
             }
         }
         egui__set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
+#if EGUI_USE_SPLITTER
         egui__set_split_hover(ctx, EGUI_NULL_IDX);
-        egui__set_hover(ctx, EGUI_NULL_IDX);
-        return;
-    }
-#if EGUI_USE_OVERLAYS
-    if (egui__autocomplete_move(ctx, x, y)) {
-        egui__set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
-        egui__set_split_hover(ctx, EGUI_NULL_IDX);
+#endif
         egui__set_hover(ctx, EGUI_NULL_IDX);
         return;
     }
 #endif
+#if EGUI_USE_OVERLAYS
+    if (egui__autocomplete_move(ctx, x, y)) {
+        egui__set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
+#if EGUI_USE_SPLITTER
+        egui__set_split_hover(ctx, EGUI_NULL_IDX);
+#endif
+        egui__set_hover(ctx, EGUI_NULL_IDX);
+        return;
+    }
+#endif
+#if EGUI_USE_LIST
     if (ctx->list_resize_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->list_resize_node)) {
         egui__list_apply_resize(ctx, x);
         return;
     }
+#endif
+#if EGUI_USE_SPLITTER
     if (ctx->split_drag_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->split_drag_node)) {
         egui__splitter_drag_move(ctx, x, y);
         return;
     }
+#endif
     if (ctx->sb_drag_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->sb_drag_node)) {
         egui__scrollbar_apply_pos(ctx, ctx->sb_drag_node, ctx->sb_drag_axis,
                             ctx->sb_drag_axis ? x : y, ctx->sb_drag_offset);
         return;
     }
+#if EGUI_USE_COMBOBOX
     if (egui__combobox_popup_move(ctx, x, y)) {
         egui__set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
+#if EGUI_USE_SPLITTER
         egui__set_split_hover(ctx, EGUI_NULL_IDX);
+#endif
         egui__set_hover(ctx, ctx->open_combo);
         return;
     }
+#endif
     if (ctx->open_select != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->open_select)) {
         GuiRect pr;
         int16_t ih = 0;
@@ -252,7 +266,9 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
                 egui_invalidate(ctx, pr);
             }
             egui__set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
+#if EGUI_USE_SPLITTER
             egui__set_split_hover(ctx, EGUI_NULL_IDX);
+#endif
             egui__set_hover(ctx, ctx->open_select);
             return;
         }
@@ -268,10 +284,14 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
     GuiIdx sb_h = egui__hit_scrollbar(ctx, x, y, &sb_tr, &sb_th, &sb_ms, &sb_axis);
     egui__set_sb_hover(ctx, sb_h, sb_axis);
     GuiIdx leaf_hit = egui_hit_test(ctx, x, y);
+#if EGUI_USE_SPLITTER
     GuiIdx sp_h = (sb_h == EGUI_NULL_IDX) ? egui__splitter_hit_sash(ctx, leaf_hit, x, y) : EGUI_NULL_IDX;
+#endif
     GuiIdx hit = egui__pressable_from(ctx, leaf_hit);
     egui__set_hover(ctx, hit);
+#if EGUI_USE_SPLITTER
     egui__set_split_hover(ctx, sp_h);
+#endif
     if (hit != EGUI_NULL_IDX) {
         const EguiWidgetOps *ops = egui__widget_ops(ctx->nodes[hit].tag);
         if (ops && ops->on_hover) ops->on_hover(ctx, hit, x, y);
@@ -290,8 +310,12 @@ void egui_input_pointer_leave(GuiCtx *ctx)
 {
     egui__hide_active_tooltip(ctx);
     egui__set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
+#if EGUI_USE_SPLITTER
     egui__set_split_hover(ctx, EGUI_NULL_IDX);
+#endif
+#if EGUI_USE_LIST
     ctx->list_hover_div = -1;
+#endif
     egui__set_hover(ctx, EGUI_NULL_IDX);
 }
 
@@ -321,9 +345,12 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
         if (ac_cur != EGUI_CURSOR_DEFAULT) return ac_cur;
     }
 #endif
+#if EGUI_USE_LIST
     if (ctx->list_resize_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->list_resize_node)) {
         return EGUI_CURSOR_RESIZE_H;
     }
+#endif
+#if EGUI_USE_SPLITTER
     if (ctx->split_drag_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->split_drag_node)) {
         uint8_t orient = EGUI_SPLIT_HORIZONTAL;
         egui__splitter_defaults(ctx, ctx->split_drag_node, &orient, (int16_t *)0,
@@ -337,6 +364,7 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
                                 (int16_t *)0, (int16_t *)0, (int16_t *)0);
         return (orient == EGUI_SPLIT_VERTICAL) ? EGUI_CURSOR_RESIZE_V : EGUI_CURSOR_RESIZE_H;
     }
+#endif
     if (!egui__node_alive(ctx, ctx->hovered_node)) return EGUI_CURSOR_DEFAULT;
     const GuiNode *n = &ctx->nodes[ctx->hovered_node];
     CssComputed st;
@@ -345,7 +373,9 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
         return (st.cursor == EGUI_CURSOR_NOT_ALLOWED) ? EGUI_CURSOR_NOT_ALLOWED
                                                       : EGUI_CURSOR_DEFAULT;
     }
+#if EGUI_USE_LIST
     if (n->tag == TAG_LIST && ctx->list_hover_div >= 0) return EGUI_CURSOR_RESIZE_H;
+#endif
     if (st.cursor != EGUI_CURSOR_DEFAULT) return (GuiCursor)st.cursor;
     const EguiWidgetOps *ops = egui__widget_ops(n->tag);
     if (ops && ops->get_cursor) return ops->get_cursor(ctx, ctx->hovered_node);

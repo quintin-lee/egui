@@ -502,14 +502,21 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
     for (GuiIdx i = 0; i < ctx->node_count; i++) {
         if (!egui__node_alive(ctx, i)) continue;
         uint8_t t = ctx->nodes[i].tag;
+#if EGUI_USE_ARC_LED
         if (t != TAG_SPINNER && !(t == TAG_LED && egui__led_is_blinking(ctx, i))) continue;
+#else
+        if (t != TAG_SPINNER) continue;
+#endif
         const GuiNode *sn = &ctx->nodes[i];
         if (sn->w <= 0 || sn->h <= 0 || egui__ancestor_hidden(ctx, i)) continue;
         GuiIdx ov_anc = egui__node_overlay_ancestor(ctx, i);
         if (ov_anc != EGUI_NULL_IDX) {
-            bool ov_active = egui__modal_contains(ctx, ov_anc) ||
-                             (egui_popover_is_open(ctx) && ctx->popover.node == ov_anc) ||
-                             (egui_drawer_is_open(ctx) && ctx->drawer.node == ov_anc);
+            bool ov_active = egui__modal_contains(ctx, ov_anc)
+#if EGUI_USE_POPOVER_DRAWER
+                             || (egui_popover_is_open(ctx) && ctx->popover.node == ov_anc) ||
+                             (egui_drawer_is_open(ctx) && ctx->drawer.node == ov_anc)
+#endif
+                             ;
             if (!ov_active) continue;
         } else if (modal_open) {
             continue;

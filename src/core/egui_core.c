@@ -167,6 +167,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->tooltips[i].node = EGUI_NULL_IDX;
         ctx->tooltips[i].text = (const char *)0;
     }
+#if EGUI_USE_TABS
     for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
         ctx->tabs[i].node = EGUI_NULL_IDX;
         ctx->tabs[i].labels = (const char *const *)0;
@@ -181,10 +182,12 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->tabs[i].on_change = (void (*)(GuiIdx, uint16_t, void *))0;
         ctx->tabs[i].on_close = (void (*)(GuiIdx, uint16_t, void *))0;
     }
+#endif
     for (uint16_t i = 0; i < EGUI_MAX_CANVASES; i++) {
         ctx->canvases[i].node = EGUI_NULL_IDX;
         ctx->canvases[i].on_draw = (GuiCanvasDrawFn)0;
     }
+#if EGUI_USE_LIST
     for (uint16_t i = 0; i < EGUI_MAX_LISTS; i++) {
         ctx->lists[i].node = EGUI_NULL_IDX;
         ctx->lists[i].row_count = 0u;
@@ -208,6 +211,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->lists[i].on_activate = (void (*)(GuiIdx, uint32_t, void *))0;
         ctx->lists[i].on_header_click = (void (*)(GuiIdx, uint8_t, void *))0;
     }
+#endif
     for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) {
         ctx->anims[i].node = EGUI_NULL_IDX;
         ctx->anims[i].ease = (uint8_t)EGUI_EASE_LINEAR;
@@ -230,13 +234,19 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->sb_drag_offset = 0;
     ctx->sb_drag_axis = 0u;
     ctx->sb_hover_axis = 0u;
+#if EGUI_USE_LIST
     ctx->list_resize_node = EGUI_NULL_IDX;
     ctx->list_resize_col = -1;
     ctx->list_hover_div = -1;
     ctx->list_resize_start_x = 0;
     ctx->list_resize_start_w = 0u;
+#endif
+#if EGUI_USE_SPLITTER
     egui__splitter_init(ctx);
+#endif
+#if EGUI_USE_ACCORDION
     egui__accordion_init(ctx);
+#endif
 #if EGUI_USE_TREE
     egui__tree_init(ctx);
 #endif
@@ -246,25 +256,37 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
 #if EGUI_USE_KEYBOARD
     egui__keyboard_init(ctx);
 #endif
+#if EGUI_USE_ROLLER
     egui__roller_init(ctx);
+#endif
+#if EGUI_USE_PAGEVIEW
     egui__pageview_init(ctx);
+#endif
+#if EGUI_USE_ARC_LED
     egui__arc_led_init(ctx);
+#endif
 #if EGUI_USE_CHART
     egui__chart_init(ctx);
 #endif
 #if EGUI_USE_GAUGE
     egui__gauge_init(ctx);
 #endif
+#if EGUI_USE_COMBOBOX
     egui__combobox_init(ctx);
+#endif
 #if EGUI_USE_PICKERS
     egui__datepicker_init(ctx);
     egui__colorpicker_init(ctx);
 #endif
+#if EGUI_USE_POPOVER_DRAWER
     egui__overlays_init(ctx);
+#endif
 #if EGUI_USE_OVERLAYS
     egui__palette_init(ctx);
 #endif
+#if EGUI_USE_NAV
     egui__nav_init(ctx);
+#endif
 #if EGUI_USE_GRIDVIEW
     egui__gridview_init(ctx);
 #endif
@@ -279,6 +301,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->modal_stack[m].dismiss_backdrop = true;
         ctx->modal_stack[m].on_close = (void (*)(GuiIdx, void *))0;
     }
+#if EGUI_USE_MENU
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         ctx->menubars[i].node = EGUI_NULL_IDX;
         ctx->menubars[i].menus = (const GuiMenubarMenu *)0;
@@ -309,6 +332,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->menu.scroll_item = 0u;
     ctx->menu.on_select_path = (void (*)(const uint16_t *, uint8_t, void *))0;
     ctx->on_context_menu = (void (*)(GuiIdx, int16_t, int16_t, void *))0;
+#endif
     ctx->on_shortcut = (GuiShortcutFn)0;
     ctx->tooltip_node = EGUI_NULL_IDX;
     ctx->tooltip_hover_ms = 0;
@@ -660,6 +684,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
             ctx->tooltips[i].text = (const char *)0;
         }
     }
+#if EGUI_USE_TABS
     for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
         if (ctx->tabs[i].node == idx) {
             ctx->tabs[i].node = EGUI_NULL_IDX;
@@ -675,12 +700,14 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
             ctx->tabs[i].on_close = (void (*)(GuiIdx, uint16_t, void *))0;
         }
     }
+#endif
     for (uint16_t i = 0; i < EGUI_MAX_CANVASES; i++) {
         if (ctx->canvases[i].node == idx) {
             ctx->canvases[i].node = EGUI_NULL_IDX;
             ctx->canvases[i].on_draw = (GuiCanvasDrawFn)0;
         }
     }
+#if EGUI_USE_LIST
     for (uint16_t i = 0; i < EGUI_MAX_LISTS; i++) {
         if (ctx->lists[i].node == idx) {
             ctx->lists[i].node = EGUI_NULL_IDX;
@@ -706,8 +733,13 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
         ctx->list_resize_col = -1;
         ctx->list_hover_div = -1;
     }
+#endif
+#if EGUI_USE_SPLITTER
     egui__splitter_free(ctx, idx);
+#endif
+#if EGUI_USE_ACCORDION
     egui__accordion_free(ctx, idx);
+#endif
 #if EGUI_USE_TREE
     egui__tree_free(ctx, idx);
 #endif
@@ -717,25 +749,37 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
 #if EGUI_USE_KEYBOARD
     egui__keyboard_free(ctx, idx);
 #endif
+#if EGUI_USE_ROLLER
     egui__roller_free(ctx, idx);
+#endif
+#if EGUI_USE_PAGEVIEW
     egui__pageview_free(ctx, idx);
+#endif
+#if EGUI_USE_ARC_LED
     egui__arc_led_free(ctx, idx);
+#endif
 #if EGUI_USE_CHART
     egui__chart_free(ctx, idx);
 #endif
 #if EGUI_USE_GAUGE
     egui__gauge_free(ctx, idx);
 #endif
+#if EGUI_USE_COMBOBOX
     egui__combobox_free(ctx, idx);
+#endif
 #if EGUI_USE_PICKERS
     egui__datepicker_free(ctx, idx);
     egui__colorpicker_free(ctx, idx);
 #endif
+#if EGUI_USE_POPOVER_DRAWER
     egui__overlays_free(ctx, idx);
+#endif
 #if EGUI_USE_OVERLAYS
     egui__palette_free_node(ctx, idx);
 #endif
+#if EGUI_USE_NAV
     egui__nav_free(ctx, idx);
+#endif
 #if EGUI_USE_GRIDVIEW
     egui__gridview_free(ctx, idx);
 #endif
@@ -743,6 +787,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
 #if EGUI_USE_DOCVIEW
     egui__docview_free(ctx, idx);
 #endif
+#if EGUI_USE_MENU
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         if (ctx->menubars[i].node == idx) {
@@ -754,6 +799,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
             ctx->menubars[i].on_select = (GuiMenubarSelectFn)0;
         }
     }
+#endif
     if (ctx->tooltip_node == idx) {
         ctx->tooltip_node = EGUI_NULL_IDX;
         ctx->tooltip_hover_ms = 0;

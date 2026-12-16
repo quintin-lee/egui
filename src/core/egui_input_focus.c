@@ -42,16 +42,22 @@ static bool is_focusable(const GuiCtx *ctx, GuiIdx idx)
     const GuiNode *n = &ctx->nodes[idx];
     if (!egui__is_interactive_tag(n->tag)) return false;
     if (n->tag == TAG_KEYBOARD) return false;
+#if EGUI_USE_ARC_LED
     if (n->tag == TAG_ARC && egui__arc_is_readonly(ctx, idx)) return false;
+#endif
     if (idx != ctx->root && n->parent == EGUI_NULL_IDX) return false;
     if (n->w <= 0 || n->h <= 0) return false;
     if (n->state & ST_DISABLED) return false;
     if (egui__ancestor_hidden(ctx, idx)) return false;
     GuiIdx ov = egui__node_overlay_ancestor(ctx, idx);
+#if EGUI_USE_POPOVER_DRAWER
     if (egui_popover_is_open(ctx)) return ov == ctx->popover.node;
+#endif
     GuiIdx mtop = egui_modal_top(ctx);
     if (mtop != EGUI_NULL_IDX) return ov == mtop;
+#if EGUI_USE_POPOVER_DRAWER
     if (egui_drawer_is_open(ctx)) return ov == ctx->drawer.node;
+#endif
     return ov == EGUI_NULL_IDX;
 }
 

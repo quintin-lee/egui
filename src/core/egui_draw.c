@@ -172,14 +172,24 @@ static const EguiWidgetPaintFn k_widget_paint_ops[TAG_DOCVIEW + 1u] = {
     [TAG_SLIDER]      = egui__slider_paint,
     [TAG_SELECT]      = egui__select_paint,
     [TAG_IMAGE]       = egui__image_paint,
+#if EGUI_USE_TABS
     [TAG_TABS]        = egui__tabs_paint,
+#endif
     [TAG_SPINBOX]     = egui__spinbox_paint,
     [TAG_CANVAS]      = egui__canvas_paint,
     [TAG_SPINNER]     = egui__spinner_paint,
+#if EGUI_USE_LIST
     [TAG_LIST]        = egui__list_paint,
+#endif
+#if EGUI_USE_MENU
     [TAG_MENUBAR]     = egui__menubar_paint,
+#endif
+#if EGUI_USE_SPLITTER
     [TAG_SPLITTER]    = egui__splitter_paint,
+#endif
+#if EGUI_USE_ACCORDION
     [TAG_ACCORDION]   = egui__accordion_paint,
+#endif
 #if EGUI_USE_TREE
     [TAG_TREE]        = egui__tree_paint,
 #endif
@@ -189,25 +199,35 @@ static const EguiWidgetPaintFn k_widget_paint_ops[TAG_DOCVIEW + 1u] = {
 #if EGUI_USE_KEYBOARD
     [TAG_KEYBOARD]    = egui__keyboard_paint,
 #endif
+#if EGUI_USE_ROLLER
     [TAG_ROLLER]      = egui__roller_paint,
+#endif
+#if EGUI_USE_PAGEVIEW
     [TAG_PAGEVIEW]    = egui__pageview_paint,
+#endif
+#if EGUI_USE_ARC_LED
     [TAG_ARC]         = egui__arc_paint,
     [TAG_LED]         = egui__led_paint,
+#endif
 #if EGUI_USE_CHART
     [TAG_CHART]       = egui__chart_paint,
 #endif
 #if EGUI_USE_GAUGE
     [TAG_GAUGE]       = egui__gauge_paint,
 #endif
+#if EGUI_USE_COMBOBOX
     [TAG_COMBOBOX]    = egui__combobox_paint,
+#endif
 #if EGUI_USE_PICKERS
     [TAG_DATEPICKER]  = egui__datepicker_paint,
     [TAG_COLORPICKER] = egui__colorpicker_paint,
 #endif
+#if EGUI_USE_NAV
     [TAG_SEGMENTED]   = egui__segmented_paint,
     [TAG_CHIP]        = egui__chip_paint,
     [TAG_BREADCRUMB]  = egui__breadcrumb_paint,
     [TAG_PAGINATION]  = egui__pagination_paint,
+#endif
 #if EGUI_USE_GRIDVIEW
     [TAG_GRIDVIEW]    = egui__gridview_paint,
 #endif
@@ -300,6 +320,7 @@ static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bou
 
     GuiRect child_clip = clip_bounds;
     bool children_clipped = false;
+#if EGUI_USE_PAGEVIEW
     if (n->tag == TAG_PAGEVIEW) {
         GuiRect pv_rect;
         if (!egui__pageview_content_rect(ctx, idx, &pv_rect)) {
@@ -307,7 +328,9 @@ static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bou
         } else {
             children_clipped = !egui__rect_intersect(clip_bounds, pv_rect, &child_clip);
         }
-    } else if (st.overflow != OVERFLOW_VISIBLE) {
+    } else
+#endif
+    if (st.overflow != OVERFLOW_VISIBLE) {
         int16_t inset = (int16_t)(st.pad + st.border_w);
         GuiRect inner = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
                           (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
@@ -404,18 +427,26 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
             }
             egui__gpu_begin_frame(ctx->render_backend, scale_q8);
             paint_node(ctx, ctx->root, full, full, &gpu_dummy_px, 1);
+#if EGUI_USE_POPOVER_DRAWER
             if (egui_drawer_is_open(ctx)) egui__drawer_paint(ctx, full, &gpu_dummy_px, 1);
+#endif
             if (egui_modal_is_open(ctx)) egui__modal_overlay_paint(ctx, full, &gpu_dummy_px, 1);
+#if EGUI_USE_POPOVER_DRAWER
             if (egui_popover_is_open(ctx)) egui__popover_paint(ctx, full, &gpu_dummy_px, 1);
+#endif
             if (egui_msgbox_is_open(ctx)) egui__msgbox_paint(ctx, full, &gpu_dummy_px, 1);
             if (ctx->open_select != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->open_select)) {
                 egui__select_popup_paint(ctx, ctx->open_select, full, &gpu_dummy_px, 1);
             }
+#if EGUI_USE_COMBOBOX
             if (egui__combobox_has_popup(ctx)) egui__combobox_paint_popup(ctx, full, &gpu_dummy_px, 1);
+#endif
 #if EGUI_USE_OVERLAYS
             if (egui_autocomplete_is_open(ctx)) egui__autocomplete_paint(ctx, full, &gpu_dummy_px, 1);
 #endif
+#if EGUI_USE_MENU
             if (egui_menu_is_open(ctx)) egui__menu_paint(ctx, full, &gpu_dummy_px, 1);
+#endif
 #if EGUI_USE_OVERLAYS
             if (egui_cmdpalette_is_open(ctx)) egui__cmdpalette_paint(ctx, full, &gpu_dummy_px, 1);
 #endif
@@ -470,32 +501,40 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
             egui_hal_fill_rect(tile_bufs[buf_idx], stride, local_tile, EGUI_COLOR_BLACK);
         }
         paint_node(ctx, ctx->root, tile, tile, tile_bufs[buf_idx], stride);
+#if EGUI_USE_POPOVER_DRAWER
         if (egui_drawer_is_open(ctx)) {
             egui__drawer_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
+#endif
         if (egui_modal_is_open(ctx)) {
             egui__modal_overlay_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
+#if EGUI_USE_POPOVER_DRAWER
         if (egui_popover_is_open(ctx)) {
             egui__popover_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
+#endif
         if (egui_msgbox_is_open(ctx)) {
             egui__msgbox_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
         if (ctx->open_select != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->open_select)) {
             egui__select_popup_paint(ctx, ctx->open_select, tile, tile_bufs[buf_idx], stride);
         }
+#if EGUI_USE_COMBOBOX
         if (egui__combobox_has_popup(ctx)) {
             egui__combobox_paint_popup(ctx, tile, tile_bufs[buf_idx], stride);
         }
+#endif
 #if EGUI_USE_OVERLAYS
         if (egui_autocomplete_is_open(ctx)) {
             egui__autocomplete_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
 #endif
+#if EGUI_USE_MENU
         if (egui_menu_is_open(ctx)) {
             egui__menu_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
+#endif
 #if EGUI_USE_OVERLAYS
         if (egui_cmdpalette_is_open(ctx)) {
             egui__cmdpalette_paint(ctx, tile, tile_bufs[buf_idx], stride);

@@ -564,10 +564,12 @@ void egui_input_text(GuiCtx *ctx, const char *utf8)
         return;
     }
 #endif
+#if EGUI_USE_COMBOBOX
     if (ctx->nodes[f].tag == TAG_COMBOBOX) {
         egui__combobox_text(ctx, f, utf8);
         return;
     }
+#endif
     if (ctx->nodes[f].tag != TAG_INPUT) return;
     GuiInputSlot *slot = egui__get_input_slot(ctx, f);
     if (!slot || (slot->flags & EGUI_INPUT_READONLY) != 0u) return;
@@ -730,8 +732,11 @@ void egui_input_set_composition_ex(GuiCtx *ctx, const char *utf8,
 #endif
     if (ctx->focused_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->focused_node) &&
         (ctx->nodes[ctx->focused_node].tag == TAG_INPUT ||
-         ctx->nodes[ctx->focused_node].tag == TAG_TEXTAREA ||
-         ctx->nodes[ctx->focused_node].tag == TAG_COMBOBOX)) {
+         ctx->nodes[ctx->focused_node].tag == TAG_TEXTAREA
+#if EGUI_USE_COMBOBOX
+         || ctx->nodes[ctx->focused_node].tag == TAG_COMBOBOX
+#endif
+        )) {
         egui_invalidate_node(ctx, ctx->focused_node);
     }
 }
@@ -760,7 +765,9 @@ bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out)
 #if EGUI_USE_TEXTAREA
     if (ctx->nodes[f].tag == TAG_TEXTAREA) return egui__textarea_ime_rect(ctx, f, out);
 #endif
+#if EGUI_USE_COMBOBOX
     if (ctx->nodes[f].tag == TAG_COMBOBOX) return egui__combobox_ime_rect(ctx, f, out);
+#endif
     if (ctx->nodes[f].tag != TAG_INPUT) return false;
     const GuiInputSlot *slot = get_input_slot_c(ctx, f);
     if (!slot) return false;
