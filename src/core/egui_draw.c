@@ -476,7 +476,7 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
         stride = (int16_t)(loop_r.x2 - loop_r.x1 + 1);
     }
 #endif
-    int buf_idx = 0;
+    int buf_idx = (int)(ctx->tile_buf_idx & 1u);
     for (int16_t ty = loop_r.y1; ty <= loop_r.y2; ty += EGUI_TILE_H) {
         int16_t ty2 = (int16_t)(ty + EGUI_TILE_H - 1);
         if (ty2 > loop_r.y2) ty2 = loop_r.y2;
@@ -559,6 +559,7 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
 #endif
         ctx->hal.flush_cb(&phys_tile, tile_bufs[buf_idx]);
         buf_idx ^= 1;
+        ctx->tile_buf_idx = (uint8_t)buf_idx;
     }
 }
 

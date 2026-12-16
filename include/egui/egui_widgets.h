@@ -1042,6 +1042,7 @@ typedef struct GuiCtx {
     bool touch_active;                /* a touch is in flight */
     uint8_t key_mods;                 /* active EGUI_MOD_* mask during key dispatch */
     uint8_t debug_flags;              /* EGUI_DEBUG_* overlay flags */
+    uint8_t tile_buf_idx;             /* persistent ping-pong tile buffer index across frames */
 } GuiCtx;
 
 #ifdef __cplusplus
