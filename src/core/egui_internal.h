@@ -482,9 +482,24 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                          const GuiRect *tile, const GuiRect *clip,
                          const GuiNode *n, const CssComputed *st);
 
+/* Deferred user callbacks collected while tearing down a subtree so
+ * callbacks only run after every freed node is unlinked and returned to
+ * ctx->free_head. */
+typedef struct {
+    bool has_dnd_cancel;
+    GuiIdx dnd_src;
+    GuiIdx dnd_tgt;
+    int16_t dnd_x;
+    int16_t dnd_y;
+    uint32_t dnd_pid;
+    void *dnd_pptr;
+    GuiDndFn dnd_cb;
+    void (*ac_on_close)(void *user);
+} EguiFreeDeferred;
+
 /* Stage 8: Command Palette (Ctrl+K) & Prompt Autocomplete internal hooks. */
 void egui__palette_init(GuiCtx *ctx);
-void egui__palette_free_node(GuiCtx *ctx, GuiIdx idx);
+void egui__palette_free_node(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def);
 bool egui__cmdpalette_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed);
 bool egui__cmdpalette_move(GuiCtx *ctx, int16_t x, int16_t y);
 bool egui__cmdpalette_key(GuiCtx *ctx, GuiKey key, bool pressed);
@@ -781,7 +796,7 @@ bool egui__modal_contains(const GuiCtx *ctx, GuiIdx idx);
 void egui__modal_overlay_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 void egui__tooltip_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 void egui__dnd_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
-void egui__dnd_on_node_free(GuiCtx *ctx, GuiIdx idx);
+void egui__dnd_on_node_free(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def);
 void egui__toast_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 
 #if EGUI_DESKTOP

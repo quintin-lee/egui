@@ -612,13 +612,13 @@ GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, GuiClassMask class
  *   all widget-specific free hooks are called; the node is pushed
  *   onto the free list; ctx->dirty_rect is updated.
  */
-static void free_subtree(GuiCtx *ctx, GuiIdx idx)
+static void free_subtree(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
 {
     GuiNode *n = &ctx->nodes[idx];
     GuiIdx c = n->first_child;
     while (c != EGUI_NULL_IDX) {
         GuiIdx next = ctx->nodes[c].next_sibling;
-        free_subtree(ctx, c);
+        free_subtree(ctx, c, def);
         c = next;
     }
     egui_invalidate_node(ctx, idx);
@@ -775,7 +775,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     egui__overlays_free(ctx, idx);
 #endif
 #if EGUI_USE_OVERLAYS
-    egui__palette_free_node(ctx, idx);
+    egui__palette_free_node(ctx, idx, def);
 #endif
 #if EGUI_USE_NAV
     egui__nav_free(ctx, idx);
@@ -804,7 +804,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
         ctx->tooltip_node = EGUI_NULL_IDX;
         ctx->tooltip_hover_ms = 0;
     }
-    egui__dnd_on_node_free(ctx, idx);
+    egui__dnd_on_node_free(ctx, idx, def);
     {
         uint8_t out = 0u;
         uint8_t d = ctx->modal_depth;
@@ -899,8 +899,14 @@ void egui_remove_node(GuiCtx *ctx, GuiIdx idx)
     }
     n->parent = EGUI_NULL_IDX;
     n->next_sibling = EGUI_NULL_IDX;
-    free_subtree(ctx, idx);
+    EguiFreeDeferred def = { 0 };
+    free_subtree(ctx, idx, &def);
     egui_request_relayout(ctx);
+    if (def.ac_on_close) def.ac_on_close(ctx->user_data);
+    if (def.has_dnd_cancel && def.dnd_cb) {
+        (void)def.dnd_cb(def.dnd_src, def.dnd_tgt, EGUI_DND_CANCEL,
+                         def.dnd_x, def.dnd_y, def.dnd_pid, def.dnd_pptr, ctx->user_data);
+    }
 }
 
 

@@ -217,11 +217,16 @@ void egui__palette_init(GuiCtx *ctx)
     ac->on_close = (void (*)(void *))0;
 }
 
-void egui__palette_free_node(GuiCtx *ctx, GuiIdx idx)
+static void ac_close_internal(GuiCtx *ctx, bool fire_on_close);
+
+void egui__palette_free_node(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
 {
     if (!ctx || idx == EGUI_NULL_IDX) return;
     if (ctx->autocomplete.open && ctx->autocomplete.owner_node == idx) {
-        egui_autocomplete_close(ctx);
+        if (def && !def->ac_on_close) {
+            def->ac_on_close = ctx->autocomplete.on_close;
+        }
+        ac_close_internal(ctx, false);
     }
 }
 

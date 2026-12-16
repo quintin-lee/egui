@@ -109,11 +109,26 @@ void egui_dnd_cancel(GuiCtx *ctx)
     }
 }
 
-void egui__dnd_on_node_free(GuiCtx *ctx, GuiIdx idx)
+void egui__dnd_on_node_free(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
 {
     if (!ctx) return;
     if (ctx->dnd.source == idx) {
-        egui_dnd_cancel(ctx);
+        if (ctx->dnd.active) {
+            if (def && ctx->dnd.on_dnd) {
+                def->has_dnd_cancel = true;
+                def->dnd_src = ctx->dnd.source;
+                def->dnd_tgt = ctx->dnd.target;
+                def->dnd_x = ctx->dnd.cur_x;
+                def->dnd_y = ctx->dnd.cur_y;
+                def->dnd_pid = ctx->dnd.payload_id;
+                def->dnd_pptr = ctx->dnd.payload_ptr;
+                def->dnd_cb = ctx->dnd.on_dnd;
+            }
+            dnd_reset(ctx);
+            dnd_invalidate_all(ctx);
+        } else if (ctx->dnd.pending) {
+            dnd_reset(ctx);
+        }
     } else if (ctx->dnd.target == idx) {
         ctx->dnd.target = EGUI_NULL_IDX;
         ctx->dnd.accepted = false;
