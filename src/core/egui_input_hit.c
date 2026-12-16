@@ -2,6 +2,7 @@
  * egui_input_hit.c - node hit-testing, hover/press state, and select popup helpers.
  */
 #include "core/egui_internal.h"
+#include <stddef.h>
 
 /* ------------------------- hit-testing ------------------------- */
 /**
@@ -152,19 +153,354 @@ GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y)
  * @return true if @p tag is a widget tag that accepts pointer or
  *         keyboard interaction (buttons, inputs, lists, menus, etc.).
  */
+static void ops_tabs_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    GuiTabsSlot *ts = egui__tabs_find_slot(ctx, idx);
+    bool on_close = false;
+    int16_t ti = egui__tabs_hit_at(ctx, idx, x, y, &on_close);
+    int16_t hc = on_close ? ti : -1;
+    if (ts && (ts->hover_tab != ti || ts->hover_close != hc)) {
+        ts->hover_tab = ti;
+        ts->hover_close = hc;
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
+static void ops_tabs_clear_hover(GuiCtx *ctx, GuiIdx idx)
+{
+    GuiTabsSlot *ts = egui__tabs_find_slot(ctx, idx);
+    if (ts) {
+        ts->hover_tab = -1;
+        ts->hover_close = -1;
+    }
+}
+
+static bool ops_tabs_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    GuiTabsSlot *ts = egui__tabs_find_slot(ctx, idx);
+    GuiRect vp, prev_r, next_r;
+    int16_t max_s = 0;
+    bool handled_scroll = false;
+    if (ts && egui_tabs_scroll_info(ctx, idx, &vp, &prev_r, &next_r, &max_s) && max_s > 0) {
+        int16_t step = (ts->flags & EGUI_TABS_VERTICAL) ? 40 : 80;
+        if (prev_r.x1 <= prev_r.x2 && egui__pt_in_rect(prev_r, x, y)) {
+            egui_tabs_set_scroll(ctx, idx, (int16_t)(ts->scroll_offset - step));
+            handled_scroll = true;
+        } else if (next_r.x1 <= next_r.x2 && egui__pt_in_rect(next_r, x, y)) {
+            egui_tabs_set_scroll(ctx, idx, (int16_t)(ts->scroll_offset + step));
+            handled_scroll = true;
+        }
+    }
+    if (!handled_scroll) {
+        bool on_close = false;
+        int16_t ti = egui__tabs_hit_at(ctx, idx, x, y, &on_close);
+        if (ti >= 0) {
+            if (on_close && ts && (ts->flags & EGUI_TABS_CLOSABLE)) {
+                if (ts->on_close) ts->on_close(idx, (uint16_t)ti, ctx->user_data);
+            } else {
+                egui__tabs_commit_active(ctx, idx, (uint16_t)ti);
+            }
+        }
+    }
+    return true;
+}
+
+static void ops_spinbox_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    (void)y;
+    int8_t sp = egui__spinbox_hit_part(ctx, idx, x);
+    if (ctx->spin_hover_part != sp) {
+        ctx->spin_hover_part = sp;
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
+static bool ops_spinbox_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    (void)y;
+    int8_t sp = egui__spinbox_hit_part(ctx, idx, x);
+    if (sp != 0) {
+        GuiRangeSlot *rs = egui__ensure_range_slot(ctx, idx);
+        if (rs) {
+            egui__slider_apply_value(ctx, idx, rs, (int32_t)rs->value + (int32_t)sp * rs->step);
+        }
+    }
+    return true;
+}
+
+static void ops_list_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    GuiListSlot *ls = egui__list_find_slot(ctx, idx);
+    int32_t hr = ls ? egui__list_row_at_y(ctx, idx, ls, y) : -1;
+    int8_t hd = egui__list_hit_header_div(ctx, idx, x, y);
+    if (ctx->list_hover_div != hd) {
+        ctx->list_hover_div = hd;
+        egui_invalidate_node(ctx, idx);
+    }
+    if (ls && ls->hover_row != hr) {
+        ls->hover_row = hr;
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
+static void ops_list_clear_hover(GuiCtx *ctx, GuiIdx idx)
+{
+    GuiListSlot *ls = egui__list_find_slot(ctx, idx);
+    if (ls) ls->hover_row = -1;
+}
+
+static bool ops_list_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    GuiListSlot *ls = egui__list_find_slot(ctx, idx);
+    if (!ls) return true;
+    int8_t hcol = egui__list_hit_header_col(ctx, idx, x, y);
+    if (hcol >= 0) {
+        if (ls->on_header_click) ls->on_header_click(idx, (uint8_t)hcol, ctx->user_data);
+    } else {
+        int32_t r = egui__list_row_at_y(ctx, idx, ls, y);
+        if (r >= 0) {
+            if (ls->multi_select) {
+                egui__list_toggle_multi(ls, (uint32_t)r);
+                ls->selected_row = r;
+                egui_invalidate_node(ctx, idx);
+                if (ls->on_select) ls->on_select(idx, (uint32_t)r, ctx->user_data);
+            } else {
+                egui__list_commit_select(ctx, idx, ls, r);
+            }
+            if (ctx->click_count == 2u && ls->on_activate) {
+                ls->on_activate(idx, (uint32_t)r, ctx->user_data);
+            }
+        }
+    }
+    return true;
+}
+
+static void ops_menubar_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    GuiMenubarSlot *mb = egui__menubar_find_slot(ctx, idx);
+    int16_t bi = mb ? egui__menubar_hit_item(ctx, idx, x, y) : -1;
+    if (mb && mb->hover_idx != bi) {
+        mb->hover_idx = bi;
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
+static void ops_menubar_clear_hover(GuiCtx *ctx, GuiIdx idx)
+{
+    GuiMenubarSlot *mb = egui__menubar_find_slot(ctx, idx);
+    if (mb) mb->hover_idx = -1;
+}
+
+static bool ops_menubar_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    int16_t bi = egui__menubar_hit_item(ctx, idx, x, y);
+    if (bi >= 0) egui__menu_open_bar_item(ctx, idx, (uint16_t)bi);
+    return true;
+}
+
+static bool ops_select_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    (void)x;
+    (void)y;
+    egui__open_select_popup(ctx, idx);
+    return false;
+}
+
+static GuiCursor ops_input_cursor(const GuiCtx *ctx, GuiIdx idx)
+{
+    (void)ctx;
+    (void)idx;
+    return EGUI_CURSOR_TEXT;
+}
+
+static GuiCursor ops_textarea_cursor(const GuiCtx *ctx, GuiIdx idx)
+{
+    return (ctx->sb_hover_node == idx) ? EGUI_CURSOR_DEFAULT : EGUI_CURSOR_TEXT;
+}
+
+static bool ops_accordion_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    egui__accordion_click(ctx, idx, x, y);
+    return true;
+}
+
+static GuiCursor ops_accordion_cursor(const GuiCtx *ctx, GuiIdx idx)
+{
+    return egui__accordion_is_header_hovered(ctx, idx) ? EGUI_CURSOR_POINTER : EGUI_CURSOR_DEFAULT;
+}
+
+static bool ops_pageview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    egui__pageview_click(ctx, idx, x, y);
+    return true;
+}
+
+static GuiCursor ops_arc_cursor(const GuiCtx *ctx, GuiIdx idx)
+{
+    return egui__arc_is_readonly(ctx, idx) ? EGUI_CURSOR_DEFAULT : EGUI_CURSOR_POINTER;
+}
+
+static bool ops_segmented_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    egui__segmented_click(ctx, idx, x, y);
+    return true;
+}
+
+static bool ops_chip_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    return egui__chip_click(ctx, idx, x, y);
+}
+
+static bool ops_breadcrumb_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    egui__breadcrumb_click(ctx, idx, x, y);
+    return true;
+}
+
+static bool ops_pagination_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    egui__pagination_click(ctx, idx, x, y);
+    return true;
+}
+
+#if EGUI_USE_TREE
+static bool ops_tree_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    egui__tree_click(ctx, idx, x, y);
+    return true;
+}
+#endif
+
+#if EGUI_USE_CHART
+static bool ops_chart_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    egui__chart_click(ctx, idx, x, y);
+    return true;
+}
+#endif
+
+#if EGUI_USE_PICKERS
+static bool ops_datepicker_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    egui__datepicker_click(ctx, idx, x, y);
+    return true;
+}
+#endif
+
+#if EGUI_USE_GRIDVIEW
+static bool ops_gridview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    egui__gridview_click(ctx, idx, x, y);
+    return true;
+}
+
+static GuiCursor ops_gridview_cursor(const GuiCtx *ctx, GuiIdx idx)
+{
+    return (ctx->sb_hover_node == idx) ? EGUI_CURSOR_DEFAULT : EGUI_CURSOR_POINTER;
+}
+#endif
+
+#if EGUI_USE_RICHTEXT
+static bool ops_richtext_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    egui__richtext_click(ctx, idx, x, y);
+    return true;
+}
+
+static GuiCursor ops_richtext_cursor(const GuiCtx *ctx, GuiIdx idx)
+{
+    if (egui__richtext_has_hover_link(ctx, idx)) return EGUI_CURSOR_POINTER;
+    return egui__richtext_is_selectable(ctx, idx) ? EGUI_CURSOR_TEXT : EGUI_CURSOR_DEFAULT;
+}
+#endif
+
+#if EGUI_USE_DOCVIEW
+static bool ops_docview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
+{
+    egui__docview_click(ctx, idx, x, y);
+    return true;
+}
+
+static GuiCursor ops_docview_cursor(const GuiCtx *ctx, GuiIdx idx)
+{
+    return (ctx->sb_hover_node == idx) ? EGUI_CURSOR_DEFAULT : egui__docview_cursor(ctx, idx);
+}
+#endif
+
+static const EguiWidgetOps k_widget_ops[TAG_DOCVIEW + 1u] = {
+    [TAG_BTN]        = { true, NULL, NULL, NULL, NULL },
+    [TAG_INPUT]      = { true, NULL, NULL, NULL, ops_input_cursor },
+    [TAG_CHECKBOX]   = { true, NULL, NULL, NULL, NULL },
+    [TAG_SWITCH]     = { true, NULL, NULL, NULL, NULL },
+    [TAG_RADIO]      = { true, NULL, NULL, NULL, NULL },
+    [TAG_SLIDER]     = { true, NULL, NULL, NULL, NULL },
+    [TAG_SELECT]     = { true, NULL, NULL, ops_select_click, NULL },
+    [TAG_TABS]       = { true, ops_tabs_hover, ops_tabs_clear_hover, ops_tabs_click, NULL },
+    [TAG_SPINBOX]    = { true, ops_spinbox_hover, NULL, ops_spinbox_click, NULL },
+    [TAG_LIST]       = { true, ops_list_hover, ops_list_clear_hover, ops_list_click, NULL },
+    [TAG_MENUBAR]    = { true, ops_menubar_hover, ops_menubar_clear_hover, ops_menubar_click, NULL },
+    [TAG_ACCORDION]  = { true, egui__accordion_hover, egui__accordion_clear_hover, ops_accordion_click, ops_accordion_cursor },
+#if EGUI_USE_TREE
+    [TAG_TREE]       = { true, egui__tree_hover, egui__tree_clear_hover, ops_tree_click, NULL },
+#else
+    [TAG_TREE]       = { true, NULL, NULL, NULL, NULL },
+#endif
+    [TAG_TEXTAREA]   = { true, NULL, NULL, NULL, ops_textarea_cursor },
+#if EGUI_USE_KEYBOARD
+    [TAG_KEYBOARD]   = { true, egui__keyboard_hover, egui__keyboard_clear_hover, NULL, NULL },
+#else
+    [TAG_KEYBOARD]   = { true, NULL, NULL, NULL, NULL },
+#endif
+    [TAG_ROLLER]     = { true, NULL, NULL, NULL, NULL },
+    [TAG_PAGEVIEW]   = { true, NULL, NULL, ops_pageview_click, NULL },
+    [TAG_ARC]        = { true, NULL, NULL, NULL, ops_arc_cursor },
+#if EGUI_USE_CHART
+    [TAG_CHART]      = { true, egui__chart_hover, egui__chart_clear_hover, ops_chart_click, NULL },
+#else
+    [TAG_CHART]      = { true, NULL, NULL, NULL, NULL },
+#endif
+    [TAG_COMBOBOX]   = { true, NULL, NULL, NULL, egui__combobox_cursor },
+#if EGUI_USE_PICKERS
+    [TAG_DATEPICKER] = { true, egui__datepicker_hover, egui__datepicker_clear_hover, ops_datepicker_click, NULL },
+#else
+    [TAG_DATEPICKER] = { true, NULL, NULL, NULL, NULL },
+#endif
+    [TAG_COLORPICKER]= { true, NULL, NULL, NULL, NULL },
+    [TAG_SEGMENTED]  = { true, egui__segmented_hover, egui__segmented_clear_hover, ops_segmented_click, NULL },
+    [TAG_CHIP]       = { true, egui__chip_hover, egui__chip_clear_hover, ops_chip_click, NULL },
+    [TAG_BREADCRUMB] = { true, egui__breadcrumb_hover, egui__breadcrumb_clear_hover, ops_breadcrumb_click, NULL },
+    [TAG_PAGINATION] = { true, egui__pagination_hover, egui__pagination_clear_hover, ops_pagination_click, NULL },
+#if EGUI_USE_GRIDVIEW
+    [TAG_GRIDVIEW]   = { true, egui__gridview_hover, egui__gridview_clear_hover, ops_gridview_click, ops_gridview_cursor },
+#else
+    [TAG_GRIDVIEW]   = { true, NULL, NULL, NULL, NULL },
+#endif
+#if EGUI_USE_RICHTEXT
+    [TAG_RICHTEXT]   = { true, egui__richtext_hover, egui__richtext_clear_hover, ops_richtext_click, ops_richtext_cursor },
+#else
+    [TAG_RICHTEXT]   = { true, NULL, NULL, NULL, NULL },
+#endif
+#if EGUI_USE_DOCVIEW
+    [TAG_DOCVIEW]    = { true, egui__docview_hover, egui__docview_clear_hover, ops_docview_click, ops_docview_cursor },
+#else
+    [TAG_DOCVIEW]    = { true, NULL, NULL, NULL, NULL },
+#endif
+};
+
+EGUI_STATIC_ASSERT(TAG_DOCVIEW + 1u == TAG_COUNT,
+                   "TAG_DOCVIEW must remain the last tag or update k_widget_ops");
+EGUI_STATIC_ASSERT(sizeof(k_widget_ops) / sizeof(k_widget_ops[0]) == TAG_COUNT,
+                   "k_widget_ops size must match TAG_COUNT");
+
+const EguiWidgetOps *egui__widget_ops(uint8_t tag)
+{
+    return (tag <= TAG_DOCVIEW) ? &k_widget_ops[tag] : (const EguiWidgetOps *)0;
+}
+
 bool egui__is_interactive_tag(uint8_t tag)
 {
-    return tag == TAG_BTN || tag == TAG_INPUT || tag == TAG_CHECKBOX ||
-           tag == TAG_SWITCH || tag == TAG_RADIO || tag == TAG_SLIDER ||
-           tag == TAG_SELECT || tag == TAG_TABS || tag == TAG_SPINBOX ||
-           tag == TAG_LIST || tag == TAG_MENUBAR || tag == TAG_ACCORDION ||
-           tag == TAG_TREE || tag == TAG_TEXTAREA || tag == TAG_KEYBOARD ||
-           tag == TAG_ROLLER || tag == TAG_PAGEVIEW || tag == TAG_ARC ||
-           tag == TAG_CHART || tag == TAG_COMBOBOX ||
-           tag == TAG_DATEPICKER || tag == TAG_COLORPICKER ||
-           tag == TAG_SEGMENTED || tag == TAG_CHIP ||
-           tag == TAG_BREADCRUMB || tag == TAG_PAGINATION ||
-           tag == TAG_GRIDVIEW || tag == TAG_RICHTEXT || tag == TAG_DOCVIEW;
+    const EguiWidgetOps *ops = egui__widget_ops(tag);
+    return ops && ops->interactive;
 }
 
 /* nearest node at or above `idx` that reacts to touch (a button/control or a
@@ -214,65 +550,10 @@ void egui__set_hover(GuiCtx *ctx, GuiIdx idx)
     ctx->spin_hover_part = 0;
     ctx->list_hover_div = -1;
     if (ctx->hovered_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->hovered_node)) {
-        GuiTabsSlot *old_ts = egui__tabs_find_slot(ctx, ctx->hovered_node);
-        if (old_ts) {
-            old_ts->hover_tab = -1;
-            old_ts->hover_close = -1;
+        const EguiWidgetOps *old_ops = egui__widget_ops(ctx->nodes[ctx->hovered_node].tag);
+        if (old_ops && old_ops->on_clear_hover) {
+            old_ops->on_clear_hover(ctx, ctx->hovered_node);
         }
-        GuiListSlot *old_ls = egui__list_find_slot(ctx, ctx->hovered_node);
-        if (old_ls) old_ls->hover_row = -1;
-        GuiMenubarSlot *old_mb = egui__menubar_find_slot(ctx, ctx->hovered_node);
-        if (old_mb) old_mb->hover_idx = -1;
-        if (ctx->nodes[ctx->hovered_node].tag == TAG_ACCORDION) {
-            egui__accordion_clear_hover(ctx, ctx->hovered_node);
-        }
-#if EGUI_USE_TREE
-        if (ctx->nodes[ctx->hovered_node].tag == TAG_TREE) {
-            egui__tree_clear_hover(ctx, ctx->hovered_node);
-        }
-#endif
-#if EGUI_USE_KEYBOARD
-        if (ctx->nodes[ctx->hovered_node].tag == TAG_KEYBOARD) {
-            egui__keyboard_clear_hover(ctx, ctx->hovered_node);
-        }
-#endif
-#if EGUI_USE_CHART
-        if (ctx->nodes[ctx->hovered_node].tag == TAG_CHART) {
-            egui__chart_clear_hover(ctx, ctx->hovered_node);
-        }
-#endif
-#if EGUI_USE_PICKERS
-        if (ctx->nodes[ctx->hovered_node].tag == TAG_DATEPICKER) {
-            egui__datepicker_clear_hover(ctx, ctx->hovered_node);
-        }
-#endif
-        if (ctx->nodes[ctx->hovered_node].tag == TAG_SEGMENTED) {
-            egui__segmented_clear_hover(ctx, ctx->hovered_node);
-        }
-        if (ctx->nodes[ctx->hovered_node].tag == TAG_CHIP) {
-            egui__chip_clear_hover(ctx, ctx->hovered_node);
-        }
-        if (ctx->nodes[ctx->hovered_node].tag == TAG_BREADCRUMB) {
-            egui__breadcrumb_clear_hover(ctx, ctx->hovered_node);
-        }
-        if (ctx->nodes[ctx->hovered_node].tag == TAG_PAGINATION) {
-            egui__pagination_clear_hover(ctx, ctx->hovered_node);
-        }
-#if EGUI_USE_GRIDVIEW
-        if (ctx->nodes[ctx->hovered_node].tag == TAG_GRIDVIEW) {
-            egui__gridview_clear_hover(ctx, ctx->hovered_node);
-        }
-#endif
-#if EGUI_USE_RICHTEXT
-        if (ctx->nodes[ctx->hovered_node].tag == TAG_RICHTEXT) {
-            egui__richtext_clear_hover(ctx, ctx->hovered_node);
-        }
-#endif
-#if EGUI_USE_DOCVIEW
-        if (ctx->nodes[ctx->hovered_node].tag == TAG_DOCVIEW) {
-            egui__docview_clear_hover(ctx, ctx->hovered_node);
-        }
-#endif
         ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
         egui_invalidate_node(ctx, ctx->hovered_node);
     }

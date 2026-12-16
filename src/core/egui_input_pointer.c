@@ -135,79 +135,9 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
     GuiIdx hit = egui__pressable_from(ctx, leaf_hit);
     egui__set_hover(ctx, hit);
     egui__set_split_hover(ctx, sp_h);
-    if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_TABS) {
-        GuiTabsSlot *ts = egui__tabs_find_slot(ctx, hit);
-        bool on_close = false;
-        int16_t ti = egui__tabs_hit_at(ctx, hit, x, y, &on_close);
-        int16_t hc = on_close ? ti : -1;
-        if (ts && (ts->hover_tab != ti || ts->hover_close != hc)) {
-            ts->hover_tab = ti;
-            ts->hover_close = hc;
-            egui_invalidate_node(ctx, hit);
-        }
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_SPINBOX) {
-        int8_t sp = egui__spinbox_hit_part(ctx, hit, x);
-        if (ctx->spin_hover_part != sp) {
-            ctx->spin_hover_part = sp;
-            egui_invalidate_node(ctx, hit);
-        }
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_LIST) {
-        GuiListSlot *ls = egui__list_find_slot(ctx, hit);
-        int32_t hr = ls ? egui__list_row_at_y(ctx, hit, ls, y) : -1;
-        int8_t hd = egui__list_hit_header_div(ctx, hit, x, y);
-        if (ctx->list_hover_div != hd) {
-            ctx->list_hover_div = hd;
-            egui_invalidate_node(ctx, hit);
-        }
-        if (ls && ls->hover_row != hr) {
-            ls->hover_row = hr;
-            egui_invalidate_node(ctx, hit);
-        }
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_MENUBAR) {
-        GuiMenubarSlot *mb = egui__menubar_find_slot(ctx, hit);
-        int16_t bi = mb ? egui__menubar_hit_item(ctx, hit, x, y) : -1;
-        if (mb && mb->hover_idx != bi) {
-            mb->hover_idx = bi;
-            egui_invalidate_node(ctx, hit);
-        }
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_ACCORDION) {
-        egui__accordion_hover(ctx, hit, x, y);
-#if EGUI_USE_TREE
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_TREE) {
-        egui__tree_hover(ctx, hit, x, y);
-#endif
-#if EGUI_USE_KEYBOARD
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_KEYBOARD) {
-        egui__keyboard_hover(ctx, hit, x, y);
-#endif
-#if EGUI_USE_CHART
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_CHART) {
-        egui__chart_hover(ctx, hit, x, y);
-#endif
-#if EGUI_USE_PICKERS
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_DATEPICKER) {
-        egui__datepicker_hover(ctx, hit, x, y);
-#endif
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_SEGMENTED) {
-        egui__segmented_hover(ctx, hit, x, y);
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_CHIP) {
-        egui__chip_hover(ctx, hit, x, y);
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_BREADCRUMB) {
-        egui__breadcrumb_hover(ctx, hit, x, y);
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_PAGINATION) {
-        egui__pagination_hover(ctx, hit, x, y);
-#if EGUI_USE_GRIDVIEW
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_GRIDVIEW) {
-        egui__gridview_hover(ctx, hit, x, y);
-#endif
-#if EGUI_USE_RICHTEXT
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_RICHTEXT) {
-        egui__richtext_hover(ctx, hit, x, y);
-#endif
-#if EGUI_USE_DOCVIEW
-    } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_DOCVIEW) {
-        egui__docview_hover(ctx, hit, x, y);
-#endif
+    if (hit != EGUI_NULL_IDX) {
+        const EguiWidgetOps *ops = egui__widget_ops(ctx->nodes[hit].tag);
+        if (ops && ops->on_hover) ops->on_hover(ctx, hit, x, y);
     }
 }
 
@@ -277,39 +207,9 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
     }
     if (n->tag == TAG_LIST && ctx->list_hover_div >= 0) return EGUI_CURSOR_RESIZE_H;
     if (st.cursor != EGUI_CURSOR_DEFAULT) return (GuiCursor)st.cursor;
-    if (n->tag == TAG_INPUT) return EGUI_CURSOR_TEXT;
-    if (n->tag == TAG_TEXTAREA) {
-        return (ctx->sb_hover_node == ctx->hovered_node) ? EGUI_CURSOR_DEFAULT : EGUI_CURSOR_TEXT;
-    }
-    if (n->tag == TAG_GRIDVIEW) {
-        return (ctx->sb_hover_node == ctx->hovered_node) ? EGUI_CURSOR_DEFAULT : EGUI_CURSOR_POINTER;
-    }
-#if EGUI_USE_RICHTEXT
-    if (n->tag == TAG_RICHTEXT) {
-        if (egui__richtext_has_hover_link(ctx, ctx->hovered_node)) return EGUI_CURSOR_POINTER;
-        return egui__richtext_is_selectable(ctx, ctx->hovered_node) ? EGUI_CURSOR_TEXT
-                                                                   : EGUI_CURSOR_DEFAULT;
-    }
-#endif
-#if EGUI_USE_DOCVIEW
-    if (n->tag == TAG_DOCVIEW) {
-        return (ctx->sb_hover_node == ctx->hovered_node)
-                   ? EGUI_CURSOR_DEFAULT
-                   : egui__docview_cursor(ctx, ctx->hovered_node);
-    }
-#endif
-    if (n->tag == TAG_ACCORDION) {
-        return egui__accordion_is_header_hovered(ctx, ctx->hovered_node)
-                   ? EGUI_CURSOR_POINTER
-                   : EGUI_CURSOR_DEFAULT;
-    }
-    if (n->tag == TAG_ARC) {
-        return egui__arc_is_readonly(ctx, ctx->hovered_node)
-                   ? EGUI_CURSOR_DEFAULT
-                   : EGUI_CURSOR_POINTER;
-    }
-    if (n->tag == TAG_COMBOBOX) return egui__combobox_cursor(ctx, ctx->hovered_node);
-    if (egui__is_interactive_tag(n->tag) || n->on_click) return EGUI_CURSOR_POINTER;
+    const EguiWidgetOps *ops = egui__widget_ops(n->tag);
+    if (ops && ops->get_cursor) return ops->get_cursor(ctx, ctx->hovered_node);
+    if ((ops && ops->interactive) || n->on_click) return EGUI_CURSOR_POINTER;
     return EGUI_CURSOR_DEFAULT;
 }
 

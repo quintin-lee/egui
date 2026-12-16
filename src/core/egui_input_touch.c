@@ -551,130 +551,15 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         }
     } else if (target != EGUI_NULL_IDX && egui__node_alive(ctx, target) &&
         !(ctx->nodes[target].state & ST_DISABLED) && hit == target) {
-        if (ctx->nodes[target].tag == TAG_SELECT) {
-            egui__open_select_popup(ctx, target);
-        } else if (ctx->nodes[target].tag == TAG_TABS) {
-            GuiTabsSlot *ts = egui__tabs_find_slot(ctx, target);
-            GuiRect vp, prev_r, next_r;
-            int16_t max_s = 0;
-            bool handled_scroll = false;
-            if (ts && egui_tabs_scroll_info(ctx, target, &vp, &prev_r, &next_r, &max_s) &&
-                max_s > 0) {
-                int16_t step = (ts->flags & EGUI_TABS_VERTICAL) ? 40 : 80;
-                if (prev_r.x1 <= prev_r.x2 && egui__pt_in_rect(prev_r, x, y)) {
-                    egui_tabs_set_scroll(ctx, target, (int16_t)(ts->scroll_offset - step));
-                    handled_scroll = true;
-                } else if (next_r.x1 <= next_r.x2 && egui__pt_in_rect(next_r, x, y)) {
-                    egui_tabs_set_scroll(ctx, target, (int16_t)(ts->scroll_offset + step));
-                    handled_scroll = true;
-                }
-            }
-            if (!handled_scroll) {
-                bool on_close = false;
-                int16_t ti = egui__tabs_hit_at(ctx, target, x, y, &on_close);
-                if (ti >= 0) {
-                    if (on_close && ts && (ts->flags & EGUI_TABS_CLOSABLE)) {
-                        if (ts->on_close) ts->on_close(target, (uint16_t)ti, ctx->user_data);
-                    } else {
-                        egui__tabs_commit_active(ctx, target, (uint16_t)ti);
-                    }
-                }
-            }
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-        } else if (ctx->nodes[target].tag == TAG_SPINBOX) {
-            int8_t sp = egui__spinbox_hit_part(ctx, target, x);
-            if (sp != 0) {
-                GuiRangeSlot *rs = egui__ensure_range_slot(ctx, target);
-                if (rs) {
-                    egui__slider_apply_value(ctx, target, rs,
-                                       (int32_t)rs->value + (int32_t)sp * rs->step);
-                }
-            }
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-        } else if (ctx->nodes[target].tag == TAG_LIST) {
-            GuiListSlot *ls = egui__list_find_slot(ctx, target);
-            if (ls) {
-                int8_t hcol = egui__list_hit_header_col(ctx, target, x, y);
-                if (hcol >= 0) {
-                    if (ls->on_header_click) {
-                        ls->on_header_click(target, (uint8_t)hcol, ctx->user_data);
-                    }
-                } else {
-                    int32_t r = egui__list_row_at_y(ctx, target, ls, y);
-                    if (r >= 0) {
-                        if (ls->multi_select) {
-                            egui__list_toggle_multi(ls, (uint32_t)r);
-                            ls->selected_row = r;
-                            egui_invalidate_node(ctx, target);
-                            if (ls->on_select) {
-                                ls->on_select(target, (uint32_t)r, ctx->user_data);
-                            }
-                        } else {
-                            egui__list_commit_select(ctx, target, ls, r);
-                        }
-                        if (ctx->click_count == 2u && ls->on_activate) {
-                            ls->on_activate(target, (uint32_t)r, ctx->user_data);
-                        }
-                    }
-                }
-            }
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-        } else if (ctx->nodes[target].tag == TAG_MENUBAR) {
-            int16_t bi = egui__menubar_hit_item(ctx, target, x, y);
-            if (bi >= 0) egui__menu_open_bar_item(ctx, target, (uint16_t)bi);
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-        } else if (ctx->nodes[target].tag == TAG_ACCORDION) {
-            egui__accordion_click(ctx, target, x, y);
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-#if EGUI_USE_TREE
-        } else if (ctx->nodes[target].tag == TAG_TREE) {
-            egui__tree_click(ctx, target, x, y);
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-#endif
-        } else if (ctx->nodes[target].tag == TAG_PAGEVIEW) {
-            egui__pageview_click(ctx, target, x, y);
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-#if EGUI_USE_CHART
-        } else if (ctx->nodes[target].tag == TAG_CHART) {
-            egui__chart_click(ctx, target, x, y);
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-#endif
-#if EGUI_USE_PICKERS
-        } else if (ctx->nodes[target].tag == TAG_DATEPICKER) {
-            egui__datepicker_click(ctx, target, x, y);
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-#endif
-        } else if (ctx->nodes[target].tag == TAG_SEGMENTED) {
-            egui__segmented_click(ctx, target, x, y);
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-        } else if (ctx->nodes[target].tag == TAG_CHIP) {
-            if (egui__chip_click(ctx, target, x, y) && ctx->nodes[target].on_click) {
-                ctx->nodes[target].on_click(target, ctx->user_data);
-            }
-        } else if (ctx->nodes[target].tag == TAG_BREADCRUMB) {
-            egui__breadcrumb_click(ctx, target, x, y);
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-        } else if (ctx->nodes[target].tag == TAG_PAGINATION) {
-            egui__pagination_click(ctx, target, x, y);
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-#if EGUI_USE_GRIDVIEW
-        } else if (ctx->nodes[target].tag == TAG_GRIDVIEW) {
-            egui__gridview_click(ctx, target, x, y);
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-#endif
-#if EGUI_USE_RICHTEXT
-        } else if (ctx->nodes[target].tag == TAG_RICHTEXT) {
-            egui__richtext_click(ctx, target, x, y);
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-#endif
-#if EGUI_USE_DOCVIEW
-        } else if (ctx->nodes[target].tag == TAG_DOCVIEW) {
-            egui__docview_click(ctx, target, x, y);
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
-#endif
+        const EguiWidgetOps *ops = egui__widget_ops(ctx->nodes[target].tag);
+        bool fire_user = true;
+        if (ops && ops->on_click) {
+            fire_user = ops->on_click(ctx, target, x, y);
         } else {
             egui__activate_toggle_or_radio(ctx, target);
-            if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
+        }
+        if (fire_user && egui__node_alive(ctx, target) && ctx->nodes[target].on_click) {
+            ctx->nodes[target].on_click(target, ctx->user_data);
         }
     }
 }

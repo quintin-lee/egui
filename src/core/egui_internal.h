@@ -720,6 +720,16 @@ typedef void (*EguiWidgetPaintFn)(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, 
 typedef void (*EguiWidgetMeasureFn)(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                                     int32_t *out_w, int32_t *out_h);
 
+typedef struct {
+    bool interactive;
+    void (*on_hover)(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+    void (*on_clear_hover)(GuiCtx *ctx, GuiIdx idx);
+    bool (*on_click)(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y); /* true -> fire node->on_click */
+    GuiCursor (*get_cursor)(const GuiCtx *ctx, GuiIdx idx);          /* NULL -> default/pointer */
+} EguiWidgetOps;
+
+const EguiWidgetOps *egui__widget_ops(uint8_t tag);
+
 void egui__divider_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                          const CssComputed *st);
