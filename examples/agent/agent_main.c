@@ -112,6 +112,7 @@ static GuiIdx g_diff_list, g_diff_doc, g_file_doc, g_file_lbl, g_term_doc, g_ter
 static bool g_sidebar_visible = true;
 static bool g_inspector_visible = false;
 static bool g_find_visible = false;
+static bool g_quit_requested = false;
 static int16_t g_insp_ratio = 620;
 static uint32_t g_preview_px[48 * 24];
 static GuiImage g_preview_img;
@@ -1235,7 +1236,7 @@ static void on_link_click(GuiIdx node, uint32_t block_idx, const char *url, uint
     (void)block_idx;
     (void)user;
     char ubuf[320];
-    uint32_t ucopy = (url && url_len < sizeof(ubuf)) ? url_len : (uint32_t)(sizeof(ubuf) - 1u);
+    uint32_t ucopy = !url ? 0u : ((url_len < sizeof(ubuf)) ? url_len : (uint32_t)(sizeof(ubuf) - 1u));
     if (url && ucopy > 0u) memcpy(ubuf, url, ucopy);
     ubuf[ucopy] = '\0';
 
@@ -1762,7 +1763,7 @@ static void on_win_max_btn(GuiIdx node, void *user)
 static void on_win_close_btn(GuiIdx node, void *user)
 {
     (void)node; (void)user;
-    exit(0);
+    g_quit_requested = true;
 }
 
 /* ============================ theme + build ============================ */
@@ -2727,7 +2728,7 @@ int main(int argc, char **argv)
         if (g_prompt != EGUI_NULL_IDX) focus_widget(g_prompt);
         int redraw = 1;
         for (;;) {
-            if (!pc_poll(&g_ctx, &redraw, 100)) break;
+            if (g_quit_requested || !pc_poll(&g_ctx, &redraw, 100) || g_quit_requested) break;
             if (drain_worker_events()) redraw = 1;
             sync_jump_bar();
             if (redraw || g_ctx.has_dirty) {

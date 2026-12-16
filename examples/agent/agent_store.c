@@ -76,6 +76,7 @@ bool agent_buf_set(AgentBuf *b, const char *s, uint32_t len)
         agent_buf_clear(b);
         return true;
     }
+    if (len >= 0x7FFFFFFFu) return false;
     if (!agent_buf_reserve(b, len + 1u)) return false;
     memcpy(b->data, s, len);
     b->data[len] = '\0';
@@ -87,7 +88,7 @@ bool agent_buf_append(AgentBuf *b, const char *s, uint32_t len)
 {
     if (!b) return false;
     if (!s || len == 0u) return true;
-    if (b->len > 0x7FFFFFFFu - len - 1u) return false;
+    if (len >= 0x7FFFFFFFu || b->len > 0x7FFFFFFFu - len - 1u) return false;
     if (!agent_buf_reserve(b, b->len + len + 1u)) return false;
     memcpy(b->data + b->len, s, len);
     b->len += len;
