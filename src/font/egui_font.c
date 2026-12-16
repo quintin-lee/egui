@@ -142,7 +142,7 @@ static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const
             if (sy < c.y1) continue;
             if (sy > c.y2) break;
 #if EGUI_DESKTOP
-            if (egui__gpu_backend()) {
+            if (egui__gpu_backend() || egui__dpi_active()) {
                 for (uint8_t gx = 0; gx < f->max_width; gx++) {
                     int16_t sx = (int16_t)(pen_x + gx);
                     if (sx < c.x1) continue;
@@ -596,7 +596,7 @@ static void paint_bitmap_str_at(GuiColor *buf, int16_t stride, const GuiRect *ti
             if (sy < c.y1) continue;
             if (sy > c.y2) break;
 #if EGUI_DESKTOP
-            if (egui__gpu_backend()) {
+            if (egui__gpu_backend() || egui__dpi_active()) {
                 for (uint8_t gx = 0; gx < f->max_width; gx++) {
                     int16_t sx = (int16_t)(pen_x + gx);
                     if (sx < c.x1) continue;

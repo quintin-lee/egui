@@ -486,10 +486,12 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
         if (scale_q8 > 256u) {
             int16_t lx1 = (int16_t)(((int32_t)phys_tile.x1 * 256) / scale_q8);
             int16_t ly1 = (int16_t)(((int32_t)phys_tile.y1 * 256) / scale_q8);
-            int16_t lx2 = (int16_t)(((int32_t)(phys_tile.x2 + 1) * 256 + scale_q8 - 1) / scale_q8);
-            int16_t ly2 = (int16_t)(((int32_t)(phys_tile.y2 + 1) * 256 + scale_q8 - 1) / scale_q8);
+            int16_t lx2 = (int16_t)((((int32_t)(phys_tile.x2 + 1) * 256 + scale_q8 - 1) / scale_q8) - 1);
+            int16_t ly2 = (int16_t)((((int32_t)(phys_tile.y2 + 1) * 256 + scale_q8 - 1) / scale_q8) - 1);
             if (lx1 < 0) lx1 = 0;
             if (ly1 < 0) ly1 = 0;
+            if (lx2 < lx1) lx2 = lx1;
+            if (ly2 < ly1) ly2 = ly1;
             if (lx2 >= ctx->hal.screen_w) lx2 = (int16_t)(ctx->hal.screen_w - 1);
             if (ly2 >= ctx->hal.screen_h) ly2 = (int16_t)(ctx->hal.screen_h - 1);
             tile = (GuiRect){ lx1, ly1, lx2, ly2 };

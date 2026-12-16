@@ -1407,11 +1407,16 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                         GuiRect ic;
                         if (egui__rect_intersect(img_r, bclip, &ic) &&
                             egui__rect_intersect(ic, *tile, &ic)) {
+                            bool dpi_on = false;
+#if EGUI_DESKTOP
+                            dpi_on = egui__dpi_active();
+#endif
                             for (int16_t py = ic.y1; py <= ic.y2; py++) {
                                 uint32_t sy_src = (uint32_t)(((int32_t)(py - iy) * (int32_t)b->image->h) /
                                                              (int32_t)bm.img_h);
                                 if (sy_src >= b->image->h) sy_src = b->image->h - 1u;
-                                GuiColor *drow = buf + (py - tile->y1) * (int32_t)stride + (ic.x1 - tile->x1);
+                                GuiColor *drow = dpi_on ? (GuiColor *)0
+                                                        : (buf + (py - tile->y1) * (int32_t)stride + (ic.x1 - tile->x1));
                                 for (int16_t px = ic.x1; px <= ic.x2; px++) {
                                     uint32_t sx_src = (uint32_t)(((int32_t)(px - ix) * (int32_t)b->image->w) /
                                                                  (int32_t)bm.img_w);
@@ -1421,12 +1426,14 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                                         uint32_t argb = ((const uint32_t *)b->image->pixels)[soff];
                                         if ((argb >> 24) >= 128u) {
 #if EGUI_COLOR_DEPTH == 32
-                                            drow[px - ic.x1] = (GuiColor)argb;
+                                            GuiColor col = (GuiColor)argb;
 #else
-                                            drow[px - ic.x1] = (GuiColor)(((argb >> 8) & 0xF800u) |
-                                                                          ((argb >> 5) & 0x07E0u) |
-                                                                          ((argb >> 3) & 0x001Fu));
+                                            GuiColor col = (GuiColor)(((argb >> 8) & 0xF800u) |
+                                                                      ((argb >> 5) & 0x07E0u) |
+                                                                      ((argb >> 3) & 0x001Fu));
 #endif
+                                            if (dpi_on) egui__put_px_clipped(buf, stride, tile, &bclip, px, py, col);
+                                            else drow[px - ic.x1] = col;
                                         }
                                     } else if (b->image->format == EGUI_IMG_RGB565) {
                                         uint16_t p16 = ((const uint16_t *)b->image->pixels)[soff];
@@ -1434,10 +1441,12 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                                         uint32_t r = ((uint32_t)(p16 >> 11) * 255u) / 31u;
                                         uint32_t g = ((uint32_t)((p16 >> 5) & 0x3Fu) * 255u) / 63u;
                                         uint32_t bl = ((uint32_t)(p16 & 0x1Fu) * 255u) / 31u;
-                                        drow[px - ic.x1] = (GuiColor)(0xFF000000u | (r << 16) | (g << 8) | bl);
+                                        GuiColor col = (GuiColor)(0xFF000000u | (r << 16) | (g << 8) | bl);
 #else
-                                        drow[px - ic.x1] = (GuiColor)p16;
+                                        GuiColor col = (GuiColor)p16;
 #endif
+                                        if (dpi_on) egui__put_px_clipped(buf, stride, tile, &bclip, px, py, col);
+                                        else drow[px - ic.x1] = col;
                                     }
                                 }
                             }
