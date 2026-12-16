@@ -448,6 +448,8 @@ static void dv_paint_styled_slice(const GuiCtx *ctx, GuiColor *buf, int16_t stri
 
 typedef struct {
     const GuiCtx *ctx;
+    const GuiDocViewSlot *s;
+    uint32_t bi;
     DvWalkMode mode;
     const char *text;
     uint32_t text_len;
@@ -508,6 +510,12 @@ static void dv_md_paint_chunk(DvMdWalkCtx *w, const DvInlineRun *run, uint32_t c
         if (egui__rect_intersect(cbg, *w->clip, &cc)) {
             egui_draw_rect(w->buf, w->stride, w->tile, &cc, cbg, dv_code_pill_bg());
         }
+    }
+
+    if (w->s && w->bi != UINT32_MAX && w->s->search_len > 0u) {
+        egui__dv_paint_search_range(w->ctx, w->s, w->bi, w->text, w->text_len,
+                                    chunk_off, chunk_off + chunk_len, rfs,
+                                    x1, y1, y2, w->buf, w->stride, w->tile, w->clip);
     }
 
     if (w->has_sel && w->sel_a < w->sel_b &&
@@ -783,7 +791,8 @@ static void dv_md_emit_run(const DvInlineRun *run, void *user)
     }
 }
 
-static DvWalkRes dv_md_walk(const GuiCtx *ctx, DvWalkMode mode,
+static DvWalkRes dv_md_walk(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
+                            DvWalkMode mode,
                             const char *text, uint32_t text_len,
                             uint8_t fs, int16_t max_w, bool bold,
                             GuiColor fg, bool is_dark_bg,
@@ -801,14 +810,16 @@ static DvWalkRes dv_md_walk(const GuiCtx *ctx, DvWalkMode mode,
     if (max_w <= 4) max_w = 4;
 
     if (!text || text_len == 0u) {
-        return egui__dv_text_walk(ctx, mode, text, text_len, fs, max_w, bold, fg,
-                            has_sel, sel_a, sel_b, sel_bg, buf, stride, tile, clip,
-                            x0, y0_64, hit_x, hit_y64);
+        return egui__dv_text_walk_ex(ctx, s, bi, mode, text, text_len, fs, max_w, bold, fg,
+                                     has_sel, sel_a, sel_b, sel_bg, buf, stride, tile, clip,
+                                     x0, y0_64, hit_x, hit_y64);
     }
 
     DvMdWalkCtx w;
     memset(&w, 0, sizeof(w));
     w.ctx = ctx;
+    w.s = s;
+    w.bi = bi;
     w.mode = mode;
     w.text = text;
     w.text_len = text_len;
@@ -867,12 +878,17 @@ DvWalkRes egui__dv_walk_block_text(const GuiCtx *ctx, const GuiDocViewSlot *s,
                                     int16_t x0, int64_t y0_64,
                                     int16_t hit_x, int64_t hit_y64)
 {
+    uint32_t bi = UINT32_MAX;
+    if (s && s->blocks && b && b >= s->blocks) {
+        uint32_t idx_blk = (uint32_t)(b - s->blocks);
+        if (idx_blk < s->count) bi = idx_blk;
+    }
     if (b && b->kind == EGUI_DOC_CODE) {
         DvSyntaxLang lang = egui__dv_detect_lang(b->title, b->title_len);
         if (lang != DV_LANG_NONE) {
-            return egui__dv_code_walk(ctx, mode, text, text_len, fs, max_w, fg, lang,
-                                      has_sel, sel_a, sel_b, sel_bg, buf, stride,
-                                      tile, clip, x0, y0_64, hit_x, hit_y64);
+            return egui__dv_code_walk_ex(ctx, s, bi, mode, text, text_len, fs, max_w, fg, lang,
+                                          has_sel, sel_a, sel_b, sel_bg, buf, stride,
+                                          tile, clip, x0, y0_64, hit_x, hit_y64);
         }
     }
     if (b && (b->kind == EGUI_DOC_TOOL_CALL || (b->flags & EGUI_DOC_ANSI) != 0u) &&
@@ -883,13 +899,13 @@ DvWalkRes egui__dv_walk_block_text(const GuiCtx *ctx, const GuiDocViewSlot *s,
                                   tile, clip, x0, y0_64, hit_x, hit_y64);
     }
     if (egui__dv_use_inline_md(s, b) && egui__dv_has_md_special(text, text_len)) {
-        return dv_md_walk(ctx, mode, text, text_len, fs, max_w, bold, fg, is_dark_bg,
+        return dv_md_walk(ctx, s, bi, mode, text, text_len, fs, max_w, bold, fg, is_dark_bg,
                           hover_link_active, hover_link_s, has_sel, sel_a, sel_b, sel_bg,
                           buf, stride, tile, clip, x0, y0_64, hit_x, hit_y64);
     }
-    return egui__dv_text_walk(ctx, mode, text, text_len, fs, max_w, bold, fg,
-                        has_sel, sel_a, sel_b, sel_bg, buf, stride, tile, clip,
-                        x0, y0_64, hit_x, hit_y64);
+    return egui__dv_text_walk_ex(ctx, s, bi, mode, text, text_len, fs, max_w, bold, fg,
+                                 has_sel, sel_a, sel_b, sel_bg, buf, stride, tile, clip,
+                                 x0, y0_64, hit_x, hit_y64);
 }
 
 /* ================================================================ Markdown */

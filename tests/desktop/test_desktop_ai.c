@@ -1351,6 +1351,84 @@ static void test_docview_codex_features_desktop(void)
     CHECK(h4 == h4_cap); /* capped at max_rows=4 */
 }
 
+static void test_docview_search_desktop(void)
+{
+    printf("Testing desktop DocView in-document search & scroll_to_block...\n");
+    static GuiDocBlock s_blks[4];
+    const char *p0 = "Alpha beta token gamma";
+    const char *c1 = "int Token = 1;\nreturn token + 2;";
+    const char *m2 = "Paragraph with **TOKEN** inside markdown.";
+    const char *p3 = "Tail block far below without match";
+
+    memset(s_blks, 0, sizeof(s_blks));
+    s_blks[0].kind = EGUI_DOC_PARAGRAPH;
+    s_blks[0].text = p0;
+    s_blks[0].text_len = (uint32_t)strlen(p0);
+    s_blks[1].kind = EGUI_DOC_CODE;
+    s_blks[1].title = "demo.c";
+    s_blks[1].title_len = 6u;
+    s_blks[1].text = c1;
+    s_blks[1].text_len = (uint32_t)strlen(c1);
+    s_blks[2].kind = EGUI_DOC_PARAGRAPH;
+    s_blks[2].text = m2;
+    s_blks[2].text_len = (uint32_t)strlen(m2);
+    s_blks[3].kind = EGUI_DOC_PARAGRAPH;
+    s_blks[3].text = p3;
+    s_blks[3].text_len = (uint32_t)strlen(p3);
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 140), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 640, 140);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, CLS_CARD);
+    egui_set_size(&ctx, dv, 480, 100);
+    CHECK(egui_docview_set_blocks(&ctx, dv, s_blks, 4u));
+    egui_layout(&ctx);
+
+    CHECK(egui_docview_set_search(&ctx, dv, "token") == 4u);
+    CHECK(egui_docview_search_count(&ctx, dv) == 4u);
+    CHECK(egui_docview_search_current(&ctx, dv) == 0);
+    CHECK(egui_docview_search_next(&ctx, dv));
+    CHECK(egui_docview_search_current(&ctx, dv) == 1);
+    CHECK(egui_docview_search_next(&ctx, dv));
+    CHECK(egui_docview_search_current(&ctx, dv) == 2);
+    CHECK(egui_docview_search_next(&ctx, dv));
+    CHECK(egui_docview_search_current(&ctx, dv) == 3);
+    CHECK(egui_docview_search_next(&ctx, dv)); /* wrap */
+    CHECK(egui_docview_search_current(&ctx, dv) == 0);
+    CHECK(egui_docview_search_prev(&ctx, dv)); /* wrap backwards */
+    CHECK(egui_docview_search_current(&ctx, dv) == 3);
+
+    egui_docview_scroll_to_block(&ctx, dv, 3u);
+    CHECK(egui_docview_get_scroll(&ctx, dv) > 0);
+
+    egui_docview_scroll_to_block(&ctx, dv, 0u);
+    CHECK(egui_docview_get_scroll(&ctx, dv) == 0);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    GuiRect br;
+    CHECK(egui_docview_block_rect(&ctx, dv, 0u, &br));
+    bool found_hl = false;
+    for (int16_t y = br.y1; y <= br.y2 && !found_hl; y++) {
+        for (int16_t x = br.x1; x <= br.x2; x++) {
+            uint32_t px = px_at(x, y);
+            uint8_t r = (uint8_t)((px >> 16) & 0xFFu);
+            uint8_t g = (uint8_t)((px >> 8) & 0xFFu);
+            uint8_t b = (uint8_t)(px & 0xFFu);
+            if (r > b + 30u && g > b + 20u) {
+                found_hl = true;
+                break;
+            }
+        }
+    }
+    CHECK(found_hl);
+
+    egui_docview_clear_search(&ctx, dv);
+    CHECK(egui_docview_search_count(&ctx, dv) == 0u);
+}
+
 void run_desktop_ai_tests(void)
 {
     test_richtext_code_selection_desktop();
@@ -1358,6 +1436,7 @@ void run_desktop_ai_tests(void)
     test_docview_inline_md_desktop();
     test_docview_diff_and_table_desktop();
     test_docview_codex_features_desktop();
+    test_docview_search_desktop();
     test_palette_and_autocomplete_desktop();
     test_async_worker_stream_desktop();
 }

@@ -914,20 +914,20 @@ void egui__dv_paint_code_line(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
     if (io_in_block_comment) *io_in_block_comment = in_blk;
 }
 
-DvWalkRes egui__dv_code_walk(const GuiCtx *ctx, DvWalkMode mode,
-                             const char *text, uint32_t text_len,
-                             uint8_t fs, int16_t max_w,
-                             GuiColor fg, DvSyntaxLang lang,
-                             bool has_sel, uint32_t sel_a, uint32_t sel_b,
-                             GuiColor sel_bg, GuiColor *buf, int16_t stride,
-                             const GuiRect *tile, const GuiRect *clip,
-                             int16_t x0, int64_t y0_64,
-                             int16_t hit_x, int64_t hit_y64)
+DvWalkRes egui__dv_code_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
+                                DvWalkMode mode, const char *text, uint32_t text_len,
+                                uint8_t fs, int16_t max_w,
+                                GuiColor fg, DvSyntaxLang lang,
+                                bool has_sel, uint32_t sel_a, uint32_t sel_b,
+                                GuiColor sel_bg, GuiColor *buf, int16_t stride,
+                                const GuiRect *tile, const GuiRect *clip,
+                                int16_t x0, int64_t y0_64,
+                                int16_t hit_x, int64_t hit_y64)
 {
     if (mode != DV_WALK_PAINT || lang == DV_LANG_NONE || !text || text_len == 0u) {
-        return egui__dv_text_walk(ctx, mode, text, text_len, fs, max_w, false, fg,
-                                  has_sel, sel_a, sel_b, sel_bg, buf, stride,
-                                  tile, clip, x0, y0_64, hit_x, hit_y64);
+        return egui__dv_text_walk_ex(ctx, s, bi, mode, text, text_len, fs, max_w, false, fg,
+                                     has_sel, sel_a, sel_b, sel_bg, buf, stride,
+                                     tile, clip, x0, y0_64, hit_x, hit_y64);
     }
 
     DvWalkRes res;
@@ -993,6 +993,10 @@ DvWalkRes egui__dv_code_walk(const GuiCtx *ctx, DvWalkMode mode,
         if (visible) {
             int16_t ly = dv_clamp_i16(ly64);
             int16_t ly2 = dv_clamp_i16(ly64 + lh - 1);
+            if (s && s->search_len > 0u && line_end > line_start) {
+                egui__dv_paint_search_range(ctx, s, bi, text, text_len, line_start, line_end,
+                                            fs, x0, ly, ly2, buf, stride, tile, clip);
+            }
             if (has_sel) {
                 bool covers_nl = (next_off <= text_len && sel_a < next_off && sel_b >= next_off);
                 uint32_t sa = (sel_a > line_start) ? sel_a : line_start;
@@ -1047,6 +1051,21 @@ DvWalkRes egui__dv_code_walk(const GuiCtx *ctx, DvWalkMode mode,
 
     res.total_h = (line_idx > 0) ? (int32_t)line_idx * lh : lh;
     return res;
+}
+
+DvWalkRes egui__dv_code_walk(const GuiCtx *ctx, DvWalkMode mode,
+                             const char *text, uint32_t text_len,
+                             uint8_t fs, int16_t max_w,
+                             GuiColor fg, DvSyntaxLang lang,
+                             bool has_sel, uint32_t sel_a, uint32_t sel_b,
+                             GuiColor sel_bg, GuiColor *buf, int16_t stride,
+                             const GuiRect *tile, const GuiRect *clip,
+                             int16_t x0, int64_t y0_64,
+                             int16_t hit_x, int64_t hit_y64)
+{
+    return egui__dv_code_walk_ex(ctx, NULL, UINT32_MAX, mode, text, text_len,
+                                 fs, max_w, fg, lang, has_sel, sel_a, sel_b, sel_bg,
+                                 buf, stride, tile, clip, x0, y0_64, hit_x, hit_y64);
 }
 
 /* ================================================================ ANSI SGR Color Walker */

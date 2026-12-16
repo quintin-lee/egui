@@ -1352,6 +1352,56 @@ static void test_docview_ext_and_autogrow_mcu(void)
     CHECK(h3 > h1);
 }
 
+static void test_docview_search_mcu(void)
+{
+    printf("Testing MCU DocView search...\n");
+    static GuiDocBlock s_blks[3];
+    const char *p0 = "First Token match";
+    const char *c1 = "int token = 2;";
+    const char *p2 = "Third block another TOKEN";
+
+    memset(s_blks, 0, sizeof(s_blks));
+    s_blks[0].kind = EGUI_DOC_PARAGRAPH;
+    s_blks[0].text = p0;
+    s_blks[0].text_len = (uint32_t)strlen(p0);
+    s_blks[1].kind = EGUI_DOC_CODE;
+    s_blks[1].title = "a.c";
+    s_blks[1].title_len = 3u;
+    s_blks[1].text = c1;
+    s_blks[1].text_len = (uint32_t)strlen(c1);
+    s_blks[2].kind = EGUI_DOC_PARAGRAPH;
+    s_blks[2].text = p2;
+    s_blks[2].text_len = (uint32_t)strlen(p2);
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_set_size(&ctx, root, 320, 240);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, CLS_CARD);
+    egui_set_size(&ctx, dv, 200, 60);
+    CHECK(egui_docview_set_blocks(&ctx, dv, s_blks, 3u));
+    egui_layout(&ctx);
+
+    CHECK(egui_docview_set_search(&ctx, dv, "token") == 3u);
+    CHECK(egui_docview_search_count(&ctx, dv) == 3u);
+    CHECK(egui_docview_search_current(&ctx, dv) == 0);
+    CHECK(egui_docview_search_next(&ctx, dv));
+    CHECK(egui_docview_search_current(&ctx, dv) == 1);
+    CHECK(egui_docview_search_next(&ctx, dv));
+    CHECK(egui_docview_search_current(&ctx, dv) == 2);
+    CHECK(egui_docview_search_next(&ctx, dv));
+    CHECK(egui_docview_search_current(&ctx, dv) == 0);
+    CHECK(egui_docview_search_prev(&ctx, dv));
+    CHECK(egui_docview_search_current(&ctx, dv) == 2);
+
+    egui_docview_scroll_to_block(&ctx, dv, 2u);
+    CHECK(egui_docview_get_scroll(&ctx, dv) >= 0);
+
+    egui_docview_clear_search(&ctx, dv);
+    CHECK(egui_docview_search_count(&ctx, dv) == 0u);
+}
+
 void run_mcu_ai_tests(void)
 {
     test_key_mods_and_textarea_prompt();
@@ -1361,6 +1411,7 @@ void run_mcu_ai_tests(void)
     test_docview_inline_markdown_mcu();
     test_docview_diff_and_table_mcu();
     test_docview_ext_and_autogrow_mcu();
+    test_docview_search_mcu();
     test_palette_and_autocomplete_mcu();
     test_worker_queue_mcu();
 }

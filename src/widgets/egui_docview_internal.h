@@ -204,6 +204,23 @@ DvWalkRes egui__dv_text_walk(const GuiCtx *ctx, DvWalkMode mode,
                              const GuiRect *tile, const GuiRect *clip,
                              int16_t x0, int64_t y0_64,
                              int16_t hit_x, int64_t hit_y64);
+DvWalkRes egui__dv_text_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
+                                DvWalkMode mode, const char *text, uint32_t text_len,
+                                uint8_t fs, int16_t max_w, bool bold,
+                                GuiColor fg, bool has_sel,
+                                uint32_t sel_a, uint32_t sel_b, GuiColor sel_bg,
+                                GuiColor *buf, int16_t stride,
+                                const GuiRect *tile, const GuiRect *clip,
+                                int16_t x0, int64_t y0_64,
+                                int16_t hit_x, int64_t hit_y64);
+bool egui__dv_ci_match_at(const char *hay, uint32_t hay_len, uint32_t pos,
+                          const char *needle, uint16_t nlen);
+void egui__dv_paint_search_range(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
+                                 const char *text, uint32_t text_len,
+                                 uint32_t range_start, uint32_t range_end,
+                                 uint8_t fs, int16_t x0, int16_t ly, int16_t ly2,
+                                 GuiColor *buf, int16_t stride,
+                                 const GuiRect *tile, const GuiRect *clip);
 
 /* Inline Markdown scanner & walker (egui_docview_md.c) */
 bool egui__dv_use_inline_md(const GuiDocViewSlot *s, const GuiDocBlock *b);
@@ -250,6 +267,15 @@ DvWalkRes egui__dv_code_walk(const GuiCtx *ctx, DvWalkMode mode,
                              const GuiRect *tile, const GuiRect *clip,
                              int16_t x0, int64_t y0_64,
                              int16_t hit_x, int64_t hit_y64);
+DvWalkRes egui__dv_code_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
+                                DvWalkMode mode, const char *text, uint32_t text_len,
+                                uint8_t fs, int16_t max_w,
+                                GuiColor fg, DvSyntaxLang lang,
+                                bool has_sel, uint32_t sel_a, uint32_t sel_b,
+                                GuiColor sel_bg, GuiColor *buf, int16_t stride,
+                                const GuiRect *tile, const GuiRect *clip,
+                                int16_t x0, int64_t y0_64,
+                                int16_t hit_x, int64_t hit_y64);
 DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                              const char *text, uint32_t text_len,
                              uint8_t fs, int16_t max_w,

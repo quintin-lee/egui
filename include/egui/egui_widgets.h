@@ -726,6 +726,12 @@ typedef struct {
 #if EGUI_DESKTOP
     int32_t target_scroll_y;
 #endif
+    char search_query[EGUI_DOCVIEW_SEARCH_CAP];
+    uint16_t search_len;
+    uint32_t search_total;
+    int32_t search_current;
+    int32_t search_match_block;
+    uint32_t search_match_off;
     void (*on_copy_code)(GuiIdx node, uint32_t block_idx, const char *code, uint32_t len,
                          void *user);
     void (*on_toggle_block)(GuiIdx node, uint32_t block_idx, bool collapsed, void *user);

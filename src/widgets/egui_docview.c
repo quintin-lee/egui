@@ -128,6 +128,15 @@ static void dv_reset(GuiDocViewSlot *s)
     s->sel_anchor_off = 0u;
     s->sel_caret_block = 0u;
     s->sel_caret_off = 0u;
+#if EGUI_DESKTOP
+    s->target_scroll_y = 0;
+#endif
+    s->search_query[0] = '\0';
+    s->search_len = 0u;
+    s->search_total = 0u;
+    s->search_current = -1;
+    s->search_match_block = -1;
+    s->search_match_off = 0u;
     s->on_copy_code = (void (*)(GuiIdx, uint32_t, const char *, uint32_t, void *))0;
     s->on_toggle_block = (void (*)(GuiIdx, uint32_t, bool, void *))0;
     s->on_link_click = (void (*)(GuiIdx, uint32_t, const char *, uint32_t, const char *,
@@ -215,15 +224,73 @@ bool egui__dv_geometry(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
     if (out_st) *out_st = st;
     return true;
 }
-DvWalkRes egui__dv_text_walk(const GuiCtx *ctx, DvWalkMode mode,
-                              const char *text, uint32_t text_len,
-                              uint8_t fs, int16_t max_w, bool bold,
-                              GuiColor fg, bool has_sel,
-                              uint32_t sel_a, uint32_t sel_b, GuiColor sel_bg,
-                              GuiColor *buf, int16_t stride,
-                              const GuiRect *tile, const GuiRect *clip,
-                              int16_t x0, int64_t y0_64,
-                              int16_t hit_x, int64_t hit_y64)
+static char dv_ascii_lower(char c)
+{
+    if (c >= 'A' && c <= 'Z') return (char)(c + ('a' - 'A'));
+    return c;
+}
+
+bool egui__dv_ci_match_at(const char *hay, uint32_t hay_len, uint32_t pos,
+                          const char *needle, uint16_t nlen)
+{
+    if (!hay || !needle || nlen == 0u || pos + nlen > hay_len) return false;
+    for (uint16_t i = 0u; i < nlen; i++) {
+        if (dv_ascii_lower(hay[pos + i]) != dv_ascii_lower(needle[i])) return false;
+    }
+    return true;
+}
+
+void egui__dv_paint_search_range(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
+                                 const char *text, uint32_t text_len,
+                                 uint32_t range_start, uint32_t range_end,
+                                 uint8_t fs, int16_t x0, int16_t ly, int16_t ly2,
+                                 GuiColor *buf, int16_t stride,
+                                 const GuiRect *tile, const GuiRect *clip)
+{
+    if (!ctx || !s || !text || !buf || !tile || !clip ||
+        s->search_len == 0u || range_start >= range_end) {
+        return;
+    }
+    GuiColor norm_bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x66FACC15u : 0xFFE0u);
+    GuiColor act_bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xCCEA580Cu : 0xFCA0u);
+    uint16_t qlen = s->search_len;
+    uint32_t p = 0u;
+    while (p + qlen <= text_len && p < range_end) {
+        if (egui__dv_ci_match_at(text, text_len, p, s->search_query, qlen)) {
+            uint32_t ms = p;
+            uint32_t me = p + qlen;
+            if (me > range_start) {
+                uint32_t oa = (ms > range_start) ? ms : range_start;
+                uint32_t ob = (me < range_end) ? me : range_end;
+                if (oa < ob) {
+                    int32_t x1_off = egui__dv_slice_width(ctx, text, range_start, oa, fs);
+                    int32_t x2_off = x1_off + egui__dv_slice_width(ctx, text, oa, ob, fs);
+                    GuiRect sr = { dv_clamp_i16((int64_t)x0 + x1_off), ly,
+                                   dv_clamp_i16((int64_t)x0 + x2_off - 1), ly2 };
+                    GuiRect sc;
+                    if (sr.x2 >= sr.x1 && egui__rect_intersect(sr, *clip, &sc)) {
+                        bool is_act = (s->search_match_block == (int32_t)bi &&
+                                       s->search_match_off == ms);
+                        egui_draw_rect(buf, stride, tile, &sc, sr, is_act ? act_bg : norm_bg);
+                    }
+                }
+            }
+            p = me;
+        } else {
+            p++;
+        }
+    }
+}
+
+DvWalkRes egui__dv_text_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
+                                DvWalkMode mode, const char *text, uint32_t text_len,
+                                uint8_t fs, int16_t max_w, bool bold,
+                                GuiColor fg, bool has_sel,
+                                uint32_t sel_a, uint32_t sel_b, GuiColor sel_bg,
+                                GuiColor *buf, int16_t stride,
+                                const GuiRect *tile, const GuiRect *clip,
+                                int16_t x0, int64_t y0_64,
+                                int16_t hit_x, int64_t hit_y64)
 {
     DvWalkRes res;
     int16_t lh = egui_font_line_height(ctx, fs);
@@ -318,6 +385,10 @@ DvWalkRes egui__dv_text_walk(const GuiCtx *ctx, DvWalkMode mode,
             ly64 + lh - 1 >= (int64_t)clip->y1 && ly64 <= (int64_t)clip->y2) {
             int16_t ly = dv_clamp_i16(ly64);
             int16_t ly2 = dv_clamp_i16(ly64 + lh - 1);
+            if (s && s->search_len > 0u && line_end > line_start) {
+                egui__dv_paint_search_range(ctx, s, bi, text, text_len, line_start, line_end,
+                                            fs, x0, ly, ly2, buf, stride, tile, clip);
+            }
             if (has_sel) {
                 bool covers_nl = (next_off <= text_len && sel_a < next_off && sel_b >= next_off);
                 uint32_t sa = (sel_a > line_start) ? sel_a : line_start;
@@ -394,6 +465,21 @@ DvWalkRes egui__dv_text_walk(const GuiCtx *ctx, DvWalkMode mode,
     if (line_idx < 1) line_idx = 1;
     res.total_h = (int32_t)line_idx * lh;
     return res;
+}
+
+DvWalkRes egui__dv_text_walk(const GuiCtx *ctx, DvWalkMode mode,
+                             const char *text, uint32_t text_len,
+                             uint8_t fs, int16_t max_w, bool bold,
+                             GuiColor fg, bool has_sel,
+                             uint32_t sel_a, uint32_t sel_b, GuiColor sel_bg,
+                             GuiColor *buf, int16_t stride,
+                             const GuiRect *tile, const GuiRect *clip,
+                             int16_t x0, int64_t y0_64,
+                             int16_t hit_x, int64_t hit_y64)
+{
+    return egui__dv_text_walk_ex(ctx, (const GuiDocViewSlot *)0, 0u, mode, text, text_len,
+                                 fs, max_w, bold, fg, has_sel, sel_a, sel_b, sel_bg,
+                                 buf, stride, tile, clip, x0, y0_64, hit_x, hit_y64);
 }
 
 #define dv_geometry egui__dv_geometry
@@ -1446,6 +1532,60 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
 
 /* ================================================================ Public API */
 
+static void dv_search_recompute(GuiDocViewSlot *s, int32_t target_idx)
+{
+    if (!s) return;
+    s->search_total = 0u;
+    s->search_current = -1;
+    s->search_match_block = -1;
+    s->search_match_off = 0u;
+    if (!s->blocks || s->count == 0u || s->search_len == 0u) return;
+
+    uint32_t total = 0u;
+    for (uint32_t bi = 0u; bi < s->count; bi++) {
+        const GuiDocBlock *b = &s->blocks[bi];
+        if (b->kind == EGUI_DOC_DIVIDER || !b->text) continue;
+        uint32_t tlen = dv_slice_len(b->text, b->text_len);
+        uint32_t p = 0u;
+        while (p + s->search_len <= tlen) {
+            if (egui__dv_ci_match_at(b->text, tlen, p, s->search_query, s->search_len)) {
+                total++;
+                p += s->search_len;
+            } else {
+                p++;
+            }
+        }
+    }
+    s->search_total = total;
+    if (total == 0u) return;
+
+    int32_t want = target_idx;
+    if (want < 0) want = 0;
+    uint32_t want_u = (uint32_t)want % total;
+    s->search_current = (int32_t)want_u;
+
+    uint32_t seen = 0u;
+    for (uint32_t bi = 0u; bi < s->count; bi++) {
+        const GuiDocBlock *b = &s->blocks[bi];
+        if (b->kind == EGUI_DOC_DIVIDER || !b->text) continue;
+        uint32_t tlen = dv_slice_len(b->text, b->text_len);
+        uint32_t p = 0u;
+        while (p + s->search_len <= tlen) {
+            if (egui__dv_ci_match_at(b->text, tlen, p, s->search_query, s->search_len)) {
+                if (seen == want_u) {
+                    s->search_match_block = (int32_t)bi;
+                    s->search_match_off = p;
+                    return;
+                }
+                seen++;
+                p += s->search_len;
+            } else {
+                p++;
+            }
+        }
+    }
+}
+
 bool egui_docview_set_blocks(GuiCtx *ctx, GuiIdx idx, const GuiDocBlock *blocks, uint32_t count)
 {
     GuiDocViewSlot *s = ensure_dv(ctx, idx);
@@ -1467,6 +1607,7 @@ bool egui_docview_set_blocks(GuiCtx *ctx, GuiIdx idx, const GuiDocBlock *blocks,
     s->sel_caret_block = 0u;
     s->sel_caret_off = 0u;
     s->layout_dirty = true;
+    dv_search_recompute(s, s->search_current);
     dv_sync_scroll(ctx, idx, s, true);
     egui_invalidate_node(ctx, idx);
     return true;
@@ -1479,6 +1620,7 @@ void egui_docview_notify_changed(GuiCtx *ctx, GuiIdx idx, bool follow_bottom)
     bool was_sticky = s->sticky_bottom || egui_docview_is_at_bottom(ctx, idx);
     s->layout_dirty = true;
     s->sticky_bottom = was_sticky;
+    if (s->search_len > 0u) dv_search_recompute(s, s->search_current);
     if (follow_bottom && was_sticky && (s->flags & EGUI_DOCVIEW_FOLLOW_BOTTOM) != 0u) {
         dv_sync_scroll(ctx, idx, s, true);
     } else {
@@ -1643,6 +1785,21 @@ void egui_docview_scroll_to(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
     egui_invalidate_node(ctx, idx);
 }
 
+void egui_docview_scroll_to_block(GuiCtx *ctx, GuiIdx idx, uint32_t block_idx)
+{
+    const GuiDocViewSlot *s = find_dv_c(ctx, idx);
+    if (!s || !s->blocks || block_idx >= s->count) return;
+    GuiRect body;
+    int16_t cx1 = 0, cw = 0, pad_y = 0;
+    uint8_t base_fs = 14u;
+    if (!dv_geometry(ctx, idx, &body, &cx1, &cw, &pad_y, &base_fs, (CssComputed *)0)) return;
+    int64_t doc_y = 0;
+    DvBlockMetrics bm;
+    if (!dv_block_y_c(ctx, s, cw, pad_y, base_fs, block_idx, &doc_y, &bm)) return;
+    int32_t target_y = (int32_t)(doc_y > pad_y ? doc_y - pad_y : 0);
+    egui_docview_scroll_to(ctx, idx, target_y);
+}
+
 int32_t egui_docview_get_scroll(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiDocViewSlot *s = find_dv_c(ctx, idx);
@@ -1775,6 +1932,85 @@ void egui_docview_set_block_collapsed(GuiCtx *ctx, GuiIdx idx, uint32_t block_id
     dv_set_block_collapsed_raw(s, block_idx, collapsed);
     dv_sync_scroll(ctx, idx, s, false);
     egui_invalidate_node(ctx, idx);
+}
+
+uint32_t egui_docview_set_search(GuiCtx *ctx, GuiIdx idx, const char *query)
+{
+    GuiDocViewSlot *s = ensure_dv(ctx, idx);
+    if (!s) return 0u;
+    if (!query || !query[0]) {
+        egui_docview_clear_search(ctx, idx);
+        return 0u;
+    }
+    uint16_t max_len = (uint16_t)(EGUI_DOCVIEW_SEARCH_CAP - 1u);
+    uint16_t n = 0u;
+    while (n < max_len && query[n] != '\0') n++;
+    if (query[n] != '\0') {
+        while (n > 0u && (((uint8_t)query[n] & 0xC0u) == 0x80u)) n--;
+    }
+    for (uint16_t i = 0u; i < n; i++) s->search_query[i] = query[i];
+    s->search_query[n] = '\0';
+    s->search_len = n;
+    dv_search_recompute(s, 0);
+    if (s->search_total > 0u && s->search_match_block >= 0) {
+        egui_docview_scroll_to_block(ctx, idx, (uint32_t)s->search_match_block);
+    }
+    egui_invalidate_node(ctx, idx);
+    return s->search_total;
+}
+
+void egui_docview_clear_search(GuiCtx *ctx, GuiIdx idx)
+{
+    GuiDocViewSlot *s = find_dv(ctx, idx);
+    if (!s) return;
+    if (s->search_len == 0u && s->search_total == 0u) return;
+    s->search_query[0] = '\0';
+    s->search_len = 0u;
+    s->search_total = 0u;
+    s->search_current = -1;
+    s->search_match_block = -1;
+    s->search_match_off = 0u;
+    egui_invalidate_node(ctx, idx);
+}
+
+uint32_t egui_docview_search_count(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiDocViewSlot *s = find_dv_c(ctx, idx);
+    return s ? s->search_total : 0u;
+}
+
+int32_t egui_docview_search_current(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiDocViewSlot *s = find_dv_c(ctx, idx);
+    return s ? s->search_current : -1;
+}
+
+bool egui_docview_search_next(GuiCtx *ctx, GuiIdx idx)
+{
+    GuiDocViewSlot *s = find_dv(ctx, idx);
+    if (!s || s->search_len == 0u) return false;
+    dv_search_recompute(s, s->search_current + 1);
+    if (s->search_total == 0u || s->search_match_block < 0) return false;
+    egui_docview_scroll_to_block(ctx, idx, (uint32_t)s->search_match_block);
+    egui_invalidate_node(ctx, idx);
+    return true;
+}
+
+bool egui_docview_search_prev(GuiCtx *ctx, GuiIdx idx)
+{
+    GuiDocViewSlot *s = find_dv(ctx, idx);
+    if (!s || s->search_len == 0u) return false;
+    dv_search_recompute(s, s->search_current);
+    if (s->search_total == 0u) return false;
+    int32_t prev_idx = (s->search_current > 0)
+                           ? (s->search_current - 1)
+                           : ((int32_t)s->search_total - 1);
+    dv_search_recompute(s, prev_idx);
+    if (s->search_match_block >= 0) {
+        egui_docview_scroll_to_block(ctx, idx, (uint32_t)s->search_match_block);
+    }
+    egui_invalidate_node(ctx, idx);
+    return true;
 }
 
 #else

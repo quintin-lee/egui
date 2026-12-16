@@ -464,6 +464,13 @@
 #define EGUI_DOCVIEW_TOGGLE_WORDS 4
 #endif
 #endif
+#ifndef EGUI_DOCVIEW_SEARCH_CAP
+#if EGUI_DESKTOP
+#define EGUI_DOCVIEW_SEARCH_CAP 64u
+#else
+#define EGUI_DOCVIEW_SEARCH_CAP 24u
+#endif
+#endif
 
 #define EGUI_DOC_HEADING_MASK   0x0003u /* heading level 1..3 */
 #define EGUI_DOC_COLLAPSED      0x0004u /* tool-call block starts collapsed */

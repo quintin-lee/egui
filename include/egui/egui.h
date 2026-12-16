@@ -675,6 +675,7 @@ bool egui_docview_action_btn_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t block_
                                   uint8_t action_idx, GuiRect *out_rect);
 void egui_docview_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
 void egui_docview_scroll_to(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
+void egui_docview_scroll_to_block(GuiCtx *ctx, GuiIdx idx, uint32_t block_idx);
 int32_t egui_docview_get_scroll(const GuiCtx *ctx, GuiIdx idx);
 void egui_docview_scroll_to_bottom(GuiCtx *ctx, GuiIdx idx);
 bool egui_docview_is_at_bottom(const GuiCtx *ctx, GuiIdx idx);
@@ -692,6 +693,12 @@ void egui_docview_set_selection(GuiCtx *ctx, GuiIdx idx, uint32_t start_block, u
                                 uint32_t end_block, uint32_t end_off);
 void egui_docview_clear_selection(GuiCtx *ctx, GuiIdx idx);
 uint32_t egui_docview_copy_selection(const GuiCtx *ctx, GuiIdx idx, char *out, uint32_t cap);
+uint32_t egui_docview_set_search(GuiCtx *ctx, GuiIdx idx, const char *query);
+void egui_docview_clear_search(GuiCtx *ctx, GuiIdx idx);
+uint32_t egui_docview_search_count(const GuiCtx *ctx, GuiIdx idx);
+int32_t egui_docview_search_current(const GuiCtx *ctx, GuiIdx idx);
+bool egui_docview_search_next(GuiCtx *ctx, GuiIdx idx);
+bool egui_docview_search_prev(GuiCtx *ctx, GuiIdx idx);
 uint32_t egui_md_parse_blocks(const char *src, uint32_t len, GuiDocBlock *out_blocks,
                               uint32_t max_blocks);
 #endif
