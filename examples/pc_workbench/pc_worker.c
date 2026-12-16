@@ -514,6 +514,7 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
             size_t emit_len = utf8_safe_prefix(raw, total);
             carry_len = total - emit_len;
             if (carry_len > 0u) memcpy(carry, raw + emit_len, carry_len);
+            raw[emit_len] = '\0';
 
             size_t off = 0u;
             while (off < emit_len && !cancelled) {
