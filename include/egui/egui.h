@@ -233,7 +233,9 @@ bool egui_tooltip_rect(const GuiCtx *ctx, GuiRect *out_rect);
 void egui_toast_show(GuiCtx *ctx, const char *msg, GuiToastKind kind, uint32_t duration_ms);
 void egui_toast_hide(GuiCtx *ctx);
 bool egui_toast_is_visible(const GuiCtx *ctx);
+uint8_t egui_toast_count(const GuiCtx *ctx);
 bool egui_toast_rect(const GuiCtx *ctx, GuiRect *out_rect);
+bool egui_toast_rect_at(const GuiCtx *ctx, uint8_t index, GuiRect *out_rect);
 
 bool egui_tick(GuiCtx *ctx, uint32_t dt_ms);
 

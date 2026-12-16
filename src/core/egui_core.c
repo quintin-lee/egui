@@ -221,6 +221,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     }
     ctx->open_select = EGUI_NULL_IDX;
     ctx->select_hover_item = -1;
+    ctx->select_scroll = 0u;
     ctx->spin_hover_part = 0;
     ctx->spin_press_part = 0;
     ctx->sb_drag_node = EGUI_NULL_IDX;
@@ -297,9 +298,11 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->menu.sub[lv].y = 0;
         ctx->menu.sub[lv].hover_item = -1;
         ctx->menu.sub[lv].parent_item = 0u;
+        ctx->menu.sub[lv].scroll_item = 0u;
     }
     ctx->menu.owner_menubar = EGUI_NULL_IDX;
     ctx->menu.owner_bar_idx = -1;
+    ctx->menu.scroll_item = 0u;
     ctx->menu.on_select_path = (void (*)(const uint16_t *, uint8_t, void *))0;
     ctx->on_context_menu = (void (*)(GuiIdx, int16_t, int16_t, void *))0;
     ctx->on_shortcut = (GuiShortcutFn)0;
@@ -312,10 +315,15 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->last_click_y = 0;
     ctx->last_click_node = EGUI_NULL_IDX;
     ctx->click_count = 0u;
-    ctx->toast.text[0] = '\0';
-    ctx->toast.kind = (uint8_t)EGUI_TOAST_INFO;
-    ctx->toast.remaining_ms = 0;
-    ctx->toast.visible = false;
+    ctx->toast_count = 0u;
+    for (uint8_t ti = 0u; ti < (uint8_t)EGUI_TOAST_MAX; ti++) {
+        ctx->toasts[ti].text[0] = '\0';
+        ctx->toasts[ti].kind = (uint8_t)EGUI_TOAST_INFO;
+        ctx->toasts[ti].remaining_ms = 0u;
+        ctx->toasts[ti].elapsed_ms = 0u;
+        ctx->toasts[ti].total_ms = 0u;
+        ctx->toasts[ti].visible = false;
+    }
     ctx->anim_ms = 0u;
     ctx->hal = hal;
     ctx->user_data = (void *)0;
@@ -602,6 +610,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     if (ctx->open_select == idx) {
         ctx->open_select = EGUI_NULL_IDX;
         ctx->select_hover_item = -1;
+        ctx->select_scroll = 0u;
     }
     egui_anim_stop_node(ctx, idx);
     for (uint16_t i = 0; i < EGUI_MAX_RANGES; i++) {

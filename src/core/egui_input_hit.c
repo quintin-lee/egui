@@ -319,7 +319,14 @@ bool egui_select_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect, in
     int16_t lh = egui_font_line_height(ctx, st.font_size);
     int16_t ih = (int16_t)(lh + 12);
     if (ih < 24) ih = 24;
-    int32_t ph = (int32_t)s->count * ih + 8;
+    uint16_t vis = s->count;
+    if (vis > (uint16_t)EGUI_SELECT_MAX_VISIBLE) vis = (uint16_t)EGUI_SELECT_MAX_VISIBLE;
+    if (ctx->hal.screen_h > 12) {
+        int32_t max_vis_scr = ((int32_t)ctx->hal.screen_h - 12) / ih;
+        if (max_vis_scr < 1) max_vis_scr = 1;
+        if ((int32_t)vis > max_vis_scr) vis = (uint16_t)max_vis_scr;
+    }
+    int32_t ph = (int32_t)vis * ih + 8;
 
     int16_t x1 = n->x;
     int16_t x2 = (int16_t)(n->x + n->w - 1);
@@ -361,6 +368,7 @@ void egui__close_select_popup(GuiCtx *ctx)
     egui_invalidate_node(ctx, old);
     ctx->open_select = EGUI_NULL_IDX;
     ctx->select_hover_item = -1;
+    ctx->select_scroll = 0u;
 }
 
 /**
@@ -402,6 +410,8 @@ void egui__open_select_popup(GuiCtx *ctx, GuiIdx idx)
     if (ctx->open_select != EGUI_NULL_IDX && ctx->open_select != idx) egui__close_select_popup(ctx);
     ctx->open_select = idx;
     ctx->select_hover_item = (int16_t)s->selected;
+    ctx->select_scroll = 0u;
+    egui__select_ensure_visible(ctx, idx, s->selected);
     GuiRect pr;
     if (egui_select_popup_rect(ctx, idx, &pr, (int16_t *)0)) egui_invalidate(ctx, pr);
     egui_invalidate_node(ctx, idx);
@@ -446,13 +456,74 @@ void egui__commit_select_index(GuiCtx *ctx, GuiIdx idx, uint16_t new_idx)
  * @param y       Screen y.
  * @return        Item index (0-based), or -1.
  */
+uint16_t egui__select_popup_vis_count(const GuiCtx *ctx, GuiIdx idx, GuiRect pr, int16_t ih)
+{
+    const GuiSelectSlot *s = egui__find_select_slot_c(ctx, idx);
+    if (!s || s->count == 0u || ih <= 0) return 0u;
+    int32_t inner = (int32_t)pr.y2 - pr.y1 + 1 - 8;
+    int32_t vis = (inner > 0) ? (inner / ih) : 1;
+    if (vis < 1) vis = 1;
+    if (vis > (int32_t)s->count) vis = (int32_t)s->count;
+    return (uint16_t)vis;
+}
+
+void egui__select_ensure_visible(GuiCtx *ctx, GuiIdx idx, uint16_t item)
+{
+    const GuiSelectSlot *s = egui__find_select_slot_c(ctx, idx);
+    if (!s || s->count == 0u) {
+        if (ctx) ctx->select_scroll = 0u;
+        return;
+    }
+    GuiRect pr;
+    int16_t ih = 0;
+    if (!egui_select_popup_rect(ctx, idx, &pr, &ih)) return;
+    uint16_t vis = egui__select_popup_vis_count(ctx, idx, pr, ih);
+    if (vis == 0u || vis >= s->count) {
+        ctx->select_scroll = 0u;
+        return;
+    }
+    if (item >= s->count) item = (uint16_t)(s->count - 1u);
+    uint16_t max_sc = (uint16_t)(s->count - vis);
+    if (ctx->select_scroll > max_sc) ctx->select_scroll = max_sc;
+    if (item < ctx->select_scroll) ctx->select_scroll = item;
+    if (item >= (uint16_t)(ctx->select_scroll + vis)) {
+        ctx->select_scroll = (uint16_t)(item - vis + 1u);
+    }
+}
+
+bool egui__select_popup_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy)
+{
+    if (!ctx || ctx->open_select == EGUI_NULL_IDX || dy == 0) return false;
+    GuiIdx idx = ctx->open_select;
+    const GuiSelectSlot *s = egui__find_select_slot_c(ctx, idx);
+    GuiRect pr;
+    int16_t ih = 0;
+    if (!s || !egui_select_popup_rect(ctx, idx, &pr, &ih) || !egui__pt_in_rect(pr, x, y)) {
+        return false;
+    }
+    uint16_t vis = egui__select_popup_vis_count(ctx, idx, pr, ih);
+    if (vis == 0u || s->count <= vis) return true;
+    uint16_t max_sc = (uint16_t)(s->count - vis);
+    int32_t next = (int32_t)ctx->select_scroll + ((dy > 0) ? 1 : -1);
+    if (next < 0) next = 0;
+    if (next > (int32_t)max_sc) next = (int32_t)max_sc;
+    if ((uint16_t)next != ctx->select_scroll) {
+        ctx->select_scroll = (uint16_t)next;
+        egui_invalidate(ctx, pr);
+    }
+    return true;
+}
+
 int16_t egui__popup_item_at(const GuiCtx *ctx, GuiIdx sel_idx, GuiRect pr, int16_t ih, int16_t y)
 {
     const GuiSelectSlot *s = egui__find_select_slot_c(ctx, sel_idx);
     if (!s || s->count == 0 || ih <= 0) return -1;
     int32_t rel = (int32_t)y - (pr.y1 + 4);
     if (rel < 0) return -1;
-    int32_t idx = rel / ih;
+    uint16_t vis = egui__select_popup_vis_count(ctx, sel_idx, pr, ih);
+    int32_t row = rel / ih;
+    if (row < 0 || row >= (int32_t)vis) return -1;
+    int32_t idx = (int32_t)ctx->select_scroll + row;
     if (idx < 0 || idx >= (int32_t)s->count) return -1;
     return (int16_t)idx;
 }

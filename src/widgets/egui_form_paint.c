@@ -131,10 +131,22 @@ void egui__select_popup_paint(const GuiCtx *ctx, GuiIdx idx, GuiRect tile,
     GuiColor hi_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x262563EBu : 0xD6BFu);
     GuiColor sel_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x402563EBu : 0xAD5Fu);
 
-    for (uint16_t i = 0; i < ss->count; i++) {
-        int16_t ry1 = (int16_t)(pr.y1 + 4 + (int32_t)i * ih);
+    uint16_t vis = egui__select_popup_vis_count(ctx, idx, pr, ih);
+    bool has_sb = (vis > 0u && ss->count > vis);
+    uint16_t sc = ctx->select_scroll;
+    if (vis > 0u && ss->count > vis && sc > (uint16_t)(ss->count - vis)) {
+        sc = (uint16_t)(ss->count - vis);
+    } else if (ss->count <= vis) {
+        sc = 0u;
+    }
+    int16_t right_pad = has_sb ? 8 : 4;
+
+    for (uint16_t r = 0u; r < vis; r++) {
+        uint16_t i = (uint16_t)(sc + r);
+        if (i >= ss->count) break;
+        int16_t ry1 = (int16_t)(pr.y1 + 4 + (int32_t)r * ih);
         int16_t ry2 = (int16_t)(ry1 + ih - 1);
-        GuiRect row = { (int16_t)(pr.x1 + 4), ry1, (int16_t)(pr.x2 - 4), ry2 };
+        GuiRect row = { (int16_t)(pr.x1 + 4), ry1, (int16_t)(pr.x2 - right_pad), ry2 };
         GuiRect rclip;
         if (!egui__rect_intersect(row, pclip, &rclip)) continue;
         if ((int16_t)i == ctx->select_hover_item || i == ss->selected) {
@@ -144,6 +156,22 @@ void egui__select_popup_paint(const GuiCtx *ctx, GuiIdx idx, GuiRect tile,
         GuiRect tb = { (int16_t)(row.x1 + inset), row.y1, (int16_t)(row.x2 - inset), row.y2 };
         egui_paint_str_in_rect(ctx, buf, stride, &tile, &rclip, tb, ss->options[i],
                                st.font_size, st.text_color, TEXT_ALIGN_LEFT);
+    }
+    if (has_sb) {
+        int16_t tr_x1 = (int16_t)(pr.x2 - 5);
+        int16_t tr_y1 = (int16_t)(pr.y1 + 4);
+        int16_t tr_y2 = (int16_t)(pr.y2 - 4);
+        int32_t tr_h = (int32_t)tr_y2 - tr_y1 + 1;
+        if (tr_h > 8) {
+            int32_t th_h = (tr_h * (int32_t)vis) / (int32_t)ss->count;
+            if (th_h < 8) th_h = 8;
+            int32_t max_sc = (int32_t)(ss->count - vis);
+            int32_t th_y1 = tr_y1 + ((tr_h - th_h) * (int32_t)sc) / max_sc;
+            GuiRect thumb = { tr_x1, (int16_t)th_y1, (int16_t)(tr_x1 + 2),
+                              (int16_t)(th_y1 + th_h - 1) };
+            GuiColor sb_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF94A3B8u : 0x8C71u);
+            egui_draw_rect(buf, stride, &tile, &pclip, thumb, sb_c);
+        }
     }
 }
 

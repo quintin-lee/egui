@@ -119,92 +119,134 @@ bool egui_tooltip_rect(const GuiCtx *ctx, GuiRect *out_rect)
  * @param duration_ms How long the toast stays visible (ms).
  * Side effects: invalidates old and new toast rects.
  */
-void egui_toast_show(GuiCtx *ctx, const char *msg, GuiToastKind kind, uint32_t duration_ms)
+static void toast_invalidate_all(GuiCtx *ctx)
 {
-    if (!ctx) return;
-    if (ctx->toast.visible) {
-        GuiRect old_r;
-        if (egui_toast_rect(ctx, &old_r)) egui_invalidate(ctx, old_r);
+    uint8_t n = egui_toast_count(ctx);
+    for (uint8_t i = 0u; i < n; i++) {
+        GuiRect r;
+        if (egui_toast_rect_at(ctx, i, &r)) egui_invalidate(ctx, r);
     }
-    if (!msg || !msg[0]) {
-        ctx->toast.visible = false;
-        ctx->toast.remaining_ms = 0;
-        ctx->toast.text[0] = '\0';
-        return;
-    }
-    uint16_t i = 0;
-    while (i < sizeof(ctx->toast.text) - 1u && msg[i]) {
-        ctx->toast.text[i] = msg[i];
-        i++;
-    }
-    ctx->toast.text[i] = '\0';
-    ctx->toast.kind = (uint8_t)kind;
-    ctx->toast.remaining_ms = duration_ms;
-    ctx->toast.elapsed_ms = 0u;
-    ctx->toast.total_ms = (uint16_t)(duration_ms > 65535u ? 65535u : duration_ms);
-    ctx->toast.visible = true;
-    GuiRect new_r;
-    if (egui_toast_rect(ctx, &new_r)) egui_invalidate(ctx, new_r);
 }
 
-/**
- * Dismiss the current toast, invalidating its rect.
- *
- * @param ctx  Context.
- */
-void egui_toast_hide(GuiCtx *ctx)
+static void toast_measure_box(const GuiCtx *ctx, const GuiToastState *t,
+                              int16_t sw, int16_t sh, int16_t *out_w, int16_t *out_h)
 {
-    if (!ctx || !ctx->toast.visible) return;
-    GuiRect r;
-    if (egui_toast_rect(ctx, &r)) egui_invalidate(ctx, r);
-    ctx->toast.visible = false;
-    ctx->toast.remaining_ms = 0;
-}
-
-/**
- * @return true if a toast is currently displayed.
- */
-bool egui_toast_is_visible(const GuiCtx *ctx)
-{
-    return ctx && ctx->toast.visible && ctx->toast.text[0] != '\0';
-}
-
-/**
- * Compute the screen-space rect of the current toast.  The toast
- * is centred horizontally and anchored 16 px from the bottom edge.
- * Text is wrapped at 320 px max width (or screen_w - 48 if
- * narrower).
- *
- * @param ctx      Context.
- * @param out_rect Output: toast rect.
- * @return         true if a valid rect was computed.
- */
-bool egui_toast_rect(const GuiCtx *ctx, GuiRect *out_rect)
-{
-    if (!ctx || !out_rect || !egui_toast_is_visible(ctx)) return false;
-    int16_t sw = ctx->hal.screen_w;
-    int16_t sh = ctx->hal.screen_h;
-    if (sw <= 20 || sh <= 20) return false;
-
     int16_t max_tw = (sw - 48 < 320) ? (int16_t)(sw - 48) : 320;
     if (max_tw < 80) max_tw = 80;
     int16_t tw = 0, th = 0;
-    egui_measure_text_wrapped(ctx, ctx->toast.text, 13, max_tw, &tw, &th);
+    egui_measure_text_wrapped(ctx, t->text, 13, max_tw, &tw, &th);
     int16_t w = (int16_t)(tw + 32);
     int16_t h = (int16_t)(th + 16);
     if (w > sw - 16) w = (int16_t)(sw - 16);
     if (h > sh - 16) h = (int16_t)(sh - 16);
+    *out_w = w;
+    *out_h = h;
+}
 
-    int16_t x = (int16_t)((sw - w) / 2);
-    int16_t y = (int16_t)(sh - 16 - h);
-    if (ctx->toast.elapsed_ms < 160u) {
-        int16_t slide = (int16_t)(12 * (160 - (int32_t)ctx->toast.elapsed_ms) / 160);
-        y = (int16_t)(y + slide);
+void egui_toast_show(GuiCtx *ctx, const char *msg, GuiToastKind kind, uint32_t duration_ms)
+{
+    if (!ctx) return;
+    toast_invalidate_all(ctx);
+    if (!msg || !msg[0]) {
+        ctx->toast_count = 0u;
+        for (uint8_t ti = 0u; ti < (uint8_t)EGUI_TOAST_MAX; ti++) {
+            ctx->toasts[ti].visible = false;
+            ctx->toasts[ti].remaining_ms = 0u;
+            ctx->toasts[ti].text[0] = '\0';
+        }
+        return;
     }
-    if (x < 4) x = 4;
-    if (y < 4) y = 4;
-    *out_rect = (GuiRect) { x, y, (int16_t)(x + w - 1), (int16_t)(y + h - 1) };
-    return true;
+    if (ctx->toast_count >= (uint8_t)EGUI_TOAST_MAX) {
+        for (uint8_t ti = 1u; ti < (uint8_t)EGUI_TOAST_MAX; ti++) {
+            ctx->toasts[ti - 1u] = ctx->toasts[ti];
+        }
+        ctx->toast_count = (uint8_t)EGUI_TOAST_MAX;
+    } else {
+        ctx->toast_count = (uint8_t)(ctx->toast_count + 1u);
+    }
+    GuiToastState *t = &ctx->toasts[ctx->toast_count - 1u];
+    uint16_t i = 0;
+    while (i < sizeof(t->text) - 1u && msg[i]) {
+        t->text[i] = msg[i];
+        i++;
+    }
+    t->text[i] = '\0';
+    t->kind = (uint8_t)kind;
+    t->remaining_ms = duration_ms;
+    t->elapsed_ms = 0u;
+    t->total_ms = (uint16_t)(duration_ms > 65535u ? 65535u : duration_ms);
+    t->visible = true;
+    toast_invalidate_all(ctx);
+}
+
+/**
+ * Dismiss all current toasts, invalidating their rects.
+ */
+void egui_toast_hide(GuiCtx *ctx)
+{
+    if (!ctx || ctx->toast_count == 0u) return;
+    toast_invalidate_all(ctx);
+    ctx->toast_count = 0u;
+    for (uint8_t ti = 0u; ti < (uint8_t)EGUI_TOAST_MAX; ti++) {
+        ctx->toasts[ti].visible = false;
+        ctx->toasts[ti].remaining_ms = 0u;
+    }
+}
+
+/**
+ * @return true if at least one toast is currently displayed.
+ */
+bool egui_toast_is_visible(const GuiCtx *ctx)
+{
+    return ctx && ctx->toast_count > 0u &&
+           ctx->toasts[ctx->toast_count - 1u].visible &&
+           ctx->toasts[ctx->toast_count - 1u].text[0] != '\0';
+}
+
+uint8_t egui_toast_count(const GuiCtx *ctx)
+{
+    return ctx ? ctx->toast_count : 0u;
+}
+
+bool egui_toast_rect_at(const GuiCtx *ctx, uint8_t index, GuiRect *out_rect)
+{
+    if (!ctx || !out_rect || index >= ctx->toast_count) return false;
+    int16_t sw = ctx->hal.screen_w;
+    int16_t sh = ctx->hal.screen_h;
+    if (sw <= 20 || sh <= 20) return false;
+
+    int32_t cur_bottom = (int32_t)sh - 16;
+    for (int16_t ti = (int16_t)ctx->toast_count - 1; ti >= (int16_t)index; ti--) {
+        const GuiToastState *t = &ctx->toasts[ti];
+        if (!t->visible || t->text[0] == '\0') return false;
+        int16_t w = 0, h = 0;
+        toast_measure_box(ctx, t, sw, sh, &w, &h);
+        int32_t y1 = cur_bottom - h;
+        if (ti == (int16_t)ctx->toast_count - 1 && t->elapsed_ms < 160u) {
+            int32_t slide = 12 * (160 - (int32_t)t->elapsed_ms) / 160;
+            y1 += slide;
+        }
+        if ((uint8_t)ti == index) {
+            int32_t x = ((int32_t)sw - w) / 2;
+            if (x < 4) x = 4;
+            if (y1 < 4) y1 = 4;
+            int32_t x2 = x + w - 1;
+            int32_t y2 = y1 + h - 1;
+            if (x2 >= sw - 4) x2 = (int32_t)sw - 5;
+            if (y2 >= sh - 4) y2 = (int32_t)sh - 5;
+            if (x > x2 || y1 > y2) return false;
+            *out_rect = (GuiRect) { (int16_t)x, (int16_t)y1, (int16_t)x2, (int16_t)y2 };
+            return true;
+        }
+        cur_bottom = y1 - 8;
+    }
+    return false;
+}
+
+bool egui_toast_rect(const GuiCtx *ctx, GuiRect *out_rect)
+{
+    if (!ctx || ctx->toast_count == 0u) return false;
+    return egui_toast_rect_at(ctx, (uint8_t)(ctx->toast_count - 1u), out_rect);
 }
 
 
@@ -406,23 +448,39 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
             ctx->click_age_ms += dt_ms;
         }
     }
-    if (ctx->toast.visible && ctx->toast.remaining_ms > 0u) {
-        GuiRect old_tr;
-        bool had_tr = egui_toast_rect(ctx, &old_tr);
-        bool anim_toast = (ctx->toast.elapsed_ms < 160u || ctx->toast.remaining_ms <= 240u);
-        uint32_t el = (uint32_t)ctx->toast.elapsed_ms + dt_ms;
-        ctx->toast.elapsed_ms = (el > 65535u) ? 65535u : (uint16_t)el;
-        if (dt_ms >= ctx->toast.remaining_ms) {
-            egui_toast_hide(ctx);
-        } else {
-            ctx->toast.remaining_ms -= dt_ms;
-            if (anim_toast) {
-                if (had_tr) egui_invalidate(ctx, old_tr);
-                GuiRect new_tr;
-                if (egui_toast_rect(ctx, &new_tr)) egui_invalidate(ctx, new_tr);
-            }
+    bool any_expired = false;
+    bool anim_toast = false;
+    for (uint8_t ti = 0u; ti < ctx->toast_count; ti++) {
+        GuiToastState *t = &ctx->toasts[ti];
+        if (!t->visible || t->remaining_ms == 0u) continue;
+        if (t->elapsed_ms < 160u || t->remaining_ms <= 240u || dt_ms >= t->remaining_ms) {
+            anim_toast = true;
         }
+        if (dt_ms >= t->remaining_ms) any_expired = true;
     }
+    if (anim_toast) toast_invalidate_all(ctx);
+    uint8_t out_n = 0u;
+    for (uint8_t ti = 0u; ti < ctx->toast_count; ti++) {
+        GuiToastState t = ctx->toasts[ti];
+        if (t.visible && t.remaining_ms > 0u) {
+            uint32_t el = (uint32_t)t.elapsed_ms + dt_ms;
+            if (el > 65535u) t.elapsed_ms = 65535u;
+            else t.elapsed_ms = (uint16_t)el;
+            if (dt_ms >= t.remaining_ms) {
+                t.visible = false;
+                t.remaining_ms = 0u;
+                continue;
+            }
+            t.remaining_ms -= dt_ms;
+        }
+        if (t.visible) ctx->toasts[out_n++] = t;
+    }
+    for (uint8_t ti = out_n; ti < (uint8_t)EGUI_TOAST_MAX; ti++) {
+        ctx->toasts[ti].visible = false;
+        ctx->toasts[ti].remaining_ms = 0u;
+    }
+    ctx->toast_count = out_n;
+    if (anim_toast || any_expired) toast_invalidate_all(ctx);
     bool pending_tip = false;
     if (ctx->hovered_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->hovered_node)) {
         const char *tip = egui_get_tooltip(ctx, ctx->hovered_node);
@@ -521,6 +579,13 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
         }
     }
 #endif
-    return (ctx->toast.visible && ctx->toast.remaining_ms > 0u) || pending_tip || has_spinner || has_anim;
+    bool has_toast = false;
+    for (uint8_t ti = 0u; ti < ctx->toast_count; ti++) {
+        if (ctx->toasts[ti].visible && ctx->toasts[ti].remaining_ms > 0u) {
+            has_toast = true;
+            break;
+        }
+    }
+    return has_toast || pending_tip || has_spinner || has_anim;
 }
 

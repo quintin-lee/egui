@@ -59,25 +59,100 @@ int16_t *egui__menu_level_hover_ptr(GuiCtx *ctx, uint8_t lv)
     return (lv == 0u) ? &ctx->menu.hover_item : &ctx->menu.sub[lv - 1u].hover_item;
 }
 
+uint16_t *egui__menu_level_scroll_ptr(GuiCtx *ctx, uint8_t lv)
+{
+    if (!ctx || !ctx->menu.open || lv >= ctx->menu.depth) return (uint16_t *)0;
+    return (lv == 0u) ? &ctx->menu.scroll_item : &ctx->menu.sub[lv - 1u].scroll_item;
+}
+
+static uint16_t menu_max_scroll(const GuiMenuItem *items, uint16_t cnt, int32_t inner_h)
+{
+    if (!items || cnt == 0u || inner_h <= 0) return 0u;
+    int32_t sum = 0;
+    uint16_t sc = cnt;
+    while (sc > 0u) {
+        int16_t ih = menu_item_h(&items[sc - 1u]);
+        if (sum + ih > inner_h && sc < cnt) break;
+        sum += ih;
+        sc--;
+    }
+    return sc;
+}
+
+void egui__menu_ensure_visible(GuiCtx *ctx, uint8_t lv, uint16_t item_idx)
+{
+    const GuiMenuItem *items = egui__menu_level_items(ctx, lv);
+    uint16_t cnt = egui__menu_level_count(ctx, lv);
+    uint16_t *sp = egui__menu_level_scroll_ptr(ctx, lv);
+    GuiRect mr;
+    if (!items || cnt == 0u || !sp || item_idx >= cnt ||
+        !egui_menu_level_rect(ctx, lv, &mr)) {
+        return;
+    }
+    int32_t inner_h = (int32_t)mr.y2 - mr.y1 + 1 - 8;
+    if (inner_h <= 0) return;
+    uint16_t max_sc = menu_max_scroll(items, cnt, inner_h);
+    if (*sp > max_sc) *sp = max_sc;
+    if (item_idx < *sp) {
+        *sp = item_idx;
+        return;
+    }
+    while (*sp < max_sc) {
+        int32_t sum = 0;
+        bool fits = false;
+        for (uint16_t i = *sp; i <= item_idx && i < cnt; i++) {
+            sum += menu_item_h(&items[i]);
+        }
+        if (sum <= inner_h) fits = true;
+        if (fits) break;
+        *sp = (uint16_t)(*sp + 1u);
+    }
+}
+
+bool egui__menu_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy)
+{
+    if (!egui_menu_is_open(ctx)) return false;
+    if (dy == 0) return true;
+    uint8_t depth = egui_menu_depth(ctx);
+    for (int16_t lv = (int16_t)depth - 1; lv >= 0; lv--) {
+        GuiRect mr;
+        if (!egui_menu_level_rect(ctx, (uint8_t)lv, &mr) || !egui__pt_in_rect(mr, x, y)) continue;
+        const GuiMenuItem *items = egui__menu_level_items(ctx, (uint8_t)lv);
+        uint16_t cnt = egui__menu_level_count(ctx, (uint8_t)lv);
+        uint16_t *sp = egui__menu_level_scroll_ptr(ctx, (uint8_t)lv);
+        if (!items || cnt == 0u || !sp) return true;
+        int32_t inner_h = (int32_t)mr.y2 - mr.y1 + 1 - 8;
+        uint16_t max_sc = menu_max_scroll(items, cnt, inner_h);
+        if (max_sc == 0u) return true;
+        int32_t next = (int32_t)(*sp) + ((dy > 0) ? 1 : -1);
+        if (next < 0) next = 0;
+        if (next > (int32_t)max_sc) next = (int32_t)max_sc;
+        if ((uint16_t)next != *sp) {
+            *sp = (uint16_t)next;
+            egui_invalidate(ctx, mr);
+        }
+        return true;
+    }
+    return true;
+}
+
 /**
  * Find the interactive menu item at a given screen y within the
  * rect for level @p lv.
- *
- * @param ctx  Context.
- * @param lv   Menu level (0-based).
- * @param mr   Rect of the menu level.
- * @param y    Screen y.
- * @return     Item index, or -1.
  */
 int16_t egui__menu_item_at_level(const GuiCtx *ctx, uint8_t lv, GuiRect mr, int16_t y)
 {
     const GuiMenuItem *items = egui__menu_level_items(ctx, lv);
     uint16_t cnt = egui__menu_level_count(ctx, lv);
     if (!items || cnt == 0u) return -1;
+    uint16_t sc = (lv == 0u) ? ctx->menu.scroll_item : ctx->menu.sub[lv - 1u].scroll_item;
+    if (sc >= cnt) sc = 0u;
     int16_t cy = (int16_t)(mr.y1 + 4);
-    for (uint16_t i = 0u; i < cnt; i++) {
+    int16_t y_lim = (int16_t)(mr.y2 - 3);
+    for (uint16_t i = sc; i < cnt; i++) {
         int16_t ih = menu_item_h(&items[i]);
-        if (y >= cy && y < cy + ih) {
+        if (cy >= y_lim) break;
+        if (y >= cy && y < cy + ih && y <= y_lim) {
             return egui__menu_item_interactive(&items[i]) ? (int16_t)i : -1;
         }
         cy = (int16_t)(cy + ih);
@@ -85,33 +160,17 @@ int16_t egui__menu_item_at_level(const GuiCtx *ctx, uint8_t lv, GuiRect mr, int1
     return -1;
 }
 
-/**
- * Compute the y offset (from the top of the menu level rect) to
- * the start of item @p idx.
- *
- * @param items  Menu items array.
- * @param count  Number of items.
- * @param idx    Item index.
- * @return       Pixel offset.
- */
-static int16_t menu_item_y_offset(const GuiMenuItem *items, uint16_t count, uint16_t idx)
+static int16_t menu_item_y_offset(const GuiMenuItem *items, uint16_t count,
+                                  uint16_t scroll_item, uint16_t idx)
 {
     int32_t off = 4;
-    for (uint16_t i = 0u; i < idx && i < count; i++) {
+    if (scroll_item >= count) scroll_item = 0u;
+    for (uint16_t i = scroll_item; i < idx && i < count; i++) {
         off += menu_item_h(&items[i]);
     }
     return (int16_t)off;
 }
 
-/**
- * Step the hover index at menu level @p lv by @p dir items,
- * skipping non-interactive items (disabled / separators).  Wraps
- * around.  Invalidates the level rect when the hover changes.
- *
- * @param ctx  Context.
- * @param lv   Menu level.
- * @param dir  Step direction: +1 down, -1 up.
- */
 void egui__menu_step_hover_level(GuiCtx *ctx, uint8_t lv, int32_t dir)
 {
     const GuiMenuItem *items = egui__menu_level_items(ctx, lv);
@@ -123,7 +182,10 @@ void egui__menu_step_hover_level(GuiCtx *ctx, uint8_t lv, int32_t dir)
     for (uint16_t tries = 0u; tries < cnt; tries++) {
         cur = (cur + dir + (int32_t)cnt) % (int32_t)cnt;
         if (egui__menu_item_interactive(&items[cur])) {
-            if (*hp != (int16_t)cur) {
+            uint16_t *sp = egui__menu_level_scroll_ptr(ctx, lv);
+            uint16_t old_sc = sp ? *sp : 0u;
+            egui__menu_ensure_visible(ctx, lv, (uint16_t)cur);
+            if (*hp != (int16_t)cur || (sp && *sp != old_sc)) {
                 *hp = (int16_t)cur;
                 GuiRect mr;
                 if (egui_menu_level_rect(ctx, lv, &mr)) egui_invalidate(ctx, mr);
@@ -156,6 +218,7 @@ void egui__menu_close_from(GuiCtx *ctx, uint8_t from_lv)
         ctx->menu.sub[lv - 1u].y = 0;
         ctx->menu.sub[lv - 1u].hover_item = -1;
         ctx->menu.sub[lv - 1u].parent_item = 0u;
+        ctx->menu.sub[lv - 1u].scroll_item = 0u;
     }
     ctx->menu.depth = from_lv;
 }
@@ -191,7 +254,9 @@ void egui__menu_open_sub(GuiCtx *ctx, uint8_t parent_lv, uint16_t item_idx)
     }
     GuiRect pr;
     if (!egui_menu_level_rect(ctx, parent_lv, &pr)) return;
-    int16_t sy = (int16_t)(pr.y1 + menu_item_y_offset(items, cnt, item_idx) - 4);
+    uint16_t parent_sc = (parent_lv == 0u) ? ctx->menu.scroll_item
+                                           : ctx->menu.sub[parent_lv - 1u].scroll_item;
+    int16_t sy = (int16_t)(pr.y1 + menu_item_y_offset(items, cnt, parent_sc, item_idx) - 4);
     GuiMenuLevel *sub = &ctx->menu.sub[parent_lv];
     sub->items = it->submenu;
     sub->count = it->submenu_count;
@@ -199,6 +264,7 @@ void egui__menu_open_sub(GuiCtx *ctx, uint8_t parent_lv, uint16_t item_idx)
     sub->y = sy;
     sub->hover_item = -1;
     sub->parent_item = item_idx;
+    sub->scroll_item = 0u;
     ctx->menu.depth = (uint8_t)(parent_lv + 2u);
     GuiRect sr;
     if (egui_menu_level_rect(ctx, (uint8_t)(parent_lv + 1u), &sr)) egui_invalidate(ctx, sr);
@@ -557,11 +623,13 @@ void egui_menu_open(GuiCtx *ctx, int16_t x, int16_t y, const GuiMenuItem *items,
     ctx->menu.depth = 1u;
     ctx->menu.owner_menubar = EGUI_NULL_IDX;
     ctx->menu.owner_bar_idx = -1;
+    ctx->menu.scroll_item = 0u;
     for (uint8_t lv = 0u; lv < (uint8_t)(EGUI_MENU_MAX_DEPTH - 1u); lv++) {
         ctx->menu.sub[lv].items = (const GuiMenuItem *)0;
         ctx->menu.sub[lv].count = 0u;
         ctx->menu.sub[lv].hover_item = -1;
         ctx->menu.sub[lv].parent_item = 0u;
+        ctx->menu.sub[lv].scroll_item = 0u;
     }
     GuiRect mr;
     if (egui_menu_rect(ctx, &mr)) egui_invalidate(ctx, mr);
@@ -597,6 +665,7 @@ void egui_menu_close(GuiCtx *ctx)
     ctx->menu.depth = 0u;
     ctx->menu.owner_menubar = EGUI_NULL_IDX;
     ctx->menu.owner_bar_idx = -1;
+    ctx->menu.scroll_item = 0u;
     for (uint8_t lv = 0u; lv < (uint8_t)(EGUI_MENU_MAX_DEPTH - 1u); lv++) {
         ctx->menu.sub[lv].items = (const GuiMenuItem *)0;
         ctx->menu.sub[lv].count = 0u;
@@ -604,6 +673,7 @@ void egui_menu_close(GuiCtx *ctx)
         ctx->menu.sub[lv].y = 0;
         ctx->menu.sub[lv].hover_item = -1;
         ctx->menu.sub[lv].parent_item = 0u;
+        ctx->menu.sub[lv].scroll_item = 0u;
     }
 }
 

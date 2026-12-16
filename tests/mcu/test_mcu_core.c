@@ -1446,6 +1446,44 @@ static void test_flex_wrap_mcu(void)
     CHECK(ctx.nodes[kids[4]].x == 4 && ctx.nodes[kids[4]].y == 52);
 }
 
+static void test_scrollable_popups_and_toast_mcu(void)
+{
+    static const char *const opts[12] = {
+        "S0", "S1", "S2", "S3", "S4", "S5",
+        "S6", "S7", "S8", "S9", "S10", "S11"
+    };
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx sel = egui_add_node(&ctx, root, TAG_SELECT, CLS_CARD);
+    egui_set_size(&ctx, sel, 140, 26);
+    CHECK(egui_select_set_options(&ctx, sel, opts, 12u, 0u));
+    egui_layout(&ctx);
+
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sel].x + 12),
+                     (int16_t)(ctx.nodes[sel].y + 12), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sel].x + 12),
+                     (int16_t)(ctx.nodes[sel].y + 12), false);
+    CHECK(ctx.open_select == sel);
+    GuiRect pr;
+    int16_t ih = 0;
+    CHECK(egui_select_popup_rect(&ctx, sel, &pr, &ih));
+    CHECK((pr.y2 - pr.y1 + 1) <= (int16_t)EGUI_SELECT_MAX_VISIBLE * ih + 8);
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+    CHECK(ctx.select_scroll > 0u);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(egui_select_get_index(&ctx, sel) == 11u);
+
+    /* MCU toast queue capacity is 1: newer toast replaces previous cleanly */
+    egui_toast_show(&ctx, "Old", EGUI_TOAST_INFO, 500u);
+    egui_toast_show(&ctx, "New", EGUI_TOAST_SUCCESS, 1000u);
+    CHECK(egui_toast_count(&ctx) == 1u);
+    CHECK(mcu_str_eq(ctx.toasts[0].text, "New"));
+    egui_toast_hide(&ctx);
+    CHECK(egui_toast_count(&ctx) == 0u);
+}
+
 void run_mcu_core_tests(void)
 {
     test_no_float_deps();
@@ -1472,4 +1510,5 @@ void run_mcu_core_tests(void)
     test_scrollbar_and_menu_mcu();
     test_anim_engine();
     test_flex_wrap_mcu();
+    test_scrollable_popups_and_toast_mcu();
 }

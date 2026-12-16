@@ -44,26 +44,39 @@ void egui__menu_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t st
         const GuiMenuItem *items = (lv == 0u) ? ctx->menu.items : ctx->menu.sub[lv - 1u].items;
         uint16_t count = (lv == 0u) ? ctx->menu.count : ctx->menu.sub[lv - 1u].count;
         int16_t hover_item = (lv == 0u) ? ctx->menu.hover_item : ctx->menu.sub[lv - 1u].hover_item;
+        uint16_t sc = (lv == 0u) ? ctx->menu.scroll_item : ctx->menu.sub[lv - 1u].scroll_item;
         if (!items || count == 0u) continue;
+        if (sc >= count) sc = 0u;
 
         bool any_check = false;
         bool any_sub = false;
+        int32_t total_h = 0;
         for (uint16_t i = 0u; i < count; i++) {
+            total_h += (items[i].flags & EGUI_MENU_SEPARATOR) ? 9 : EGUI_LAYOUT_ROW_H;
             if (items[i].flags & EGUI_MENU_CHECKED) any_check = true;
             if (items[i].submenu && items[i].submenu_count > 0u) any_sub = true;
         }
+        int32_t inner_h = (int32_t)mr.y2 - mr.y1 + 1 - 8;
+        bool has_sb = (total_h > inner_h && inner_h > 0);
+        int16_t right_pad = has_sb ? 8 : 4;
         int16_t gutter_l = any_check ? 22 : 10;
         int16_t gutter_r = any_sub ? 18 : 10;
 
         egui__draw_box_with_border(buf, stride, &tile, &mclip, mr, 8, bg, true, 1, edge);
 
         int16_t cy = (int16_t)(mr.y1 + 4);
-        for (uint16_t i = 0u; i < count; i++) {
+        int16_t y_lim = (int16_t)(mr.y2 - 3);
+        uint16_t drawn = 0u;
+        for (uint16_t i = sc; i < count; i++) {
             const GuiMenuItem *it = &items[i];
             bool is_sep = (it->flags & EGUI_MENU_SEPARATOR) != 0u;
             int16_t ih = is_sep ? 9 : EGUI_LAYOUT_ROW_H;
-            GuiRect row = { (int16_t)(mr.x1 + 4), cy, (int16_t)(mr.x2 - 4), (int16_t)(cy + ih - 1) };
+            if (cy >= y_lim) break;
+            int16_t row_y2 = (int16_t)(cy + ih - 1);
+            if (row_y2 > y_lim) break;
+            GuiRect row = { (int16_t)(mr.x1 + 4), cy, (int16_t)(mr.x2 - right_pad), row_y2 };
             cy = (int16_t)(cy + ih);
+            drawn++;
             GuiRect rclip;
             if (!egui__rect_intersect(row, mclip, &rclip)) continue;
 
@@ -115,6 +128,24 @@ void egui__menu_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t st
                                (int16_t)(ax + 3), mid_y, 1, ac);
                 egui_draw_line(buf, stride, &tile, &rclip, (int16_t)(ax + 3), mid_y,
                                ax, (int16_t)(mid_y + 3), 1, ac);
+            }
+        }
+        if (has_sb && count > drawn) {
+            int16_t tr_x1 = (int16_t)(mr.x2 - 5);
+            int16_t tr_y1 = (int16_t)(mr.y1 + 4);
+            int16_t tr_y2 = (int16_t)(mr.y2 - 4);
+            int32_t tr_h = (int32_t)tr_y2 - tr_y1 + 1;
+            if (tr_h > 8) {
+                int32_t th_h = (tr_h * inner_h) / total_h;
+                if (th_h < 8) th_h = 8;
+                int32_t max_sc = (int32_t)(count - drawn);
+                if (max_sc < 1) max_sc = 1;
+                int32_t sc_c = (int32_t)sc;
+                if (sc_c > max_sc) sc_c = max_sc;
+                int32_t th_y1 = tr_y1 + ((tr_h - th_h) * sc_c) / max_sc;
+                GuiRect thumb = { tr_x1, (int16_t)th_y1, (int16_t)(tr_x1 + 2),
+                                  (int16_t)(th_y1 + th_h - 1) };
+                egui_draw_rect(buf, stride, &tile, &mclip, thumb, muted);
             }
         }
     }
@@ -286,46 +317,50 @@ void egui__tooltip_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t
  */
 void egui__toast_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
 {
-    GuiRect tr;
-    if (!egui_toast_rect(ctx, &tr)) return;
-    GuiRect tclip;
-    if (!egui__rect_intersect(tr, tile, &tclip)) return;
+    uint8_t n_toasts = egui_toast_count(ctx);
+    for (uint8_t idx = 0u; idx < n_toasts; idx++) {
+        GuiRect tr;
+        if (!egui_toast_rect_at(ctx, idx, &tr)) continue;
+        GuiRect tclip;
+        if (!egui__rect_intersect(tr, tile, &tclip)) continue;
+        const GuiToastState *t = &ctx->toasts[idx];
 
-    GuiColor bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xF21E293Bu : 0x18E4u);
-    GuiColor accent;
-    switch ((GuiToastKind)ctx->toast.kind) {
-    case EGUI_TOAST_SUCCESS: accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF16A34Au : 0x1509u); break;
-    case EGUI_TOAST_WARN:    accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFD97706u : 0xDBAAu); break;
-    case EGUI_TOAST_ERROR:   accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFDC2626u : 0xD924u); break;
-    case EGUI_TOAST_INFO:
-    default:                 accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF38BDF8u : 0x3DFEu); break;
-    }
-    GuiColor fg = EGUI_COLOR_WHITE;
+        GuiColor bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xF21E293Bu : 0x18E4u);
+        GuiColor accent;
+        switch ((GuiToastKind)t->kind) {
+        case EGUI_TOAST_SUCCESS: accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF16A34Au : 0x1509u); break;
+        case EGUI_TOAST_WARN:    accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFD97706u : 0xDBAAu); break;
+        case EGUI_TOAST_ERROR:   accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFDC2626u : 0xD924u); break;
+        case EGUI_TOAST_INFO:
+        default:                 accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF38BDF8u : 0x3DFEu); break;
+        }
+        GuiColor fg = EGUI_COLOR_WHITE;
 #if EGUI_COLOR_DEPTH == 32
-    uint32_t fade_a = 255u;
-    if (ctx->toast.elapsed_ms < 160u) {
-        fade_a = 64u + ((uint32_t)ctx->toast.elapsed_ms * 191u) / 160u;
-    } else if (ctx->toast.remaining_ms < 220u) {
-        fade_a = (ctx->toast.remaining_ms * 255u) / 220u;
-    }
-    if (fade_a < 255u) {
-        uint32_t ba = (((bg >> 24) & 0xFFu) * fade_a) / 255u;
-        bg = (bg & 0x00FFFFFFu) | (ba << 24);
-        accent = (accent & 0x00FFFFFFu) | (fade_a << 24);
-        fg = (fg & 0x00FFFFFFu) | (fade_a << 24);
-    }
+        uint32_t fade_a = 255u;
+        if (t->elapsed_ms < 160u) {
+            fade_a = 64u + ((uint32_t)t->elapsed_ms * 191u) / 160u;
+        } else if (t->remaining_ms > 0u && t->remaining_ms < 220u) {
+            fade_a = (t->remaining_ms * 255u) / 220u;
+        }
+        if (fade_a < 255u) {
+            uint32_t ba = (((bg >> 24) & 0xFFu) * fade_a) / 255u;
+            bg = (bg & 0x00FFFFFFu) | (ba << 24);
+            accent = (accent & 0x00FFFFFFu) | (fade_a << 24);
+            fg = (fg & 0x00FFFFFFu) | (fade_a << 24);
+        }
 #endif
-    egui__draw_box_with_border(buf, stride, &tile, &tclip, tr, 8, bg, true, 1, accent);
+        egui__draw_box_with_border(buf, stride, &tile, &tclip, tr, 8, bg, true, 1, accent);
 
-    GuiRect bar = { (int16_t)(tr.x1 + 5), (int16_t)(tr.y1 + 6),
-                    (int16_t)(tr.x1 + 8), (int16_t)(tr.y2 - 6) };
-    GuiRect bclip;
-    if (egui__rect_intersect(bar, tclip, &bclip)) {
-        egui__draw_box_with_border(buf, stride, &tile, &bclip, bar, 2, accent, true, 0, accent);
+        GuiRect bar = { (int16_t)(tr.x1 + 5), (int16_t)(tr.y1 + 6),
+                        (int16_t)(tr.x1 + 8), (int16_t)(tr.y2 - 6) };
+        GuiRect bclip;
+        if (egui__rect_intersect(bar, tclip, &bclip)) {
+            egui__draw_box_with_border(buf, stride, &tile, &bclip, bar, 2, accent, true, 0, accent);
+        }
+        GuiRect tb = { (int16_t)(tr.x1 + 16), (int16_t)(tr.y1 + 8),
+                       (int16_t)(tr.x2 - 12), (int16_t)(tr.y2 - 8) };
+        egui_paint_str_wrapped(ctx, buf, stride, &tile, &tclip, tb, t->text, 13,
+                               fg, TEXT_ALIGN_LEFT);
     }
-    GuiRect tb = { (int16_t)(tr.x1 + 16), (int16_t)(tr.y1 + 8),
-                   (int16_t)(tr.x2 - 12), (int16_t)(tr.y2 - 8) };
-    egui_paint_str_wrapped(ctx, buf, stride, &tile, &tclip, tb, ctx->toast.text, 13,
-                           fg, TEXT_ALIGN_LEFT);
 }
 

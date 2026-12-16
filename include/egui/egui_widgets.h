@@ -162,6 +162,7 @@ typedef struct {
     int16_t x, y;
     int16_t hover_item;
     uint16_t parent_item;
+    uint16_t scroll_item;
 } GuiMenuLevel;
 
 /* A top-level menu of a menubar: label plus its item array. */
@@ -198,6 +199,7 @@ typedef struct {
     GuiMenuLevel sub[EGUI_MENU_MAX_DEPTH - 1];
     GuiIdx owner_menubar;       /* menubar node that opened this menu, if any */
     int16_t owner_bar_idx;      /* index of the top-level menu item */
+    uint16_t scroll_item;       /* first visible item index when menu overflows */
     void (*on_select_path)(const uint16_t *path, uint8_t depth, void *user);
 } GuiMenuState;
 
@@ -919,6 +921,7 @@ typedef struct GuiCtx {
     GuiAnimSlot anims[EGUI_MAX_ANIMS]; /* running animations */
     GuiIdx open_select;               /* open TAG_SELECT node (or EGUI_NULL_IDX) */
     int16_t select_hover_item;        /* hovered item of the open select */
+    uint16_t select_scroll;           /* first visible item index of open select */
     GuiIdx open_combo;                /* open TAG_COMBOBOX node */
     int8_t spin_hover_part;           /* spinbox part under hover (-1 = none) */
     int8_t spin_press_part;           /* spinbox part pressed */
@@ -948,7 +951,8 @@ typedef struct GuiCtx {
     int16_t last_click_x, last_click_y; /* coordinates of previous press */
     GuiIdx last_click_node;           /* node hit on previous press */
     uint8_t click_count;              /* multi-click count: 1=single, 2=double, 3=triple */
-    GuiToastState toast;              /* toast state */
+    GuiToastState toasts[EGUI_TOAST_MAX]; /* toast stack queue (oldest=0 .. newest=toast_count-1) */
+    uint8_t toast_count;              /* active toast count in toasts[] */
     uint32_t anim_ms;                 /* accumulated time driving egui_tick */
     GuiHal hal;                       /* hardware abstraction (from egui_init) */
     void *user_data;                  /* app pointer passed to every callback */

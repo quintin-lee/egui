@@ -311,7 +311,9 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
     if (egui__cmdpalette_wheel(ctx, x, y, dy)) return;
     if (egui__autocomplete_wheel(ctx, x, y, dy)) return;
 #endif
+    if (egui__menu_wheel(ctx, x, y, dy)) return;
     if (egui__combobox_popup_wheel(ctx, x, y, dy)) return;
+    if (egui__select_popup_wheel(ctx, x, y, dy)) return;
     GuiIdx cur = egui_hit_test(ctx, x, y);
     GuiIdx act = egui__pressable_from(ctx, cur);
     if (act != EGUI_NULL_IDX &&

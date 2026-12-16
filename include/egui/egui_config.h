@@ -144,6 +144,22 @@
 #endif
 #endif
 
+#ifndef EGUI_SELECT_MAX_VISIBLE
+#if EGUI_DESKTOP
+#define EGUI_SELECT_MAX_VISIBLE 8u
+#else
+#define EGUI_SELECT_MAX_VISIBLE 6u
+#endif
+#endif
+
+#ifndef EGUI_TOAST_MAX
+#if EGUI_DESKTOP
+#define EGUI_TOAST_MAX 4u
+#else
+#define EGUI_TOAST_MAX 1u
+#endif
+#endif
+
 #ifndef EGUI_MAX_IMAGES
 #if EGUI_DESKTOP
 #define EGUI_MAX_IMAGES 128

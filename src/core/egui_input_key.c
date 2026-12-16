@@ -149,19 +149,27 @@ static void key_select(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
         }
         return;
     }
-    if (key == EGUI_KEY_UP || key == EGUI_KEY_DOWN) {
-        int32_t step = (key == EGUI_KEY_DOWN) ? 1 : -1;
+    if (key == EGUI_KEY_UP || key == EGUI_KEY_DOWN ||
+        key == EGUI_KEY_PAGE_UP || key == EGUI_KEY_PAGE_DOWN ||
+        key == EGUI_KEY_HOME || key == EGUI_KEY_END) {
         if (ctx->open_select == f) {
             int32_t cur = ctx->select_hover_item >= 0 ? ctx->select_hover_item : (int32_t)ss->selected;
-            cur += step;
+            if (key == EGUI_KEY_HOME) cur = 0;
+            else if (key == EGUI_KEY_END) cur = (int32_t)ss->count - 1;
+            else if (key == EGUI_KEY_PAGE_UP) cur -= (int32_t)EGUI_SELECT_MAX_VISIBLE;
+            else if (key == EGUI_KEY_PAGE_DOWN) cur += (int32_t)EGUI_SELECT_MAX_VISIBLE;
+            else cur += (key == EGUI_KEY_DOWN) ? 1 : -1;
             if (cur < 0) cur = 0;
             if (cur >= (int32_t)ss->count) cur = (int32_t)ss->count - 1;
-            if (cur != ctx->select_hover_item) {
+            uint16_t old_sc = ctx->select_scroll;
+            egui__select_ensure_visible(ctx, f, (uint16_t)cur);
+            if (cur != ctx->select_hover_item || ctx->select_scroll != old_sc) {
                 ctx->select_hover_item = (int16_t)cur;
                 GuiRect pr;
                 if (egui_select_popup_rect(ctx, f, &pr, (int16_t *)0)) egui_invalidate(ctx, pr);
             }
-        } else {
+        } else if (key == EGUI_KEY_UP || key == EGUI_KEY_DOWN) {
+            int32_t step = (key == EGUI_KEY_DOWN) ? 1 : -1;
             int32_t next = (int32_t)ss->selected + step;
             if (next < 0) next = 0;
             if (next >= (int32_t)ss->count) next = (int32_t)ss->count - 1;

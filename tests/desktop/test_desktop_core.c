@@ -1248,6 +1248,134 @@ static void test_clear_size_restores_css_layout(void)
     CHECK(ctx.nodes[side].w == 180 && ctx.nodes[side].h == 300);
 }
 
+static uint16_t g_desk_scroll_sel_idx;
+static uint16_t g_desk_scroll_menu_idx;
+static int g_desk_scroll_menu_picks;
+
+static void on_desk_scroll_sel(GuiIdx node, uint16_t index, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_scroll_sel_idx = index;
+}
+
+static void on_desk_scroll_menu_pick(uint16_t index, void *user)
+{
+    (void)user;
+    g_desk_scroll_menu_picks++;
+    g_desk_scroll_menu_idx = index;
+}
+
+static void test_scrollable_popups_and_toast_queue_desktop(void)
+{
+    static const char *const opts[20] = {
+        "Item00", "Item01", "Item02", "Item03", "Item04",
+        "Item05", "Item06", "Item07", "Item08", "Item09",
+        "Item10", "Item11", "Item12", "Item13", "Item14",
+        "Item15", "Item16", "Item17", "Item18", "Item19"
+    };
+    static GuiMenuItem m_items[30];
+    static const char *const m_names[30] = {
+        "M00", "M01", "M02", "M03", "M04", "M05", "M06", "M07", "M08", "M09",
+        "M10", "M11", "M12", "M13", "M14", "M15", "M16", "M17", "M18", "M19",
+        "M20", "M21", "M22", "M23", "M24", "M25", "M26", "M27", "M28", "M29"
+    };
+    for (int i = 0; i < 30; i++) {
+        m_items[i].label = m_names[i];
+        m_items[i].flags = 0u;
+        m_items[i].shortcut = NULL;
+        m_items[i].submenu = NULL;
+        m_items[i].submenu_count = 0u;
+    }
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx sel = egui_add_node(&ctx, root, TAG_SELECT, CLS_CARD);
+    egui_set_size(&ctx, sel, 180, 32);
+    CHECK(egui_select_set_options(&ctx, sel, opts, 20u, 0u));
+    egui_select_set_on_change(&ctx, sel, on_desk_scroll_sel);
+    egui_layout(&ctx);
+
+    /* Open SELECT popup -> capped height, wheel scrolls, click picks scrolled row */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sel].x + 20),
+                     (int16_t)(ctx.nodes[sel].y + 16), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sel].x + 20),
+                     (int16_t)(ctx.nodes[sel].y + 16), false);
+    CHECK(ctx.open_select == sel);
+    GuiRect pr;
+    int16_t ih = 0;
+    CHECK(egui_select_popup_rect(&ctx, sel, &pr, &ih));
+    CHECK((pr.y2 - pr.y1 + 1) <= (int16_t)EGUI_SELECT_MAX_VISIBLE * ih + 8);
+    CHECK(ctx.select_scroll == 0u);
+
+    int16_t px_m = (int16_t)((pr.x1 + pr.x2) / 2);
+    int16_t py_top = (int16_t)(pr.y1 + 6);
+    egui_input_wheel(&ctx, px_m, (int16_t)((pr.y1 + pr.y2) / 2), 0, 24);
+    egui_input_wheel(&ctx, px_m, (int16_t)((pr.y1 + pr.y2) / 2), 0, 24);
+    CHECK(ctx.select_scroll == 2u);
+
+    g_desk_scroll_sel_idx = 0u;
+    egui_input_touch(&ctx, px_m, py_top, true);
+    egui_input_touch(&ctx, px_m, py_top, false);
+    CHECK(ctx.open_select == EGUI_NULL_IDX);
+    CHECK(egui_select_get_index(&ctx, sel) == 2u && g_desk_scroll_sel_idx == 2u);
+
+    /* Open SELECT again and press END -> scrolls to last option and commits on ENTER */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sel].x + 20),
+                     (int16_t)(ctx.nodes[sel].y + 16), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[sel].x + 20),
+                     (int16_t)(ctx.nodes[sel].y + 16), false);
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+    CHECK(ctx.select_scroll > 0u);
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+    CHECK(egui_select_get_index(&ctx, sel) == 19u);
+
+    /* Long Menu: wheel scrolls and picks scrolled item */
+    g_desk_scroll_menu_picks = 0;
+    g_desk_scroll_menu_idx = 999u;
+    egui_menu_open(&ctx, 20, 20, m_items, 30u, on_desk_scroll_menu_pick);
+    GuiRect mr;
+    CHECK(egui_menu_rect(&ctx, &mr));
+    CHECK(mr.y2 < 320);
+    egui_input_wheel(&ctx, (int16_t)((mr.x1 + mr.x2) / 2),
+                     (int16_t)((mr.y1 + mr.y2) / 2), 0, 24);
+    egui_input_wheel(&ctx, (int16_t)((mr.x1 + mr.x2) / 2),
+                     (int16_t)((mr.y1 + mr.y2) / 2), 0, 24);
+    CHECK(ctx.menu.scroll_item == 2u);
+    int16_t m_top_x = (int16_t)(mr.x1 + 20);
+    int16_t m_top_y = (int16_t)(mr.y1 + 6);
+    egui_input_touch(&ctx, m_top_x, m_top_y, true);
+    egui_input_touch(&ctx, m_top_x, m_top_y, false);
+    CHECK(g_desk_scroll_menu_picks == 1 && g_desk_scroll_menu_idx == 2u);
+
+    /* Stacked Toast Queue (EGUI_TOAST_MAX == 4) */
+    egui_toast_show(&ctx, "First notice", EGUI_TOAST_INFO, 400u);
+    egui_toast_show(&ctx, "Second notice", EGUI_TOAST_SUCCESS, 900u);
+    egui_toast_show(&ctx, "Third notice", EGUI_TOAST_WARN, 1500u);
+    CHECK(egui_toast_count(&ctx) == 3u);
+    GuiRect r0, r1, r2;
+    CHECK(egui_toast_rect_at(&ctx, 0u, &r0));
+    CHECK(egui_toast_rect_at(&ctx, 1u, &r1));
+    CHECK(egui_toast_rect_at(&ctx, 2u, &r2));
+    CHECK(r0.y2 < r1.y1 && r1.y2 < r2.y1);
+
+    /* Push 4th and 5th -> capped at 4, oldest evicted */
+    egui_toast_show(&ctx, "Fourth notice", EGUI_TOAST_ERROR, 2000u);
+    egui_toast_show(&ctx, "Fifth notice", EGUI_TOAST_INFO, 2500u);
+    CHECK(egui_toast_count(&ctx) == 4u);
+    CHECK(strcmp(ctx.toasts[0].text, "Second notice") == 0);
+    CHECK(strcmp(ctx.toasts[3].text, "Fifth notice") == 0);
+
+    /* Staggered expiry compacts queue cleanly */
+    (void)egui_tick(&ctx, 1000u);
+    CHECK(egui_toast_count(&ctx) == 3u);
+    CHECK(strcmp(ctx.toasts[0].text, "Third notice") == 0);
+    egui_toast_hide(&ctx);
+    CHECK(egui_toast_count(&ctx) == 0u && !egui_toast_is_visible(&ctx));
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -1271,4 +1399,5 @@ void run_desktop_core_tests(void)
     test_anim_and_flex_wrap_desktop();
     test_css_opacity_and_debug_hud();
     test_clear_size_restores_css_layout();
+    test_scrollable_popups_and_toast_queue_desktop();
 }
