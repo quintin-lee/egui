@@ -29,6 +29,7 @@ dist/
 # Cursor / CodeGraph
 .cursor/
 .codegraph/
+.serena/
 
 # Local screenshots
 shots/*.png
