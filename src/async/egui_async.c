@@ -57,6 +57,9 @@ bool egui_worker_queue_push(GuiWorkerQueue *q, const GuiWorkerEvent *ev)
     dst->len = n;
     if (n > 0u) memcpy(dst->text, ev->text, n);
     dst->text[n] = '\0';
+    if ((size_t)n + 1u < sizeof(dst->text)) {
+        memset(dst->text + n + 1u, 0, sizeof(dst->text) - (size_t)n - 1u);
+    }
 
     atomic_store_explicit(&q->tail, tail + 1u, memory_order_release);
 
@@ -87,8 +90,8 @@ uint32_t egui_worker_queue_push_chunked(GuiWorkerQueue *q, uint32_t job_id, uint
     uint32_t max_chunk = (uint32_t)(EGUI_WORKER_CHUNK_CAP - 1u);
     uint32_t off = 0u;
     while (off < len) {
-        uint32_t orig_end = off + max_chunk;
-        if (orig_end > len) orig_end = len;
+        uint32_t rem = len - off;
+        uint32_t orig_end = off + ((rem < max_chunk) ? rem : max_chunk);
         uint32_t end = orig_end;
         if (end < len) {
             uint32_t steps = 0u;
@@ -146,8 +149,8 @@ uint32_t egui_worker_queue_poll(GuiWorkerQueue *q, uint32_t max_events,
 uint32_t egui_worker_queue_count(GuiWorkerQueue *q)
 {
     if (!q || !q->slots) return 0u;
-    uint32_t tail = atomic_load_explicit(&q->tail, memory_order_acquire);
     uint32_t head = atomic_load_explicit(&q->head, memory_order_acquire);
+    uint32_t tail = atomic_load_explicit(&q->tail, memory_order_acquire);
     uint32_t used = (uint32_t)(tail - head);
     uint32_t cap = q->mask + 1u;
     return (used > cap) ? cap : used;
