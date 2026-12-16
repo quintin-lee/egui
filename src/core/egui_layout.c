@@ -632,7 +632,13 @@ void egui__measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
  */
 void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h)
 {
-    measure_with_width(ctx, idx, -1, w, h);
+    if (w) *w = 0;
+    if (h) *h = 0;
+    if (!ctx || !egui__node_alive(ctx, idx)) return;
+    int16_t mw = 0, mh = 0;
+    measure_with_width(ctx, idx, -1, &mw, &mh);
+    if (w) *w = mw;
+    if (h) *h = mh;
 }
 
 /**
@@ -1359,7 +1365,7 @@ void egui_layout(GuiCtx *ctx)
  */
 void egui_layout_subtree(GuiCtx *ctx, GuiIdx idx)
 {
-    if (idx == EGUI_NULL_IDX || idx >= ctx->node_count) return;
+    if (!ctx || !egui__node_alive(ctx, idx)) return;
     const GuiNode *n = &ctx->nodes[idx];
     int16_t aw = n->w > 0 ? n->w : ctx->hal.screen_w;
     int16_t ah = n->h > 0 ? n->h : ctx->hal.screen_h;
