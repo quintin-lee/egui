@@ -192,6 +192,7 @@ bool egui_modal_is_open(const GuiCtx *ctx);
 uint8_t egui_modal_depth(const GuiCtx *ctx);
 GuiIdx egui_modal_top(const GuiCtx *ctx);
 
+#if EGUI_USE_POPOVER_DRAWER
 void egui_popover_open(GuiCtx *ctx, GuiIdx popover_node, GuiIdx anchor_node,
                        GuiPopoverPlacement placement,
                        void (*on_close)(GuiIdx popover_node, void *user));
@@ -210,7 +211,9 @@ void egui_drawer_close_animated(GuiCtx *ctx, uint16_t duration_ms);
 bool egui_drawer_is_open(const GuiCtx *ctx);
 bool egui_drawer_rect(const GuiCtx *ctx, GuiRect *out_rect);
 int16_t egui_drawer_get_offset(const GuiCtx *ctx);
+#endif
 
+#if EGUI_USE_MENU
 void egui_menu_open(GuiCtx *ctx, int16_t x, int16_t y, const GuiMenuItem *items, uint16_t count,
                     void (*on_select)(uint16_t index, void *user));
 void egui_menu_close(GuiCtx *ctx);
@@ -227,6 +230,7 @@ bool egui_menubar_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t menu_idx,
 void egui_set_on_context_menu(GuiCtx *ctx,
                               void (*cb)(GuiIdx hit_node, int16_t x, int16_t y, void *user));
 void egui_input_context_menu(GuiCtx *ctx, int16_t x, int16_t y);
+#endif
 
 bool egui_set_tooltip(GuiCtx *ctx, GuiIdx idx, const char *text);
 const char *egui_get_tooltip(const GuiCtx *ctx, GuiIdx idx);
@@ -262,6 +266,7 @@ void egui_anim_stop(GuiCtx *ctx, GuiIdx node, uint16_t tag);
 void egui_anim_stop_node(GuiCtx *ctx, GuiIdx node);
 bool egui_anim_is_running(const GuiCtx *ctx, GuiIdx node, uint16_t tag);
 
+#if EGUI_USE_TABS
 /* Tabs widget (TAG_TABS). */
 bool egui_tabs_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *labels,
                          uint16_t count, uint16_t active);
@@ -280,6 +285,7 @@ bool egui_tabs_scroll_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_vp,
                            GuiRect *out_prev, GuiRect *out_next, int16_t *out_max_scroll);
 bool egui_tabs_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t tab_index,
                          GuiRect *out_tab, GuiRect *out_close);
+#endif
 
 /* Custom canvas widget (TAG_CANVAS) & 2D integer vector primitives. */
 bool egui_canvas_set_draw(GuiCtx *ctx, GuiIdx idx, GuiCanvasDrawFn on_draw);
@@ -302,6 +308,7 @@ void egui_draw_arc(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gui
                    int16_t cx, int16_t cy, int16_t radius, uint8_t thickness,
                    int16_t start_deg, int16_t sweep_deg, GuiColor color);
 
+#if EGUI_USE_LIST
 /* Virtualized list / multi-column table widget (TAG_LIST). */
 bool egui_list_configure(GuiCtx *ctx, GuiIdx idx, uint32_t row_count, int16_t row_height,
                          GuiListCellFn get_cell);
@@ -336,11 +343,13 @@ uint8_t egui_list_col_rects(const GuiCtx *ctx, GuiIdx idx,
                             int16_t out_w[EGUI_LIST_MAX_COLS]);
 bool egui_list_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                         int32_t *out_max_scroll);
+#endif
 bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
                           GuiRect *out_thumb, int32_t *out_max_scroll);
 bool egui_scrollbar_h_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
                             GuiRect *out_thumb, int32_t *out_max_scroll);
 
+#if EGUI_USE_SPLITTER
 /* Splitter container (TAG_SPLITTER). */
 bool egui_splitter_configure(GuiCtx *ctx, GuiIdx idx, uint8_t orientation, int16_t ratio);
 void egui_splitter_set_ratio(GuiCtx *ctx, GuiIdx idx, int16_t ratio);
@@ -351,7 +360,9 @@ void egui_splitter_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                  void (*on_change)(GuiIdx node, int16_t ratio, void *user));
 void egui_splitter_reset(GuiCtx *ctx, GuiIdx idx);
 bool egui_splitter_sash_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_sash);
+#endif
 
+#if EGUI_USE_ACCORDION
 /* Accordion container (TAG_ACCORDION). */
 bool egui_accordion_set_sections(GuiCtx *ctx, GuiIdx idx, const char *const *titles,
                                  const GuiIdx *panels, uint16_t count);
@@ -366,6 +377,7 @@ void egui_accordion_set_on_toggle(GuiCtx *ctx, GuiIdx idx,
                                                     bool expanded, void *user));
 bool egui_accordion_header_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t index,
                                 GuiRect *out_rect);
+#endif
 
 #if EGUI_USE_TREE
 /* Virtualized tree view widget (TAG_TREE). */
@@ -454,6 +466,7 @@ bool egui_keyboard_key_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t row, uint8_t 
                             GuiRect *out_rect);
 #endif
 
+#if EGUI_USE_ROLLER
 /* Touch-friendly roller picker wheel widget (TAG_ROLLER). */
 bool egui_roller_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options,
                              uint16_t count, uint16_t selected);
@@ -465,7 +478,9 @@ uint8_t egui_roller_get_flags(const GuiCtx *ctx, GuiIdx idx);
 void egui_roller_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                void (*on_change)(GuiIdx node, uint16_t index, void *user));
 bool egui_roller_row_rect(const GuiCtx *ctx, GuiIdx idx, int8_t rel_row, GuiRect *out_rect);
+#endif
 
+#if EGUI_USE_PAGEVIEW
 /* Swipeable multi-page carousel container (TAG_PAGEVIEW). */
 bool egui_pageview_configure(GuiCtx *ctx, GuiIdx idx, uint8_t flags);
 void egui_pageview_set_page(GuiCtx *ctx, GuiIdx idx, uint16_t page);
@@ -477,7 +492,9 @@ uint8_t egui_pageview_get_flags(const GuiCtx *ctx, GuiIdx idx);
 void egui_pageview_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                  void (*on_change)(GuiIdx node, uint16_t page, void *user));
 bool egui_pageview_dot_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t page, GuiRect *out_rect);
+#endif
 
+#if EGUI_USE_ARC_LED
 /* Circular arc dial/knob widget (TAG_ARC). */
 bool egui_arc_configure(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_val,
                         int16_t value, int16_t step);
@@ -501,6 +518,7 @@ GuiColor egui_led_get_color(const GuiCtx *ctx, GuiIdx idx);
 void egui_led_set_brightness(GuiCtx *ctx, GuiIdx idx, uint8_t brightness);
 uint8_t egui_led_get_brightness(const GuiCtx *ctx, GuiIdx idx);
 void egui_led_set_blink(GuiCtx *ctx, GuiIdx idx, uint16_t period_ms);
+#endif
 
 #if EGUI_USE_CHART
 /* Multi-series integer chart widget (TAG_CHART). */
@@ -548,6 +566,7 @@ bool egui_gauge_geometry(const GuiCtx *ctx, GuiIdx idx, int16_t *out_cx, int16_t
                          int16_t *out_radius, int16_t *out_tip_x, int16_t *out_tip_y);
 #endif
 
+#if EGUI_USE_COMBOBOX
 /* Editable filterable combobox dropdown widget (TAG_COMBOBOX). */
 bool egui_combobox_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
                         const char *placeholder);
@@ -570,6 +589,7 @@ void egui_combobox_set_callbacks(GuiCtx *ctx, GuiIdx idx,
                                  void (*on_select)(GuiIdx node, uint16_t item_idx,
                                                    const char *text, void *user),
                                  void (*on_change)(GuiIdx node, const char *text, void *user));
+#endif
 
 #if EGUI_USE_PICKERS
 /* Calendar datepicker widget (TAG_DATEPICKER). */
@@ -608,6 +628,7 @@ bool egui_colorpicker_swatch_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t swatch_
                                   GuiRect *out_rect);
 #endif
 
+#if EGUI_USE_NAV
 /* Segmented control, chip, breadcrumb and pagination widgets. */
 bool egui_segmented_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options,
                                 uint16_t count, uint16_t selected);
@@ -635,6 +656,7 @@ uint16_t egui_pagination_get_page(const GuiCtx *ctx, GuiIdx idx);
 void egui_pagination_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                    void (*on_change)(GuiIdx node, uint16_t page, void *user));
 bool egui_pagination_btn_rect(const GuiCtx *ctx, GuiIdx idx, int32_t btn_id, GuiRect *out_rect);
+#endif
 
 #if EGUI_USE_GRIDVIEW
 /* Virtualized 2D tile gridview widget (TAG_GRIDVIEW). */

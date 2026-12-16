@@ -73,6 +73,39 @@
 #ifndef EGUI_USE_OVERLAYS
 #define EGUI_USE_OVERLAYS 1 /* Command Palette + Prompt Autocomplete */
 #endif
+#ifndef EGUI_USE_NAV
+#define EGUI_USE_NAV 1 /* Segmented, Chip, Breadcrumb, Pagination */
+#endif
+#ifndef EGUI_USE_COMBOBOX
+#define EGUI_USE_COMBOBOX 1
+#endif
+#ifndef EGUI_USE_LIST
+#define EGUI_USE_LIST 1 /* TAG_LIST virtualized table (keeps TAG_CANVAS) */
+#endif
+#ifndef EGUI_USE_MENU
+#define EGUI_USE_MENU 1 /* Menu & Menubar (keeps TAG_MODAL) */
+#endif
+#ifndef EGUI_USE_TABS
+#define EGUI_USE_TABS 1
+#endif
+#ifndef EGUI_USE_ARC_LED
+#define EGUI_USE_ARC_LED 1 /* TAG_ARC + TAG_LED (keeps egui_draw_arc) */
+#endif
+#ifndef EGUI_USE_POPOVER_DRAWER
+#define EGUI_USE_POPOVER_DRAWER 1 /* TAG_POPOVER + TAG_DRAWER */
+#endif
+#ifndef EGUI_USE_ACCORDION
+#define EGUI_USE_ACCORDION 1
+#endif
+#ifndef EGUI_USE_PAGEVIEW
+#define EGUI_USE_PAGEVIEW 1
+#endif
+#ifndef EGUI_USE_ROLLER
+#define EGUI_USE_ROLLER 1
+#endif
+#ifndef EGUI_USE_SPLITTER
+#define EGUI_USE_SPLITTER 1
+#endif
 
 /* Shared layout / row-height defaults (px). */
 #ifndef EGUI_LAYOUT_ROW_H

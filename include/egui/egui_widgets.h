@@ -913,12 +913,22 @@ typedef struct GuiCtx {
     GuiSelectSlot selects[EGUI_MAX_SELECTS];
     GuiImageSlot images[EGUI_MAX_IMAGES];
     GuiTooltipSlot tooltips[EGUI_MAX_TOOLTIPS];
+#if EGUI_USE_TABS
     GuiTabsSlot tabs[EGUI_MAX_TABS];
+#endif
     GuiCanvasSlot canvases[EGUI_MAX_CANVASES];
+#if EGUI_USE_LIST
     GuiListSlot lists[EGUI_MAX_LISTS];
+#endif
+#if EGUI_USE_MENU
     GuiMenubarSlot menubars[EGUI_MAX_MENUBARS];
+#endif
+#if EGUI_USE_SPLITTER
     GuiSplitterSlot splitters[EGUI_MAX_SPLITTERS];
+#endif
+#if EGUI_USE_ACCORDION
     GuiAccordionSlot accordions[EGUI_MAX_ACCORDIONS];
+#endif
 #if EGUI_USE_TREE
     GuiTreeSlot trees[EGUI_MAX_TREES];
 #endif
@@ -928,25 +938,35 @@ typedef struct GuiCtx {
 #if EGUI_USE_KEYBOARD
     GuiKeyboardSlot keyboards[EGUI_MAX_KEYBOARDS];
 #endif
+#if EGUI_USE_ROLLER
     GuiRollerSlot rollers[EGUI_MAX_ROLLERS];
+#endif
+#if EGUI_USE_PAGEVIEW
     GuiPageViewSlot pageviews[EGUI_MAX_PAGEVIEWS];
+#endif
+#if EGUI_USE_ARC_LED
     GuiArcSlot arcs[EGUI_MAX_ARCS];
     GuiLedSlot leds[EGUI_MAX_LEDS];
+#endif
 #if EGUI_USE_CHART
     GuiChartSlot charts[EGUI_MAX_CHARTS];
 #endif
 #if EGUI_USE_GAUGE
     GuiGaugeSlot gauges[EGUI_MAX_GAUGES];
 #endif
+#if EGUI_USE_COMBOBOX
     GuiComboboxSlot comboboxes[EGUI_MAX_COMBOBOXES];
+#endif
 #if EGUI_USE_PICKERS
     GuiDatePickerSlot datepickers[EGUI_MAX_DATEPICKERS];
     GuiColorPickerSlot colorpickers[EGUI_MAX_COLORPICKERS];
 #endif
+#if EGUI_USE_NAV
     GuiSegmentedSlot segmenteds[EGUI_MAX_SEGMENTEDS];
     GuiChipSlot chips[EGUI_MAX_CHIPS];
     GuiBreadcrumbSlot breadcrumbs[EGUI_MAX_BREADCRUMBS];
     GuiPaginationSlot paginations[EGUI_MAX_PAGINATIONS];
+#endif
 #if EGUI_USE_GRIDVIEW
     GuiGridViewSlot gridviews[EGUI_MAX_GRIDVIEWS];
 #endif
@@ -968,7 +988,9 @@ typedef struct GuiCtx {
     GuiIdx open_select;               /* open TAG_SELECT node (or EGUI_NULL_IDX) */
     int16_t select_hover_item;        /* hovered item of the open select */
     uint16_t select_scroll;           /* first visible item index of open select */
+#if EGUI_USE_COMBOBOX
     GuiIdx open_combo;                /* open TAG_COMBOBOX node */
+#endif
     int8_t spin_hover_part;           /* spinbox part under hover (-1 = none) */
     int8_t spin_press_part;           /* spinbox part pressed */
     GuiIdx sb_drag_node;              /* scrollbar node being dragged */
@@ -976,21 +998,31 @@ typedef struct GuiCtx {
     int16_t sb_drag_offset;           /* pointer offset inside the thumb */
     uint8_t sb_drag_axis;             /* 0 = vertical, 1 = horizontal */
     uint8_t sb_hover_axis;            /* 0 = vertical, 1 = horizontal */
+#if EGUI_USE_LIST
     GuiIdx list_resize_node;          /* list with a column being resized */
     int8_t list_resize_col;           /* the column being resized */
     int8_t list_hover_div;            /* hovered column divider */
     int16_t list_resize_start_x;      /* drag start x */
     uint16_t list_resize_start_w;     /* column width at drag start */
+#endif
+#if EGUI_USE_SPLITTER
     GuiIdx split_drag_node;           /* splitter being dragged */
     GuiIdx split_hover_node;          /* splitter under the pointer */
     int16_t split_drag_offset;        /* pointer offset inside the sash */
+#endif
+#if EGUI_USE_PAGEVIEW
     GuiIdx pv_drag_node;              /* pageview being swiped */
+#endif
     GuiModalState modal_stack[EGUI_MODAL_MAX_DEPTH]; /* stacked modal dialogs */
     uint8_t modal_depth;              /* active modal depth (0..EGUI_MODAL_MAX_DEPTH) */
+#if EGUI_USE_POPOVER_DRAWER
     GuiPopoverState popover;          /* popover state */
     GuiDrawerState drawer;            /* drawer state */
+#endif
+#if EGUI_USE_MENU
     GuiMenuState menu;                /* open context menu state */
     void (*on_context_menu)(GuiIdx hit_node, int16_t x, int16_t y, void *user);
+#endif
     GuiIdx tooltip_node;              /* node whose tooltip is shown */
     uint16_t tooltip_hover_ms;        /* continuous hover time on that node */
     int16_t pointer_x, pointer_y;     /* last pointer position (screen px) */
