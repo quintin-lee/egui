@@ -2037,7 +2037,10 @@ static void build_desktop_ui(void)
         "MCU Footprint · 内存预算",
         "Keyboard Shortcuts · 快捷键"
     };
-    GuiIdx acc_panels[3] = { acc_p0, acc_p1, acc_p2 };
+    static GuiIdx acc_panels[3];
+    acc_panels[0] = acc_p0;
+    acc_panels[1] = acc_p1;
+    acc_panels[2] = acc_p2;
     egui_accordion_set_sections(&g_ctx, g_accordion, acc_titles, acc_panels, 3u);
     egui_accordion_set_expanded(&g_ctx, g_accordion, 0u, true);
 
