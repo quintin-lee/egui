@@ -284,7 +284,7 @@ void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
      * modal; POS_ABSOLUTE children manage their own visibility. */
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
         if (ctx->nodes[c].tag == TAG_MODAL) {
-            if (!(egui_modal_is_open(ctx) && ctx->modal.node == c)) egui__hide_subtree(ctx, c);
+            if (!egui__modal_contains(ctx, c)) egui__hide_subtree(ctx, c);
             continue;
         }
         CssComputed cst;

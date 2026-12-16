@@ -1376,6 +1376,101 @@ static void test_scrollable_popups_and_toast_queue_desktop(void)
     CHECK(egui_toast_count(&ctx) == 0u && !egui_toast_is_visible(&ctx));
 }
 
+static int g_desk_nested_modal_closes;
+static GuiIdx g_desk_nested_modal_last;
+
+static void on_desk_nested_modal_close(GuiIdx modal_node, void *user)
+{
+    (void)user;
+    g_desk_nested_modal_closes++;
+    g_desk_nested_modal_last = modal_node;
+}
+
+static void test_nested_modal_stack_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx main_btn = egui_add_node(&ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, main_btn, "Main");
+    egui_set_size(&ctx, main_btn, 100, 32);
+
+    GuiIdx mod_a = egui_add_node(&ctx, root, TAG_MODAL, CLS_CARD);
+    egui_set_size(&ctx, mod_a, 320, 220);
+    GuiIdx btn_a1 = egui_add_node(&ctx, mod_a, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, btn_a1, "A1");
+    egui_set_size(&ctx, btn_a1, 80, 32);
+    GuiIdx btn_a2 = egui_add_node(&ctx, mod_a, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, btn_a2, "A2");
+    egui_set_size(&ctx, btn_a2, 80, 32);
+
+    GuiIdx mod_b = egui_add_node(&ctx, root, TAG_MODAL, CLS_CARD);
+    egui_set_size(&ctx, mod_b, 200, 120);
+    GuiIdx btn_b1 = egui_add_node(&ctx, mod_b, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, btn_b1, "B1");
+    egui_set_size(&ctx, btn_b1, 80, 32);
+
+    egui_layout(&ctx);
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == main_btn);
+    CHECK(egui_modal_depth(&ctx) == 0u && egui_modal_top(&ctx) == EGUI_NULL_IDX);
+
+    g_desk_nested_modal_closes = 0;
+    g_desk_nested_modal_last = EGUI_NULL_IDX;
+
+    /* Push modal A */
+    egui_modal_open(&ctx, mod_a, false, on_desk_nested_modal_close);
+    CHECK(egui_modal_depth(&ctx) == 1u && egui_modal_top(&ctx) == mod_a);
+    CHECK(ctx.focused_node == btn_a1);
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == btn_a2);
+
+    /* Push nested modal B */
+    egui_modal_open(&ctx, mod_b, true, on_desk_nested_modal_close);
+    CHECK(egui_modal_depth(&ctx) == 2u && egui_modal_top(&ctx) == mod_b);
+    CHECK(ctx.focused_node == btn_b1);
+    /* Focus cannot escape modal B via Tab */
+    egui_input_focus_next(&ctx);
+    CHECK(ctx.focused_node == btn_b1);
+    /* Hit test inside mod_a but outside mod_b does not hit btn_a1 */
+    GuiIdx hit_out = egui_hit_test(&ctx, (int16_t)(ctx.nodes[btn_a1].x + 4),
+                                   (int16_t)(ctx.nodes[btn_a1].y + 4));
+    CHECK(hit_out != btn_a1);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    /* Tap outside modal B -> dismiss_backdrop closes only B and restores focus to btn_a2 */
+    egui_input_touch(&ctx, 5, 5, true);
+    egui_input_touch(&ctx, 5, 5, false);
+    CHECK(g_desk_nested_modal_closes == 1 && g_desk_nested_modal_last == mod_b);
+    CHECK(egui_modal_depth(&ctx) == 1u && egui_modal_top(&ctx) == mod_a);
+    CHECK(ctx.focused_node == btn_a2);
+
+    /* Re-open modal B then close via Escape */
+    egui_modal_open(&ctx, mod_b, true, on_desk_nested_modal_close);
+    CHECK(egui_modal_depth(&ctx) == 2u && egui_modal_top(&ctx) == mod_b);
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(g_desk_nested_modal_closes == 2 && g_desk_nested_modal_last == mod_b);
+    CHECK(egui_modal_depth(&ctx) == 1u && egui_modal_top(&ctx) == mod_a);
+
+    /* Close modal A via Escape -> restores main_btn */
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(g_desk_nested_modal_closes == 3 && g_desk_nested_modal_last == mod_a);
+    CHECK(egui_modal_depth(&ctx) == 0u && egui_modal_top(&ctx) == EGUI_NULL_IDX);
+    CHECK(ctx.focused_node == main_btn);
+
+    /* Stack cleanup on node delete */
+    egui_modal_open(&ctx, mod_a, false, NULL);
+    egui_modal_open(&ctx, mod_b, true, NULL);
+    CHECK(egui_modal_depth(&ctx) == 2u);
+    egui_remove_node(&ctx, mod_b);
+    CHECK(egui_modal_depth(&ctx) == 1u && egui_modal_top(&ctx) == mod_a);
+    egui_modal_close(&ctx);
+    CHECK(egui_modal_depth(&ctx) == 0u);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -1400,4 +1495,5 @@ void run_desktop_core_tests(void)
     test_css_opacity_and_debug_hud();
     test_clear_size_restores_css_layout();
     test_scrollable_popups_and_toast_queue_desktop();
+    test_nested_modal_stack_desktop();
 }

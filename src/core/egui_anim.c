@@ -507,7 +507,7 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
         if (sn->w <= 0 || sn->h <= 0 || egui__ancestor_hidden(ctx, i)) continue;
         GuiIdx ov_anc = egui__node_overlay_ancestor(ctx, i);
         if (ov_anc != EGUI_NULL_IDX) {
-            bool ov_active = (modal_open && ctx->modal.node == ov_anc) ||
+            bool ov_active = egui__modal_contains(ctx, ov_anc) ||
                              (egui_popover_is_open(ctx) && ctx->popover.node == ov_anc) ||
                              (egui_drawer_is_open(ctx) && ctx->drawer.node == ov_anc);
             if (!ov_active) continue;

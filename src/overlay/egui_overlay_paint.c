@@ -262,16 +262,22 @@ void egui__paint_backdrop(GuiRect tile, GuiColor *buf, int16_t stride)
 void egui__modal_overlay_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
 {
     if (!egui_modal_is_open(ctx)) return;
-    egui__paint_backdrop(tile, buf, stride);
-    const GuiNode *mn = &ctx->nodes[ctx->modal.node];
-    if (mn->w > 0 && mn->h > 0) {
-        CssComputed mst;
-        egui_resolve_style(ctx, mn, &mst);
-        uint8_t el = mst.elevation > 0u ? mst.elevation : 3u;
-        GuiRect mr = { mn->x, mn->y, (int16_t)(mn->x + mn->w - 1), (int16_t)(mn->y + mn->h - 1) };
-        egui_draw_shadow_rrect(buf, stride, &tile, &tile, mr, mst.radius, el);
+    uint8_t d = ctx->modal_depth;
+    if (d > (uint8_t)EGUI_MODAL_MAX_DEPTH) d = (uint8_t)EGUI_MODAL_MAX_DEPTH;
+    for (uint8_t i = 0u; i < d; i++) {
+        GuiIdx m = ctx->modal_stack[i].node;
+        if (!egui__node_alive(ctx, m) || ctx->nodes[m].tag != TAG_MODAL) continue;
+        egui__paint_backdrop(tile, buf, stride);
+        const GuiNode *mn = &ctx->nodes[m];
+        if (mn->w > 0 && mn->h > 0) {
+            CssComputed mst;
+            egui_resolve_style(ctx, mn, &mst);
+            uint8_t el = mst.elevation > 0u ? mst.elevation : 3u;
+            GuiRect mr = { mn->x, mn->y, (int16_t)(mn->x + mn->w - 1), (int16_t)(mn->y + mn->h - 1) };
+            egui_draw_shadow_rrect(buf, stride, &tile, &tile, mr, mst.radius, el);
+        }
+        egui__paint_node(ctx, m, tile, tile, buf, stride);
     }
-    egui__paint_node(ctx, ctx->modal.node, tile, tile, buf, stride);
 }
 
 /*

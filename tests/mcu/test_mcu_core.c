@@ -1484,6 +1484,61 @@ static void test_scrollable_popups_and_toast_mcu(void)
     CHECK(egui_toast_count(&ctx) == 0u);
 }
 
+static int g_mcu_nested_closes;
+static GuiIdx g_mcu_nested_last;
+
+static void on_mcu_nested_modal_close(GuiIdx modal_node, void *user)
+{
+    (void)user;
+    g_mcu_nested_closes++;
+    g_mcu_nested_last = modal_node;
+}
+
+static void test_nested_modal_stack_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx main_btn = egui_add_node(&ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_set_size(&ctx, main_btn, 80, 24);
+
+    GuiIdx mod_a = egui_add_node(&ctx, root, TAG_MODAL, CLS_CARD);
+    egui_set_size(&ctx, mod_a, 200, 140);
+    GuiIdx btn_a = egui_add_node(&ctx, mod_a, TAG_BTN, CLS_PRIMARY);
+    egui_set_size(&ctx, btn_a, 60, 22);
+
+    GuiIdx mod_b = egui_add_node(&ctx, root, TAG_MODAL, CLS_CARD);
+    egui_set_size(&ctx, mod_b, 120, 80);
+    GuiIdx btn_b = egui_add_node(&ctx, mod_b, TAG_BTN, CLS_PRIMARY);
+    egui_set_size(&ctx, btn_b, 60, 22);
+
+    egui_layout(&ctx);
+    egui_input_focus_next(&ctx);
+    CHECK(egui_modal_depth(&ctx) == 0u);
+
+    g_mcu_nested_closes = 0;
+    g_mcu_nested_last = EGUI_NULL_IDX;
+    egui_modal_open(&ctx, mod_a, false, on_mcu_nested_modal_close);
+    CHECK(egui_modal_depth(&ctx) == 1u && egui_modal_top(&ctx) == mod_a);
+    CHECK(ctx.focused_node == btn_a);
+
+    egui_modal_open(&ctx, mod_b, true, on_mcu_nested_modal_close);
+    CHECK(egui_modal_depth(&ctx) == 2u && egui_modal_top(&ctx) == mod_b);
+    CHECK(ctx.focused_node == btn_b);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(g_mcu_nested_closes == 1 && g_mcu_nested_last == mod_b);
+    CHECK(egui_modal_depth(&ctx) == 1u && egui_modal_top(&ctx) == mod_a);
+    CHECK(ctx.focused_node == btn_a);
+
+    egui_remove_node(&ctx, mod_a);
+    CHECK(egui_modal_depth(&ctx) == 0u && egui_modal_top(&ctx) == EGUI_NULL_IDX);
+}
+
 void run_mcu_core_tests(void)
 {
     test_no_float_deps();
@@ -1511,4 +1566,5 @@ void run_mcu_core_tests(void)
     test_anim_engine();
     test_flex_wrap_mcu();
     test_scrollable_popups_and_toast_mcu();
+    test_nested_modal_stack_mcu();
 }

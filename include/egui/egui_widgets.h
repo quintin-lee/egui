@@ -85,8 +85,8 @@ typedef enum {
     EGUI_TOAST_ERROR = 3
 } GuiToastKind;
 
-/* Modal dialog state: exactly one modal may be open at a time (stored in
- * GuiCtx.modal). `prev_focus` restores keyboard focus on close. */
+/* Modal dialog stack entry (stored in GuiCtx.modal_stack). `prev_focus`
+ * restores keyboard focus when this modal pops. */
 typedef struct {
     GuiIdx node;             /* the TAG_MODAL node being shown */
     GuiIdx prev_focus;       /* focused node before the modal opened */
@@ -955,7 +955,8 @@ typedef struct GuiCtx {
     GuiIdx split_hover_node;          /* splitter under the pointer */
     int16_t split_drag_offset;        /* pointer offset inside the sash */
     GuiIdx pv_drag_node;              /* pageview being swiped */
-    GuiModalState modal;              /* modal dialog state */
+    GuiModalState modal_stack[EGUI_MODAL_MAX_DEPTH]; /* stacked modal dialogs */
+    uint8_t modal_depth;              /* active modal depth (0..EGUI_MODAL_MAX_DEPTH) */
     GuiPopoverState popover;          /* popover state */
     GuiDrawerState drawer;            /* drawer state */
     GuiMenuState menu;                /* open context menu state */

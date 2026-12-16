@@ -767,6 +767,7 @@ void egui__menubar_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                          const CssComputed *st);
 void egui__menu_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
+bool egui__modal_contains(const GuiCtx *ctx, GuiIdx idx);
 void egui__modal_overlay_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 void egui__tooltip_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 void egui__toast_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);

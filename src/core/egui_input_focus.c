@@ -49,7 +49,8 @@ static bool is_focusable(const GuiCtx *ctx, GuiIdx idx)
     if (egui__ancestor_hidden(ctx, idx)) return false;
     GuiIdx ov = egui__node_overlay_ancestor(ctx, idx);
     if (egui_popover_is_open(ctx)) return ov == ctx->popover.node;
-    if (egui_modal_is_open(ctx)) return ov == ctx->modal.node;
+    GuiIdx mtop = egui_modal_top(ctx);
+    if (mtop != EGUI_NULL_IDX) return ov == mtop;
     if (egui_drawer_is_open(ctx)) return ov == ctx->drawer.node;
     return ov == EGUI_NULL_IDX;
 }

@@ -160,6 +160,14 @@
 #endif
 #endif
 
+#ifndef EGUI_MODAL_MAX_DEPTH
+#if EGUI_DESKTOP
+#define EGUI_MODAL_MAX_DEPTH 4
+#else
+#define EGUI_MODAL_MAX_DEPTH 2
+#endif
+#endif
+
 #ifndef EGUI_MAX_IMAGES
 #if EGUI_DESKTOP
 #define EGUI_MAX_IMAGES 128

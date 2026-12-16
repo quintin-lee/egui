@@ -40,7 +40,7 @@ static inline bool is_overlay_tag(uint8_t tag)
  */
 static bool overlay_is_active(const GuiCtx *ctx, GuiIdx idx)
 {
-    return (egui_modal_is_open(ctx) && ctx->modal.node == idx) ||
+    return egui__modal_contains(ctx, idx) ||
            (egui_popover_is_open(ctx) && ctx->popover.node == idx) ||
            (egui_drawer_is_open(ctx) && ctx->drawer.node == idx);
 }
@@ -1033,7 +1033,7 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
         uint8_t pcnt = 0u;
         for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
             if (ctx->nodes[c].tag == TAG_MODAL) {
-                if (!(egui_modal_is_open(ctx) && ctx->modal.node == c)) hide_subtree(ctx, c);
+                if (!egui__modal_contains(ctx, c)) hide_subtree(ctx, c);
                 continue;
             }
             CssComputed cst;
@@ -1242,18 +1242,15 @@ void egui_layout(GuiCtx *ctx)
     if (st.display == 1) hide_subtree(ctx, ctx->root);
     else layout_node(ctx, ctx->root, 0, 0, w, h);
 
-    if (egui_modal_is_open(ctx)) {
-        GuiIdx m = ctx->modal.node;
+    for (uint8_t mi = 0u; mi < ctx->modal_depth && mi < (uint8_t)EGUI_MODAL_MAX_DEPTH; mi++) {
+        GuiIdx m = ctx->modal_stack[mi].node;
+        if (!egui__node_alive(ctx, m) || ctx->nodes[m].tag != TAG_MODAL) continue;
         const GuiNode *mn = &ctx->nodes[m];
         CssComputed mst;
         egui_resolve_style(ctx, mn, &mst);
         if (mst.display == 1) {
             hide_subtree(ctx, m);
         } else {
-            /* size the modal: pinned > px/pct > measured intrinsic size,
-             * with a minimum width of 220 px when the screen is at least
-             * 260 wide and a 16-px margin reserved on each side so the
-             * dialog never hugs the screen edge */
             int16_t mw = 0, mh = 0, mmw = 0, mmh = 0;
             if (mn->reserved & EGUI_SIZE_PINNED) {
                 mw = mn->w;
@@ -1272,15 +1269,12 @@ void egui_layout(GuiCtx *ctx)
                 if (mst.h_unit == UNIT_PX) mh = mst.h;
                 else if (mst.h_unit == UNIT_PCT) mh = pct_of(sh, mst.h);
                 else {
-                    /* the height depends on the settled width, so the
-                     * intrinsic measure is re-run with mw as constraint */
                     measure_with_width(ctx, m, mw, &mmw, &mmh);
                     mh = mmh;
                 }
                 if (sh > 16 && mh > sh - 16) mh = (int16_t)(sh - 16);
                 if (mh < 0) mh = 0;
             }
-            /* center the dialog on the screen */
             int16_t mx = (int16_t)((sw - mw) / 2);
             int16_t my = (int16_t)((sh - mh) / 2);
             if (mx < 0) mx = 0;

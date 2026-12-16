@@ -189,6 +189,8 @@ void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
                      void (*on_close)(GuiIdx modal_node, void *user));
 void egui_modal_close(GuiCtx *ctx);
 bool egui_modal_is_open(const GuiCtx *ctx);
+uint8_t egui_modal_depth(const GuiCtx *ctx);
+GuiIdx egui_modal_top(const GuiCtx *ctx);
 
 void egui_popover_open(GuiCtx *ctx, GuiIdx popover_node, GuiIdx anchor_node,
                        GuiPopoverPlacement placement,

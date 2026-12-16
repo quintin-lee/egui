@@ -272,10 +272,13 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
 #if EGUI_USE_DOCVIEW
     egui__docview_init(ctx);
 #endif
-    ctx->modal.node = EGUI_NULL_IDX;
-    ctx->modal.prev_focus = EGUI_NULL_IDX;
-    ctx->modal.dismiss_backdrop = true;
-    ctx->modal.on_close = (void (*)(GuiIdx, void *))0;
+    ctx->modal_depth = 0u;
+    for (uint8_t m = 0u; m < (uint8_t)EGUI_MODAL_MAX_DEPTH; m++) {
+        ctx->modal_stack[m].node = EGUI_NULL_IDX;
+        ctx->modal_stack[m].prev_focus = EGUI_NULL_IDX;
+        ctx->modal_stack[m].dismiss_backdrop = true;
+        ctx->modal_stack[m].on_close = (void (*)(GuiIdx, void *))0;
+    }
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
         ctx->menubars[i].node = EGUI_NULL_IDX;
         ctx->menubars[i].menus = (const GuiMenubarMenu *)0;
@@ -742,12 +745,25 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
         ctx->tooltip_node = EGUI_NULL_IDX;
         ctx->tooltip_hover_ms = 0;
     }
-    if (ctx->modal.node == idx) {
-        ctx->modal.node = EGUI_NULL_IDX;
-        ctx->modal.prev_focus = EGUI_NULL_IDX;
-        ctx->modal.on_close = (void (*)(GuiIdx, void *))0;
+    {
+        uint8_t out = 0u;
+        uint8_t d = ctx->modal_depth;
+        if (d > (uint8_t)EGUI_MODAL_MAX_DEPTH) d = (uint8_t)EGUI_MODAL_MAX_DEPTH;
+        for (uint8_t m = 0u; m < d; m++) {
+            if (ctx->modal_stack[m].node == idx) continue;
+            if (ctx->modal_stack[m].prev_focus == idx) {
+                ctx->modal_stack[m].prev_focus = EGUI_NULL_IDX;
+            }
+            ctx->modal_stack[out++] = ctx->modal_stack[m];
+        }
+        ctx->modal_depth = out;
+        for (uint8_t m = out; m < (uint8_t)EGUI_MODAL_MAX_DEPTH; m++) {
+            ctx->modal_stack[m].node = EGUI_NULL_IDX;
+            ctx->modal_stack[m].prev_focus = EGUI_NULL_IDX;
+            ctx->modal_stack[m].dismiss_backdrop = true;
+            ctx->modal_stack[m].on_close = (void (*)(GuiIdx, void *))0;
+        }
     }
-    if (ctx->modal.prev_focus == idx) ctx->modal.prev_focus = EGUI_NULL_IDX;
 #if EGUI_DESKTOP
     if (n->input_slot < EGUI_MAX_INPUTS) {
         ctx->inputs[n->input_slot].node = EGUI_NULL_IDX;

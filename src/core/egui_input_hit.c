@@ -140,7 +140,8 @@ GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y)
         GuiIdx ph = hit_test_node(ctx, ctx->popover.node, x, y, screen);
         if (ph != EGUI_NULL_IDX) return ph;
     }
-    if (egui_modal_is_open(ctx)) return hit_test_node(ctx, ctx->modal.node, x, y, screen);
+    GuiIdx mtop = egui_modal_top(ctx);
+    if (mtop != EGUI_NULL_IDX) return hit_test_node(ctx, mtop, x, y, screen);
     if (egui_drawer_is_open(ctx)) return hit_test_node(ctx, ctx->drawer.node, x, y, screen);
     return hit_test_node(ctx, ctx->root, x, y, screen);
 }

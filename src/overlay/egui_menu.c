@@ -377,25 +377,54 @@ void egui__menu_open_bar_item(GuiCtx *ctx, GuiIdx bar_idx, uint16_t item_idx)
  * @return true if a modal dialog is currently open and its node is
  *         alive.
  */
+uint8_t egui_modal_depth(const GuiCtx *ctx)
+{
+    if (!ctx || ctx->modal_depth == 0u) return 0u;
+    uint8_t d = ctx->modal_depth;
+    if (d > (uint8_t)EGUI_MODAL_MAX_DEPTH) d = (uint8_t)EGUI_MODAL_MAX_DEPTH;
+    uint8_t cnt = 0u;
+    for (uint8_t i = 0u; i < d; i++) {
+        GuiIdx m = ctx->modal_stack[i].node;
+        if (egui__node_alive(ctx, m) && ctx->nodes[m].tag == TAG_MODAL) cnt++;
+    }
+    return cnt;
+}
+
+GuiIdx egui_modal_top(const GuiCtx *ctx)
+{
+    if (!ctx || ctx->modal_depth == 0u) return EGUI_NULL_IDX;
+    uint8_t d = ctx->modal_depth;
+    if (d > (uint8_t)EGUI_MODAL_MAX_DEPTH) d = (uint8_t)EGUI_MODAL_MAX_DEPTH;
+    for (uint8_t i = d; i > 0u; i--) {
+        GuiIdx m = ctx->modal_stack[i - 1u].node;
+        if (egui__node_alive(ctx, m) && ctx->nodes[m].tag == TAG_MODAL) return m;
+    }
+    return EGUI_NULL_IDX;
+}
+
+bool egui__modal_contains(const GuiCtx *ctx, GuiIdx idx)
+{
+    if (!ctx || idx == EGUI_NULL_IDX || ctx->modal_depth == 0u) return false;
+    if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_MODAL) return false;
+    uint8_t d = ctx->modal_depth;
+    if (d > (uint8_t)EGUI_MODAL_MAX_DEPTH) d = (uint8_t)EGUI_MODAL_MAX_DEPTH;
+    for (uint8_t i = 0u; i < d; i++) {
+        if (ctx->modal_stack[i].node == idx) return true;
+    }
+    return false;
+}
+
 bool egui_modal_is_open(const GuiCtx *ctx)
 {
-    if (!ctx || ctx->modal.node == EGUI_NULL_IDX) return false;
-    if (!egui__node_alive(ctx, ctx->modal.node)) return false;
-    return ctx->nodes[ctx->modal.node].tag == TAG_MODAL;
+    return egui_modal_top(ctx) != EGUI_NULL_IDX;
 }
 
 /**
- * Open a modal dialog.  The modal node must have tag TAG_MODAL.
- * All open popups are closed; the current focus is saved and the
- * first focusable node inside the modal receives focus.  The
- * entire tree is re-laid-out and the full screen is invalidated.
- *
- * @param ctx             Context.
- * @param modal_node      The MODAL node to open.
- * @param dismiss_backdrop  true if tapping the backdrop closes it.
- * @param on_close        Callback fired when the modal is closed.
- * Side effects: closes popups; re-layouts; sets focus; invalidates
- *   full screen.
+ * Open a modal dialog (pushing onto the nested modal stack).  The modal
+ * node must have tag TAG_MODAL.  All open popups are closed; the current
+ * focus is saved in the stack frame and the first focusable node inside the
+ * top modal receives focus.  If modal_node is already stacked, it is
+ * promoted to the top.
  */
 void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
                      void (*on_close)(GuiIdx modal_node, void *user))
@@ -404,12 +433,41 @@ void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
     egui__hide_active_tooltip(ctx);
     egui__clear_hover(ctx);
-    if (ctx->modal.node != modal_node) {
-        ctx->modal.prev_focus = ctx->focused_node;
+
+    uint8_t d = ctx->modal_depth;
+    if (d > (uint8_t)EGUI_MODAL_MAX_DEPTH) d = (uint8_t)EGUI_MODAL_MAX_DEPTH;
+    int16_t existing = -1;
+    for (uint8_t i = 0u; i < d; i++) {
+        if (ctx->modal_stack[i].node == modal_node) {
+            existing = (int16_t)i;
+            break;
+        }
     }
-    ctx->modal.node = modal_node;
-    ctx->modal.dismiss_backdrop = dismiss_backdrop;
-    ctx->modal.on_close = on_close;
+
+    if (existing >= 0) {
+        GuiModalState frame = ctx->modal_stack[existing];
+        frame.dismiss_backdrop = dismiss_backdrop;
+        frame.on_close = on_close;
+        for (uint8_t i = (uint8_t)existing; (uint8_t)(i + 1u) < d; i++) {
+            ctx->modal_stack[i] = ctx->modal_stack[i + 1u];
+        }
+        ctx->modal_stack[d - 1u] = frame;
+        ctx->modal_depth = d;
+    } else if (d < (uint8_t)EGUI_MODAL_MAX_DEPTH) {
+        ctx->modal_stack[d].node = modal_node;
+        ctx->modal_stack[d].prev_focus = ctx->focused_node;
+        ctx->modal_stack[d].dismiss_backdrop = dismiss_backdrop;
+        ctx->modal_stack[d].on_close = on_close;
+        ctx->modal_depth = (uint8_t)(d + 1u);
+    } else {
+        uint8_t top_i = (uint8_t)(EGUI_MODAL_MAX_DEPTH - 1);
+        ctx->modal_stack[top_i].node = modal_node;
+        ctx->modal_stack[top_i].prev_focus = ctx->focused_node;
+        ctx->modal_stack[top_i].dismiss_backdrop = dismiss_backdrop;
+        ctx->modal_stack[top_i].on_close = on_close;
+        ctx->modal_depth = (uint8_t)EGUI_MODAL_MAX_DEPTH;
+    }
+
     ctx->pressed_node = EGUI_NULL_IDX;
     ctx->touch_node = EGUI_NULL_IDX;
     ctx->touch_active = false;
@@ -421,31 +479,50 @@ void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
 }
 
 /**
- * Close the open modal dialog.  Focus is restored to the node that
- * was focused before the modal opened (if still focusable).  The
- * on_close callback is fired.  The full screen is re-laid-out.
- *
- * @param ctx  Context.
- * Side effects: restores focus; re-layouts; fires on_close;
- *   invalidates full screen.
+ * Close the topmost open modal dialog.  Focus is restored to the node
+ * recorded when that modal opened (if still focusable), or the first
+ * focusable item in the underlying modal if one remains open.
  */
 void egui_modal_close(GuiCtx *ctx)
 {
-    if (!egui_modal_is_open(ctx)) return;
+    if (!ctx || ctx->modal_depth == 0u) return;
+    uint8_t d = ctx->modal_depth;
+    if (d > (uint8_t)EGUI_MODAL_MAX_DEPTH) d = (uint8_t)EGUI_MODAL_MAX_DEPTH;
+    int16_t top_i = -1;
+    for (uint8_t i = d; i > 0u; i--) {
+        GuiIdx m = ctx->modal_stack[i - 1u].node;
+        if (egui__node_alive(ctx, m) && ctx->nodes[m].tag == TAG_MODAL) {
+            top_i = (int16_t)(i - 1u);
+            break;
+        }
+    }
+    if (top_i < 0) {
+        ctx->modal_depth = 0u;
+        return;
+    }
+
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
     egui__hide_active_tooltip(ctx);
     egui__clear_hover(ctx);
-    GuiIdx closed = ctx->modal.node;
-    GuiIdx prev_f = ctx->modal.prev_focus;
-    void (*cb)(GuiIdx, void *) = ctx->modal.on_close;
-    ctx->modal.node = EGUI_NULL_IDX;
-    ctx->modal.prev_focus = EGUI_NULL_IDX;
-    ctx->modal.on_close = (void (*)(GuiIdx, void *))0;
+
+    GuiIdx closed = ctx->modal_stack[top_i].node;
+    GuiIdx prev_f = ctx->modal_stack[top_i].prev_focus;
+    void (*cb)(GuiIdx, void *) = ctx->modal_stack[top_i].on_close;
+    ctx->modal_stack[top_i].node = EGUI_NULL_IDX;
+    ctx->modal_stack[top_i].prev_focus = EGUI_NULL_IDX;
+    ctx->modal_stack[top_i].dismiss_backdrop = true;
+    ctx->modal_stack[top_i].on_close = (void (*)(GuiIdx, void *))0;
+    ctx->modal_depth = (uint8_t)top_i;
+
     ctx->pressed_node = EGUI_NULL_IDX;
     ctx->touch_node = EGUI_NULL_IDX;
     ctx->touch_active = false;
     if (ctx->root != EGUI_NULL_IDX) egui_layout(ctx);
-    egui__set_focus(ctx, egui__is_focusable(ctx, prev_f) ? prev_f : EGUI_NULL_IDX);
+    GuiIdx restore_f = egui__is_focusable(ctx, prev_f)
+                           ? prev_f
+                           : (egui_modal_is_open(ctx) ? egui_focus_next_from(ctx, EGUI_NULL_IDX)
+                                                      : EGUI_NULL_IDX);
+    egui__set_focus(ctx, restore_f);
     egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
                                      (int16_t)(ctx->hal.screen_h - 1) });
     if (cb) cb(closed, ctx->user_data);

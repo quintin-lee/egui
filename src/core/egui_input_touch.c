@@ -139,10 +139,20 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             }
         }
         if (!ctx->touch_active && egui_modal_is_open(ctx)) {
-            const GuiNode *mn = &ctx->nodes[ctx->modal.node];
+            GuiIdx mtop = egui_modal_top(ctx);
+            const GuiNode *mn = &ctx->nodes[mtop];
             GuiRect mrect = { mn->x, mn->y, (int16_t)(mn->x + mn->w - 1), (int16_t)(mn->y + mn->h - 1) };
             if (!egui__pt_in_rect(mrect, x, y)) {
-                if (ctx->modal.dismiss_backdrop) egui_modal_close(ctx);
+                bool dismiss = true;
+                uint8_t d = ctx->modal_depth;
+                if (d > (uint8_t)EGUI_MODAL_MAX_DEPTH) d = (uint8_t)EGUI_MODAL_MAX_DEPTH;
+                for (uint8_t mi = d; mi > 0u; mi--) {
+                    if (ctx->modal_stack[mi - 1u].node == mtop) {
+                        dismiss = ctx->modal_stack[mi - 1u].dismiss_backdrop;
+                        break;
+                    }
+                }
+                if (dismiss) egui_modal_close(ctx);
                 ctx->touch_active = true;
                 ctx->touch_node = EGUI_NULL_IDX;
                 return;
