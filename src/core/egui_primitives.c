@@ -323,6 +323,9 @@ static void blend_run(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, int
  */
 void egui__blend_fill_rect(GuiColor *buf, int16_t stride, GuiRect r, GuiColor c)
 {
+#if EGUI_DESKTOP
+    if (g_gpu.backend) return;
+#endif
     uint32_t a = (c >> 24) & 0xFFu;
     if (r.x1 > r.x2 || r.y1 > r.y2 || !buf || a == 0u) return;
     if (a == 255u) {
@@ -605,10 +608,11 @@ void egui__paint_background(const GuiCtx *ctx, GuiColor *buf, int16_t stride, co
                              const GuiRect *box, const CssComputed *st, const GuiRect *tile)
 {
 #if EGUI_DESKTOP
-    if (g_gpu.backend && g_gpu.backend->draw_rrect) {
-        if (((st->bg_color >> 24) & 0xFFu) == 0u) return;
-        g_gpu.backend->draw_rrect(g_gpu.backend->user, *clip, *box, st->radius,
-                                  st->bg_color, true, 0, 0u);
+    if (g_gpu.backend) {
+        if (g_gpu.backend->draw_rrect && ((st->bg_color >> 24) & 0xFFu) != 0u) {
+            g_gpu.backend->draw_rrect(g_gpu.backend->user, *clip, *box, st->radius,
+                                      st->bg_color, true, 0, 0u);
+        }
         return;
     }
 #endif
@@ -663,9 +667,11 @@ void egui__paint_border(GuiColor *buf, int16_t stride, const GuiRect *clip,
 {
     if (st->border_w == 0) return;
 #if EGUI_DESKTOP
-    if (g_gpu.backend && g_gpu.backend->draw_rrect) {
-        g_gpu.backend->draw_rrect(g_gpu.backend->user, *clip, *box, st->radius,
-                                  0u, false, st->border_w, st->border_color);
+    if (g_gpu.backend) {
+        if (g_gpu.backend->draw_rrect) {
+            g_gpu.backend->draw_rrect(g_gpu.backend->user, *clip, *box, st->radius,
+                                      0u, false, st->border_w, st->border_color);
+        }
         return;
     }
 #endif
@@ -708,9 +714,11 @@ void egui__draw_box_with_border(GuiColor *buf, int16_t stride, const GuiRect *ti
                                  GuiColor fill_c, bool draw_fill, int16_t bw, GuiColor border_c)
 {
 #if EGUI_DESKTOP
-    if (g_gpu.backend && g_gpu.backend->draw_rrect) {
-        g_gpu.backend->draw_rrect(g_gpu.backend->user, *clip, box, radius,
-                                  fill_c, draw_fill, bw, border_c);
+    if (g_gpu.backend) {
+        if (g_gpu.backend->draw_rrect) {
+            g_gpu.backend->draw_rrect(g_gpu.backend->user, *clip, box, radius,
+                                      fill_c, draw_fill, bw, border_c);
+        }
         return;
     }
 #endif
@@ -745,6 +753,9 @@ void egui__draw_box_with_border(GuiColor *buf, int16_t stride, const GuiRect *ti
 void egui__put_px_raw(GuiColor *buf, int16_t stride, const GuiRect *tile,
                       const GuiRect *clip, int16_t x, int16_t y, GuiColor c)
 {
+#if EGUI_DESKTOP
+    if (g_gpu.backend) return;
+#endif
     if (x < clip->x1 || x > clip->x2 || y < clip->y1 || y > clip->y2) return;
     GuiColor *dst = buf + (int32_t)(y - tile->y1) * stride + (x - tile->x1);
 #if EGUI_COLOR_DEPTH == 32
@@ -768,6 +779,13 @@ void egui__put_px_clipped(GuiColor *buf, int16_t stride, const GuiRect *tile,
                            const GuiRect *clip, int16_t x, int16_t y, GuiColor c)
 {
 #if EGUI_DESKTOP
+    if (g_gpu.backend) {
+        if (g_gpu.backend->draw_rrect) {
+            g_gpu.backend->draw_rrect(g_gpu.backend->user, *clip, (GuiRect){ x, y, x, y },
+                                      0, c, true, 0, 0u);
+        }
+        return;
+    }
     if (dpi_active()) {
         GuiRect pr = dpi_rect((GuiRect){ x, y, x, y });
         GuiRect sclip = dpi_rect(*clip);
@@ -794,6 +812,9 @@ void egui__put_px_clipped(GuiColor *buf, int16_t stride, const GuiRect *tile,
 void egui__put_px_cov(GuiColor *buf, int16_t stride, const GuiRect *tile,
                       const GuiRect *clip, int16_t x, int16_t y, GuiColor c, uint8_t cov)
 {
+#if EGUI_DESKTOP
+    if (g_gpu.backend) return;
+#endif
     if (cov == 0u || x < clip->x1 || x > clip->x2 || y < clip->y1 || y > clip->y2) return;
     GuiColor *dst = buf + (int32_t)(y - tile->y1) * stride + (x - tile->x1);
     *dst = blend_argb(*dst, c, cov);
@@ -816,8 +837,10 @@ void egui_draw_rect(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gu
 {
     if (!buf || !tile || !clip) return;
 #if EGUI_DESKTOP
-    if (g_gpu.backend && g_gpu.backend->draw_rrect) {
-        g_gpu.backend->draw_rrect(g_gpu.backend->user, *clip, r, 0, color, true, 0, 0u);
+    if (g_gpu.backend) {
+        if (g_gpu.backend->draw_rrect) {
+            g_gpu.backend->draw_rrect(g_gpu.backend->user, *clip, r, 0, color, true, 0, 0u);
+        }
         return;
     }
 #endif
@@ -853,9 +876,11 @@ void egui_draw_rrect(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
 {
     if (!buf || !tile || !clip) return;
 #if EGUI_DESKTOP
-    if (g_gpu.backend && g_gpu.backend->draw_rrect) {
-        g_gpu.backend->draw_rrect(g_gpu.backend->user, *clip, r, (int16_t)radius,
-                                  color, true, 0, 0u);
+    if (g_gpu.backend) {
+        if (g_gpu.backend->draw_rrect) {
+            g_gpu.backend->draw_rrect(g_gpu.backend->user, *clip, r, (int16_t)radius,
+                                      color, true, 0, 0u);
+        }
         return;
     }
 #endif
@@ -899,9 +924,11 @@ void egui_draw_rrect_border(GuiColor *buf, int16_t stride, const GuiRect *tile, 
 {
     if (!buf || !tile || !clip || border_w == 0u) return;
 #if EGUI_DESKTOP
-    if (g_gpu.backend && g_gpu.backend->draw_rrect) {
-        g_gpu.backend->draw_rrect(g_gpu.backend->user, *clip, r, (int16_t)radius,
-                                  0u, false, (int16_t)border_w, color);
+    if (g_gpu.backend) {
+        if (g_gpu.backend->draw_rrect) {
+            g_gpu.backend->draw_rrect(g_gpu.backend->user, *clip, r, (int16_t)radius,
+                                      0u, false, (int16_t)border_w, color);
+        }
         return;
     }
 #endif
@@ -941,8 +968,10 @@ void egui_draw_shadow_rrect(GuiColor *buf, int16_t stride, const GuiRect *tile, 
 #if EGUI_COLOR_DEPTH == 32
     if (!buf || !tile || !clip || elevation == 0u || r.x1 > r.x2 || r.y1 > r.y2) return;
 #if EGUI_DESKTOP
-    if (g_gpu.backend && g_gpu.backend->draw_shadow) {
-        g_gpu.backend->draw_shadow(g_gpu.backend->user, *clip, r, radius, elevation);
+    if (g_gpu.backend) {
+        if (g_gpu.backend->draw_shadow) {
+            g_gpu.backend->draw_shadow(g_gpu.backend->user, *clip, r, radius, elevation);
+        }
         return;
     }
 #endif
@@ -1045,8 +1074,10 @@ void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
 {
     if (!buf || !tile || !clip || !img || !img->pixels || img->w == 0 || img->h == 0) return;
 #if EGUI_DESKTOP
-    if (g_gpu.backend && g_gpu.backend->draw_image) {
-        g_gpu.backend->draw_image(g_gpu.backend->user, *clip, dst_x, dst_y, img, tint);
+    if (g_gpu.backend) {
+        if (g_gpu.backend->draw_image) {
+            g_gpu.backend->draw_image(g_gpu.backend->user, *clip, dst_x, dst_y, img, tint);
+        }
         return;
     }
     if (dpi_active()) {

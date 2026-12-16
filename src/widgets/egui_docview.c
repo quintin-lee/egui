@@ -1392,7 +1392,12 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                 if (b->image && b->image->pixels && bm.img_w > 0 && bm.img_h > 0) {
                     int16_t ix = (int16_t)(blk_x1 + bm.img_x_rel);
                     int16_t iy = dv_clamp_i16(sy1_64 + bm.img_y_rel);
-                    if (bm.img_w == (int16_t)b->image->w && bm.img_h == (int16_t)b->image->h) {
+                    bool gpu_active = false;
+#if EGUI_DESKTOP
+                    gpu_active = (egui__gpu_backend() != (const GuiRenderBackend *)0);
+#endif
+                    if (gpu_active ||
+                        (bm.img_w == (int16_t)b->image->w && bm.img_h == (int16_t)b->image->h)) {
                         egui_draw_image(buf, stride, tile, &bclip, ix, iy, b->image, fg_main);
                     } else {
                         /* Nearest-neighbor downscale when image exceeds card width. */

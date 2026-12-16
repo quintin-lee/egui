@@ -75,8 +75,10 @@ void egui_draw_line(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gu
     if (!buf || !tile || !clip || thickness == 0u) return;
 #if EGUI_DESKTOP
     const GuiRenderBackend *gpu = egui__gpu_backend();
-    if (gpu && gpu->draw_line) {
-        gpu->draw_line(gpu->user, *clip, x0, y0, x1, y1, (int16_t)thickness, color);
+    if (gpu) {
+        if (gpu->draw_line) {
+            gpu->draw_line(gpu->user, *clip, x0, y0, x1, y1, (int16_t)thickness, color);
+        }
         return;
     }
 #endif
@@ -105,8 +107,10 @@ void egui_draw_circle(GuiColor *buf, int16_t stride, const GuiRect *tile, const 
     if (!buf || !tile || !clip || radius < 0) return;
 #if EGUI_DESKTOP
     const GuiRenderBackend *gpu = egui__gpu_backend();
-    if (gpu && gpu->draw_circle) {
-        gpu->draw_circle(gpu->user, *clip, cx, cy, radius, color, filled);
+    if (gpu) {
+        if (gpu->draw_circle) {
+            gpu->draw_circle(gpu->user, *clip, cx, cy, radius, color, filled);
+        }
         return;
     }
 #endif
@@ -224,6 +228,30 @@ void egui_draw_arc(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gui
                    int16_t start_deg, int16_t sweep_deg, GuiColor color)
 {
     if (!buf || !tile || !clip || radius <= 0 || thickness == 0u || sweep_deg == 0) return;
+#if EGUI_DESKTOP
+    const GuiRenderBackend *gpu = egui__gpu_backend();
+    if (gpu) {
+        int32_t sw = sweep_deg;
+        if (sw > 360) sw = 360;
+        if (sw < -360) sw = -360;
+        int32_t dir = (sw > 0) ? 3 : -3;
+        int32_t end_deg = (int32_t)start_deg + sw;
+        int32_t cur = start_deg;
+        int16_t px, py;
+        arc_pt(cx, cy, radius, cur, &px, &py);
+        while (cur != end_deg) {
+            int32_t next = cur + dir;
+            if ((dir > 0 && next > end_deg) || (dir < 0 && next < end_deg)) next = end_deg;
+            int16_t nx, ny;
+            arc_pt(cx, cy, radius, next, &nx, &ny);
+            egui_draw_line(buf, stride, tile, clip, px, py, nx, ny, thickness, color);
+            px = nx;
+            py = ny;
+            cur = next;
+        }
+        return;
+    }
+#endif
     GuiRect sclip = *clip;
     int16_t sth = (int16_t)thickness;
 #if EGUI_DESKTOP
@@ -264,6 +292,10 @@ void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
                          int16_t x1, int16_t y1, GuiColor c)
 {
 #if EGUI_DESKTOP
+    if (egui__gpu_backend()) {
+        egui_draw_line(buf, stride, tile, clip, x0, y0, x1, y1, 2u, c);
+        return;
+    }
     if (egui__dpi_active()) {
         GuiRect sclip = egui__dpi_rect(*clip);
         GuiRect phys_tile = egui__dpi_phys_tile();

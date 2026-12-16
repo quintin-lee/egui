@@ -141,6 +141,19 @@ static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const
             int16_t sy = (int16_t)(pen_y + gy);
             if (sy < c.y1) continue;
             if (sy > c.y2) break;
+#if EGUI_DESKTOP
+            if (egui__gpu_backend()) {
+                for (uint8_t gx = 0; gx < f->max_width; gx++) {
+                    int16_t sx = (int16_t)(pen_x + gx);
+                    if (sx < c.x1) continue;
+                    if (sx > c.x2) break;
+                    if (glyph_bit(f, code, gx, (uint8_t)gy)) {
+                        egui__put_px_clipped(buf, stride, tile, &c, sx, sy, st->text_color);
+                    }
+                }
+                continue;
+            }
+#endif
             GuiColor *row = buf + (int32_t)(sy - tile->y1) * stride;
             for (uint8_t gx = 0; gx < f->max_width; gx++) {
                 int16_t sx = (int16_t)(pen_x + gx);
@@ -582,6 +595,19 @@ static void paint_bitmap_str_at(GuiColor *buf, int16_t stride, const GuiRect *ti
             int16_t sy = (int16_t)(pen_y + gy);
             if (sy < c.y1) continue;
             if (sy > c.y2) break;
+#if EGUI_DESKTOP
+            if (egui__gpu_backend()) {
+                for (uint8_t gx = 0; gx < f->max_width; gx++) {
+                    int16_t sx = (int16_t)(pen_x + gx);
+                    if (sx < c.x1) continue;
+                    if (sx > c.x2) break;
+                    if (glyph_bit(f, code, gx, (uint8_t)gy)) {
+                        egui__put_px_clipped(buf, stride, tile, &c, sx, sy, color);
+                    }
+                }
+                continue;
+            }
+#endif
             GuiColor *row = buf + (int32_t)(sy - tile->y1) * stride;
             for (uint8_t gx = 0; gx < f->max_width; gx++) {
                 int16_t sx = (int16_t)(pen_x + gx);
@@ -900,37 +926,7 @@ static void fill_clipped_argb(GuiColor *buf, int16_t stride, const GuiRect *tile
                               const GuiRect *clip, int16_t x1, int16_t y1, int16_t x2, int16_t y2,
                               GuiColor color)
 {
-    if (x1 < clip->x1) x1 = clip->x1;
-    if (y1 < clip->y1) y1 = clip->y1;
-    if (x2 > clip->x2) x2 = clip->x2;
-    if (y2 > clip->y2) y2 = clip->y2;
-    if (x1 > x2 || y1 > y2) return;
-#if EGUI_COLOR_DEPTH == 32
-    uint32_t a = (color >> 24) & 0xFFu;
-    if (a == 0u) return;
-    uint32_t inv_a = 255u - a;
-    uint32_t sr = (color >> 16) & 0xFFu, sg = (color >> 8) & 0xFFu, sb = color & 0xFFu;
-    for (int16_t y = y1; y <= y2; y++) {
-        GuiColor *row = buf + (int32_t)(y - tile->y1) * stride;
-        for (int16_t x = x1; x <= x2; x++) {
-            if (a == 255u) {
-                row[x - tile->x1] = color;
-            } else {
-                GuiColor dst = row[x - tile->x1];
-                uint32_t dr = (dst >> 16) & 0xFFu, dg = (dst >> 8) & 0xFFu, db = dst & 0xFFu;
-                uint32_t r = (sr * a + dr * inv_a + 127u) / 255u;
-                uint32_t g = (sg * a + dg * inv_a + 127u) / 255u;
-                uint32_t b = (sb * a + db * inv_a + 127u) / 255u;
-                row[x - tile->x1] = 0xFF000000u | (r << 16) | (g << 8) | b;
-            }
-        }
-    }
-#else
-    for (int16_t y = y1; y <= y2; y++) {
-        GuiColor *row = buf + (int32_t)(y - tile->y1) * stride;
-        for (int16_t x = x1; x <= x2; x++) row[x - tile->x1] = color;
-    }
-#endif
+    egui_draw_rect(buf, stride, tile, clip, (GuiRect){ x1, y1, x2, y2 }, color);
 }
 
 /*

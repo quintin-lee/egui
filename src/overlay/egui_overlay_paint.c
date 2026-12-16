@@ -236,8 +236,7 @@ void egui__menubar_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
 void egui__paint_backdrop(GuiRect tile, GuiColor *buf, int16_t stride)
 {
 #if EGUI_COLOR_DEPTH == 32
-    GuiRect local = { 0, 0, (int16_t)(tile.x2 - tile.x1), (int16_t)(tile.y2 - tile.y1) };
-    egui__blend_fill_rect(buf, stride, local, 0x780F172Au);
+    egui_draw_rect(buf, stride, &tile, &tile, tile, 0x780F172Au);
 #else
     int16_t tw = (int16_t)(tile.x2 - tile.x1 + 1);
     int16_t th = (int16_t)(tile.y2 - tile.y1 + 1);

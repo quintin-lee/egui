@@ -10,6 +10,7 @@
 
 #include <SDL_opengl.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -664,19 +665,18 @@ PcGpuCtx *pc_gpu_create(SDL_Window *win)
                     NULL, GL_STREAM_DRAW);
 
     GLsizei stride = (GLsizei)sizeof(GpuVert);
-    const uint8_t *base = (const uint8_t *)0;
     g->glEnableVertexAttribArray(0);
-    g->glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, base + offsetof(GpuVert, x));
+    g->glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (const void *)(uintptr_t)offsetof(GpuVert, x));
     g->glEnableVertexAttribArray(1);
-    g->glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, base + offsetof(GpuVert, u));
+    g->glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (const void *)(uintptr_t)offsetof(GpuVert, u));
     g->glEnableVertexAttribArray(2);
-    g->glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, base + offsetof(GpuVert, cx));
+    g->glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, (const void *)(uintptr_t)offsetof(GpuVert, cx));
     g->glEnableVertexAttribArray(3);
-    g->glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, stride, base + offsetof(GpuVert, rad));
+    g->glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, stride, (const void *)(uintptr_t)offsetof(GpuVert, rad));
     g->glEnableVertexAttribArray(4);
-    g->glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, stride, base + offsetof(GpuVert, r));
+    g->glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, stride, (const void *)(uintptr_t)offsetof(GpuVert, r));
     g->glEnableVertexAttribArray(5);
-    g->glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, stride, base + offsetof(GpuVert, br));
+    g->glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, stride, (const void *)(uintptr_t)offsetof(GpuVert, br));
 
     glGenTextures(1, &g->atlas_tex);
     glBindTexture(GL_TEXTURE_2D, g->atlas_tex);
