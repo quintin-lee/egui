@@ -517,6 +517,7 @@ void egui__tabs_commit_active(GuiCtx *ctx, GuiIdx idx, uint16_t next);
 GuiListSlot *egui__list_find_slot(GuiCtx *ctx, GuiIdx idx);
 const GuiListSlot *egui__list_find_slot_c(const GuiCtx *ctx, GuiIdx idx);
 void egui__list_clamp_scroll(const GuiCtx *ctx, GuiIdx idx, GuiListSlot *ls);
+int32_t egui__list_max_scroll_x(const GuiCtx *ctx, GuiIdx idx, const GuiListSlot *ls);
 int32_t egui__list_row_at_y(const GuiCtx *ctx, GuiIdx idx, const GuiListSlot *ls, int16_t y);
 void egui__list_commit_select(GuiCtx *ctx, GuiIdx idx, GuiListSlot *ls, int32_t row);
 int8_t egui__list_hit_header_div(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);

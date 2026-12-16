@@ -301,6 +301,8 @@ int32_t egui_list_get_selected(const GuiCtx *ctx, GuiIdx idx);
 void egui_list_scroll_to_row(GuiCtx *ctx, GuiIdx idx, uint32_t row);
 void egui_list_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
 int32_t egui_list_get_scroll(const GuiCtx *ctx, GuiIdx idx);
+void egui_list_set_scroll_x(GuiCtx *ctx, GuiIdx idx, int32_t scroll_x);
+int32_t egui_list_get_scroll_x(const GuiCtx *ctx, GuiIdx idx);
 void egui_list_set_callbacks(GuiCtx *ctx, GuiIdx idx,
                              void (*on_select)(GuiIdx node, uint32_t row, void *user),
                              void (*on_activate)(GuiIdx node, uint32_t row, void *user));
@@ -364,6 +366,13 @@ bool egui_tree_is_expanded(const GuiCtx *ctx, GuiIdx idx, uint16_t item_index);
 void egui_tree_toggle(GuiCtx *ctx, GuiIdx idx, uint16_t item_index);
 void egui_tree_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
 int32_t egui_tree_get_scroll(const GuiCtx *ctx, GuiIdx idx);
+void egui_tree_set_scroll_x(GuiCtx *ctx, GuiIdx idx, int32_t scroll_x);
+int32_t egui_tree_get_scroll_x(const GuiCtx *ctx, GuiIdx idx);
+void egui_tree_set_multi_select(GuiCtx *ctx, GuiIdx idx, bool enabled);
+bool egui_tree_is_item_selected(const GuiCtx *ctx, GuiIdx idx, uint16_t item_index);
+void egui_tree_toggle_item_selected(GuiCtx *ctx, GuiIdx idx, uint16_t item_index);
+void egui_tree_clear_selection(GuiCtx *ctx, GuiIdx idx);
+uint16_t egui_tree_get_selected_count(const GuiCtx *ctx, GuiIdx idx);
 void egui_tree_scroll_to_item(GuiCtx *ctx, GuiIdx idx, uint16_t item_index);
 uint16_t egui_tree_visible_count(const GuiCtx *ctx, GuiIdx idx);
 void egui_tree_set_callbacks(GuiCtx *ctx, GuiIdx idx,

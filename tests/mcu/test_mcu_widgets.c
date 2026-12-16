@@ -641,12 +641,12 @@ static void test_tree_mcu(void)
     egui_set_size(&ctx, tr, 180, 62); /* ~3 rows visible at rh=20 -> scrollbar active */
 
     GuiTreeItem items[6] = {
-        { "src", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
-        { "core.c", 1u, 0u },
-        { "tree.c", 1u, 0u },
-        { "docs", 0u, EGUI_TREE_HAS_CHILDREN },
-        { "readme.md", 1u, 0u },
-        { "build", 0u, 0u }
+        { "src", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u },
+        { "core.c", 1u, 0u, NULL, 0u },
+        { "tree.c", 1u, 0u, NULL, 0u },
+        { "docs", 0u, EGUI_TREE_HAS_CHILDREN, NULL, 0u },
+        { "readme.md", 1u, 0u, NULL, 0u },
+        { "build", 0u, 0u, NULL, 0u }
     };
     CHECK(egui_tree_set_items(&ctx, tr, items, 6u));
     egui_tree_set_row_height(&ctx, tr, 20);
@@ -949,6 +949,77 @@ static void test_text_editing_baseline_mcu(void)
     CHECK(egui_textarea_get_scroll_x(&ctx, ta) == 0);
 }
 
+static void mcu_sx_list_cell(GuiIdx node, uint32_t row, uint8_t col,
+                             char *buf, uint16_t cap, void *user)
+{
+    (void)node;
+    (void)user;
+    snprintf(buf, cap, "%u:%u", (unsigned)row, (unsigned)col);
+}
+
+static void test_list_tree_scroll_x_and_badges_mcu(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
+        { PROP_FLEX_DIR, UNIT_RAW, {.i16 = FLEX_COL} },
+        { PROP_WIDTH, UNIT_PX, {.i16 = 160} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 70} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x0001u, 0, 3 },
+        { 0x0101u, TAG_LIST, 0u, 0x0002u, 3, 2 },
+        { 0x0102u, TAG_TREE, 0u, 0x0004u, 3, 2 },
+    };
+    static const GuiStylesheet sheet = { rules, 3, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x0001u);
+
+    static const uint16_t kw[3] = { 100u, 100u, 100u };
+    GuiIdx list = egui_add_node(&ctx, root, TAG_LIST, 0x0002u);
+    CHECK(egui_list_configure(&ctx, list, 2u, 20, mcu_sx_list_cell));
+    CHECK(egui_list_set_columns(&ctx, list, 3u, (const char *const *)0, kw, 0));
+
+    static GuiTreeItem items[3];
+    memset(items, 0, sizeof(items));
+    items[0].label = "root_very_long_mcu_item_label";
+    items[0].depth = 0u;
+    items[0].flags = EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED;
+    items[0].badge = "OK";
+    items[0].badge_color = EGUI_COL(0x16, 0xA3, 0x4A);
+    items[1].label = "nested_item_exceeding_viewport_width.c";
+    items[1].depth = 1u;
+    items[2].label = "sibling.c";
+    items[2].depth = 0u;
+
+    GuiIdx tree = egui_add_node(&ctx, root, TAG_TREE, 0x0004u);
+    CHECK(egui_tree_set_items(&ctx, tree, items, 3u));
+    egui_layout(&ctx);
+
+    egui_list_set_scroll_x(&ctx, list, 40);
+    CHECK(egui_list_get_scroll_x(&ctx, list) == 40);
+    int16_t cx[EGUI_LIST_MAX_COLS];
+    int16_t cw[EGUI_LIST_MAX_COLS];
+    CHECK(egui_list_col_rects(&ctx, list, cx, cw) == 3u);
+    CHECK(cx[0] == (int16_t)(ctx.nodes[list].x - 40));
+
+    egui_tree_set_scroll_x(&ctx, tree, 24);
+    CHECK(egui_tree_get_scroll_x(&ctx, tree) == 24);
+    egui_tree_set_multi_select(&ctx, tree, true);
+    egui_tree_toggle_item_selected(&ctx, tree, 1u);
+    egui_tree_toggle_item_selected(&ctx, tree, 2u);
+    CHECK(egui_tree_get_selected_count(&ctx, tree) == 2u);
+    egui_tree_set_expanded(&ctx, tree, 0u, false);
+    CHECK(egui_tree_get_selected_count(&ctx, tree) == 1u);
+    CHECK(egui_tree_is_item_selected(&ctx, tree, 2u));
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+}
+
 void run_mcu_widgets_tests(void)
 {
     test_input_mcu();
@@ -961,4 +1032,5 @@ void run_mcu_widgets_tests(void)
     test_textarea_mcu();
     test_multi_click_mcu();
     test_text_editing_baseline_mcu();
+    test_list_tree_scroll_x_and_badges_mcu();
 }

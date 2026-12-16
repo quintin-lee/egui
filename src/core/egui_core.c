@@ -199,6 +199,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->lists[i].headers = (const char *const *)0;
         for (uint8_t c = 0; c < EGUI_LIST_MAX_COLS; c++) ctx->lists[i].col_widths[c] = 0u;
         ctx->lists[i].scroll_y = 0;
+        ctx->lists[i].scroll_x = 0;
         ctx->lists[i].selected_row = -1;
         ctx->lists[i].hover_row = -1;
         ctx->lists[i].get_cell = (GuiListCellFn)0;
@@ -674,6 +675,8 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
             ctx->lists[i].resizable = true;
             ctx->lists[i].multi_select = false;
             ctx->lists[i].multi_count = 0u;
+            ctx->lists[i].scroll_y = 0;
+            ctx->lists[i].scroll_x = 0;
             ctx->lists[i].headers = (const char *const *)0;
             ctx->lists[i].get_cell = (GuiListCellFn)0;
             ctx->lists[i].draw_cell = (GuiListDrawCellFn)0;

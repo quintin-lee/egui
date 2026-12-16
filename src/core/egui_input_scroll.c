@@ -339,19 +339,33 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
                 if (ts->scroll_offset != prev) return;
             }
         }
-        if (ctx->nodes[cur].tag == TAG_LIST && dy != 0) {
-            GuiListSlot *ls = egui__list_find_slot(ctx, cur);
-            if (ls) {
-                int32_t prev = ls->scroll_y;
-                egui_list_set_scroll(ctx, cur, prev + dy);
-                if (ls->scroll_y != prev) { egui__scrollbar_poke(ctx, cur); return; }
+        if (ctx->nodes[cur].tag == TAG_LIST) {
+            if (dy != 0) {
+                GuiListSlot *ls = egui__list_find_slot(ctx, cur);
+                if (ls) {
+                    int32_t prev = ls->scroll_y;
+                    egui_list_set_scroll(ctx, cur, prev + dy);
+                    if (ls->scroll_y != prev) { egui__scrollbar_poke(ctx, cur); return; }
+                }
+            }
+            if (dx != 0) {
+                int32_t prev_x = egui_list_get_scroll_x(ctx, cur);
+                egui_list_set_scroll_x(ctx, cur, prev_x + dx);
+                if (egui_list_get_scroll_x(ctx, cur) != prev_x) { egui__scrollbar_poke(ctx, cur); return; }
             }
         }
 #if EGUI_USE_TREE
-        if (ctx->nodes[cur].tag == TAG_TREE && dy != 0) {
-            int32_t prev = egui_tree_get_scroll(ctx, cur);
-            egui_tree_set_scroll(ctx, cur, prev + dy);
-            if (egui_tree_get_scroll(ctx, cur) != prev) { egui__scrollbar_poke(ctx, cur); return; }
+        if (ctx->nodes[cur].tag == TAG_TREE) {
+            if (dy != 0) {
+                int32_t prev = egui_tree_get_scroll(ctx, cur);
+                egui_tree_set_scroll(ctx, cur, prev + dy);
+                if (egui_tree_get_scroll(ctx, cur) != prev) { egui__scrollbar_poke(ctx, cur); return; }
+            }
+            if (dx != 0) {
+                int32_t prev_x = egui_tree_get_scroll_x(ctx, cur);
+                egui_tree_set_scroll_x(ctx, cur, prev_x + dx);
+                if (egui_tree_get_scroll_x(ctx, cur) != prev_x) { egui__scrollbar_poke(ctx, cur); return; }
+            }
         }
 #endif
 #if EGUI_USE_TEXTAREA

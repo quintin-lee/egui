@@ -123,19 +123,19 @@ static int16_t g_chart_primary[12] = { 24, 38, 32, 54, 68, 52, 76, 82, 64, 72, 8
 static int16_t g_chart_baseline[12] = { 18, 22, 26, 30, 38, 42, 46, 52, 48, 55, 60, 58 };
 
 static GuiTreeItem g_tree_items[] = {
-    { "egui/",          0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
-    { "include/",       1u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
-    { "egui.h",         2u, 0u },
-    { "egui_ft.h",      2u, 0u },
-    { "src/",           1u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
-    { "egui_core.c",    2u, 0u },
-    { "egui_draw.c",    2u, 0u },
-    { "egui_chart.c",   2u, 0u },
-    { "examples/",      1u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
-    { "pc_main.c",      2u, 0u },
-    { "main.c",         2u, 0u },
-    { "tests/",         1u, EGUI_TREE_HAS_CHILDREN },
-    { "test_desktop.c", 2u, 0u },
+    { "egui/",          0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u },
+    { "include/",       1u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u },
+    { "egui.h",         2u, 0u, NULL, 0u },
+    { "egui_ft.h",      2u, 0u, NULL, 0u },
+    { "src/",           1u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u },
+    { "egui_core.c",    2u, 0u, NULL, 0u },
+    { "egui_draw.c",    2u, 0u, NULL, 0u },
+    { "egui_chart.c",   2u, 0u, NULL, 0u },
+    { "examples/",      1u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u },
+    { "pc_main.c",      2u, 0u, NULL, 0u },
+    { "main.c",         2u, 0u, NULL, 0u },
+    { "tests/",         1u, EGUI_TREE_HAS_CHILDREN, NULL, 0u },
+    { "test_desktop.c", 2u, 0u, NULL, 0u },
 };
 #define TREE_COUNT ((uint16_t)(sizeof(g_tree_items) / sizeof(g_tree_items[0])))
 

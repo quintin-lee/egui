@@ -632,5 +632,29 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
     if (egui_scrollbar_rects(ctx, idx, &sb_tr, &sb_th, &sb_ms)) {
         egui__paint_scrollbar_box(ctx, idx, buf, stride, tile, clip, sb_tr, sb_th, 0u);
     }
+    int32_t max_sx = egui__list_max_scroll_x(ctx, idx, ls);
+    if (max_sx > 0) {
+        int16_t hty2 = (int16_t)(body.y2 - 1);
+        int16_t hty1 = (int16_t)(hty2 - 4);
+        int16_t htx1 = (int16_t)(body.x1 + 2);
+        int16_t htx2 = (int16_t)(body.x1 + avail_w - 3);
+        if (hty1 > body.y1 && htx2 > htx1 + 6) {
+            int32_t eff_sx = ls->scroll_x;
+            if (eff_sx < 0) eff_sx = 0;
+            if (eff_sx > max_sx) eff_sx = max_sx;
+            int32_t track_w = (int32_t)htx2 - htx1 + 1;
+            int32_t total_w = (int32_t)avail_w + max_sx;
+            int32_t thumb_w = (int32_t)((int64_t)track_w * avail_w / (total_w > 0 ? total_w : 1));
+            if (thumb_w < 16) thumb_w = 16;
+            if (thumb_w > track_w) thumb_w = track_w;
+            int32_t thumb_x = htx1;
+            if (track_w > thumb_w) {
+                thumb_x = htx1 + (int32_t)((int64_t)(track_w - thumb_w) * eff_sx / max_sx);
+            }
+            GuiRect htr = { htx1, hty1, htx2, hty2 };
+            GuiRect hth = { (int16_t)thumb_x, hty1, (int16_t)(thumb_x + thumb_w - 1), hty2 };
+            egui__paint_scrollbar_box(ctx, idx, buf, stride, tile, clip, htr, hth, 1u);
+        }
+    }
 }
 

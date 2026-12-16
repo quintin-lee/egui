@@ -429,14 +429,14 @@ static void test_tree_desktop(void)
     egui_set_size(&ctx, tr, 240, 110); /* 4 rows * 26 = 104 < body -> 8 items scrolls */
 
     GuiTreeItem items[8] = {
-        { "Workspace", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
-        { "include", 1u, EGUI_TREE_EXPANDED },
-        { "egui.h", 2u, 0u },
-        { "locked", 2u, EGUI_TREE_DISABLED },
-        { "src", 1u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
-        { "core.c", 2u, 0u },
-        { "tree.c", 2u, 0u },
-        { "README.md", 0u, 0u }
+        { "Workspace", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u },
+        { "include", 1u, EGUI_TREE_EXPANDED, NULL, 0u },
+        { "egui.h", 2u, 0u, NULL, 0u },
+        { "locked", 2u, EGUI_TREE_DISABLED, NULL, 0u },
+        { "src", 1u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u },
+        { "core.c", 2u, 0u, NULL, 0u },
+        { "tree.c", 2u, 0u, NULL, 0u },
+        { "README.md", 0u, 0u, NULL, 0u }
     };
     CHECK(egui_tree_set_items(&ctx, tr, items, 8u));
     egui_tree_set_row_height(&ctx, tr, 26);
@@ -743,8 +743,8 @@ static void test_multi_click_desktop(void)
 
     /* 4. TAG_TREE: double-click on leaf fires on_activate */
     static GuiTreeItem t_items[2] = {
-        { "Root", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
-        { "LeafItem", 1u, 0u }
+        { "Root", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u },
+        { "LeafItem", 1u, 0u, NULL, 0u }
     };
     GuiIdx tree = egui_add_node(&ctx, root, TAG_TREE, 0);
     egui_set_size(&ctx, tree, 200, 70);
@@ -953,6 +953,142 @@ static void test_text_editing_baseline_desktop(void)
     CHECK(strstr(tabuf, "twelve") != NULL);
 }
 
+static void list_sx_cell(GuiIdx node, uint32_t row, uint8_t col,
+                         char *buf, uint16_t cap, void *user)
+{
+    (void)node;
+    (void)user;
+    snprintf(buf, cap, "R%uC%u", (unsigned)row, (unsigned)col);
+}
+
+static void test_list_tree_scroll_x_and_badges_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+
+    /* 1. LIST horizontal scroll */
+    static const char *const k_hdrs[3] = { "ColA", "ColB", "ColC" };
+    static const uint16_t k_w[3] = { 140u, 140u, 140u };
+    GuiIdx list = egui_add_node(&ctx, root, TAG_LIST, CLS_CARD);
+    egui_set_size(&ctx, list, 220, 100);
+    CHECK(egui_list_configure(&ctx, list, 3u, 24, list_sx_cell));
+    CHECK(egui_list_set_columns(&ctx, list, 3u, k_hdrs, k_w, 24));
+
+    /* 2. TREE horizontal scroll, multi-select, and item badges */
+    static GuiTreeItem items[5];
+    memset(items, 0, sizeof(items));
+    items[0].label = "src_root_folder";
+    items[0].depth = 0u;
+    items[0].flags = EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED;
+    items[0].badge = "DIR";
+    items[0].badge_color = EGUI_COL(0x16, 0xA3, 0x4A);
+    items[1].label = "very_long_nested_source_file_name_for_scroll_x.c";
+    items[1].depth = 1u;
+    items[1].badge = "MOD";
+    items[2].label = "second_child.c";
+    items[2].depth = 1u;
+    items[3].label = "disabled_leaf.c";
+    items[3].depth = 1u;
+    items[3].flags = EGUI_TREE_DISABLED;
+    items[4].label = "top_sibling.md";
+    items[4].depth = 0u;
+
+    GuiIdx tree = egui_add_node(&ctx, root, TAG_TREE, CLS_CARD);
+    egui_set_size(&ctx, tree, 180, 140);
+    CHECK(egui_tree_set_items(&ctx, tree, items, 5u));
+    egui_layout(&ctx);
+
+    GuiRect lbody;
+    int32_t lms = 0;
+    CHECK(egui_list_viewport(&ctx, list, &lbody, &lms));
+    int16_t cx[EGUI_LIST_MAX_COLS];
+    int16_t cw[EGUI_LIST_MAX_COLS];
+    CHECK(egui_list_col_rects(&ctx, list, cx, cw) == 3u);
+    CHECK(cx[0] == lbody.x1 && cx[1] == (int16_t)(lbody.x1 + 140) && cw[2] == 140);
+
+    egui_list_set_scroll_x(&ctx, list, 50);
+    CHECK(egui_list_get_scroll_x(&ctx, list) == 50);
+    CHECK(egui_list_col_rects(&ctx, list, cx, cw) == 3u);
+    CHECK(cx[0] == (int16_t)(lbody.x1 - 50) && cx[1] == (int16_t)(lbody.x1 + 90));
+
+    egui_input_wheel(&ctx, (int16_t)(lbody.x1 + 20), (int16_t)(lbody.y1 + 10), 25, 0);
+    CHECK(egui_list_get_scroll_x(&ctx, list) == 75);
+    egui_list_set_scroll_x(&ctx, list, 99999);
+    int32_t lmax = egui_list_get_scroll_x(&ctx, list);
+    CHECK(lmax > 100 && lmax < 99999);
+
+    /* Tree scroll_x & wheel dx */
+    GuiRect r0, c0_orig, c0_scrolled;
+    CHECK(egui_tree_item_rect(&ctx, tree, 0u, &r0, &c0_orig));
+    egui_tree_set_scroll_x(&ctx, tree, 20);
+    CHECK(egui_tree_get_scroll_x(&ctx, tree) == 20);
+    CHECK(egui_tree_item_rect(&ctx, tree, 0u, &r0, &c0_scrolled));
+    CHECK(c0_scrolled.x1 == (int16_t)(c0_orig.x1 - 20));
+    egui_input_wheel(&ctx, (int16_t)(r0.x1 + 20), (int16_t)(r0.y1 + 8), 15, 0);
+    CHECK(egui_tree_get_scroll_x(&ctx, tree) == 35);
+    egui_tree_set_scroll_x(&ctx, tree, 0);
+
+    /* Render badge pixel check on row 0 */
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    bool found_badge = false;
+    for (int16_t y = r0.y1; y <= r0.y2 && !found_badge; y++) {
+        for (int16_t x = (int16_t)(r0.x2 - 60); x <= r0.x2; x++) {
+            if (px_at(x, y) == EGUI_COL(0x16, 0xA3, 0x4A)) {
+                found_badge = true;
+                break;
+            }
+        }
+    }
+    CHECK(found_badge);
+
+    /* Tree multi-select API + Ctrl/Shift click + collapse pruning */
+    egui_tree_set_multi_select(&ctx, tree, true);
+    egui_tree_toggle_item_selected(&ctx, tree, 1u);
+    egui_tree_toggle_item_selected(&ctx, tree, 4u);
+    CHECK(egui_tree_get_selected_count(&ctx, tree) == 2u);
+    CHECK(egui_tree_is_item_selected(&ctx, tree, 1u));
+    CHECK(egui_tree_is_item_selected(&ctx, tree, 4u));
+    egui_tree_clear_selection(&ctx, tree);
+    CHECK(egui_tree_get_selected_count(&ctx, tree) == 0u);
+
+    GuiRect r1, r2, r4, cdummy;
+    CHECK(egui_tree_item_rect(&ctx, tree, 1u, &r1, &cdummy));
+    CHECK(egui_tree_item_rect(&ctx, tree, 2u, &r2, &cdummy));
+    CHECK(egui_tree_item_rect(&ctx, tree, 4u, &r4, &cdummy));
+    egui_input_touch(&ctx, (int16_t)(r1.x1 + 30), (int16_t)((r1.y1 + r1.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)(r1.x1 + 30), (int16_t)((r1.y1 + r1.y2) / 2), false);
+    CHECK(egui_tree_get_selected_count(&ctx, tree) == 1u && egui_tree_is_item_selected(&ctx, tree, 1u));
+
+    ctx.key_mods = EGUI_MOD_CTRL;
+    egui_input_touch(&ctx, (int16_t)(r4.x1 + 30), (int16_t)((r4.y1 + r4.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)(r4.x1 + 30), (int16_t)((r4.y1 + r4.y2) / 2), false);
+    ctx.key_mods = EGUI_MOD_NONE;
+    CHECK(egui_tree_get_selected_count(&ctx, tree) == 2u);
+    CHECK(egui_tree_is_item_selected(&ctx, tree, 1u) && egui_tree_is_item_selected(&ctx, tree, 4u));
+
+    /* Collapsing item 0 prunes hidden child item 1 from multi_items, leaving item 4 */
+    egui_tree_set_expanded(&ctx, tree, 0u, false);
+    CHECK(!egui_tree_is_item_selected(&ctx, tree, 1u));
+    CHECK(egui_tree_is_item_selected(&ctx, tree, 4u));
+    CHECK(egui_tree_get_selected_count(&ctx, tree) == 1u);
+
+    /* Expand and test Shift range select (skipping disabled item 3) */
+    egui_tree_set_expanded(&ctx, tree, 0u, true);
+    egui_input_touch(&ctx, (int16_t)(r1.x1 + 30), (int16_t)((r1.y1 + r1.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)(r1.x1 + 30), (int16_t)((r1.y1 + r1.y2) / 2), false);
+    ctx.key_mods = EGUI_MOD_SHIFT;
+    egui_input_touch(&ctx, (int16_t)(r4.x1 + 30), (int16_t)((r4.y1 + r4.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)(r4.x1 + 30), (int16_t)((r4.y1 + r4.y2) / 2), false);
+    ctx.key_mods = EGUI_MOD_NONE;
+    CHECK(egui_tree_is_item_selected(&ctx, tree, 1u));
+    CHECK(egui_tree_is_item_selected(&ctx, tree, 2u));
+    CHECK(!egui_tree_is_item_selected(&ctx, tree, 3u)); /* disabled */
+    CHECK(egui_tree_is_item_selected(&ctx, tree, 4u));
+}
+
 void run_desktop_widgets_tests(void)
 {
     test_input_password_readonly_filter_desktop();
@@ -967,4 +1103,5 @@ void run_desktop_widgets_tests(void)
     test_textarea_undo_redo_and_mono_desktop();
     test_multi_click_desktop();
     test_text_editing_baseline_desktop();
+    test_list_tree_scroll_x_and_badges_desktop();
 }

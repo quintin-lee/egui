@@ -300,6 +300,7 @@ typedef struct {
     const char *const *headers;        /* column header labels */
     uint16_t col_widths[EGUI_LIST_MAX_COLS]; /* column widths in px */
     int32_t scroll_y;                  /* vertical scroll in px */
+    int32_t scroll_x;                  /* horizontal scroll in px */
     int32_t selected_row;              /* single-selected row (-1 = none) */
     int32_t hover_row;                 /* hovered row (-1 = none) */
     GuiListCellFn get_cell;
@@ -345,6 +346,8 @@ typedef struct {
     const char *label;
     uint8_t depth;
     uint8_t flags;
+    const char *badge;     /* optional status tag drawn right-aligned (NULL = none) */
+    GuiColor badge_color;  /* badge pill color (0 = theme accent) */
 } GuiTreeItem;
 
 /* Virtualized tree view state (TAG_TREE). */
@@ -355,8 +358,12 @@ typedef struct {
     int16_t row_height;
     int16_t indent_px;
     int32_t scroll_y;
+    int32_t scroll_x;
     int32_t selected_item;
     int32_t hover_item;
+    bool multi_select;
+    uint16_t multi_count;
+    uint16_t multi_items[EGUI_TREE_MAX_MULTI];
     void (*on_select)(GuiIdx node, uint16_t item_index, void *user);
     void (*on_toggle)(GuiIdx node, uint16_t item_index, bool expanded, void *user);
     void (*on_activate)(GuiIdx node, uint16_t item_index, void *user);

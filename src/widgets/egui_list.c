@@ -42,6 +42,7 @@ static GuiListSlot *ensure_list_slot(GuiCtx *ctx, GuiIdx idx)
             ls->headers = (const char *const *)0;
             for (uint8_t c = 0; c < EGUI_LIST_MAX_COLS; c++) ls->col_widths[c] = 0u;
             ls->scroll_y = 0;
+            ls->scroll_x = 0;
             ls->selected_row = -1;
             ls->hover_row = -1;
             ls->get_cell = (GuiListCellFn)0;
@@ -64,6 +65,68 @@ static GuiListSlot *ensure_list_slot(GuiCtx *ctx, GuiIdx idx)
  * @param idx  LIST node.
  * @param ls   The list slot.
  */
+static int32_t list_col_metrics(const GuiCtx *ctx, GuiIdx idx, const GuiListSlot *ls,
+                                GuiRect *out_body, int32_t *out_avail_w,
+                                int32_t *out_total_w, int32_t out_w[EGUI_LIST_MAX_COLS])
+{
+    GuiRect body;
+    int32_t max_sy = 0;
+    if (!ls || !egui_list_viewport(ctx, idx, &body, &max_sy)) return 0;
+
+    int16_t sb_w = (max_sy > 0) ? 8 : 0;
+    int32_t avail_w = (int32_t)(body.x2 - body.x1 + 1) - sb_w;
+    if (avail_w <= 4) return 0;
+
+    uint8_t cols = (ls->col_count > 0u && ls->col_count <= EGUI_LIST_MAX_COLS) ? ls->col_count : 1u;
+    int32_t fixed_w = 0;
+    uint8_t flex_cnt = 0u;
+    uint8_t last_flex = 0u;
+    for (uint8_t c = 0u; c < cols; c++) {
+        if (ls->col_widths[c] > 0u) {
+            fixed_w += (int32_t)ls->col_widths[c];
+        } else {
+            flex_cnt++;
+            last_flex = c;
+        }
+    }
+    int32_t rem_w = avail_w - fixed_w;
+    int32_t flex_each = 0;
+    int32_t flex_rem = 0;
+    if (flex_cnt > 0u) {
+        if (fixed_w > 0 && rem_w < (int32_t)flex_cnt * 48) {
+            flex_each = 48;
+            flex_rem = 0;
+        } else {
+            if (rem_w < 0) rem_w = 0;
+            flex_each = rem_w / (int32_t)flex_cnt;
+            flex_rem = rem_w - flex_each * (int32_t)flex_cnt;
+        }
+    }
+
+    int32_t total_w = 0;
+    for (uint8_t c = 0u; c < cols; c++) {
+        int32_t w = (ls->col_widths[c] > 0u) ? (int32_t)ls->col_widths[c]
+                                             : (flex_each + (c == last_flex ? flex_rem : 0));
+        if (w < 0) w = 0;
+        if (out_w) out_w[c] = w;
+        total_w += w;
+    }
+    if (out_body) *out_body = body;
+    if (out_avail_w) *out_avail_w = avail_w;
+    if (out_total_w) *out_total_w = total_w;
+    return (int32_t)cols;
+}
+
+int32_t egui__list_max_scroll_x(const GuiCtx *ctx, GuiIdx idx, const GuiListSlot *ls)
+{
+    int32_t avail_w = 0;
+    int32_t total_w = 0;
+    if (list_col_metrics(ctx, idx, ls, (GuiRect *)0, &avail_w, &total_w, (int32_t *)0) <= 0) {
+        return 0;
+    }
+    return (total_w > avail_w) ? (total_w - avail_w) : 0;
+}
+
 void egui__list_clamp_scroll(const GuiCtx *ctx, GuiIdx idx, GuiListSlot *ls)
 {
     GuiRect body;
@@ -71,8 +134,12 @@ void egui__list_clamp_scroll(const GuiCtx *ctx, GuiIdx idx, GuiListSlot *ls)
     if (egui_list_viewport(ctx, idx, &body, &max_s)) {
         if (ls->scroll_y < 0) ls->scroll_y = 0;
         if (ls->scroll_y > max_s) ls->scroll_y = max_s;
-    } else if (ls->scroll_y < 0) {
-        ls->scroll_y = 0;
+        int32_t max_sx = egui__list_max_scroll_x(ctx, idx, ls);
+        if (ls->scroll_x < 0) ls->scroll_x = 0;
+        if (ls->scroll_x > max_sx) ls->scroll_x = max_sx;
+    } else {
+        if (ls->scroll_y < 0) ls->scroll_y = 0;
+        if (ls->scroll_x < 0) ls->scroll_x = 0;
     }
 }
 
@@ -182,7 +249,10 @@ int8_t egui__list_hit_header_div(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16
     if (cols <= 1u) return -1;
     for (uint8_t c = 0u; c < (uint8_t)(cols - 1u); c++) {
         int16_t div_x = (int16_t)(cx[c] + cw[c]);
-        if (x >= (int16_t)(div_x - 3) && x <= (int16_t)(div_x + 3)) return (int8_t)c;
+        if (div_x >= hbox.x1 && div_x <= hbox.x2 &&
+            x >= (int16_t)(div_x - 3) && x <= (int16_t)(div_x + 3)) {
+            return (int8_t)c;
+        }
     }
     return -1;
 }
@@ -201,7 +271,7 @@ int8_t egui__list_hit_header_col(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16
     const GuiListSlot *ls = egui__list_find_slot_c(ctx, idx);
     GuiRect hbox;
     if (!ls || !list_header_rect(ctx, idx, ls, &hbox)) return -1;
-    if (y < hbox.y1 || y > hbox.y2) return -1;
+    if (y < hbox.y1 || y > hbox.y2 || x < hbox.x1 || x > hbox.x2) return -1;
     int16_t cx[EGUI_LIST_MAX_COLS];
     int16_t cw[EGUI_LIST_MAX_COLS];
     uint8_t cols = egui_list_col_rects(ctx, idx, cx, cw);
@@ -498,6 +568,26 @@ int32_t egui_list_get_scroll(const GuiCtx *ctx, GuiIdx idx)
     return ls->scroll_y;
 }
 
+void egui_list_set_scroll_x(GuiCtx *ctx, GuiIdx idx, int32_t scroll_x)
+{
+    GuiListSlot *ls = egui__list_find_slot(ctx, idx);
+    if (!ls) return;
+    int32_t prev = ls->scroll_x;
+    ls->scroll_x = scroll_x;
+    egui__list_clamp_scroll(ctx, idx, ls);
+    if (ls->scroll_x != prev) egui_invalidate_node(ctx, idx);
+}
+
+int32_t egui_list_get_scroll_x(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiListSlot *ls = egui__list_find_slot_c(ctx, idx);
+    if (!ls) return 0;
+    int32_t max_sx = egui__list_max_scroll_x(ctx, idx, ls);
+    if (ls->scroll_x < 0) return 0;
+    if (ls->scroll_x > max_sx) return max_sx;
+    return ls->scroll_x;
+}
+
 /**
  * Scroll the list so that @p row is visible in the body.  If the
  * row is already visible, the scroll position is unchanged.
@@ -735,40 +825,28 @@ uint8_t egui_list_col_rects(const GuiCtx *ctx, GuiIdx idx,
 {
     const GuiListSlot *ls = egui__list_find_slot_c(ctx, idx);
     GuiRect body;
-    int32_t max_scroll = 0;
-    if (!ls || !egui_list_viewport(ctx, idx, &body, &max_scroll)) return 0u;
+    int32_t avail_w = 0;
+    int32_t total_w = 0;
+    int32_t widths[EGUI_LIST_MAX_COLS];
+    int32_t ncols = list_col_metrics(ctx, idx, ls, &body, &avail_w, &total_w, widths);
+    if (ncols <= 0) return 0u;
 
-    int16_t sb_w = (max_scroll > 0) ? 8 : 0;
-    int16_t avail_w = (int16_t)((body.x2 - body.x1 + 1) - sb_w);
-    if (avail_w <= 4) return 0u;
+    int32_t max_sx = (total_w > avail_w) ? (total_w - avail_w) : 0;
+    int32_t eff_sx = ls->scroll_x;
+    if (eff_sx < 0) eff_sx = 0;
+    if (eff_sx > max_sx) eff_sx = max_sx;
 
-    uint8_t cols = (ls->col_count > 0u && ls->col_count <= EGUI_LIST_MAX_COLS) ? ls->col_count : 1u;
-    int32_t fixed_w = 0;
-    uint8_t flex_cnt = 0u;
-    uint8_t last_flex = 0u;
+    int32_t x_cur = (int32_t)body.x1 - eff_sx;
+    uint8_t cols = (uint8_t)ncols;
     for (uint8_t c = 0u; c < cols; c++) {
-        if (ls->col_widths[c] > 0u) {
-            fixed_w += (int32_t)ls->col_widths[c];
-        } else {
-            flex_cnt++;
-            last_flex = c;
-        }
-    }
-    int32_t rem_w = (int32_t)avail_w - fixed_w;
-    if (rem_w < 0) rem_w = 0;
-    int32_t flex_each = (flex_cnt > 0u) ? (rem_w / (int32_t)flex_cnt) : 0;
-    int32_t flex_rem = (flex_cnt > 0u) ? (rem_w - flex_each * (int32_t)flex_cnt) : 0;
-    int16_t cx_cur = body.x1;
-    for (uint8_t c = 0u; c < cols; c++) {
-        int32_t w = (ls->col_widths[c] > 0u) ? (int32_t)ls->col_widths[c]
-                                             : (flex_each + (c == last_flex ? flex_rem : 0));
-        if (cx_cur + w - 1 > body.x1 + avail_w - 1) {
-            w = (int32_t)(body.x1 + avail_w) - cx_cur;
-        }
-        if (w < 0) w = 0;
-        if (out_x) out_x[c] = cx_cur;
+        int32_t x_clamped = x_cur;
+        if (x_clamped < -30000) x_clamped = -30000;
+        if (x_clamped > 30000) x_clamped = 30000;
+        int32_t w = widths[c];
+        if (w > 30000) w = 30000;
+        if (out_x) out_x[c] = (int16_t)x_clamped;
         if (out_w) out_w[c] = (int16_t)w;
-        cx_cur = (int16_t)(cx_cur + w);
+        x_cur += widths[c];
     }
     return cols;
 }

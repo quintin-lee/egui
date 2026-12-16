@@ -248,6 +248,14 @@
 #define EGUI_TREE_EXPANDED     0x02u /* flags: subtree currently expanded */
 #define EGUI_TREE_DISABLED     0x04u /* flags: item greyed out, not selectable */
 
+#ifndef EGUI_TREE_MAX_MULTI
+#if EGUI_DESKTOP
+#define EGUI_TREE_MAX_MULTI 64
+#else
+#define EGUI_TREE_MAX_MULTI 8
+#endif
+#endif
+
 #ifndef EGUI_MAX_TEXTAREAS
 #if EGUI_DESKTOP
 #define EGUI_MAX_TEXTAREAS 16
