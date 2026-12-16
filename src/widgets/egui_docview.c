@@ -944,6 +944,7 @@ int32_t egui__dv_max_scroll(const GuiCtx *ctx, GuiIdx idx, const GuiDocViewSlot 
     int16_t cx1 = 0, cw = 0, pad_y = 0;
     uint8_t base_fs = 14u;
     if (!dv_geometry(ctx, idx, &body, &cx1, &cw, &pad_y, &base_fs, (CssComputed *)0)) {
+        if (out_body) *out_body = (GuiRect){ 0, 0, -1, -1 };
         if (out_total_h) *out_total_h = 0;
         return 0;
     }
@@ -1015,7 +1016,7 @@ bool egui__docview_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_bo
                                   int32_t *out_scroll_y)
 {
     const GuiDocViewSlot *s = find_dv_c(ctx, idx);
-    GuiRect body;
+    GuiRect body = { 0, 0, -1, -1 };
     int32_t total_h = 0;
     int32_t max_s = dv_max_scroll_c(ctx, idx, s, &body, &total_h);
     if (body.x2 < body.x1 || body.y2 < body.y1) return false;
@@ -1855,7 +1856,7 @@ bool egui_docview_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                            int32_t *out_max_scroll, int32_t *out_total_h)
 {
     const GuiDocViewSlot *s = find_dv_c(ctx, idx);
-    GuiRect body;
+    GuiRect body = { 0, 0, -1, -1 };
     int32_t total_h = 0;
     int32_t max_s = dv_max_scroll_c(ctx, idx, s, &body, &total_h);
     if (body.x2 < body.x1 || body.y2 < body.y1) return false;

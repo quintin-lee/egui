@@ -365,7 +365,7 @@ bool egui__docview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
         egui_docview_clear_selection(ctx, idx);
         return true;
     }
-    GuiRect body;
+    GuiRect body = { 0, 0, -1, -1 };
     int32_t total_h = 0;
     int32_t max_s = egui__dv_max_scroll(ctx, idx, s, &body, &total_h);
     (void)total_h;
