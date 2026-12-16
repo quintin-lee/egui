@@ -10,6 +10,7 @@ option(EGUI_BUILD_DESKTOP "build PC desktop library, demo and tests" ON)
 option(EGUI_USE_FREETYPE "use FreeType2 + Fontconfig for PC UTF-8 fonts" ON)
 option(EGUI_ENABLE_SANITIZERS "enable ASan and UBSan" OFF)
 option(EGUI_CHECK_MCU_PORTS "compile STM32/ESP32 port stubs" ON)
+option(EGUI_BUILD_WIDGET_DEMOS "build per-widget standalone demos" ON)
 
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
@@ -251,6 +252,47 @@ if(EGUI_BUILD_SIM)
              "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[2]); subprocess.check_call([sys.argv[1], '--headless', '--swipe', '260,110,40,110', '--tick', '200', '--app', 'weather', '--tick', '400', '--swipe', '30,130,240,130', '--tick', '200', '--click', '160,10', '--tick', '220', '--dump', str(p)]); data = p.read_bytes(); hdr = b'P6\\n320 240\\n255\\n'; assert data.startswith(hdr) and len(data) == len(hdr) + 320 * 240 * 3; body = data[len(hdr):]; assert len(set(body)) > 16; p.unlink()"
              $<TARGET_FILE:egui_phone>
              ${CMAKE_CURRENT_BINARY_DIR}/phone_headless_smoke.ppm)
+  endif()
+
+  if(EGUI_BUILD_WIDGET_DEMOS)
+    set(WIDGETS_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/widgets/widgets.css)
+    set(WIDGETS_STYLE_H ${GEN_DIR}/widgets_style.h)
+    add_custom_command(
+      OUTPUT  ${WIDGETS_STYLE_H}
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
+              ${WIDGETS_CSS} ${WIDGETS_STYLE_H}
+              --prefix g_wstyle --class-bits 16 --color-format rgb565
+      DEPENDS ${WIDGETS_CSS} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
+      COMMENT "css2c: widgets.css -> widgets_style.h (MCU 16-class)"
+    )
+    add_custom_target(egui_widgets_gen DEPENDS ${WIDGETS_STYLE_H})
+
+    add_library(egui_sim_port OBJECT port/sim/port_sdl2.c)
+    target_include_directories(egui_sim_port PRIVATE ${GEN_DIR} include port/sim)
+    target_link_libraries(egui_sim_port PRIVATE SDL2::SDL2)
+    target_compile_options(egui_sim_port PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
+
+    file(GLOB EGUI_WIDGET_DEMO_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/examples/widgets/demo_*.c")
+    list(SORT EGUI_WIDGET_DEMO_SRCS)
+    set(EGUI_WIDGET_DEMO_BINS "")
+    foreach(DEMO_SRC IN LISTS EGUI_WIDGET_DEMO_SRCS)
+      get_filename_component(DEMO_STEM ${DEMO_SRC} NAME_WE)
+      set(DEMO_TGT "egui_${DEMO_STEM}")
+      add_executable(${DEMO_TGT} $<TARGET_OBJECTS:egui_sim_port> ${DEMO_SRC})
+      target_include_directories(${DEMO_TGT} PRIVATE ${GEN_DIR} port/sim examples/widgets)
+      target_link_libraries(${DEMO_TGT} PRIVATE egui_core SDL2::SDL2)
+      target_compile_options(${DEMO_TGT} PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
+      add_dependencies(${DEMO_TGT} egui_widgets_gen egui_gen)
+      list(APPEND EGUI_WIDGET_DEMO_BINS $<TARGET_FILE:${DEMO_TGT}>)
+    endforeach()
+
+    if(EGUI_BUILD_TESTS AND EGUI_WIDGET_DEMO_BINS)
+      add_test(NAME egui_widget_demos_headless
+               COMMAND ${Python3_EXECUTABLE} -c
+               "import subprocess, sys, pathlib; p = pathlib.Path(sys.argv[1]); hdr = b'P6\\n320 240\\n255\\n'; bins = sys.argv[2:]; [subprocess.check_call([b, '--headless', '--tick', '120', '--dump', str(p)]) or (lambda d: (_ for _ in ()).throw(AssertionError(b)) if not (d.startswith(hdr) and len(d) == len(hdr) + 320 * 240 * 3 and len(set(d[len(hdr):])) > 8) else None)(p.read_bytes()) for b in bins]; p.unlink(missing_ok=True); print(f'verified {len(bins)} widget demos')"
+               ${CMAKE_CURRENT_BINARY_DIR}/widget_demo_smoke.ppm
+               ${EGUI_WIDGET_DEMO_BINS})
+    endif()
   endif()
 endif()
 

@@ -1,0 +1,247 @@
+/*
+ * widgets.css - Shared MCU light stylesheet for examples/widgets/demo_*.c.
+ *
+ * Compiled with:
+ *   css2c.py widgets.css widgets_style.h --prefix g_wstyle --class-bits 16 --color-format rgb565
+ *
+ * Strictly <= 16 classes (MCU class bitmask limit); tag selectors carry widget
+ * defaults at 0 class-bit cost.
+ */
+
+:root {
+    --bg:      #F1F5F9;
+    --surface: #FFFFFF;
+    --hdr:     #0F172A;
+    --edge:    #CBD5E1;
+    --text:    #0F172A;
+    --dim:     #475569;
+    --primary: #2563EB;
+    --danger:  #DC2626;
+}
+
+/* ---- tag defaults (0 class bits) ---------------------------------------- */
+label {
+    color: var(--text);
+}
+
+btn {
+    background-color: var(--surface);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 6px;
+    color: var(--text);
+    padding: 4px;
+    text-align: center;
+}
+btn:hover {
+    background-color: #E2E8F0;
+    border-color: #94A3B8;
+}
+btn:pressed {
+    background-color: #CBD5E1;
+    border-color: var(--primary);
+}
+btn:disabled {
+    background-color: #E2E8F0;
+    color: #94A3B8;
+    border-color: #CBD5E1;
+}
+
+input {
+    background-color: var(--surface);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 6px;
+    color: var(--text);
+    padding: 4px;
+}
+input:focused {
+    border-color: var(--primary);
+}
+
+textarea {
+    background-color: var(--surface);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 6px;
+    color: var(--text);
+    padding: 4px;
+}
+textarea:focused {
+    border-color: var(--primary);
+}
+
+select, combobox, spinbox {
+    background-color: var(--surface);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 6px;
+    color: var(--text);
+    padding: 3px;
+}
+
+modal {
+    background-color: var(--surface);
+    border-color: #94A3B8;
+    border-width: 1px;
+    border-radius: 8px;
+    padding: 8px;
+    gap: 6px;
+    flex-direction: column;
+    align-items: stretch;
+}
+
+popover {
+    background-color: var(--surface);
+    border-color: #94A3B8;
+    border-width: 1px;
+    border-radius: 8px;
+    padding: 6px;
+    gap: 4px;
+    flex-direction: column;
+}
+
+drawer {
+    background-color: var(--surface);
+    border-color: var(--edge);
+    border-width: 1px;
+    padding: 8px;
+    gap: 6px;
+    flex-direction: column;
+    align-items: stretch;
+}
+
+divider {
+    background-color: var(--edge);
+}
+
+chip {
+    background-color: #E2E8F0;
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 10px;
+    color: var(--text);
+    padding: 3px;
+}
+chip:checked {
+    background-color: #DBEAFE;
+    border-color: var(--primary);
+    color: #1D4ED8;
+}
+
+checkbox, radio, switch {
+    color: var(--text);
+}
+
+/* ---- 16 shared classes -------------------------------------------------- */
+.screen {
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg);
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.hdr {
+    width: 100%;
+    height: 22px;
+    background-color: var(--hdr);
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px;
+}
+
+.hdrtxt {
+    color: #FFFFFF;
+}
+
+.hdrdim {
+    color: #94A3B8;
+}
+
+.body {
+    width: 100%;
+    flex-grow: 1;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 6px;
+    gap: 6px;
+}
+
+.card {
+    background-color: var(--surface);
+    border-color: var(--edge);
+    border-width: 1px;
+    border-radius: 8px;
+    padding: 6px;
+    gap: 4px;
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.row {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+}
+
+.col {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+}
+
+.grow {
+    flex-grow: 1;
+}
+
+.center {
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+}
+
+.wrap {
+    flex-wrap: wrap;
+    white-space: normal;
+}
+
+.dim {
+    color: var(--dim);
+}
+
+.primary {
+    background-color: var(--primary);
+    border-color: #1D4ED8;
+    color: #FFFFFF;
+}
+.primary:hover {
+    background-color: #1D4ED8;
+}
+.primary:pressed {
+    background-color: #1E40AF;
+}
+
+.danger {
+    background-color: var(--danger);
+    border-color: #B91C1C;
+    color: #FFFFFF;
+}
+.danger:hover {
+    background-color: #B91C1C;
+}
+.danger:pressed {
+    background-color: #991B1B;
+}
+
+.accent {
+    background-color: #DBEAFE;
+    border-color: var(--primary);
+    color: #1D4ED8;
+}
+
+.pill {
+    border-radius: 12px;
+    padding: 4px;
+}
