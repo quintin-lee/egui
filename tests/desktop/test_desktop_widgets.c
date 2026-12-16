@@ -850,6 +850,109 @@ static void test_multi_click_desktop(void)
     CHECK(dsb == 0u && deb == 0u && dso == 0u && deo == 17u);
 }
 
+static void test_text_editing_baseline_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+
+    /* 1. TAG_COMBOBOX: Shift/Ctrl selection, SelectAll, drag selection, replace on type */
+    static const char *const c_items[3] = { "alpha", "beta", "gamma" };
+    GuiIdx cb = egui_add_node(&ctx, root, TAG_COMBOBOX, CLS_SEARCH);
+    egui_set_size(&ctx, cb, 220, 32);
+    char cbuf[64] = "hello world";
+    CHECK(egui_combobox_bind(&ctx, cb, cbuf, sizeof(cbuf), "Select..."));
+    CHECK(egui_combobox_set_items(&ctx, cb, c_items, 3u));
+
+    /* 2. TAG_INPUT: word jump, word delete, undo/redo */
+    GuiIdx inp = egui_add_node(&ctx, root, TAG_INPUT, CLS_SEARCH);
+    egui_set_size(&ctx, inp, 220, 32);
+    char ibuf[64] = "";
+    CHECK(egui_input_bind(&ctx, inp, ibuf, sizeof(ibuf), "Input"));
+
+    /* 3. TAG_TEXTAREA: NOWRAP scroll_x + wheel dx + Ctrl word ops */
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, CLS_CARD);
+    egui_set_size(&ctx, ta, 160, 72);
+    char tabuf[256] = "one two three four five six seven eight nine ten eleven twelve";
+    CHECK(egui_textarea_bind(&ctx, ta, tabuf, sizeof(tabuf), "ta"));
+    egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_NOWRAP);
+
+    egui_layout(&ctx);
+
+    /* ComboBox tests */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 8),
+                     (int16_t)(ctx.nodes[cb].y + 16), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 8),
+                     (int16_t)(ctx.nodes[cb].y + 16), false);
+    CHECK(ctx.focused_node == cb);
+    egui_input_key(&ctx, EGUI_KEY_SELECT_ALL, true);
+    uint16_t cs = 0u, ce = 0u;
+    CHECK(egui_combobox_get_selection(&ctx, cb, &cs, &ce) && cs == 0u && ce == 11u);
+    egui_input_text(&ctx, "foo bar");
+    CHECK(strcmp(cbuf, "foo bar") == 0);
+    CHECK(!egui_combobox_get_selection(&ctx, cb, &cs, &ce));
+    egui_input_key_mod(&ctx, EGUI_KEY_LEFT, EGUI_MOD_CTRL | EGUI_MOD_SHIFT, true);
+    CHECK(egui_combobox_get_selection(&ctx, cb, &cs, &ce) && cs == 4u && ce == 7u);
+    egui_input_key_mod(&ctx, EGUI_KEY_BACKSPACE, 0u, true);
+    CHECK(strcmp(cbuf, "foo ") == 0);
+
+    /* ComboBox drag selection */
+    egui_combobox_set_text(&ctx, cb, "abcdef");
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 6), (int16_t)(ctx.nodes[cb].y + 16), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 60), (int16_t)(ctx.nodes[cb].y + 16), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 60), (int16_t)(ctx.nodes[cb].y + 16), false);
+    CHECK(egui_combobox_get_selection(&ctx, cb, &cs, &ce) && ce > cs);
+
+    /* Input word navigation + undo/redo */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 8),
+                     (int16_t)(ctx.nodes[inp].y + 16), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 8),
+                     (int16_t)(ctx.nodes[inp].y + 16), false);
+    CHECK(ctx.focused_node == inp);
+    egui_input_text(&ctx, "first ");
+    egui_input_text(&ctx, "second");
+    CHECK(strcmp(ibuf, "first second") == 0);
+    CHECK(egui_input_can_undo(&ctx, inp));
+    egui_input_key(&ctx, EGUI_KEY_UNDO, true);
+    CHECK(strcmp(ibuf, "first ") == 0);
+    CHECK(egui_input_can_redo(&ctx, inp));
+    egui_input_key(&ctx, EGUI_KEY_REDO, true);
+    CHECK(strcmp(ibuf, "first second") == 0);
+    egui_input_key_mod(&ctx, EGUI_KEY_LEFT, EGUI_MOD_CTRL | EGUI_MOD_SHIFT, true);
+    CHECK(egui_input_get_selection(&ctx, inp, &cs, &ce) && cs == 6u && ce == 12u);
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    egui_input_key_mod(&ctx, EGUI_KEY_BACKSPACE, EGUI_MOD_CTRL, true);
+    CHECK(strcmp(ibuf, "first ") == 0);
+    CHECK(egui_input_undo(&ctx, inp));
+    CHECK(strcmp(ibuf, "first second") == 0);
+
+    /* TextArea NOWRAP scroll_x + horizontal wheel + Ctrl word ops */
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 12),
+                     (int16_t)(ctx.nodes[ta].y + 12), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 12),
+                     (int16_t)(ctx.nodes[ta].y + 12), false);
+    CHECK(ctx.focused_node == ta);
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+    CHECK(egui_textarea_get_scroll_x(&ctx, ta) > 0);
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    CHECK(egui_textarea_get_scroll_x(&ctx, ta) == 0);
+    egui_input_wheel(&ctx, (int16_t)(ctx.nodes[ta].x + 20),
+                     (int16_t)(ctx.nodes[ta].y + 20), 40, 0);
+    CHECK(egui_textarea_get_scroll_x(&ctx, ta) > 0);
+    egui_textarea_set_scroll_x(&ctx, ta, 30000);
+    int16_t max_sx = egui_textarea_get_scroll_x(&ctx, ta);
+    CHECK(max_sx > 0 && max_sx < 30000);
+
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+    egui_input_key_mod(&ctx, EGUI_KEY_LEFT, EGUI_MOD_CTRL | EGUI_MOD_SHIFT, true);
+    CHECK(egui_textarea_get_selection(&ctx, ta, &cs, &ce) && ce == strlen(tabuf));
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    CHECK(strstr(tabuf, "twelve") == NULL);
+    CHECK(egui_textarea_undo(&ctx, ta));
+    CHECK(strstr(tabuf, "twelve") != NULL);
+}
+
 void run_desktop_widgets_tests(void)
 {
     test_input_password_readonly_filter_desktop();
@@ -863,4 +966,5 @@ void run_desktop_widgets_tests(void)
     test_key_mods_and_prompt_desktop();
     test_textarea_undo_redo_and_mono_desktop();
     test_multi_click_desktop();
+    test_text_editing_baseline_desktop();
 }

@@ -375,7 +375,9 @@ static uint16_t ta_hit_2d(const GuiCtx *ctx, GuiIdx idx, const GuiTextAreaSlot *
     TaLine ln;
     if (!ta_get_line_at(ctx, ta, body, fs, line_idx, &ln)) return 0u;
 
-    int16_t local_x = (int16_t)(x - body.x1);
+    int16_t sx_off = 0;
+    if ((ta->flags & EGUI_TEXTAREA_NOWRAP) != 0u) sx_off = ta->scroll_x;
+    int16_t local_x = (int16_t)(x - body.x1 + sx_off);
     uint16_t ln_len = (uint16_t)(ln.end - ln.start);
     uint16_t max_off = ln_len;
     // For soft-broken lines, the byte at ln.end may be the start of the
@@ -390,12 +392,31 @@ static uint16_t ta_hit_2d(const GuiCtx *ctx, GuiIdx idx, const GuiTextAreaSlot *
     return (uint16_t)(ln.start + off);
 }
 
+static int16_t ta_max_scroll_x(const GuiCtx *ctx, const GuiTextAreaSlot *ta,
+                               GuiRect body, uint8_t fs, int32_t max_sy)
+{
+    if (!ta || !ta->buf || (ta->flags & EGUI_TEXTAREA_NOWRAP) == 0u) return 0;
+    int32_t body_w = (max_sy > 0 ? (int32_t)(body.x2 - 8) : (int32_t)body.x2) - body.x1 + 1;
+    if (body_w <= 8) return 0;
+    int32_t max_w = 0;
+    uint16_t pos = 0u;
+    bool more = true;
+    while (more) {
+        TaLine ln;
+        if (!ta_next_line(ctx, ta, 0, fs, pos, &ln, &more)) break;
+        uint16_t ln_len = (uint16_t)(ln.end - ln.start);
+        int16_t lw = egui__caret_x(ctx, ta->buf + ln.start, ln_len, fs);
+        if (lw > max_w) max_w = lw;
+        pos = ln.next_start;
+    }
+    int32_t max_sx = (max_w + 8 > body_w) ? (max_w + 8 - body_w) : 0;
+    if (max_sx > 32767) max_sx = 32767;
+    return (int16_t)max_sx;
+}
+
 /*
- * Scroll the viewport so the caret's line is visible.
- *
- * When the caret's top is above the viewport top, scroll up. When the
- * caret's bottom is below the viewport bottom, scroll down. The scroll
- * offset is clamped to [0, max_s].
+ * Scroll the viewport so the caret's line (and horizontal position in NOWRAP)
+ * is visible.
  */
 static void ta_sync_scroll(const GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta)
 {
@@ -410,7 +431,8 @@ static void ta_sync_scroll(const GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta)
     int32_t body_h = (int32_t)body.y2 - body.y1 + 1;
 
     int32_t total_lines = 0, caret_line = 0;
-    ta_measure_lines(ctx, ta, body, fs, &total_lines, &caret_line, (TaLine *)0);
+    TaLine cln = { 0u, 0u, 0u, false };
+    ta_measure_lines(ctx, ta, body, fs, &total_lines, &caret_line, &cln);
     (void)total_lines;
 
     int32_t top = caret_line * step;
@@ -420,6 +442,21 @@ static void ta_sync_scroll(const GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta)
 
     if (ta->scroll_y < 0) ta->scroll_y = 0;
     if (ta->scroll_y > max_s) ta->scroll_y = max_s;
+
+    if ((ta->flags & EGUI_TEXTAREA_NOWRAP) != 0u) {
+        int32_t body_w = (max_s > 0 ? (int32_t)(body.x2 - 8) : (int32_t)body.x2) - body.x1 + 1;
+        uint16_t rel = (ta->caret >= cln.start) ? (uint16_t)(ta->caret - cln.start) : 0u;
+        int16_t cx = egui__caret_x(ctx, ta->buf + cln.start, rel, fs);
+        if (body_w > 8) {
+            if (cx - ta->scroll_x < 0) ta->scroll_x = cx;
+            if (cx - ta->scroll_x > body_w - 6) ta->scroll_x = (int16_t)(cx - (body_w - 6));
+        }
+        int16_t max_sx = ta_max_scroll_x(ctx, ta, body, fs, max_s);
+        if (ta->scroll_x < 0) ta->scroll_x = 0;
+        if (ta->scroll_x > max_sx) ta->scroll_x = max_sx;
+    } else {
+        ta->scroll_x = 0;
+    }
 }
 
 static void ta_maybe_relayout(GuiCtx *ctx, const GuiTextAreaSlot *ta)
@@ -675,6 +712,7 @@ void egui__textarea_init(GuiCtx *ctx)
         ctx->textareas[i].caret = 0u;
         ctx->textareas[i].sel_anchor = 0u;
         ctx->textareas[i].scroll_y = 0;
+        ctx->textareas[i].scroll_x = 0;
         ctx->textareas[i].preferred_x = -1;
         ctx->textareas[i].flags = 0u;
         ctx->textareas[i].min_rows = 0u;
@@ -702,6 +740,7 @@ void egui__textarea_free(GuiCtx *ctx, GuiIdx idx)
             ctx->textareas[i].caret = 0u;
             ctx->textareas[i].sel_anchor = 0u;
             ctx->textareas[i].scroll_y = 0;
+            ctx->textareas[i].scroll_x = 0;
             ctx->textareas[i].preferred_x = -1;
             ctx->textareas[i].flags = 0u;
             ctx->textareas[i].min_rows = 0u;
@@ -883,7 +922,10 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 #if EGUI_DESKTOP
         egui__ime_clear(ctx);
 #endif
-        if (shift) {
+        if (ctrl) {
+            ta->caret = egui__utf8_word_prev(ta->buf, ta->len, ta->caret);
+            if (!shift) ta->sel_anchor = ta->caret;
+        } else if (shift) {
             if (ta->caret > 0u) ta->caret = egui__utf8_prev(ta->buf, ta->caret);
         } else {
             if (ta->caret != ta->sel_anchor) {
@@ -899,7 +941,10 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 #if EGUI_DESKTOP
         egui__ime_clear(ctx);
 #endif
-        if (shift) {
+        if (ctrl) {
+            ta->caret = egui__utf8_word_next(ta->buf, ta->len, ta->caret);
+            if (!shift) ta->sel_anchor = ta->caret;
+        } else if (shift) {
             if (ta->caret < ta->len) ta->caret = egui__utf8_next(ta->buf, ta->len, ta->caret);
         } else {
             if (ta->caret != ta->sel_anchor) {
@@ -967,7 +1012,8 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
             del_a = (orig_caret < orig_anchor) ? orig_caret : orig_anchor;
             del_b = (orig_caret > orig_anchor) ? orig_caret : orig_anchor;
         } else if (orig_caret > 0u) {
-            del_a = egui__utf8_prev(ta->buf, orig_caret);
+            del_a = ctrl ? egui__utf8_word_prev(ta->buf, ta->len, orig_caret)
+                         : egui__utf8_prev(ta->buf, orig_caret);
             del_b = orig_caret;
         }
         if (del_a < del_b) {
@@ -992,7 +1038,8 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
             del_b = (orig_caret > orig_anchor) ? orig_caret : orig_anchor;
         } else if (orig_caret < ta->len) {
             del_a = orig_caret;
-            del_b = egui__utf8_next(ta->buf, ta->len, orig_caret);
+            del_b = ctrl ? egui__utf8_word_next(ta->buf, ta->len, orig_caret)
+                         : egui__utf8_next(ta->buf, ta->len, orig_caret);
         }
         if (del_a < del_b) {
             ta_history_begin(ta, del_a, (uint16_t)(del_b - del_a), 0u, orig_caret, orig_anchor,
@@ -1137,7 +1184,9 @@ bool egui_textarea_caret_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect)
     (void)total;
     uint16_t rel = (ta->caret >= cln.start) ? (uint16_t)(ta->caret - cln.start) : 0u;
     int16_t cx = egui__caret_x(ctx, ta->buf + cln.start, rel, fs);
-    int16_t x1 = (int16_t)(body.x1 + cx);
+    int16_t sx_off = 0;
+    if ((ta->flags & EGUI_TEXTAREA_NOWRAP) != 0u) sx_off = ta->scroll_x;
+    int16_t x1 = (int16_t)(body.x1 + cx - sx_off);
     if (x1 < body.x1) x1 = body.x1;
     if (x1 > body.x2) x1 = body.x2;
     int32_t y1 = (int32_t)body.y1 + caret_line * step - ta->scroll_y;
@@ -1265,6 +1314,9 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     GuiColor sel_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x442563EBu : 0xBDFEu);
 
     int16_t wrap_w = ta_wrap_width(ta, body);
+    int16_t scroll_x_off = 0;
+    if ((ta->flags & EGUI_TEXTAREA_NOWRAP) != 0u) scroll_x_off = ta->scroll_x;
+    int16_t line_x0 = (int16_t)(body.x1 - scroll_x_off);
     uint16_t pos = 0u;
     bool more = true;
     int32_t line_idx = 0;
@@ -1289,8 +1341,8 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
             if (oa < ob) {
                 uint16_t rel_a = (uint16_t)(oa - ln.start);
                 uint16_t rel_b = (ob <= ln.end) ? (uint16_t)(ob - ln.start) : ln_len;
-                int16_t sx1 = (int16_t)(body.x1 + egui__caret_x(ctx, ta->buf + ln.start, rel_a, fs));
-                int16_t sx2 = (int16_t)(body.x1 + egui__caret_x(ctx, ta->buf + ln.start, rel_b, fs) - 1);
+                int16_t sx1 = (int16_t)(line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel_a, fs));
+                int16_t sx2 = (int16_t)(line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel_b, fs) - 1);
                 if (ob > ln.end) sx2 = (int16_t)(sx2 + 6);
                 if (sx1 <= sx2) {
                     GuiRect sr = { sx1, (int16_t)ly1, sx2, (int16_t)ly2 };
@@ -1304,10 +1356,10 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
         if (line_caret && has_ime) {
 #if EGUI_DESKTOP
             uint16_t rel = (uint16_t)(ta->caret - ln.start);
-            int16_t cx = (int16_t)(body.x1 + egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
+            int16_t cx = (int16_t)(line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
             if (rel > 0u) {
                 ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start,
-                                     rel, body.x1, (int16_t)ly1, fs, fg);
+                                     rel, line_x0, (int16_t)ly1, fs, fg);
             }
             int16_t ime_w = 0, caret_x = cx;
             egui__paint_ime_comp(ctx, buf, stride, tile, &bclip, cx, (int16_t)ly1, lh, fs,
@@ -1325,11 +1377,11 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
         } else {
             if (ln_len > 0u) {
                 ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start,
-                                     ln_len, body.x1, (int16_t)ly1, fs, fg);
+                                     ln_len, line_x0, (int16_t)ly1, fs, fg);
             }
             if (line_caret) {
                 uint16_t rel = (uint16_t)(ta->caret - ln.start);
-                int16_t cx = (int16_t)(body.x1 + egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
+                int16_t cx = (int16_t)(line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
                 GuiRect cr = { cx, (int16_t)(ly1 + 1), (int16_t)(cx + 1), (int16_t)(ly2 - 1) };
                 if (cr.y1 <= cr.y2) egui_draw_rect(buf, stride, tile, &bclip, cr, fg);
                 caret_drawn = true;
@@ -1399,6 +1451,7 @@ bool egui_textarea_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
     ta->caret = len;
     ta->sel_anchor = len;
     ta->scroll_y = 0;
+    ta->scroll_x = 0;
     ta->preferred_x = -1;
     ta->placeholder = placeholder;
     ta_history_clear(ta);
@@ -1440,6 +1493,7 @@ void egui_textarea_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
     ta->caret = wp;
     ta->sel_anchor = wp;
     ta->scroll_y = 0;
+    ta->scroll_x = 0;
     ta->preferred_x = -1;
     ta_history_clear(ta);
     ta_maybe_relayout(ctx, ta);
@@ -1596,6 +1650,39 @@ int32_t egui_textarea_get_scroll(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
     return ta ? ta->scroll_y : 0;
+}
+
+void egui_textarea_set_scroll_x(GuiCtx *ctx, GuiIdx idx, int16_t scroll_x)
+{
+    GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
+    if (!ta) return;
+    if ((ta->flags & EGUI_TEXTAREA_NOWRAP) == 0u) {
+        if (ta->scroll_x != 0) {
+            ta->scroll_x = 0;
+            egui_invalidate_node(ctx, idx);
+        }
+        return;
+    }
+    GuiRect body;
+    int32_t max_sy = 0;
+    int16_t max_sx = 0;
+    if (egui_textarea_viewport(ctx, idx, &body, &max_sy)) {
+        CssComputed st;
+        egui_resolve_style(ctx, &ctx->nodes[idx], &st);
+        uint8_t fs = ta_eff_font(ta, st.font_size);
+        max_sx = ta_max_scroll_x(ctx, ta, body, fs, max_sy);
+    }
+    if (scroll_x < 0) scroll_x = 0;
+    if (scroll_x > max_sx) scroll_x = max_sx;
+    if (ta->scroll_x == scroll_x) return;
+    ta->scroll_x = scroll_x;
+    egui_invalidate_node(ctx, idx);
+}
+
+int16_t egui_textarea_get_scroll_x(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
+    return ta ? ta->scroll_x : 0;
 }
 
 /*

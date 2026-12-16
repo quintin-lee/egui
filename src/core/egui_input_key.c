@@ -183,41 +183,65 @@ static void key_input(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
     if (!slot) return;
     bool ro = (slot->flags & EGUI_INPUT_READONLY) != 0u;
     bool shift = (ctx->key_mods & EGUI_MOD_SHIFT) != 0u;
+    bool ctrl = (ctx->key_mods & EGUI_MOD_CTRL) != 0u;
     bool changed = false;
     switch (key) {
-    case EGUI_KEY_BACKSPACE:
+    case EGUI_KEY_BACKSPACE: {
 #if EGUI_DESKTOP
         egui__ime_clear(ctx);
 #endif
         if (ro) return;
-        if (slot->caret != slot->sel_anchor) {
-            egui__slot_delete_range(slot, slot->caret, slot->sel_anchor);
-            changed = true;
-        } else if (slot->caret > 0) {
-            uint16_t prev = egui__utf8_prev(slot->buf, slot->caret);
-            egui__slot_delete_range(slot, prev, slot->caret);
+        uint16_t orig_c = slot->caret;
+        uint16_t orig_a = slot->sel_anchor;
+        uint16_t del_a = 0u, del_b = 0u;
+        if (orig_c != orig_a) {
+            del_a = (orig_c < orig_a) ? orig_c : orig_a;
+            del_b = (orig_c > orig_a) ? orig_c : orig_a;
+        } else if (orig_c > 0u) {
+            del_a = ctrl ? egui__utf8_word_prev(slot->buf, slot->len, orig_c)
+                         : egui__utf8_prev(slot->buf, orig_c);
+            del_b = orig_c;
+        }
+        if (del_a < del_b) {
+            egui__input_history_begin(ctx, f, slot, del_a, (uint16_t)(del_b - del_a), 0u,
+                                      orig_c, orig_a, del_a);
+            egui__slot_delete_range(slot, del_a, del_b);
             changed = true;
         }
         break;
-    case EGUI_KEY_DELETE:
+    }
+    case EGUI_KEY_DELETE: {
 #if EGUI_DESKTOP
         egui__ime_clear(ctx);
 #endif
         if (ro) return;
-        if (slot->caret != slot->sel_anchor) {
-            egui__slot_delete_range(slot, slot->caret, slot->sel_anchor);
-            changed = true;
-        } else if (slot->caret < slot->len) {
-            uint16_t nxt = egui__utf8_next(slot->buf, slot->len, slot->caret);
-            egui__slot_delete_range(slot, slot->caret, nxt);
+        uint16_t orig_c = slot->caret;
+        uint16_t orig_a = slot->sel_anchor;
+        uint16_t del_a = 0u, del_b = 0u;
+        if (orig_c != orig_a) {
+            del_a = (orig_c < orig_a) ? orig_c : orig_a;
+            del_b = (orig_c > orig_a) ? orig_c : orig_a;
+        } else if (orig_c < slot->len) {
+            del_a = orig_c;
+            del_b = ctrl ? egui__utf8_word_next(slot->buf, slot->len, orig_c)
+                         : egui__utf8_next(slot->buf, slot->len, orig_c);
+        }
+        if (del_a < del_b) {
+            egui__input_history_begin(ctx, f, slot, del_a, (uint16_t)(del_b - del_a), 0u,
+                                      orig_c, orig_a, del_a);
+            egui__slot_delete_range(slot, del_a, del_b);
             changed = true;
         }
         break;
+    }
     case EGUI_KEY_LEFT:
 #if EGUI_DESKTOP
         egui__ime_clear(ctx);
 #endif
-        if (shift) {
+        if (ctrl) {
+            slot->caret = egui__utf8_word_prev(slot->buf, slot->len, slot->caret);
+            if (!shift) slot->sel_anchor = slot->caret;
+        } else if (shift) {
             if (slot->caret > 0) slot->caret = egui__utf8_prev(slot->buf, slot->caret);
         } else {
             if (slot->caret != slot->sel_anchor) {
@@ -232,7 +256,10 @@ static void key_input(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 #if EGUI_DESKTOP
         egui__ime_clear(ctx);
 #endif
-        if (shift) {
+        if (ctrl) {
+            slot->caret = egui__utf8_word_next(slot->buf, slot->len, slot->caret);
+            if (!shift) slot->sel_anchor = slot->caret;
+        } else if (shift) {
             if (slot->caret < slot->len) slot->caret = egui__utf8_next(slot->buf, slot->len, slot->caret);
         } else {
             if (slot->caret != slot->sel_anchor) {
@@ -264,6 +291,12 @@ static void key_input(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
         slot->sel_anchor = 0;
         slot->caret = slot->len;
         break;
+    case EGUI_KEY_UNDO:
+        (void)egui_input_undo(ctx, f);
+        return;
+    case EGUI_KEY_REDO:
+        (void)egui_input_redo(ctx, f);
+        return;
     case EGUI_KEY_ENTER:
 #if EGUI_DESKTOP
         egui__ime_clear(ctx);

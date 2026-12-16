@@ -120,6 +120,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->hovered_node = EGUI_NULL_IDX;
     ctx->sheet = sheet;
     ctx->font = (const GuiFont *)0;
+    egui__input_undo_clear(ctx, EGUI_NULL_IDX);
 #if EGUI_DESKTOP
     ctx->font_backend = (const GuiFontBackend *)0;
     ctx->render_backend = (const GuiRenderBackend *)0;
@@ -583,6 +584,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
         ctx->last_click_node = EGUI_NULL_IDX;
         ctx->click_count = 0u;
     }
+    egui__input_undo_clear(ctx, idx);
     if (ctx->sb_drag_node == idx) {
         ctx->sb_drag_node = EGUI_NULL_IDX;
         ctx->sb_drag_axis = 0u;

@@ -353,10 +353,17 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
         }
 #endif
 #if EGUI_USE_TEXTAREA
-        if (ctx->nodes[cur].tag == TAG_TEXTAREA && dy != 0) {
-            int32_t prev = egui_textarea_get_scroll(ctx, cur);
-            egui_textarea_set_scroll(ctx, cur, prev + dy);
-            if (egui_textarea_get_scroll(ctx, cur) != prev) { egui__scrollbar_poke(ctx, cur); return; }
+        if (ctx->nodes[cur].tag == TAG_TEXTAREA) {
+            if (dy != 0) {
+                int32_t prev = egui_textarea_get_scroll(ctx, cur);
+                egui_textarea_set_scroll(ctx, cur, prev + dy);
+                if (egui_textarea_get_scroll(ctx, cur) != prev) { egui__scrollbar_poke(ctx, cur); return; }
+            }
+            if (dx != 0) {
+                int16_t prev_x = egui_textarea_get_scroll_x(ctx, cur);
+                egui_textarea_set_scroll_x(ctx, cur, (int16_t)(prev_x + dx));
+                if (egui_textarea_get_scroll_x(ctx, cur) != prev_x) { egui__scrollbar_poke(ctx, cur); return; }
+            }
         }
 #endif
 #if EGUI_USE_GRIDVIEW

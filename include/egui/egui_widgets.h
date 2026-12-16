@@ -380,6 +380,7 @@ typedef struct {
     uint16_t caret;
     uint16_t sel_anchor;
     int32_t scroll_y;
+    int16_t scroll_x;
     int16_t preferred_x;
     uint8_t flags;
     uint8_t min_rows;
@@ -531,6 +532,7 @@ typedef struct {
     uint16_t cap;
     uint16_t len;
     uint16_t caret;
+    uint16_t sel_anchor;
     int16_t scroll_x;
     const char *placeholder;
     const char *const *items;
@@ -821,6 +823,16 @@ typedef struct {
 typedef bool (*GuiFileDialogFn)(const GuiFileDialogOpts *opts, char *out_path, uint16_t out_cap,
                                 void *user);
 
+/* Shared fixed-capacity undo/redo ring for the actively edited TAG_INPUT. */
+typedef struct {
+    GuiIdx node;
+    GuiTextAreaUndoOp ops[EGUI_INPUT_UNDO_MAX];
+    char buf[EGUI_INPUT_UNDO_BYTES];
+    uint16_t count;
+    uint16_t cursor;
+    uint16_t bytes_used;
+} GuiInputUndoState;
+
 /* The single GUI context. One instance per screen; allocate it (plus the
  * node tree it owns) once, initialize with egui_init, and pass it to all
  * egui_* calls. Contains no pointers to heap memory. */
@@ -848,6 +860,7 @@ typedef struct GuiCtx {
     uint8_t sb_alpha;                /* overlay scrollbar alpha (0..255) */
 #endif
     GuiInputSlot inputs[EGUI_MAX_INPUTS];
+    GuiInputUndoState input_undo;
     GuiRangeSlot ranges[EGUI_MAX_RANGES];
     GuiSelectSlot selects[EGUI_MAX_SELECTS];
     GuiImageSlot images[EGUI_MAX_IMAGES];

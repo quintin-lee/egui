@@ -112,6 +112,22 @@
 #endif
 #endif
 
+#ifndef EGUI_INPUT_UNDO_MAX
+#if EGUI_DESKTOP
+#define EGUI_INPUT_UNDO_MAX 16u
+#else
+#define EGUI_INPUT_UNDO_MAX 4u
+#endif
+#endif
+
+#ifndef EGUI_INPUT_UNDO_BYTES
+#if EGUI_DESKTOP
+#define EGUI_INPUT_UNDO_BYTES 512u
+#else
+#define EGUI_INPUT_UNDO_BYTES 64u
+#endif
+#endif
+
 #ifndef EGUI_MAX_RANGES
 #if EGUI_DESKTOP
 #define EGUI_MAX_RANGES 128

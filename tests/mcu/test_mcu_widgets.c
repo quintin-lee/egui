@@ -882,6 +882,73 @@ static void test_multi_click_mcu(void)
     CHECK(g_mcu_mc_list_act == 1 && g_mcu_mc_list_row == 1u);
 }
 
+static void test_text_editing_baseline_mcu(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
+        { PROP_FLEX_DIR, UNIT_RAW, {.i16 = FLEX_COL} },
+        { PROP_GAP, UNIT_PX, {.i16 = 4} },
+        { PROP_WIDTH, UNIT_PX, {.i16 = 200} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 28} },
+        { PROP_PAD, UNIT_PX, {.i16 = 4} },
+        { PROP_WIDTH, UNIT_PX, {.i16 = 140} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 56} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x0001u, 0, 4 },
+        { 0x0101u, TAG_INPUT, 0u, 0x0002u, 4, 3 },
+        { 0x0102u, TAG_COMBOBOX, 0u, 0x0004u, 4, 3 },
+        { 0x0103u, TAG_TEXTAREA, 0u, 0x0008u, 7, 2 },
+    };
+    static const GuiStylesheet sheet = { rules, 4, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x0001u);
+    GuiIdx inp = egui_add_node(&ctx, root, TAG_INPUT, 0x0002u);
+    char ibuf[48] = "";
+    CHECK(egui_input_bind(&ctx, inp, ibuf, sizeof(ibuf), "in"));
+
+    static const char *const c_items[2] = { "one", "two" };
+    GuiIdx cb = egui_add_node(&ctx, root, TAG_COMBOBOX, 0x0004u);
+    char cbuf[48] = "abc def";
+    CHECK(egui_combobox_bind(&ctx, cb, cbuf, sizeof(cbuf), "cb"));
+    CHECK(egui_combobox_set_items(&ctx, cb, c_items, 2u));
+
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, 0x0008u);
+    char tabuf[128] = "alpha beta gamma delta epsilon zeta eta theta";
+    CHECK(egui_textarea_bind(&ctx, ta, tabuf, sizeof(tabuf), "ta"));
+    egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_NOWRAP);
+    egui_layout(&ctx);
+
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 6), (int16_t)(ctx.nodes[inp].y + 8), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 6), (int16_t)(ctx.nodes[inp].y + 8), false);
+    egui_input_text(&ctx, "hi ");
+    egui_input_text(&ctx, "mcu");
+    CHECK(mcu_str_eq(ibuf, "hi mcu"));
+    CHECK(egui_input_undo(&ctx, inp) && mcu_str_eq(ibuf, "hi "));
+    CHECK(egui_input_redo(&ctx, inp) && mcu_str_eq(ibuf, "hi mcu"));
+    egui_input_key_mod(&ctx, EGUI_KEY_BACKSPACE, EGUI_MOD_CTRL, true);
+    CHECK(mcu_str_eq(ibuf, "hi "));
+
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 6), (int16_t)(ctx.nodes[cb].y + 8), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 6), (int16_t)(ctx.nodes[cb].y + 8), false);
+    egui_input_key(&ctx, EGUI_KEY_SELECT_ALL, true);
+    uint16_t s = 0u, e = 0u;
+    CHECK(egui_combobox_get_selection(&ctx, cb, &s, &e) && s == 0u && e == 7u);
+    egui_input_text(&ctx, "xyz");
+    CHECK(mcu_str_eq(cbuf, "xyz"));
+
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 8), (int16_t)(ctx.nodes[ta].y + 8), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 8), (int16_t)(ctx.nodes[ta].y + 8), false);
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+    CHECK(egui_textarea_get_scroll_x(&ctx, ta) > 0);
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    CHECK(egui_textarea_get_scroll_x(&ctx, ta) == 0);
+}
+
 void run_mcu_widgets_tests(void)
 {
     test_input_mcu();
@@ -893,4 +960,5 @@ void run_mcu_widgets_tests(void)
     test_tree_mcu();
     test_textarea_mcu();
     test_multi_click_mcu();
+    test_text_editing_baseline_mcu();
 }

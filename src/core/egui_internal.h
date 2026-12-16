@@ -319,6 +319,7 @@ bool egui__combobox_popup_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 bool egui__combobox_popup_move(GuiCtx *ctx, int16_t x, int16_t y);
 bool egui__combobox_popup_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy);
 void egui__combobox_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__combobox_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x);
 void egui__combobox_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__combobox_text(GuiCtx *ctx, GuiIdx idx, const char *utf8);
 GuiCursor egui__combobox_cursor(const GuiCtx *ctx, GuiIdx idx);
@@ -632,6 +633,13 @@ uint16_t egui__input_hit_byte_slot(const GuiCtx *ctx, const GuiInputSlot *slot,
                                    int16_t target_x, uint8_t font_size);
 void egui__input_sync_scroll(const GuiCtx *ctx, const GuiNode *n, GuiInputSlot *slot);
 void egui__slot_delete_range(GuiInputSlot *slot, uint16_t a, uint16_t b);
+void egui__input_undo_clear(GuiCtx *ctx, GuiIdx idx);
+GuiTextAreaUndoOp *egui__input_history_begin(GuiCtx *ctx, GuiIdx idx, GuiInputSlot *slot,
+                                             uint16_t pos, uint16_t old_len, uint16_t new_len,
+                                             uint16_t caret_before, uint16_t anchor_before,
+                                             uint16_t caret_after);
+void egui__input_history_store_new(GuiCtx *ctx, const GuiInputSlot *slot,
+                                   const GuiTextAreaUndoOp *op);
 
 GuiIdx egui__hit_scrollbar(GuiCtx *ctx, int16_t x, int16_t y, GuiRect *out_track,
                            GuiRect *out_thumb, int32_t *out_max_s, uint8_t *out_axis);

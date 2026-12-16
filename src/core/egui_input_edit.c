@@ -243,6 +243,175 @@ void egui__slot_delete_range(GuiInputSlot *slot, uint16_t a, uint16_t b)
 }
 
 /* ------------------------- input (text) field API ------------------------- */
+void egui__input_undo_clear(GuiCtx *ctx, GuiIdx idx)
+{
+    if (!ctx) return;
+    if (idx == EGUI_NULL_IDX || ctx->input_undo.node == idx) {
+        ctx->input_undo.node = EGUI_NULL_IDX;
+        ctx->input_undo.count = 0u;
+        ctx->input_undo.cursor = 0u;
+        ctx->input_undo.bytes_used = 0u;
+    }
+}
+
+static void input_history_drop_oldest(GuiInputUndoState *u)
+{
+    if (!u || u->count == 0u) return;
+    uint16_t drop = (uint16_t)(u->ops[0].old_len + u->ops[0].new_len);
+    if (drop > u->bytes_used) drop = u->bytes_used;
+    uint16_t rem = (uint16_t)(u->bytes_used - drop);
+    egui__bytes_move(u->buf, u->buf + drop, rem);
+    u->bytes_used = rem;
+    for (uint16_t i = 1u; i < u->count; i++) {
+        GuiTextAreaUndoOp op = u->ops[i];
+        if (op.data_off >= drop) op.data_off = (uint16_t)(op.data_off - drop);
+        else op.data_off = 0u;
+        u->ops[i - 1u] = op;
+    }
+    u->count = (uint16_t)(u->count - 1u);
+    if (u->cursor > 0u) u->cursor = (uint16_t)(u->cursor - 1u);
+}
+
+GuiTextAreaUndoOp *egui__input_history_begin(GuiCtx *ctx, GuiIdx idx, GuiInputSlot *slot,
+                                             uint16_t pos, uint16_t old_len, uint16_t new_len,
+                                             uint16_t caret_before, uint16_t anchor_before,
+                                             uint16_t caret_after)
+{
+    if (!ctx || !slot || !slot->buf) return (GuiTextAreaUndoOp *)0;
+    GuiInputUndoState *u = &ctx->input_undo;
+    if (u->node != idx) {
+        egui__input_undo_clear(ctx, EGUI_NULL_IDX);
+        u->node = idx;
+    }
+    uint32_t need = (uint32_t)old_len + (uint32_t)new_len;
+    if (need > (uint32_t)EGUI_INPUT_UNDO_BYTES || EGUI_INPUT_UNDO_MAX == 0u) {
+        egui__input_undo_clear(ctx, EGUI_NULL_IDX);
+        return (GuiTextAreaUndoOp *)0;
+    }
+    if (u->cursor < u->count) {
+        if (u->cursor == 0u) {
+            u->bytes_used = 0u;
+        } else {
+            const GuiTextAreaUndoOp *last = &u->ops[u->cursor - 1u];
+            u->bytes_used = (uint16_t)(last->data_off + last->old_len + last->new_len);
+        }
+        u->count = u->cursor;
+    }
+    while (u->count >= (uint16_t)EGUI_INPUT_UNDO_MAX ||
+           (uint32_t)u->bytes_used + need > (uint32_t)EGUI_INPUT_UNDO_BYTES) {
+        if (u->count == 0u) break;
+        input_history_drop_oldest(u);
+    }
+    if (u->count >= (uint16_t)EGUI_INPUT_UNDO_MAX ||
+        (uint32_t)u->bytes_used + need > (uint32_t)EGUI_INPUT_UNDO_BYTES) {
+        return (GuiTextAreaUndoOp *)0;
+    }
+    GuiTextAreaUndoOp *op = &u->ops[u->count];
+    op->pos = pos;
+    op->old_len = old_len;
+    op->new_len = new_len;
+    op->data_off = u->bytes_used;
+    op->caret_before = caret_before;
+    op->anchor_before = anchor_before;
+    op->caret_after = caret_after;
+    if (old_len > 0u) egui__bytes_copy(u->buf + op->data_off, slot->buf + pos, old_len);
+    u->bytes_used = (uint16_t)(u->bytes_used + (uint16_t)need);
+    u->count = (uint16_t)(u->count + 1u);
+    u->cursor = u->count;
+    return op;
+}
+
+void egui__input_history_store_new(GuiCtx *ctx, const GuiInputSlot *slot,
+                                   const GuiTextAreaUndoOp *op)
+{
+    if (!ctx || !slot || !slot->buf || !op || op->new_len == 0u) return;
+    egui__bytes_copy(ctx->input_undo.buf + op->data_off + op->old_len,
+                     slot->buf + op->pos, op->new_len);
+}
+
+static bool input_apply_history(GuiCtx *ctx, GuiIdx idx, bool is_redo)
+{
+    GuiInputSlot *slot = egui__get_input_slot(ctx, idx);
+    if (!slot || !slot->buf || slot->cap == 0u || (slot->flags & EGUI_INPUT_READONLY) != 0u) {
+        return false;
+    }
+    GuiInputUndoState *u = &ctx->input_undo;
+    if (u->node != idx) return false;
+    const GuiTextAreaUndoOp *op;
+    uint16_t from_len, to_len, src_off, next_caret, next_anchor, next_cursor;
+    if (is_redo) {
+        if (u->cursor >= u->count) return false;
+        op = &u->ops[u->cursor];
+        from_len = op->old_len;
+        to_len = op->new_len;
+        src_off = (uint16_t)(op->data_off + op->old_len);
+        next_caret = op->caret_after;
+        next_anchor = op->caret_after;
+        next_cursor = (uint16_t)(u->cursor + 1u);
+    } else {
+        if (u->cursor == 0u) return false;
+        op = &u->ops[u->cursor - 1u];
+        from_len = op->new_len;
+        to_len = op->old_len;
+        src_off = op->data_off;
+        next_caret = op->caret_before;
+        next_anchor = op->anchor_before;
+        next_cursor = (uint16_t)(u->cursor - 1u);
+    }
+    if (op->pos > slot->len || (uint32_t)op->pos + from_len > slot->len ||
+        (uint32_t)op->data_off + op->old_len + op->new_len > u->bytes_used) {
+        egui__input_undo_clear(ctx, idx);
+        return false;
+    }
+    uint32_t result_len = (uint32_t)slot->len - from_len + to_len;
+    if (result_len >= slot->cap) {
+        egui__input_undo_clear(ctx, idx);
+        return false;
+    }
+    uint16_t tail = (uint16_t)(slot->len - (op->pos + from_len));
+    egui__bytes_move(slot->buf + op->pos + to_len, slot->buf + op->pos + from_len,
+                     (uint16_t)(tail + 1u));
+    if (to_len > 0u) egui__bytes_copy(slot->buf + op->pos, u->buf + src_off, to_len);
+    slot->len = (uint16_t)result_len;
+    slot->buf[slot->len] = '\0';
+    if (next_caret <= slot->len) slot->caret = next_caret;
+    else slot->caret = (uint16_t)(op->pos + to_len);
+    if (next_anchor <= slot->len) slot->sel_anchor = next_anchor;
+    else slot->sel_anchor = slot->caret;
+    u->cursor = next_cursor;
+#if EGUI_DESKTOP
+    egui__ime_clear(ctx);
+#endif
+    egui__input_sync_scroll(ctx, &ctx->nodes[idx], slot);
+    egui_invalidate_node(ctx, idx);
+    if (slot->on_change) slot->on_change(idx, slot->buf, ctx->user_data);
+    return true;
+}
+
+bool egui_input_undo(GuiCtx *ctx, GuiIdx idx)
+{
+    return input_apply_history(ctx, idx, false);
+}
+
+bool egui_input_redo(GuiCtx *ctx, GuiIdx idx)
+{
+    return input_apply_history(ctx, idx, true);
+}
+
+bool egui_input_can_undo(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiInputSlot *slot = get_input_slot_c(ctx, idx);
+    return slot && (slot->flags & EGUI_INPUT_READONLY) == 0u &&
+           ctx->input_undo.node == idx && ctx->input_undo.cursor > 0u;
+}
+
+bool egui_input_can_redo(const GuiCtx *ctx, GuiIdx idx)
+{
+    const GuiInputSlot *slot = get_input_slot_c(ctx, idx);
+    return slot && (slot->flags & EGUI_INPUT_READONLY) == 0u &&
+           ctx->input_undo.node == idx && ctx->input_undo.cursor < ctx->input_undo.count;
+}
+
 /**
  * Bind a caller-owned character buffer to an INPUT node.  The
  * buffer must remain valid for the lifetime of the node.  A new
@@ -307,6 +476,7 @@ bool egui_input_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap, const cha
     n->input_slot = (GuiIdx)slot_idx;
 #endif
     n->text = buf;
+    egui__input_undo_clear(ctx, idx);
     egui_invalidate_node(ctx, idx);
     return true;
 }
@@ -421,20 +591,21 @@ void egui_input_text(GuiCtx *ctx, const char *utf8)
 #if EGUI_DESKTOP
     egui__ime_clear(ctx);
 #endif
-    bool sel_deleted = (slot->caret != slot->sel_anchor);
-    if (sel_deleted) egui__slot_delete_range(slot, slot->caret, slot->sel_anchor);
-
-    uint16_t avail = (uint16_t)((slot->cap - 1 > slot->len) ? (slot->cap - 1 - slot->len) : 0);
+    uint16_t orig_caret = slot->caret;
+    uint16_t orig_anchor = slot->sel_anchor;
+    uint16_t del_a = (orig_caret < orig_anchor) ? orig_caret : orig_anchor;
+    uint16_t del_b = (orig_caret > orig_anchor) ? orig_caret : orig_anchor;
+    uint16_t old_len = (uint16_t)(del_b - del_a);
+    uint16_t post_del_len = (uint16_t)(slot->len - old_len);
+    uint16_t avail = 0u;
+    if (slot->cap > 1u && post_del_len < (uint16_t)(slot->cap - 1u)) {
+        avail = (uint16_t)(slot->cap - 1u - post_del_len);
+    }
     uint16_t src_len = 0u;
     if (!slot->filter) {
         src_len = egui__cstr_len_cap(utf8, avail);
         if (utf8[src_len] != '\0') {
             while (src_len > 0 && (((uint8_t)utf8[src_len] & 0xC0u) == 0x80u)) src_len--;
-        }
-        if (src_len > 0u) {
-            uint16_t tail = (uint16_t)(slot->len - slot->caret);
-            egui__bytes_move(slot->buf + slot->caret + src_len, slot->buf + slot->caret, (uint16_t)(tail + 1));
-            egui__bytes_copy(slot->buf + slot->caret, utf8, src_len);
         }
     } else {
         uint16_t p = 0u;
@@ -448,12 +619,24 @@ void egui_input_text(GuiCtx *ctx, const char *utf8)
             }
             p = nxt;
         }
-        if (src_len > 0u) {
-            uint16_t tail = (uint16_t)(slot->len - slot->caret);
-            egui__bytes_move(slot->buf + slot->caret + src_len, slot->buf + slot->caret, (uint16_t)(tail + 1));
+    }
+    if (src_len == 0u && old_len == 0u) return;
+
+    GuiTextAreaUndoOp *op = egui__input_history_begin(ctx, f, slot, del_a, old_len, src_len,
+                                                      orig_caret, orig_anchor,
+                                                      (uint16_t)(del_a + src_len));
+    if (old_len > 0u) egui__slot_delete_range(slot, del_a, del_b);
+
+    if (src_len > 0u) {
+        uint16_t tail = (uint16_t)(slot->len - slot->caret);
+        egui__bytes_move(slot->buf + slot->caret + src_len, slot->buf + slot->caret,
+                         (uint16_t)(tail + 1u));
+        if (!slot->filter) {
+            egui__bytes_copy(slot->buf + slot->caret, utf8, src_len);
+        } else {
             uint16_t wp = slot->caret;
             uint16_t rem = src_len;
-            p = 0u;
+            uint16_t p = 0u;
             while (p < raw_len && rem > 0u) {
                 uint32_t cp = 0u;
                 uint16_t nxt = egui__utf8_decode_cp(utf8, raw_len, p, &cp);
@@ -467,11 +650,11 @@ void egui_input_text(GuiCtx *ctx, const char *utf8)
                 p = nxt;
             }
         }
+        slot->len = (uint16_t)(slot->len + src_len);
+        slot->caret = (uint16_t)(slot->caret + src_len);
+        slot->sel_anchor = slot->caret;
     }
-    if (src_len == 0u && !sel_deleted) return;
-    slot->len = (uint16_t)(slot->len + src_len);
-    slot->caret = (uint16_t)(slot->caret + src_len);
-    slot->sel_anchor = slot->caret;
+    egui__input_history_store_new(ctx, slot, op);
 
     egui__input_sync_scroll(ctx, &ctx->nodes[f], slot);
     egui_invalidate_node(ctx, f);

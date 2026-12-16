@@ -137,6 +137,10 @@ uint8_t egui_input_get_flags(const GuiCtx *ctx, GuiIdx idx);
 void egui_input_set_filter(GuiCtx *ctx, GuiIdx idx, GuiInputFilterFn filter);
 void egui_input_text(GuiCtx *ctx, const char *utf8);
 bool egui_input_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, uint16_t *end);
+bool egui_input_undo(GuiCtx *ctx, GuiIdx idx);
+bool egui_input_redo(GuiCtx *ctx, GuiIdx idx);
+bool egui_input_can_undo(const GuiCtx *ctx, GuiIdx idx);
+bool egui_input_can_redo(const GuiCtx *ctx, GuiIdx idx);
 
 #if EGUI_DESKTOP
 /* Desktop-only mouse wheel and IME input. */
@@ -384,6 +388,8 @@ uint16_t egui_textarea_get_caret(const GuiCtx *ctx, GuiIdx idx);
 bool egui_textarea_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, uint16_t *end);
 void egui_textarea_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y);
 int32_t egui_textarea_get_scroll(const GuiCtx *ctx, GuiIdx idx);
+void egui_textarea_set_scroll_x(GuiCtx *ctx, GuiIdx idx, int16_t scroll_x);
+int16_t egui_textarea_get_scroll_x(const GuiCtx *ctx, GuiIdx idx);
 void egui_textarea_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                  void (*on_change)(GuiIdx node, const char *text, void *user));
 void egui_textarea_set_on_submit(GuiCtx *ctx, GuiIdx idx,
@@ -522,6 +528,7 @@ bool egui_combobox_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
 bool egui_combobox_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *items, uint16_t count);
 void egui_combobox_set_text(GuiCtx *ctx, GuiIdx idx, const char *text);
 const char *egui_combobox_get_text(const GuiCtx *ctx, GuiIdx idx);
+bool egui_combobox_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, uint16_t *end);
 void egui_combobox_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t item_idx);
 int32_t egui_combobox_get_selected(const GuiCtx *ctx, GuiIdx idx);
 void egui_combobox_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags);

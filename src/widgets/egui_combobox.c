@@ -135,6 +135,7 @@ static void combo_reset_slot(GuiComboboxSlot *s)
     s->cap = 0u;
     s->len = 0u;
     s->caret = 0u;
+    s->sel_anchor = 0u;
     s->scroll_x = 0;
     s->placeholder = (const char *)0;
     s->items = (const char *const *)0;
@@ -199,6 +200,7 @@ static bool combo_write_buf(GuiComboboxSlot *s, const char *text)
     if (combo_str_eq(s->buf, text)) {
         s->len = combo_len_cap(s->buf, (uint16_t)(s->cap - 1u));
         s->caret = s->len;
+        s->sel_anchor = s->caret;
         return false;
     }
     uint16_t n = combo_len_cap(text, (uint16_t)(s->cap - 1u));
@@ -206,7 +208,25 @@ static bool combo_write_buf(GuiComboboxSlot *s, const char *text)
     s->buf[n] = '\0';
     s->len = n;
     s->caret = n;
+    s->sel_anchor = n;
     return true;
+}
+
+static void combo_delete_range(GuiComboboxSlot *s, uint16_t a, uint16_t b)
+{
+    if (!s || !s->buf) return;
+    if (a > b) {
+        uint16_t t = a;
+        a = b;
+        b = t;
+    }
+    if (b > s->len) b = s->len;
+    if (a >= b) return;
+    uint16_t tail = (uint16_t)(s->len - b);
+    combo_move(s->buf + a, s->buf + b, (uint16_t)(tail + 1u));
+    s->len = (uint16_t)(s->len - (b - a));
+    s->caret = a;
+    s->sel_anchor = a;
 }
 
 /* combo_commit_orig_item - the shared "commit this original
@@ -517,7 +537,43 @@ void egui__combobox_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     if (s->buf) {
         int16_t inset = (int16_t)(st.pad + st.border_w);
         int16_t rel_x = (int16_t)(x - (n->x + inset) + s->scroll_x);
-        s->caret = egui__hit_byte(ctx, s->buf, s->len, rel_x, st.font_size);
+        uint16_t pos = egui__hit_byte(ctx, s->buf, s->len, rel_x, st.font_size);
+        if (ctx->click_count == 2u) {
+            uint16_t wa = pos, wb = pos;
+            egui__utf8_word_bounds(s->buf, s->len, pos, &wa, &wb);
+            s->sel_anchor = wa;
+            s->caret = wb;
+        } else if (ctx->click_count == 3u) {
+            s->sel_anchor = 0u;
+            s->caret = s->len;
+        } else {
+            s->caret = pos;
+            s->sel_anchor = pos;
+        }
+#if EGUI_DESKTOP
+        egui__ime_clear(ctx);
+#endif
+        combo_sync_scroll(ctx, n, s);
+        egui_invalidate_node(ctx, idx);
+    }
+}
+
+void egui__combobox_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x)
+{
+    if (ctx->click_count >= 2u) return;
+    GuiComboboxSlot *s = find_combo_slot(ctx, idx);
+    if (!s || !s->buf || (s->flags & EGUI_COMBO_READONLY) != 0u) return;
+    const GuiNode *n = &ctx->nodes[idx];
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t rel_x = (int16_t)(x - (n->x + inset) + s->scroll_x);
+    uint16_t pos = egui__hit_byte(ctx, s->buf, s->len, rel_x, st.font_size);
+    if (s->caret != pos) {
+        s->caret = pos;
+#if EGUI_DESKTOP
+        egui__ime_clear(ctx);
+#endif
         combo_sync_scroll(ctx, n, s);
         egui_invalidate_node(ctx, idx);
     }
@@ -582,29 +638,71 @@ void egui__combobox_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     }
 
     if (!s->buf) return;
+    bool shift = (ctx->key_mods & EGUI_MOD_SHIFT) != 0u;
+    bool ctrl = (ctx->key_mods & EGUI_MOD_CTRL) != 0u;
     bool changed = false;
     if (key == EGUI_KEY_BACKSPACE) {
-        if (ro || s->caret == 0u) return;
-        uint16_t prev = egui__utf8_prev(s->buf, s->caret);
-        uint16_t tail = (uint16_t)(s->len - s->caret);
-        combo_move(s->buf + prev, s->buf + s->caret, (uint16_t)(tail + 1u));
-        s->len = (uint16_t)(s->len - (s->caret - prev));
-        s->caret = prev;
-        changed = true;
+        if (ro) return;
+        if (s->caret != s->sel_anchor) {
+            combo_delete_range(s, s->caret, s->sel_anchor);
+            changed = true;
+        } else if (s->caret > 0u) {
+            uint16_t prev = ctrl ? egui__utf8_word_prev(s->buf, s->len, s->caret)
+                                 : egui__utf8_prev(s->buf, s->caret);
+            combo_delete_range(s, prev, s->caret);
+            changed = true;
+        } else {
+            return;
+        }
     } else if (key == EGUI_KEY_DELETE) {
-        if (ro || s->caret >= s->len) return;
-        uint16_t nxt = egui__utf8_next(s->buf, s->len, s->caret);
-        uint16_t tail = (uint16_t)(s->len - nxt);
-        combo_move(s->buf + s->caret, s->buf + nxt, (uint16_t)(tail + 1u));
-        s->len = (uint16_t)(s->len - (nxt - s->caret));
-        changed = true;
+        if (ro) return;
+        if (s->caret != s->sel_anchor) {
+            combo_delete_range(s, s->caret, s->sel_anchor);
+            changed = true;
+        } else if (s->caret < s->len) {
+            uint16_t nxt = ctrl ? egui__utf8_word_next(s->buf, s->len, s->caret)
+                                : egui__utf8_next(s->buf, s->len, s->caret);
+            combo_delete_range(s, s->caret, nxt);
+            changed = true;
+        } else {
+            return;
+        }
     } else if (key == EGUI_KEY_LEFT) {
-        if (s->caret > 0u) s->caret = egui__utf8_prev(s->buf, s->caret);
+        if (ctrl) {
+            s->caret = egui__utf8_word_prev(s->buf, s->len, s->caret);
+            if (!shift) s->sel_anchor = s->caret;
+        } else if (shift) {
+            if (s->caret > 0u) s->caret = egui__utf8_prev(s->buf, s->caret);
+        } else {
+            if (s->caret != s->sel_anchor) {
+                s->caret = (s->caret < s->sel_anchor) ? s->caret : s->sel_anchor;
+            } else if (s->caret > 0u) {
+                s->caret = egui__utf8_prev(s->buf, s->caret);
+            }
+            s->sel_anchor = s->caret;
+        }
     } else if (key == EGUI_KEY_RIGHT) {
-        if (s->caret < s->len) s->caret = egui__utf8_next(s->buf, s->len, s->caret);
+        if (ctrl) {
+            s->caret = egui__utf8_word_next(s->buf, s->len, s->caret);
+            if (!shift) s->sel_anchor = s->caret;
+        } else if (shift) {
+            if (s->caret < s->len) s->caret = egui__utf8_next(s->buf, s->len, s->caret);
+        } else {
+            if (s->caret != s->sel_anchor) {
+                s->caret = (s->caret > s->sel_anchor) ? s->caret : s->sel_anchor;
+            } else if (s->caret < s->len) {
+                s->caret = egui__utf8_next(s->buf, s->len, s->caret);
+            }
+            s->sel_anchor = s->caret;
+        }
     } else if (key == EGUI_KEY_HOME) {
         s->caret = 0u;
+        if (!shift) s->sel_anchor = 0u;
     } else if (key == EGUI_KEY_END) {
+        s->caret = s->len;
+        if (!shift) s->sel_anchor = s->len;
+    } else if (key == EGUI_KEY_SELECT_ALL) {
+        s->sel_anchor = 0u;
         s->caret = s->len;
     } else {
         return;
@@ -640,18 +738,25 @@ void egui__combobox_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
     GuiComboboxSlot *s = find_combo_slot(ctx, idx);
     if (!s || !s->buf || !utf8 || !utf8[0] || (s->flags & EGUI_COMBO_READONLY) != 0u) return;
 
-    uint16_t avail = (s->cap > 1u && s->cap - 1u > s->len) ? (uint16_t)(s->cap - 1u - s->len) : 0u;
+    bool sel_deleted = (s->caret != s->sel_anchor);
+    if (sel_deleted) combo_delete_range(s, s->caret, s->sel_anchor);
+
+    uint16_t avail = 0u;
+    if (s->cap > 1u && s->cap - 1u > s->len) avail = (uint16_t)(s->cap - 1u - s->len);
     uint16_t src_len = combo_len_cap(utf8, avail);
     if (utf8[src_len] != '\0') {
         while (src_len > 0u && (((uint8_t)utf8[src_len] & 0xC0u) == 0x80u)) src_len--;
     }
-    if (src_len == 0u) return;
+    if (src_len == 0u && !sel_deleted) return;
 
-    uint16_t tail = (uint16_t)(s->len - s->caret);
-    combo_move(s->buf + s->caret + src_len, s->buf + s->caret, (uint16_t)(tail + 1u));
-    combo_copy(s->buf + s->caret, utf8, src_len);
-    s->len = (uint16_t)(s->len + src_len);
-    s->caret = (uint16_t)(s->caret + src_len);
+    if (src_len > 0u) {
+        uint16_t tail = (uint16_t)(s->len - s->caret);
+        combo_move(s->buf + s->caret + src_len, s->buf + s->caret, (uint16_t)(tail + 1u));
+        combo_copy(s->buf + s->caret, utf8, src_len);
+        s->len = (uint16_t)(s->len + src_len);
+        s->caret = (uint16_t)(s->caret + src_len);
+        s->sel_anchor = s->caret;
+    }
     s->selected = -1;
     s->scroll_item = 0u;
 
@@ -797,6 +902,17 @@ void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
 #endif
         } else {
             if (s && s->buf && s->len > 0u) {
+                if (focused && s->caret != s->sel_anchor) {
+                    uint16_t sa = (s->sel_anchor < s->caret) ? s->sel_anchor : s->caret;
+                    uint16_t sb = (s->sel_anchor > s->caret) ? s->sel_anchor : s->caret;
+                    int16_t x_a = (int16_t)(text_box.x1 + egui__caret_x(ctx, s->buf, sa, st->font_size) - sx);
+                    int16_t x_b = (int16_t)(text_box.x1 + egui__caret_x(ctx, s->buf, sb, st->font_size) - sx - 1);
+                    if (x_a <= x_b) {
+                        GuiColor sel_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x452563EBu : 0xBDFEu);
+                        GuiRect sr = { x_a, pen_y, x_b, (int16_t)(pen_y + lh - 1) };
+                        egui_draw_rect(buf, stride, tile, &tclip, sr, sel_c);
+                    }
+                }
                 egui__paint_str_at(ctx, buf, stride, tile, &tclip,
                                    (int16_t)(text_box.x1 - sx), pen_y,
                                    s->buf, st->font_size, fg);
@@ -957,6 +1073,7 @@ bool egui_combobox_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
     s->cap = cap;
     s->len = len;
     s->caret = len;
+    s->sel_anchor = len;
     s->scroll_x = 0;
     s->placeholder = placeholder;
     combo_sync_scroll(ctx, &ctx->nodes[idx], s);
@@ -1017,6 +1134,17 @@ const char *egui_combobox_get_text(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiComboboxSlot *s = find_combo_slot_c(ctx, idx);
     return (s && s->buf) ? s->buf : "";
+}
+
+bool egui_combobox_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, uint16_t *end)
+{
+    const GuiComboboxSlot *s = find_combo_slot_c(ctx, idx);
+    if (!s || !s->buf || s->caret == s->sel_anchor) return false;
+    uint16_t a = (s->sel_anchor < s->caret) ? s->sel_anchor : s->caret;
+    uint16_t b = (s->sel_anchor > s->caret) ? s->sel_anchor : s->caret;
+    if (start) *start = a;
+    if (end) *end = b;
+    return true;
 }
 
 /* egui_combobox_set_selected - set the selected item index.
