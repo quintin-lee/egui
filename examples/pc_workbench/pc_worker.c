@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <sys/wait.h>
 #include <unistd.h>
+extern char **environ;
 #endif
 
 static const char *worker_basename(const char *path)
@@ -96,8 +97,6 @@ static bool worker_wait_approval(PcWorker *w, uint32_t job_id, int32_t req_id, c
     req.len = (uint16_t)tlen;
     if (tlen > 0u) memcpy(req.text, title, tlen);
     req.text[tlen] = '\0';
-    if (!worker_push_blocking(w, job_id, &req)) return false;
-
     SDL_LockMutex(w->appr_mu);
     w->appr_waiting = true;
     w->appr_ready = false;
@@ -105,7 +104,17 @@ static bool worker_wait_approval(PcWorker *w, uint32_t job_id, int32_t req_id, c
     w->appr_req_id = req_id;
     w->appr_decision = 0;
     w->appr_feedback[0] = '\0';
+    SDL_UnlockMutex(w->appr_mu);
 
+    if (!worker_push_blocking(w, job_id, &req)) {
+        SDL_LockMutex(w->appr_mu);
+        w->appr_waiting = false;
+        w->appr_ready = false;
+        SDL_UnlockMutex(w->appr_mu);
+        return false;
+    }
+
+    SDL_LockMutex(w->appr_mu);
     while (!w->appr_ready && !worker_is_cancelled(w, job_id)) {
         (void)SDL_CondWaitTimeout(w->appr_cv, w->appr_mu, 20u);
     }
@@ -416,6 +425,80 @@ static bool worker_dispatch_jsonl_line(PcWorker *w, uint32_t job_id, const char 
     return true;
 }
 
+static char *alloc_env_kv(const char *k, const char *v)
+{
+    size_t kl = strlen(k);
+    size_t vl = v ? strlen(v) : 0u;
+    char *s = (char *)malloc(kl + 1u + vl + 1u);
+    if (!s) return NULL;
+    memcpy(s, k, kl);
+    s[kl] = '=';
+    if (vl > 0u) memcpy(s + kl + 1u, v, vl);
+    s[kl + 1u + vl] = '\0';
+    return s;
+}
+
+static bool is_egui_override_env(const char *entry)
+{
+    static const char *const k_ov[] = {
+        "EGUI_CWD=", "EGUI_PROMPT=", "EGUI_ATTACH=",
+        "EGUI_MODEL=", "EGUI_EFFORT=", "EGUI_SANDBOX="
+    };
+    for (size_t i = 0u; i < sizeof(k_ov) / sizeof(k_ov[0]); i++) {
+        size_t kl = strlen(k_ov[i]);
+        if (strncmp(entry, k_ov[i], kl) == 0) return true;
+    }
+    return false;
+}
+
+static void free_child_envp(char **envp, char *owned[6], size_t owned_cnt)
+{
+    for (size_t i = 0u; i < owned_cnt; i++) free(owned[i]);
+    free(envp);
+}
+
+static char **build_child_envp(const PcWorker *w, char *owned[6], size_t *owned_cnt)
+{
+    *owned_cnt = 0u;
+    size_t base_cnt = 0u;
+    if (environ) {
+        while (environ[base_cnt] != NULL) base_cnt++;
+    }
+    char **envp = (char **)calloc(base_cnt + 7u, sizeof(char *));
+    if (!envp) return NULL;
+
+    size_t out = 0u;
+    for (size_t i = 0u; i < base_cnt; i++) {
+        if (!is_egui_override_env(environ[i])) {
+            envp[out++] = environ[i];
+        }
+    }
+    struct {
+        const char *k;
+        const char *v;
+    } kvs[6] = {
+        { "EGUI_CWD", w->work_cwd[0] ? w->work_cwd : NULL },
+        { "EGUI_PROMPT", w->work_prompt },
+        { "EGUI_ATTACH", w->work_attach[0] ? w->work_attach : NULL },
+        { "EGUI_MODEL", w->work_model[0] ? w->work_model : NULL },
+        { "EGUI_EFFORT", w->work_effort[0] ? w->work_effort : NULL },
+        { "EGUI_SANDBOX", w->work_sandbox[0] ? w->work_sandbox : NULL },
+    };
+    for (size_t i = 0u; i < 6u; i++) {
+        if (!kvs[i].v) continue;
+        char *kv = alloc_env_kv(kvs[i].k, kvs[i].v);
+        if (!kv) {
+            free_child_envp(envp, owned, *owned_cnt);
+            *owned_cnt = 0u;
+            return NULL;
+        }
+        owned[(*owned_cnt)++] = kv;
+        envp[out++] = kv;
+    }
+    envp[out] = NULL;
+    return envp;
+}
+
 static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
 {
     snprintf(w->work_tool_title, sizeof(w->work_tool_title), "cli(\"%.80s\")", w->work_backend_cmd);
@@ -436,8 +519,14 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
         return -1;
     }
 
+    char *owned_env[6] = { NULL };
+    size_t owned_env_cnt = 0u;
+    char **child_envp = build_child_envp(w, owned_env, &owned_env_cnt);
+    char *const sh_argv[] = { (char *)"sh", (char *)"-c", w->work_backend_cmd, NULL };
+
     pid_t pid = fork();
     if (pid < 0) {
+        free_child_envp(child_envp, owned_env, owned_env_cnt);
         close(in_pipe[0]); close(in_pipe[1]);
         close(out_pipe[0]); close(out_pipe[1]);
         (void)worker_emit_text(w, job_id, EGUI_WORKER_EV_ERROR, 0u,
@@ -454,16 +543,11 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
         close(out_pipe[0]); close(out_pipe[1]);
         if (w->work_cwd[0]) {
             if (chdir(w->work_cwd) != 0) { /* keep parent cwd */ }
-            (void)setenv("EGUI_CWD", w->work_cwd, 1);
         }
-        (void)setenv("EGUI_PROMPT", w->work_prompt, 1);
-        if (w->work_attach[0]) (void)setenv("EGUI_ATTACH", w->work_attach, 1);
-        if (w->work_model[0]) (void)setenv("EGUI_MODEL", w->work_model, 1);
-        if (w->work_effort[0]) (void)setenv("EGUI_EFFORT", w->work_effort, 1);
-        if (w->work_sandbox[0]) (void)setenv("EGUI_SANDBOX", w->work_sandbox, 1);
-        execl("/bin/sh", "sh", "-c", w->work_backend_cmd, (char *)NULL);
+        execve("/bin/sh", sh_argv, child_envp ? child_envp : environ);
         _exit(127);
     }
+    free_child_envp(child_envp, owned_env, owned_env_cnt);
 
     close(in_pipe[0]);
     close(out_pipe[1]);
