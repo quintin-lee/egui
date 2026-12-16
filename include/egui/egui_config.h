@@ -168,6 +168,18 @@
 #endif
 #endif
 
+#ifndef EGUI_DND_THRESHOLD
+#define EGUI_DND_THRESHOLD 6
+#endif
+
+#ifndef EGUI_DND_LABEL_CAP
+#if EGUI_DESKTOP
+#define EGUI_DND_LABEL_CAP 48u
+#else
+#define EGUI_DND_LABEL_CAP 24u
+#endif
+#endif
+
 #ifndef EGUI_MAX_IMAGES
 #if EGUI_DESKTOP
 #define EGUI_MAX_IMAGES 128

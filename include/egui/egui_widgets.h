@@ -22,6 +22,36 @@ typedef bool (*GuiInputFilterFn)(uint32_t codepoint, void *user);
  * Return true if the shortcut was consumed and should not reach widgets. */
 typedef bool (*GuiShortcutFn)(GuiKey key, uint8_t mods, void *user);
 
+/* Drag & Drop event kinds dispatched to GuiDndFn. */
+typedef enum {
+    EGUI_DND_START = 0,
+    EGUI_DND_MOVE = 1,
+    EGUI_DND_DROP = 2,
+    EGUI_DND_CANCEL = 3
+} GuiDndEvent;
+
+/* Drag & Drop callback. For EGUI_DND_MOVE, return true when `target` accepts the drop. */
+typedef bool (*GuiDndFn)(GuiIdx source, GuiIdx target, GuiDndEvent ev,
+                         int16_t x, int16_t y, uint32_t payload_id,
+                         void *payload_ptr, void *user);
+
+/* Zero-malloc Drag & Drop engine state (embedded in GuiCtx). */
+typedef struct {
+    bool active;
+    bool pending;
+    bool accepted;
+    GuiIdx source;
+    GuiIdx target;
+    int16_t start_x;
+    int16_t start_y;
+    int16_t cur_x;
+    int16_t cur_y;
+    uint32_t payload_id;
+    void *payload_ptr;
+    char label[EGUI_DND_LABEL_CAP];
+    GuiDndFn on_dnd;
+} GuiDndState;
+
 /* Single-line text input state (TAG_INPUT). Bound with egui_input_bind;
  * caret / sel_anchor / len are byte offsets into buf (not codepoints). */
 typedef struct {
@@ -970,6 +1000,7 @@ typedef struct GuiCtx {
     uint8_t click_count;              /* multi-click count: 1=single, 2=double, 3=triple */
     GuiToastState toasts[EGUI_TOAST_MAX]; /* toast stack queue (oldest=0 .. newest=toast_count-1) */
     uint8_t toast_count;              /* active toast count in toasts[] */
+    GuiDndState dnd;                  /* drag & drop session state */
     uint32_t anim_ms;                 /* accumulated time driving egui_tick */
     GuiHal hal;                       /* hardware abstraction (from egui_init) */
     void *user_data;                  /* app pointer passed to every callback */

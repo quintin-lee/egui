@@ -328,6 +328,19 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->toasts[ti].total_ms = 0u;
         ctx->toasts[ti].visible = false;
     }
+    ctx->dnd.active = false;
+    ctx->dnd.pending = false;
+    ctx->dnd.accepted = false;
+    ctx->dnd.source = EGUI_NULL_IDX;
+    ctx->dnd.target = EGUI_NULL_IDX;
+    ctx->dnd.start_x = 0;
+    ctx->dnd.start_y = 0;
+    ctx->dnd.cur_x = 0;
+    ctx->dnd.cur_y = 0;
+    ctx->dnd.payload_id = 0u;
+    ctx->dnd.payload_ptr = (void *)0;
+    ctx->dnd.label[0] = '\0';
+    ctx->dnd.on_dnd = (GuiDndFn)0;
     ctx->anim_ms = 0u;
     ctx->hal = hal;
     ctx->user_data = (void *)0;
@@ -745,6 +758,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
         ctx->tooltip_node = EGUI_NULL_IDX;
         ctx->tooltip_hover_ms = 0;
     }
+    egui__dnd_on_node_free(ctx, idx);
     {
         uint8_t out = 0u;
         uint8_t d = ctx->modal_depth;

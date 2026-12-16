@@ -232,6 +232,17 @@ bool egui_set_tooltip(GuiCtx *ctx, GuiIdx idx, const char *text);
 const char *egui_get_tooltip(const GuiCtx *ctx, GuiIdx idx);
 bool egui_tooltip_rect(const GuiCtx *ctx, GuiRect *out_rect);
 
+/* Zero-malloc Drag & Drop API. */
+void egui_dnd_set_handler(GuiCtx *ctx, GuiDndFn on_dnd);
+bool egui_dnd_begin(GuiCtx *ctx, GuiIdx source, uint32_t payload_id, void *payload_ptr,
+                    const char *label, bool immediate);
+void egui_dnd_cancel(GuiCtx *ctx);
+bool egui_dnd_is_active(const GuiCtx *ctx);
+GuiIdx egui_dnd_source(const GuiCtx *ctx);
+GuiIdx egui_dnd_target(const GuiCtx *ctx);
+uint32_t egui_dnd_payload_id(const GuiCtx *ctx);
+void *egui_dnd_payload_ptr(const GuiCtx *ctx);
+
 void egui_toast_show(GuiCtx *ctx, const char *msg, GuiToastKind kind, uint32_t duration_ms);
 void egui_toast_hide(GuiCtx *ctx);
 bool egui_toast_is_visible(const GuiCtx *ctx);

@@ -1539,6 +1539,70 @@ static void test_nested_modal_stack_mcu(void)
     CHECK(egui_modal_depth(&ctx) == 0u && egui_modal_top(&ctx) == EGUI_NULL_IDX);
 }
 
+static struct {
+    int starts;
+    int drops;
+    int cancels;
+    GuiIdx allow_target;
+    uint32_t last_pid;
+} g_mcu_dnd;
+
+static bool on_mcu_dnd(GuiIdx source, GuiIdx target, GuiDndEvent ev,
+                       int16_t x, int16_t y, uint32_t payload_id,
+                       void *payload_ptr, void *user)
+{
+    (void)source;
+    (void)x;
+    (void)y;
+    (void)payload_ptr;
+    (void)user;
+    g_mcu_dnd.last_pid = payload_id;
+    if (ev == EGUI_DND_START) g_mcu_dnd.starts++;
+    else if (ev == EGUI_DND_DROP) g_mcu_dnd.drops++;
+    else if (ev == EGUI_DND_CANCEL) g_mcu_dnd.cancels++;
+    return target == g_mcu_dnd.allow_target;
+}
+
+static void test_drag_and_drop_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx src = egui_add_node(&ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_set_size(&ctx, src, 60, 24);
+    GuiIdx dst = egui_add_node(&ctx, root, TAG_BOX, CLS_CARD);
+    egui_set_size(&ctx, dst, 80, 40);
+    egui_layout(&ctx);
+
+    memset(&g_mcu_dnd, 0, sizeof(g_mcu_dnd));
+    g_mcu_dnd.allow_target = dst;
+    egui_dnd_set_handler(&ctx, on_mcu_dnd);
+
+    int16_t sx = (int16_t)(ctx.nodes[src].x + 10);
+    int16_t sy = (int16_t)(ctx.nodes[src].y + 10);
+    int16_t dx = (int16_t)(ctx.nodes[dst].x + 10);
+    int16_t dy = (int16_t)(ctx.nodes[dst].y + 10);
+
+    CHECK(egui_dnd_begin(&ctx, src, 55u, (void *)0, "mcu", false));
+    egui_input_touch(&ctx, sx, sy, true);
+    egui_input_touch(&ctx, (int16_t)(sx + EGUI_DND_THRESHOLD + 2), sy, true);
+    CHECK(egui_dnd_is_active(&ctx) && g_mcu_dnd.starts == 1);
+    egui_input_touch(&ctx, dx, dy, true);
+    CHECK(egui_dnd_target(&ctx) == dst);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    egui_input_touch(&ctx, dx, dy, false);
+    CHECK(!egui_dnd_is_active(&ctx));
+    CHECK(g_mcu_dnd.drops == 1 && g_mcu_dnd.last_pid == 55u);
+
+    CHECK(egui_dnd_begin(&ctx, src, 56u, (void *)0, "esc", true));
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_dnd_is_active(&ctx) && g_mcu_dnd.cancels == 1);
+}
+
 void run_mcu_core_tests(void)
 {
     test_no_float_deps();
@@ -1567,4 +1631,5 @@ void run_mcu_core_tests(void)
     test_flex_wrap_mcu();
     test_scrollable_popups_and_toast_mcu();
     test_nested_modal_stack_mcu();
+    test_drag_and_drop_mcu();
 }

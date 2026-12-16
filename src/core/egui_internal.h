@@ -780,6 +780,8 @@ void egui__menu_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t st
 bool egui__modal_contains(const GuiCtx *ctx, GuiIdx idx);
 void egui__modal_overlay_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 void egui__tooltip_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
+void egui__dnd_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
+void egui__dnd_on_node_free(GuiCtx *ctx, GuiIdx idx);
 void egui__toast_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 
 #if EGUI_DESKTOP

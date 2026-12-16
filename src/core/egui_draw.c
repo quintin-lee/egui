@@ -420,6 +420,7 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
             if (egui_cmdpalette_is_open(ctx)) egui__cmdpalette_paint(ctx, full, &gpu_dummy_px, 1);
 #endif
             if (ctx->tooltip_node != EGUI_NULL_IDX) egui__tooltip_paint(ctx, full, &gpu_dummy_px, 1);
+            if (egui_dnd_is_active(ctx)) egui__dnd_paint(ctx, full, &gpu_dummy_px, 1);
             if (egui_toast_is_visible(ctx)) egui__toast_paint(ctx, full, &gpu_dummy_px, 1);
             debug_draw_overlay(ctx, &gpu_dummy_px, 1, &full, r);
             egui__gpu_end_frame();
@@ -502,6 +503,9 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
 #endif
         if (ctx->tooltip_node != EGUI_NULL_IDX) {
             egui__tooltip_paint(ctx, tile, tile_bufs[buf_idx], stride);
+        }
+        if (egui_dnd_is_active(ctx)) {
+            egui__dnd_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
         if (egui_toast_is_visible(ctx)) {
             egui__toast_paint(ctx, tile, tile_bufs[buf_idx], stride);

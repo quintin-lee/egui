@@ -21,11 +21,148 @@
  * Side effects: updates hover, press, and scroll state; invalidates
  *   affected nodes.
  */
+static void dnd_reset(GuiCtx *ctx)
+{
+    ctx->dnd.active = false;
+    ctx->dnd.pending = false;
+    ctx->dnd.accepted = false;
+    ctx->dnd.source = EGUI_NULL_IDX;
+    ctx->dnd.target = EGUI_NULL_IDX;
+    ctx->dnd.payload_id = 0u;
+    ctx->dnd.payload_ptr = (void *)0;
+    ctx->dnd.label[0] = '\0';
+}
+
+static void dnd_invalidate_all(GuiCtx *ctx)
+{
+    if (!ctx || ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) return;
+    egui_invalidate(ctx, (GuiRect){ 0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                    (int16_t)(ctx->hal.screen_h - 1) });
+}
+
+void egui_dnd_set_handler(GuiCtx *ctx, GuiDndFn on_dnd)
+{
+    if (ctx) ctx->dnd.on_dnd = on_dnd;
+}
+
+bool egui_dnd_begin(GuiCtx *ctx, GuiIdx source, uint32_t payload_id, void *payload_ptr,
+                    const char *label, bool immediate)
+{
+    if (!ctx || !egui__node_alive(ctx, source)) return false;
+    if (ctx->dnd.active) egui_dnd_cancel(ctx);
+
+    ctx->dnd.source = source;
+    ctx->dnd.target = EGUI_NULL_IDX;
+    ctx->dnd.accepted = false;
+    ctx->dnd.start_x = ctx->pointer_x;
+    ctx->dnd.start_y = ctx->pointer_y;
+    ctx->dnd.cur_x = ctx->pointer_x;
+    ctx->dnd.cur_y = ctx->pointer_y;
+    ctx->dnd.payload_id = payload_id;
+    ctx->dnd.payload_ptr = payload_ptr;
+    uint16_t pos = 0u;
+    if (label) {
+        while (pos + 1u < (uint16_t)EGUI_DND_LABEL_CAP && label[pos] != '\0') {
+            ctx->dnd.label[pos] = label[pos];
+            pos++;
+        }
+    }
+    ctx->dnd.label[pos] = '\0';
+
+    if (immediate) {
+        ctx->dnd.active = true;
+        ctx->dnd.pending = false;
+        if (ctx->dnd.on_dnd) {
+            (void)ctx->dnd.on_dnd(source, EGUI_NULL_IDX, EGUI_DND_START,
+                                  ctx->dnd.cur_x, ctx->dnd.cur_y,
+                                  payload_id, payload_ptr, ctx->user_data);
+            GuiIdx tgt = egui_hit_test(ctx, ctx->dnd.cur_x, ctx->dnd.cur_y);
+            ctx->dnd.target = tgt;
+            ctx->dnd.accepted = ctx->dnd.on_dnd(source, tgt, EGUI_DND_MOVE,
+                                                ctx->dnd.cur_x, ctx->dnd.cur_y,
+                                                payload_id, payload_ptr, ctx->user_data);
+        }
+        dnd_invalidate_all(ctx);
+    } else {
+        ctx->dnd.pending = true;
+        ctx->dnd.active = false;
+    }
+    return true;
+}
+
+void egui_dnd_cancel(GuiCtx *ctx)
+{
+    if (!ctx) return;
+    if (ctx->dnd.active) {
+        GuiIdx src = ctx->dnd.source;
+        GuiIdx tgt = ctx->dnd.target;
+        int16_t x = ctx->dnd.cur_x;
+        int16_t y = ctx->dnd.cur_y;
+        uint32_t pid = ctx->dnd.payload_id;
+        void *pptr = ctx->dnd.payload_ptr;
+        GuiDndFn cb = ctx->dnd.on_dnd;
+        dnd_reset(ctx);
+        dnd_invalidate_all(ctx);
+        if (cb) (void)cb(src, tgt, EGUI_DND_CANCEL, x, y, pid, pptr, ctx->user_data);
+    } else if (ctx->dnd.pending) {
+        dnd_reset(ctx);
+    }
+}
+
+void egui__dnd_on_node_free(GuiCtx *ctx, GuiIdx idx)
+{
+    if (!ctx) return;
+    if (ctx->dnd.source == idx) {
+        egui_dnd_cancel(ctx);
+    } else if (ctx->dnd.target == idx) {
+        ctx->dnd.target = EGUI_NULL_IDX;
+        ctx->dnd.accepted = false;
+    }
+}
+
+bool egui_dnd_is_active(const GuiCtx *ctx)
+{
+    return ctx && ctx->dnd.active && egui__node_alive(ctx, ctx->dnd.source);
+}
+
+GuiIdx egui_dnd_source(const GuiCtx *ctx)
+{
+    return egui_dnd_is_active(ctx) ? ctx->dnd.source : EGUI_NULL_IDX;
+}
+
+GuiIdx egui_dnd_target(const GuiCtx *ctx)
+{
+    return egui_dnd_is_active(ctx) ? ctx->dnd.target : EGUI_NULL_IDX;
+}
+
+uint32_t egui_dnd_payload_id(const GuiCtx *ctx)
+{
+    return egui_dnd_is_active(ctx) ? ctx->dnd.payload_id : 0u;
+}
+
+void *egui_dnd_payload_ptr(const GuiCtx *ctx)
+{
+    return egui_dnd_is_active(ctx) ? ctx->dnd.payload_ptr : (void *)0;
+}
+
 void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
     ctx->pointer_x = x;
     ctx->pointer_y = y;
+    if (ctx->dnd.active) {
+        GuiIdx tgt = egui_hit_test(ctx, x, y);
+        ctx->dnd.cur_x = x;
+        ctx->dnd.cur_y = y;
+        ctx->dnd.target = tgt;
+        ctx->dnd.accepted = ctx->dnd.on_dnd
+                                ? ctx->dnd.on_dnd(ctx->dnd.source, tgt, EGUI_DND_MOVE, x, y,
+                                                  ctx->dnd.payload_id, ctx->dnd.payload_ptr,
+                                                  ctx->user_data)
+                                : false;
+        dnd_invalidate_all(ctx);
+        return;
+    }
     if (egui__msgbox_move(ctx, x, y)) return;
 #if EGUI_USE_OVERLAYS
     if (egui__cmdpalette_move(ctx, x, y)) return;
@@ -174,6 +311,9 @@ void egui_input_pointer_leave(GuiCtx *ctx)
  */
 GuiCursor egui_get_cursor(const GuiCtx *ctx)
 {
+    if (egui_dnd_is_active(ctx)) {
+        return ctx->dnd.accepted ? EGUI_CURSOR_POINTER : EGUI_CURSOR_NOT_ALLOWED;
+    }
 #if EGUI_USE_OVERLAYS
     if (egui_cmdpalette_is_open(ctx)) return egui__cmdpalette_cursor(ctx);
     if (egui_autocomplete_is_open(ctx)) {

@@ -1471,6 +1471,122 @@ static void test_nested_modal_stack_desktop(void)
     CHECK(egui_modal_depth(&ctx) == 0u);
 }
 
+static struct {
+    int clicks;
+    int starts;
+    int moves;
+    int drops;
+    int cancels;
+    GuiIdx allow_target;
+    GuiIdx last_src;
+    GuiIdx last_tgt;
+    uint32_t last_pid;
+    void *last_pptr;
+} g_desk_dnd;
+
+static void on_desk_dnd_src_click(GuiIdx node, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_dnd.clicks++;
+}
+
+static bool on_desk_dnd_event(GuiIdx source, GuiIdx target, GuiDndEvent ev,
+                              int16_t x, int16_t y, uint32_t payload_id,
+                              void *payload_ptr, void *user)
+{
+    (void)x;
+    (void)y;
+    (void)user;
+    g_desk_dnd.last_src = source;
+    g_desk_dnd.last_tgt = target;
+    g_desk_dnd.last_pid = payload_id;
+    g_desk_dnd.last_pptr = payload_ptr;
+    if (ev == EGUI_DND_START) g_desk_dnd.starts++;
+    else if (ev == EGUI_DND_MOVE) g_desk_dnd.moves++;
+    else if (ev == EGUI_DND_DROP) g_desk_dnd.drops++;
+    else if (ev == EGUI_DND_CANCEL) g_desk_dnd.cancels++;
+    return target == g_desk_dnd.allow_target;
+}
+
+static void test_drag_and_drop_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx src = egui_add_node(&ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_set_text(&ctx, src, "DragMe");
+    egui_set_size(&ctx, src, 100, 32);
+    egui_set_on_click(&ctx, src, on_desk_dnd_src_click);
+
+    GuiIdx drop_ok = egui_add_node(&ctx, root, TAG_BOX, CLS_CARD);
+    egui_set_size(&ctx, drop_ok, 140, 60);
+    GuiIdx drop_bad = egui_add_node(&ctx, root, TAG_BOX, CLS_CARD);
+    egui_set_size(&ctx, drop_bad, 140, 60);
+    egui_layout(&ctx);
+
+    static int payload_tag = 42;
+    memset(&g_desk_dnd, 0, sizeof(g_desk_dnd));
+    g_desk_dnd.allow_target = drop_ok;
+    egui_dnd_set_handler(&ctx, on_desk_dnd_event);
+
+    int16_t sx = (int16_t)(ctx.nodes[src].x + 20);
+    int16_t sy = (int16_t)(ctx.nodes[src].y + 16);
+
+    /* 1. Sub-threshold release does NOT activate DnD and triggers normal click */
+    CHECK(egui_dnd_begin(&ctx, src, 77u, &payload_tag, "task.md", false));
+    egui_input_touch(&ctx, sx, sy, true);
+    egui_input_touch(&ctx, (int16_t)(sx + 2), sy, true);
+    egui_input_touch(&ctx, (int16_t)(sx + 2), sy, false);
+    CHECK(!egui_dnd_is_active(&ctx));
+    CHECK(g_desk_dnd.starts == 0 && g_desk_dnd.clicks == 1);
+
+    /* 2. Drag past threshold, hover ok/bad targets, verify ghost + drop border, then drop */
+    CHECK(egui_dnd_begin(&ctx, src, 99u, &payload_tag, "agent_plan.md", false));
+    egui_input_touch(&ctx, sx, sy, true);
+    egui_input_touch(&ctx, (int16_t)(sx + EGUI_DND_THRESHOLD + 4), sy, true);
+    CHECK(egui_dnd_is_active(&ctx) && g_desk_dnd.starts == 1);
+    CHECK(egui_dnd_source(&ctx) == src && egui_dnd_payload_id(&ctx) == 99u);
+    CHECK(egui_dnd_payload_ptr(&ctx) == &payload_tag);
+
+    int16_t ok_x = (int16_t)(ctx.nodes[drop_ok].x + 20);
+    int16_t ok_y = (int16_t)(ctx.nodes[drop_ok].y + 20);
+    int16_t bad_x = (int16_t)(ctx.nodes[drop_bad].x + 20);
+    int16_t bad_y = (int16_t)(ctx.nodes[drop_bad].y + 20);
+
+    egui_input_touch(&ctx, bad_x, bad_y, true);
+    CHECK(egui_dnd_target(&ctx) == drop_bad);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_NOT_ALLOWED);
+
+    egui_input_touch(&ctx, ok_x, ok_y, true);
+    CHECK(egui_dnd_target(&ctx) == drop_ok);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    /* Verify drop border on drop_ok top edge */
+    CHECK(px_at(ctx.nodes[drop_ok].x + 10, ctx.nodes[drop_ok].y) == EGUI_COL(0x25, 0x63, 0xEB));
+
+    egui_input_touch(&ctx, ok_x, ok_y, false);
+    CHECK(!egui_dnd_is_active(&ctx));
+    CHECK(g_desk_dnd.drops == 1 && g_desk_dnd.clicks == 1);
+    CHECK(g_desk_dnd.last_src == src && g_desk_dnd.last_tgt == drop_ok);
+    CHECK(g_desk_dnd.last_pid == 99u && g_desk_dnd.last_pptr == &payload_tag);
+
+    /* 3. Escape cancels active drag */
+    CHECK(egui_dnd_begin(&ctx, src, 123u, NULL, "esc", true));
+    CHECK(egui_dnd_is_active(&ctx));
+    egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
+    CHECK(!egui_dnd_is_active(&ctx) && g_desk_dnd.cancels == 1);
+
+    /* 4. Deleting source cancels active drag */
+    CHECK(egui_dnd_begin(&ctx, src, 124u, NULL, "rm", true));
+    CHECK(egui_dnd_is_active(&ctx));
+    egui_remove_node(&ctx, src);
+    CHECK(!egui_dnd_is_active(&ctx) && g_desk_dnd.cancels == 2);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -1496,4 +1612,5 @@ void run_desktop_core_tests(void)
     test_clear_size_restores_css_layout();
     test_scrollable_popups_and_toast_queue_desktop();
     test_nested_modal_stack_desktop();
+    test_drag_and_drop_desktop();
 }

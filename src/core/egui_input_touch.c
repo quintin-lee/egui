@@ -6,6 +6,91 @@
 void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
+    ctx->pointer_x = x;
+    ctx->pointer_y = y;
+    if (pressed) {
+        if (ctx->dnd.pending && !ctx->touch_active) {
+            ctx->dnd.start_x = x;
+            ctx->dnd.start_y = y;
+        } else if (ctx->dnd.pending && ctx->touch_active) {
+            int32_t dx_d = (int32_t)x - (int32_t)ctx->dnd.start_x;
+            int32_t dy_d = (int32_t)y - (int32_t)ctx->dnd.start_y;
+            if (dx_d < 0) dx_d = -dx_d;
+            if (dy_d < 0) dy_d = -dy_d;
+            if (dx_d >= EGUI_DND_THRESHOLD || dy_d >= EGUI_DND_THRESHOLD) {
+                ctx->dnd.active = true;
+                ctx->dnd.pending = false;
+                if (ctx->pressed_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->pressed_node)) {
+                    ctx->nodes[ctx->pressed_node].state &= (uint8_t)~ST_PRESSED;
+                    egui_invalidate_node(ctx, ctx->pressed_node);
+                }
+                ctx->pressed_node = EGUI_NULL_IDX;
+                ctx->touch_node = EGUI_NULL_IDX;
+                if (ctx->dnd.on_dnd) {
+                    (void)ctx->dnd.on_dnd(ctx->dnd.source, EGUI_NULL_IDX, EGUI_DND_START, x, y,
+                                          ctx->dnd.payload_id, ctx->dnd.payload_ptr,
+                                          ctx->user_data);
+                }
+            }
+        }
+        if (ctx->dnd.active) {
+            GuiIdx tgt = egui_hit_test(ctx, x, y);
+            ctx->dnd.cur_x = x;
+            ctx->dnd.cur_y = y;
+            ctx->dnd.target = tgt;
+            ctx->dnd.accepted = ctx->dnd.on_dnd
+                                    ? ctx->dnd.on_dnd(ctx->dnd.source, tgt, EGUI_DND_MOVE, x, y,
+                                                      ctx->dnd.payload_id, ctx->dnd.payload_ptr,
+                                                      ctx->user_data)
+                                    : false;
+            if (ctx->hal.screen_w > 0 && ctx->hal.screen_h > 0) {
+                egui_invalidate(ctx, (GuiRect){ 0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                                (int16_t)(ctx->hal.screen_h - 1) });
+            }
+            return;
+        }
+    } else {
+        if (ctx->dnd.active) {
+            GuiIdx src = ctx->dnd.source;
+            GuiIdx tgt = egui_hit_test(ctx, x, y);
+            bool acc = ctx->dnd.on_dnd
+                           ? ctx->dnd.on_dnd(src, tgt, EGUI_DND_MOVE, x, y,
+                                             ctx->dnd.payload_id, ctx->dnd.payload_ptr,
+                                             ctx->user_data)
+                           : false;
+            bool do_drop = acc && tgt != EGUI_NULL_IDX && egui__node_alive(ctx, tgt);
+            uint32_t pid = ctx->dnd.payload_id;
+            void *pptr = ctx->dnd.payload_ptr;
+            GuiDndFn cb = ctx->dnd.on_dnd;
+            ctx->dnd.active = false;
+            ctx->dnd.pending = false;
+            ctx->dnd.accepted = false;
+            ctx->dnd.source = EGUI_NULL_IDX;
+            ctx->dnd.target = EGUI_NULL_IDX;
+            ctx->dnd.payload_id = 0u;
+            ctx->dnd.payload_ptr = (void *)0;
+            ctx->dnd.label[0] = '\0';
+            ctx->touch_active = false;
+            ctx->touch_node = EGUI_NULL_IDX;
+            ctx->pressed_node = EGUI_NULL_IDX;
+            if (ctx->hal.screen_w > 0 && ctx->hal.screen_h > 0) {
+                egui_invalidate(ctx, (GuiRect){ 0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                                (int16_t)(ctx->hal.screen_h - 1) });
+            }
+            if (cb) {
+                (void)cb(src, tgt, do_drop ? EGUI_DND_DROP : EGUI_DND_CANCEL,
+                         x, y, pid, pptr, ctx->user_data);
+            }
+            return;
+        }
+        if (ctx->dnd.pending) {
+            ctx->dnd.pending = false;
+            ctx->dnd.source = EGUI_NULL_IDX;
+            ctx->dnd.payload_id = 0u;
+            ctx->dnd.payload_ptr = (void *)0;
+            ctx->dnd.label[0] = '\0';
+        }
+    }
     if (egui__msgbox_touch(ctx, x, y, pressed)) return;
 #if EGUI_USE_OVERLAYS
     if (egui__cmdpalette_touch(ctx, x, y, pressed)) return;

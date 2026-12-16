@@ -370,3 +370,55 @@ void egui__toast_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t s
     }
 }
 
+void egui__dnd_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
+{
+    if (!egui_dnd_is_active(ctx)) return;
+
+    if (ctx->dnd.accepted && egui__node_alive(ctx, ctx->dnd.target)) {
+        const GuiNode *tn = &ctx->nodes[ctx->dnd.target];
+        if (tn->w > 0 && tn->h > 0) {
+            GuiRect tr = { tn->x, tn->y, (int16_t)(tn->x + tn->w - 1), (int16_t)(tn->y + tn->h - 1) };
+            GuiRect tclip;
+            if (egui__rect_intersect(tr, tile, &tclip)) {
+                GuiColor drop_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF2563EBu : 0x1A7Bu);
+                egui_draw_rrect_border(buf, stride, &tile, &tclip, tr, 4u, 2u, drop_c);
+            }
+        }
+    }
+
+    const char *lbl = (ctx->dnd.label[0] != '\0') ? ctx->dnd.label : "...";
+    uint8_t fs = EGUI_DESKTOP ? 12u : 11u;
+    int16_t tw = 0, th = 0;
+    egui_measure_text(ctx, lbl, fs, &tw, &th);
+    int16_t lh = egui_font_line_height(ctx, fs);
+    if (lh <= 0) lh = 14;
+    if (th < lh) th = lh;
+    int16_t pw = (int16_t)(tw + 14);
+    int16_t ph = (int16_t)(th + 8);
+
+    int16_t sw = ctx->hal.screen_w > 0 ? ctx->hal.screen_w : 320;
+    int16_t sh = ctx->hal.screen_h > 0 ? ctx->hal.screen_h : 240;
+    int16_t gx = (int16_t)(ctx->dnd.cur_x + 10);
+    int16_t gy = (int16_t)(ctx->dnd.cur_y + 10);
+    if (gx + pw > sw) gx = (int16_t)(sw - pw);
+    if (gy + ph > sh) gy = (int16_t)(sh - ph);
+    if (gx < 0) gx = 0;
+    if (gy < 0) gy = 0;
+
+    GuiRect gr = { gx, gy, (int16_t)(gx + pw - 1), (int16_t)(gy + ph - 1) };
+    GuiRect gclip;
+    if (egui__rect_intersect(gr, tile, &gclip)) {
+        GuiColor bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xEA1E293Bu : 0x18E4u);
+        GuiColor bd = ctx->dnd.accepted
+                          ? (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF38BDF8u : 0x3DFEu)
+                          : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF64748Bu : 0x63ACu);
+        egui__draw_box_with_border(buf, stride, &tile, &gclip, gr, 6, bg, true, 1, bd);
+        GuiRect tr = { (int16_t)(gx + 7), (int16_t)(gy + 4),
+                       (int16_t)(gr.x2 - 7), (int16_t)(gr.y2 - 4) };
+        if (tr.x1 <= tr.x2 && tr.y1 <= tr.y2) {
+            egui_paint_str_in_rect(ctx, buf, stride, &tile, &gclip, tr, lbl, fs,
+                                   EGUI_COLOR_WHITE, TEXT_ALIGN_LEFT);
+        }
+    }
+}
+

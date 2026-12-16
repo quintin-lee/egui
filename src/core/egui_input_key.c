@@ -513,7 +513,8 @@ static void dispatch_key_event(GuiCtx *ctx, GuiKey key, bool pressed)
 #endif
     if (key == EGUI_KEY_ESCAPE) {
         if (pressed) {
-            if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
+            if (egui_dnd_is_active(ctx)) egui_dnd_cancel(ctx);
+            else if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
             else if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
             else if (egui_popover_is_open(ctx)) egui_popover_close(ctx);
             else if (egui_modal_is_open(ctx)) egui_modal_close(ctx);
