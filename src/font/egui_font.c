@@ -107,7 +107,7 @@ static bool glyph_bit(const GuiFont *f, uint16_t code, uint8_t gx, uint8_t gy)
 static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                        const GuiNode *n, const CssComputed *st, const GuiFont *f)
 {
-    if (!f || !n->text || !n->text[0]) return;
+    if (!buf || !tile || !clip || !n || !st || !f || !n->text || !n->text[0]) return;
 
     /* content box: the node minus padding (and border); text never leaves it */
     int16_t inset = (int16_t)(st->pad + st->border_w);
@@ -118,6 +118,10 @@ static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const
     if (cb.y1 > c.y1) c.y1 = cb.y1;
     if (cb.x2 < c.x2) c.x2 = cb.x2;
     if (cb.y2 < c.y2) c.y2 = cb.y2;
+    if (tile->x1 > c.x1) c.x1 = tile->x1;
+    if (tile->y1 > c.y1) c.y1 = tile->y1;
+    if (tile->x2 < c.x2) c.x2 = tile->x2;
+    if (tile->y2 < c.y2) c.y2 = tile->y2;
     if (c.x1 > c.x2 || c.y1 > c.y2) return;
 
     int16_t th = (int16_t)f->height;
@@ -1026,7 +1030,7 @@ void egui__paint_ime_comp(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
 void egui_paint_input(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                       const GuiRect *clip, const GuiNode *n, const CssComputed *st)
 {
-    if (!ctx || !n) return;
+    if (!ctx || !buf || !tile || !clip || !n || !st) return;
     const GuiInputSlot *slot = (const GuiInputSlot *)0;
 #if EGUI_DESKTOP
     if (n->input_slot < EGUI_MAX_INPUTS) slot = &ctx->inputs[n->input_slot];
@@ -1049,6 +1053,10 @@ void egui_paint_input(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const Gu
     if (cb.y1 > c.y1) c.y1 = cb.y1;
     if (cb.x2 < c.x2) c.x2 = cb.x2;
     if (cb.y2 < c.y2) c.y2 = cb.y2;
+    if (tile->x1 > c.x1) c.x1 = tile->x1;
+    if (tile->y1 > c.y1) c.y1 = tile->y1;
+    if (tile->x2 < c.x2) c.x2 = tile->x2;
+    if (tile->y2 < c.y2) c.y2 = tile->y2;
     if (c.x1 > c.x2 || c.y1 > c.y2) return;
 
     int16_t lh = egui_font_line_height(ctx, st->font_size);
