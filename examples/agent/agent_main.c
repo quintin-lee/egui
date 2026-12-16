@@ -219,8 +219,9 @@ static void set_streaming_ui(bool streaming)
 static bool ensure_block_cap(uint32_t needed)
 {
     if (needed <= g_block_cap) return true;
+    if (needed > 0x10000000u) return false;
     uint32_t nc = (g_block_cap == 0u) ? 64u : g_block_cap;
-    while (nc < needed) nc *= 2u;
+    while (nc < needed) nc = (nc > 0x08000000u) ? needed : (nc * 2u);
     GuiDocBlock *nb = (GuiDocBlock *)realloc(g_blocks, (size_t)nc * sizeof(*nb));
     if (!nb) return false;
     g_blocks = nb;
@@ -247,6 +248,7 @@ static void rebuild_blocks(bool follow_bottom)
 {
     if (g_docview == EGUI_NULL_IDX) return;
     const AgentSession *sess = agent_store_active(&g_store);
+    const GuiDocBlock *prev_blocks = g_blocks;
     uint32_t prev_count = g_block_count;
     g_block_count = 0u;
 
@@ -362,6 +364,9 @@ static void rebuild_blocks(bool follow_bottom)
                     if (!ensure_block_cap(g_block_cap * 2u)) {
                         for (uint32_t p = 0u; p < parsed; p++) {
                             g_blocks[g_block_count + p].flags |= (uint16_t)EGUI_DOC_ROLE_ASSISTANT;
+                            g_block_meta[g_block_count + p].turn_idx = t;
+                            g_block_meta[g_block_count + p].tool_idx = 0u;
+                            g_block_meta[g_block_count + p].role = 0u;
                         }
                         g_block_count += parsed;
                         break;
@@ -382,7 +387,7 @@ static void rebuild_blocks(bool follow_bottom)
         }
     }
 
-    if (!g_blocks_bound || g_block_count != prev_count) {
+    if (!g_blocks_bound || g_block_count != prev_count || g_blocks != prev_blocks) {
         g_blocks_bound = true;
         egui_docview_set_blocks(&g_ctx, g_docview, g_blocks, g_block_count);
     } else {
