@@ -121,6 +121,7 @@ void egui_input_focus_prev(GuiCtx *ctx);
 void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed);
 void egui_input_key_mod(GuiCtx *ctx, GuiKey key, uint8_t mods, bool pressed);
 uint8_t egui_input_get_mods(const GuiCtx *ctx);
+uint8_t egui_input_click_count(const GuiCtx *ctx);
 void egui_set_on_shortcut(GuiCtx *ctx, GuiShortcutFn cb);
 GuiIdx egui_focus_next_from(const GuiCtx *ctx, GuiIdx from);
 GuiIdx egui_focus_prev_from(const GuiCtx *ctx, GuiIdx from);

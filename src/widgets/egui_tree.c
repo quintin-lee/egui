@@ -319,6 +319,13 @@ void egui__tree_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
         return;
     }
     tree_commit_select(ctx, idx, ts, uidx);
+    if (ctx->click_count == 2u) {
+        if (tree_has_children(ts, uidx)) {
+            egui_tree_toggle(ctx, idx, uidx);
+        } else if (ts->on_activate) {
+            ts->on_activate(idx, uidx, ctx->user_data);
+        }
+    }
 }
 
 /* ----- Keyboard navigation ----- */

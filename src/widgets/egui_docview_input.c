@@ -235,6 +235,35 @@ void egui__docview_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
         return;
     }
     if (part == DV_HIT_TEXT) {
+        if ((ctx->click_count == 2u || ctx->click_count == 3u) &&
+            s->blocks && bi < s->count) {
+            uint32_t blen = dv_slice_len(s->blocks[bi].text, s->blocks[bi].text_len);
+            s->dragging_sel = false;
+            s->sel_anchor_block = bi;
+            s->sel_caret_block = bi;
+            if (ctx->click_count == 3u || !s->blocks[bi].text || blen == 0u) {
+                s->sel_anchor_off = 0u;
+                s->sel_caret_off = blen;
+            } else {
+                uint32_t win_s = (off > 16384u) ? (off - 16384u) : 0u;
+                if (win_s > 0u) {
+                    while (win_s < blen && (((uint8_t)s->blocks[bi].text[win_s] & 0xC0u) == 0x80u)) {
+                        win_s++;
+                    }
+                }
+                uint32_t rem = blen - win_s;
+                uint16_t win_len = (rem > 32768u) ? 32768u : (uint16_t)rem;
+                uint16_t rel_pos = (off >= win_s && (off - win_s) < win_len)
+                                       ? (uint16_t)(off - win_s)
+                                       : 0u;
+                uint16_t wa = rel_pos, wb = rel_pos;
+                egui__utf8_word_bounds(s->blocks[bi].text + win_s, win_len, rel_pos, &wa, &wb);
+                s->sel_anchor_off = win_s + wa;
+                s->sel_caret_off = win_s + wb;
+            }
+            egui_invalidate_node(ctx, idx);
+            return;
+        }
         s->dragging_sel = true;
         s->sel_anchor_block = bi;
         s->sel_anchor_off = off;
@@ -304,7 +333,8 @@ void egui__docview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
         if (s->on_toggle_block) {
             s->on_toggle_block(idx, bi, next_col, ctx->user_data);
         }
-    } else if (part == DV_HIT_TEXT && is_link && s->blocks && bi < s->count && s->on_link_click) {
+    } else if (part == DV_HIT_TEXT && ctx->click_count < 2u && is_link &&
+               s->blocks && bi < s->count && s->on_link_click) {
         const char *txt = s->blocks[bi].text;
         s->on_link_click(idx, bi, txt + li.url_off, li.url_len,
                          txt + li.lbl_off, li.lbl_len, ctx->user_data);

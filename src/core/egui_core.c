@@ -306,6 +306,11 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->tooltip_hover_ms = 0;
     ctx->pointer_x = 0;
     ctx->pointer_y = 0;
+    ctx->click_age_ms = 0u;
+    ctx->last_click_x = 0;
+    ctx->last_click_y = 0;
+    ctx->last_click_node = EGUI_NULL_IDX;
+    ctx->click_count = 0u;
     ctx->toast.text[0] = '\0';
     ctx->toast.kind = (uint8_t)EGUI_TOAST_INFO;
     ctx->toast.remaining_ms = 0;
@@ -574,6 +579,10 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx)
     }
     if (ctx->focused_node == idx) ctx->focused_node = EGUI_NULL_IDX;
     if (ctx->hovered_node == idx) ctx->hovered_node = EGUI_NULL_IDX;
+    if (ctx->last_click_node == idx) {
+        ctx->last_click_node = EGUI_NULL_IDX;
+        ctx->click_count = 0u;
+    }
     if (ctx->sb_drag_node == idx) {
         ctx->sb_drag_node = EGUI_NULL_IDX;
         ctx->sb_drag_axis = 0u;

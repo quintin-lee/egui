@@ -695,6 +695,161 @@ static void test_textarea_undo_redo_and_mono_desktop(void)
 #endif
 }
 
+static int g_desk_mc_list_act;
+static uint32_t g_desk_mc_list_row;
+static int g_desk_mc_tree_act;
+static uint16_t g_desk_mc_tree_item;
+
+static void on_desk_mc_list_act(GuiIdx node, uint32_t row, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_mc_list_act++;
+    g_desk_mc_list_row = row;
+}
+
+static void on_desk_mc_tree_act(GuiIdx node, uint16_t item_index, void *user)
+{
+    (void)node;
+    (void)user;
+    g_desk_mc_tree_act++;
+    g_desk_mc_tree_item = item_index;
+}
+
+static void test_multi_click_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+
+    /* 1. TAG_INPUT: double-click selects word, triple-click selects all, timeout resets */
+    GuiIdx inp = egui_add_node(&ctx, root, TAG_INPUT, CLS_SEARCH);
+    egui_set_size(&ctx, inp, 240, 32);
+    char ibuf[64] = "hello world test";
+    CHECK(egui_input_bind(&ctx, inp, ibuf, sizeof(ibuf), "ph"));
+
+    /* 2. TAG_TEXTAREA: double-click selects word, triple-click selects line */
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, CLS_CARD);
+    egui_set_size(&ctx, ta, 260, 80);
+    char tabuf[128] = "alpha beta\ngamma delta";
+    CHECK(egui_textarea_bind(&ctx, ta, tabuf, sizeof(tabuf), "ta"));
+
+    /* 3. TAG_LIST: double-click on row fires on_activate */
+    GuiIdx list = egui_add_node(&ctx, root, TAG_LIST, 0);
+    egui_set_size(&ctx, list, 200, 90);
+    CHECK(egui_list_configure(&ctx, list, 4u, 24, desk_list_cell));
+    egui_list_set_callbacks(&ctx, list, (void (*)(GuiIdx, uint32_t, void *))0, on_desk_mc_list_act);
+
+    /* 4. TAG_TREE: double-click on leaf fires on_activate */
+    static GuiTreeItem t_items[2] = {
+        { "Root", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
+        { "LeafItem", 1u, 0u }
+    };
+    GuiIdx tree = egui_add_node(&ctx, root, TAG_TREE, 0);
+    egui_set_size(&ctx, tree, 200, 70);
+    CHECK(egui_tree_set_items(&ctx, tree, t_items, 2u));
+    egui_tree_set_callbacks(&ctx, tree, (void (*)(GuiIdx, uint16_t, void *))0,
+                            (void (*)(GuiIdx, uint16_t, bool, void *))0,
+                            on_desk_mc_tree_act);
+
+    /* 5. TAG_DOCVIEW: double-click selects word, triple-click selects block */
+    static const GuiDocBlock d_blocks[1] = {
+        { EGUI_DOC_PARAGRAPH, 0u, 0u, NULL, 0u, 0u, "hello world block", 0u, 1u, NULL, NULL }
+    };
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, CLS_CARD);
+    egui_set_size(&ctx, dv, 260, 60);
+    egui_docview_set_blocks(&ctx, dv, d_blocks, 1u);
+    egui_docview_set_flags(&ctx, dv, EGUI_DOCVIEW_SELECTABLE);
+
+    egui_layout(&ctx);
+
+    int16_t ix = (int16_t)(ctx.nodes[inp].x + 12);
+    int16_t iy = (int16_t)(ctx.nodes[inp].y + ctx.nodes[inp].h / 2);
+    egui_input_touch(&ctx, ix, iy, true);
+    egui_input_touch(&ctx, ix, iy, false);
+    CHECK(egui_input_click_count(&ctx) == 1u);
+    uint16_t s = 0u, e = 0u;
+    CHECK(!egui_input_get_selection(&ctx, inp, &s, &e));
+
+    egui_input_touch(&ctx, ix, iy, true);
+    egui_input_touch(&ctx, ix, iy, false);
+    CHECK(egui_input_click_count(&ctx) == 2u);
+    CHECK(egui_input_get_selection(&ctx, inp, &s, &e) && s == 0u && e == 5u);
+
+    egui_input_touch(&ctx, ix, iy, true);
+    egui_input_touch(&ctx, ix, iy, false);
+    CHECK(egui_input_click_count(&ctx) == 3u);
+    CHECK(egui_input_get_selection(&ctx, inp, &s, &e) && s == 0u && e == 16u);
+
+    /* 4th click wraps back to 1; timeout also resets to 1 */
+    egui_input_touch(&ctx, ix, iy, true);
+    egui_input_touch(&ctx, ix, iy, false);
+    CHECK(egui_input_click_count(&ctx) == 1u);
+    egui_tick(&ctx, EGUI_DBLCLICK_MS + 20u);
+    egui_input_touch(&ctx, ix, iy, true);
+    egui_input_touch(&ctx, ix, iy, false);
+    CHECK(egui_input_click_count(&ctx) == 1u);
+
+    /* TextArea double + triple click on first line */
+    GuiRect ta_body;
+    int32_t ta_ms = 0;
+    CHECK(egui_textarea_viewport(&ctx, ta, &ta_body, &ta_ms));
+    int16_t tx = (int16_t)(ta_body.x1 + 8);
+    int16_t ty = (int16_t)(ta_body.y1 + 6);
+    egui_input_touch(&ctx, tx, ty, true);
+    egui_input_touch(&ctx, tx, ty, false);
+    egui_input_touch(&ctx, tx, ty, true);
+    egui_input_touch(&ctx, tx, ty, false);
+    CHECK(egui_input_click_count(&ctx) == 2u);
+    CHECK(egui_textarea_get_selection(&ctx, ta, &s, &e) && s == 0u && e == 5u);
+    egui_input_touch(&ctx, tx, ty, true);
+    egui_input_touch(&ctx, tx, ty, false);
+    CHECK(egui_input_click_count(&ctx) == 3u);
+    CHECK(egui_textarea_get_selection(&ctx, ta, &s, &e) && s == 0u && e == 10u);
+
+    /* List double-click row 1 */
+    g_desk_mc_list_act = 0;
+    g_desk_mc_list_row = 999u;
+    int16_t lx = (int16_t)(ctx.nodes[list].x + 24);
+    int16_t ly = (int16_t)(ctx.nodes[list].y + 36);
+    egui_input_touch(&ctx, lx, ly, true);
+    egui_input_touch(&ctx, lx, ly, false);
+    CHECK(g_desk_mc_list_act == 0);
+    egui_input_touch(&ctx, lx, ly, true);
+    egui_input_touch(&ctx, lx, ly, false);
+    CHECK(g_desk_mc_list_act == 1 && g_desk_mc_list_row == 1u);
+
+    /* Tree double-click leaf (row 1) */
+    g_desk_mc_tree_act = 0;
+    g_desk_mc_tree_item = 99u;
+    GuiRect rbox, cbox;
+    CHECK(egui_tree_item_rect(&ctx, tree, 1u, &rbox, &cbox));
+    int16_t trx = (int16_t)(rbox.x1 + 40);
+    int16_t try_y = (int16_t)((rbox.y1 + rbox.y2) / 2);
+    egui_input_touch(&ctx, trx, try_y, true);
+    egui_input_touch(&ctx, trx, try_y, false);
+    CHECK(g_desk_mc_tree_act == 0);
+    egui_input_touch(&ctx, trx, try_y, true);
+    egui_input_touch(&ctx, trx, try_y, false);
+    CHECK(g_desk_mc_tree_act == 1 && g_desk_mc_tree_item == 1u);
+
+    /* DocView double-click word, triple-click whole block */
+    int16_t dx = (int16_t)(ctx.nodes[dv].x + 18);
+    int16_t dy = (int16_t)(ctx.nodes[dv].y + 18);
+    uint32_t dsb = 0u, dso = 0u, deb = 0u, deo = 0u;
+    egui_input_touch(&ctx, dx, dy, true);
+    egui_input_touch(&ctx, dx, dy, false);
+    egui_input_touch(&ctx, dx, dy, true);
+    egui_input_touch(&ctx, dx, dy, false);
+    CHECK(egui_docview_get_selection(&ctx, dv, &dsb, &dso, &deb, &deo));
+    CHECK(dsb == 0u && deb == 0u && dso == 0u && deo == 5u);
+    egui_input_touch(&ctx, dx, dy, true);
+    egui_input_touch(&ctx, dx, dy, false);
+    CHECK(egui_docview_get_selection(&ctx, dv, &dsb, &dso, &deb, &deo));
+    CHECK(dsb == 0u && deb == 0u && dso == 0u && deo == 17u);
+}
+
 void run_desktop_widgets_tests(void)
 {
     test_input_password_readonly_filter_desktop();
@@ -707,4 +862,5 @@ void run_desktop_widgets_tests(void)
     test_textarea_desktop();
     test_key_mods_and_prompt_desktop();
     test_textarea_undo_redo_and_mono_desktop();
+    test_multi_click_desktop();
 }

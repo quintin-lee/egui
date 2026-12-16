@@ -95,6 +95,11 @@ void egui__hide_subtree(GuiCtx *ctx, GuiIdx idx);
 uint16_t egui__utf8_prev(const char *s, uint16_t pos);
 uint16_t egui__utf8_next(const char *s, uint16_t len, uint16_t pos);
 uint16_t egui__utf8_decode_cp(const char *s, uint16_t len, uint16_t pos, uint32_t *out_cp);
+bool egui__utf8_is_word_cp(uint32_t cp);
+void egui__utf8_word_bounds(const char *s, uint16_t len, uint16_t pos,
+                             uint16_t *out_start, uint16_t *out_end);
+uint16_t egui__utf8_word_prev(const char *s, uint16_t len, uint16_t pos);
+uint16_t egui__utf8_word_next(const char *s, uint16_t len, uint16_t pos);
 int16_t egui__cp_width(const GuiCtx *ctx, const char *p, uint16_t *byte_len, uint8_t font_size);
 int16_t egui__caret_x(const GuiCtx *ctx, const char *s, uint16_t pos, uint8_t font_size);
 uint16_t egui__hit_byte(const GuiCtx *ctx, const char *s, uint16_t len,

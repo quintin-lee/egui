@@ -398,6 +398,14 @@ void egui__scrollbar_poke(GuiCtx *ctx, GuiIdx idx)
 bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
 {
     if (!ctx) return false;
+    if (dt_ms > 0u) {
+        if (dt_ms > (uint32_t)EGUI_DBLCLICK_MS ||
+            ctx->click_age_ms > (uint32_t)EGUI_DBLCLICK_MS - dt_ms) {
+            ctx->click_age_ms = (uint32_t)EGUI_DBLCLICK_MS + 1u;
+        } else {
+            ctx->click_age_ms += dt_ms;
+        }
+    }
     if (ctx->toast.visible && ctx->toast.remaining_ms > 0u) {
         GuiRect old_tr;
         bool had_tr = egui_toast_rect(ctx, &old_tr);

@@ -931,6 +931,10 @@ typedef struct GuiCtx {
     GuiIdx tooltip_node;              /* node whose tooltip is shown */
     uint16_t tooltip_hover_ms;        /* continuous hover time on that node */
     int16_t pointer_x, pointer_y;     /* last pointer position (screen px) */
+    uint32_t click_age_ms;            /* elapsed ms since previous pointer press */
+    int16_t last_click_x, last_click_y; /* coordinates of previous press */
+    GuiIdx last_click_node;           /* node hit on previous press */
+    uint8_t click_count;              /* multi-click count: 1=single, 2=double, 3=triple */
     GuiToastState toast;              /* toast state */
     uint32_t anim_ms;                 /* accumulated time driving egui_tick */
     GuiHal hal;                       /* hardware abstraction (from egui_init) */

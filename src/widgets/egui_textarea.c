@@ -756,8 +756,22 @@ void egui__textarea_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
     if (!ta || !ta->buf) return;
     uint16_t pos = ta_hit_2d(ctx, idx, ta, x, y);
-    ta->caret = pos;
-    ta->sel_anchor = pos;
+    if (ctx->click_count == 2u) {
+        uint16_t wa = pos, wb = pos;
+        egui__utf8_word_bounds(ta->buf, ta->len, pos, &wa, &wb);
+        ta->sel_anchor = wa;
+        ta->caret = wb;
+    } else if (ctx->click_count == 3u) {
+        uint16_t ls = pos;
+        while (ls > 0u && ta->buf[ls - 1u] != '\n') ls--;
+        uint16_t le = pos;
+        while (le < ta->len && ta->buf[le] != '\n') le++;
+        ta->sel_anchor = ls;
+        ta->caret = le;
+    } else {
+        ta->caret = pos;
+        ta->sel_anchor = pos;
+    }
     ta->preferred_x = -1;
 #if EGUI_DESKTOP
     egui__ime_clear(ctx);
@@ -774,7 +788,7 @@ void egui__textarea_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 void egui__textarea_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
-    if (!ta || !ta->buf) return;
+    if (!ta || !ta->buf || ctx->click_count >= 2u) return;
     uint16_t pos = ta_hit_2d(ctx, idx, ta, x, y);
     if (ta->caret != pos) {
         ta->caret = pos;

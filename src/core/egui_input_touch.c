@@ -228,6 +228,28 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             }
             ctx->touch_active = true;
             ctx->touch_node = hit;
+            if (hit != EGUI_NULL_IDX) {
+                int32_t dx = (int32_t)x - ctx->last_click_x;
+                int32_t dy = (int32_t)y - ctx->last_click_y;
+                if (dx < 0) dx = -dx;
+                if (dy < 0) dy = -dy;
+                if (ctx->last_click_node == hit &&
+                    ctx->click_age_ms <= (uint32_t)EGUI_DBLCLICK_MS &&
+                    dx <= (int32_t)EGUI_DBLCLICK_DIST && dy <= (int32_t)EGUI_DBLCLICK_DIST) {
+                    if (ctx->click_count >= 3u) ctx->click_count = 1u;
+                    else ctx->click_count = (uint8_t)(ctx->click_count + 1u);
+                } else {
+                    ctx->click_count = 1u;
+                }
+                ctx->click_age_ms = 0u;
+                ctx->last_click_x = x;
+                ctx->last_click_y = y;
+                ctx->last_click_node = hit;
+            } else {
+                ctx->click_count = 0u;
+                ctx->click_age_ms = 0u;
+                ctx->last_click_node = EGUI_NULL_IDX;
+            }
             if (ctx->pressed_node != hit) {
                 if (ctx->pressed_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->pressed_node)) {
                     ctx->nodes[ctx->pressed_node].state &= (uint8_t)~ST_PRESSED;
@@ -261,8 +283,18 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                     int16_t inset = (int16_t)(st.pad + st.border_w);
                     int16_t rel_x = (int16_t)(x - (in->x + inset) + slot->scroll_x);
                     uint16_t pos = egui__input_hit_byte_slot(ctx, slot, rel_x, st.font_size);
-                    slot->caret = pos;
-                    slot->sel_anchor = pos;
+                    if (ctx->click_count == 2u) {
+                        uint16_t wa = pos, wb = pos;
+                        egui__utf8_word_bounds(slot->buf, slot->len, pos, &wa, &wb);
+                        slot->sel_anchor = wa;
+                        slot->caret = wb;
+                    } else if (ctx->click_count == 3u) {
+                        slot->sel_anchor = 0u;
+                        slot->caret = slot->len;
+                    } else {
+                        slot->caret = pos;
+                        slot->sel_anchor = pos;
+                    }
 #if EGUI_DESKTOP
                     egui__ime_clear(ctx);
 #endif
@@ -342,21 +374,23 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             if (ctx->touch_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->touch_node) &&
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_INPUT) {
-                GuiInputSlot *slot = egui__get_input_slot(ctx, ctx->touch_node);
-                if (slot) {
-                    const GuiNode *in = &ctx->nodes[ctx->touch_node];
-                    CssComputed st;
-                    egui_resolve_style(ctx, in, &st);
-                    int16_t inset = (int16_t)(st.pad + st.border_w);
-                    int16_t rel_x = (int16_t)(x - (in->x + inset) + slot->scroll_x);
-                    uint16_t pos = egui__input_hit_byte_slot(ctx, slot, rel_x, st.font_size);
-                    if (slot->caret != pos) {
-                        slot->caret = pos;
+                if (ctx->click_count <= 1u) {
+                    GuiInputSlot *slot = egui__get_input_slot(ctx, ctx->touch_node);
+                    if (slot) {
+                        const GuiNode *in = &ctx->nodes[ctx->touch_node];
+                        CssComputed st;
+                        egui_resolve_style(ctx, in, &st);
+                        int16_t inset = (int16_t)(st.pad + st.border_w);
+                        int16_t rel_x = (int16_t)(x - (in->x + inset) + slot->scroll_x);
+                        uint16_t pos = egui__input_hit_byte_slot(ctx, slot, rel_x, st.font_size);
+                        if (slot->caret != pos) {
+                            slot->caret = pos;
 #if EGUI_DESKTOP
-                        egui__ime_clear(ctx);
+                            egui__ime_clear(ctx);
 #endif
-                        egui__input_sync_scroll(ctx, in, slot);
-                        egui_invalidate_node(ctx, ctx->touch_node);
+                            egui__input_sync_scroll(ctx, in, slot);
+                            egui_invalidate_node(ctx, ctx->touch_node);
+                        }
                     }
                 }
                 return;
@@ -562,6 +596,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                         } else {
                             egui__list_commit_select(ctx, target, ls, r);
                         }
+                        if (ctx->click_count == 2u && ls->on_activate) {
+                            ls->on_activate(target, (uint32_t)r, ctx->user_data);
+                        }
                     }
                 }
             }
@@ -624,6 +661,11 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             if (ctx->nodes[target].on_click) ctx->nodes[target].on_click(target, ctx->user_data);
         }
     }
+}
+
+uint8_t egui_input_click_count(const GuiCtx *ctx)
+{
+    return ctx ? ctx->click_count : 0u;
 }
 
 

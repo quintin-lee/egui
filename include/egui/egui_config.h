@@ -148,6 +148,13 @@
 #define EGUI_TOOLTIP_DELAY_MS 400u
 #endif
 
+#ifndef EGUI_DBLCLICK_MS
+#define EGUI_DBLCLICK_MS 400u
+#endif
+#ifndef EGUI_DBLCLICK_DIST
+#define EGUI_DBLCLICK_DIST 6
+#endif
+
 #ifndef EGUI_MAX_TABS
 #if EGUI_DESKTOP
 #define EGUI_MAX_TABS 32
