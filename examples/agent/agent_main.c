@@ -2579,7 +2579,10 @@ static void build_ui(void)
     egui_docview_set_flags(&g_ctx, g_term_doc, EGUI_DOCVIEW_SELECTABLE);
     egui_docview_set_on_copy_code(&g_ctx, g_term_doc, on_copy_code);
 
-    GuiIdx insp_panels[3] = { p_chg, p_file, p_term };
+    static GuiIdx insp_panels[3];
+    insp_panels[0] = p_chg;
+    insp_panels[1] = p_file;
+    insp_panels[2] = p_term;
     egui_tabs_set_panels(&g_ctx, g_insp_tabs, insp_panels, 3u);
 
     bool persist = (!g_headless_mode || g_state_file_arg[0] != '\0');
