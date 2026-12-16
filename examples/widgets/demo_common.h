@@ -103,7 +103,7 @@ static inline void demo_build_shell(const char *title)
     g_demo_root = demo_node(EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
     GuiIdx hdr = demo_node(g_demo_root, TAG_BOX, CLS_HDR);
     demo_label(hdr, CLS_HDRTXT, title ? title : "Demo");
-    demo_label(hdr, CLS_HDRDIM, "MCU 320x240");
+    demo_label(hdr, CLS_HDRDIM, "MCU");
 
     g_demo_body = demo_node(g_demo_root, TAG_BOX, CLS_BODY);
 

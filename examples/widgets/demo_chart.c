@@ -2,8 +2,8 @@
 #include "demo_common.h"
 
 static GuiIdx g_chart = EGUI_NULL_IDX;
-static const int16_t k_cpu[6] = { 22, 48, 35, 76, 60, 82 };
-static const int16_t k_mem[6] = { 30, 34, 40, 44, 48, 52 };
+static const int16_t k_cpu[6] = { 18, 42, 30, 68, 54, 74 };
+static const int16_t k_mem[6] = { 24, 28, 34, 38, 42, 46 };
 static const char *const k_ticks[6] = { "0s", "2s", "4s", "6s", "8s", "10s" };
 
 static void set_chart_mode(GuiChartType t, const char *name)
@@ -19,7 +19,7 @@ static void on_area(GuiIdx n, void *u) { (void)n; (void)u; set_chart_mode(EGUI_C
 static void build_demo(GuiIdx body)
 {
     g_chart = demo_node(body, TAG_CHART, CLS_GROW);
-    egui_chart_configure(&g_ctx, g_chart, EGUI_CHART_LINE, 0, 100,
+    egui_chart_configure(&g_ctx, g_chart, EGUI_CHART_LINE, 0, 80,
                          EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES |
                          EGUI_CHART_SHOW_POINTS | EGUI_CHART_SHOW_LEGEND);
     egui_chart_set_series(&g_ctx, g_chart, 0, k_cpu, 6, EGUI_COL_RGB(0x25, 0x63, 0xEB));
