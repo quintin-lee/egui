@@ -1742,11 +1742,78 @@ static void test_multi_dirty_rects_mcu(void)
     CHECK(!ctx.has_dirty);
 }
 
+static void test_font_4bpp_and_unicode_mcu(void)
+{
+    /* Sorted UTF-32 codepoints: '?' (0x3F), 'A' (0x41), U+4E2D '中' (0x4E2D).
+     * 4bpp A4 cell 4x2 (wbytes = 2, 4 bytes/glyph):
+     *   '?' : cov [0, 15, 0, 0] / [0, 15, 0, 0]
+     *   'A' : cov [8, 15, 0, 0] / [8,  0, 0, 0]  (8*17=136 partial AA + 255 full)
+     *   U+4E2D: cov [15, 4, 0, 0] / [4, 15, 0, 0] */
+    static const uint8_t glyphs[] = {
+        0x0Fu, 0x00u, 0x0Fu, 0x00u,
+        0x8Fu, 0x00u, 0x80u, 0x00u,
+        0xF4u, 0x00u, 0x4Fu, 0x00u,
+    };
+    static const uint16_t rows[] = { 0u, 4u, 8u, 12u };
+    static const uint16_t adv[] = { 3u, 4u, 6u };
+    static const uint32_t cps[] = { 0x3Fu, 0x41u, 0x4E2Du };
+    static const GuiFont f_a4 = {
+        glyphs, rows, adv,
+        0u, 0u, 2u, 4u,
+        4u, 0u, 3u, cps, (const uint32_t *)0
+    };
+
+    /* Width of "A\xE4\xB8\xAD\xE6\x97\xA5" ('A' + '中' + fallback '日'->'?') = 4 + 6 + 3 = 13 */
+    CHECK(egui_text_width(&f_a4, "A\xE4\xB8\xAD\xE6\x97\xA5") == 13u);
+
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PX, {.i16 = 80} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 16} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0x0000u} },
+        { PROP_TEXT_COLOR, UNIT_RAW, {.u16 = 0xFFFFu} },
+    };
+    static const CssRule rules[] = {
+        { 0x0000u, TAG_BOX, 0u, 0u, 0u, 4u },
+    };
+    static const GuiStylesheet sheet = { rules, 1u, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &sheet);
+    egui_set_font(&ctx, &f_a4);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0u);
+    GuiIdx lbl = egui_add_node(&ctx, root, TAG_LABEL, 0u);
+    egui_set_text(&ctx, lbl, "A\xE4\xB8\xAD\xE6\x97\xA5");
+
+    int16_t mw = 0, mh = 0;
+    egui_measure_text(&ctx, "A\xE4\xB8\xAD\xE6\x97\xA5", 0u, &mw, &mh);
+    CHECK(mw == 13 && mh == 2);
+
+    egui_layout(&ctx);
+    cap_clear(0x0000u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    int16_t ly = ctx.nodes[lbl].y;
+    int16_t lx = ctx.nodes[lbl].x;
+    /* Pixel (lx+0, ly) has nibble 0x8 (136/255 alpha) on black -> intermediate grey! */
+    GuiColor aa_px = px(lx, ly);
+    CHECK(aa_px != 0x0000u && aa_px != 0xFFFFu);
+    /* Pixel (lx+1, ly) has nibble 0xF (255 alpha) -> pure white 0xFFFF! */
+    CHECK(px(lx + 1, ly) == 0xFFFFu);
+    /* Next glyph '中' at lx+4: (lx+4, ly)=0xF -> 0xFFFF, (lx+5, ly)=0x4 -> intermediate! */
+    CHECK(px(lx + 4, ly) == 0xFFFFu);
+    GuiColor cjk_aa = px(lx + 5, ly);
+    CHECK(cjk_aa != 0x0000u && cjk_aa < aa_px);
+    /* Fallback '?' for unbaked '日' starts at lx+4+6 = lx+10; gx=1 -> 0xFFFF */
+    CHECK(px(lx + 10, ly) == 0x0000u);
+    CHECK(px(lx + 11, ly) == 0xFFFFu);
+}
+
 void run_mcu_core_tests(void)
 {
     test_no_float_deps();
     test_version_and_abi_mcu();
     test_multi_dirty_rects_mcu();
+    test_font_4bpp_and_unicode_mcu();
     test_cascade();
     test_theme_switch();
     test_layout();

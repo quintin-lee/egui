@@ -1820,11 +1820,63 @@ static void test_multi_dirty_rects_desktop(void)
     CHECK(egui_dirty_rect_count(&ctx) == 0u);
 }
 
+static void test_font_4bpp_and_unicode_desktop(void)
+{
+    static const uint8_t glyphs[] = {
+        0x0Fu, 0x00u, 0x0Fu, 0x00u,
+        0x8Fu, 0x00u, 0x80u, 0x00u,
+        0xF4u, 0x00u, 0x4Fu, 0x00u,
+    };
+    static const uint16_t rows[] = { 0u, 4u, 8u, 12u };
+    static const uint16_t adv[] = { 3u, 4u, 6u };
+    static const uint32_t cps[] = { 0x3Fu, 0x41u, 0x4E2Du };
+    static const GuiFont f_a4 = {
+        glyphs, rows, adv,
+        0u, 0u, 2u, 4u,
+        4u, 0u, 3u, cps, (const uint32_t *)0
+    };
+
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PX, {.i16 = 80} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 16} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFF000000u} },
+        { PROP_TEXT_COLOR, UNIT_RAW, {.u32 = 0xFFFFFFFFu} },
+    };
+    static const CssRule rules[] = {
+        { 0x0000u, TAG_BOX, 0u, 0u, 0u, 4u },
+    };
+    static const GuiStylesheet sheet = { rules, 1u, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(120, 40), &sheet);
+    egui_set_font(&ctx, &f_a4);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0u);
+    GuiIdx lbl = egui_add_node(&ctx, root, TAG_LABEL, 0u);
+    egui_set_text(&ctx, lbl, "A\xE4\xB8\xAD\xE6\x97\xA5");
+    egui_layout(&ctx);
+
+    cap_clear(0xFF000000u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    int lx = ctx.nodes[lbl].x;
+    int ly = ctx.nodes[lbl].y;
+    GuiColor aa_px = px_at(lx, ly);
+    uint8_t aa_r = (uint8_t)((aa_px >> 16) & 0xFFu);
+    CHECK(aa_r >= 130u && aa_r <= 140u); /* 8*17 = 136 */
+    CHECK(px_at(lx + 1, ly) == 0xFFFFFFFFu);
+    CHECK(px_at(lx + 4, ly) == 0xFFFFFFFFu);
+    GuiColor cjk_aa = px_at(lx + 5, ly);
+    uint8_t cjk_r = (uint8_t)((cjk_aa >> 16) & 0xFFu);
+    CHECK(cjk_r >= 64u && cjk_r <= 72u); /* 4*17 = 68 */
+    CHECK(px_at(lx + 11, ly) == 0xFFFFFFFFu);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
     test_version_and_abi_desktop();
     test_multi_dirty_rects_desktop();
+    test_font_4bpp_and_unicode_desktop();
     test_alpha_blend_and_aa_rounded();
     test_resize_hover_and_cursor();
     test_scroll_container_and_wheel();

@@ -772,6 +772,35 @@ void egui__draw_box_with_border(GuiColor *buf, int16_t stride, const GuiRect *ti
     }
 }
 
+GuiColor egui__color_blend(GuiColor dst, GuiColor src, uint8_t cov)
+{
+#if EGUI_COLOR_DEPTH == 32
+    return blend_argb(dst, src, cov);
+#else
+    return blend_rgb565(dst, src, cov);
+#endif
+}
+
+GuiColor egui__color_lerp(GuiColor a, GuiColor b, uint8_t t)
+{
+    if (t == 0u) return a;
+    if (t == 255u) return b;
+#if EGUI_COLOR_DEPTH == 32
+    uint32_t inv = 255u - (uint32_t)t;
+    uint32_t aa = ((a >> 24) & 0xFFu), ba = ((b >> 24) & 0xFFu);
+    uint32_t ar = ((a >> 16) & 0xFFu), br = ((b >> 16) & 0xFFu);
+    uint32_t ag = ((a >> 8) & 0xFFu),  bg = ((b >> 8) & 0xFFu);
+    uint32_t ab = (a & 0xFFu),         bb = (b & 0xFFu);
+    uint32_t oa = (aa * inv + ba * (uint32_t)t + 127u) / 255u;
+    uint32_t or_ = (ar * inv + br * (uint32_t)t + 127u) / 255u;
+    uint32_t og = (ag * inv + bg * (uint32_t)t + 127u) / 255u;
+    uint32_t ob = (ab * inv + bb * (uint32_t)t + 127u) / 255u;
+    return (oa << 24) | (or_ << 16) | (og << 8) | ob;
+#else
+    return blend_rgb565(a, b, t);
+#endif
+}
+
 void egui__put_px_raw(GuiColor *buf, int16_t stride, const GuiRect *tile,
                       const GuiRect *clip, int16_t x, int16_t y, GuiColor c)
 {

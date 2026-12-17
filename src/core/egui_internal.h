@@ -589,6 +589,8 @@ int16_t egui__menubar_hit_item(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t
 void egui__menu_open_bar_item(GuiCtx *ctx, GuiIdx bar_idx, uint16_t item_idx);
 
 /* 2D drawing primitives shared with widget/overlay painters */
+GuiColor egui__color_blend(GuiColor dst, GuiColor src, uint8_t cov);
+GuiColor egui__color_lerp(GuiColor a, GuiColor b, uint8_t t);
 #if EGUI_COLOR_DEPTH == 32
 void egui__blend_fill_rect(GuiColor *buf, int16_t stride, GuiRect r, GuiColor c);
 #endif

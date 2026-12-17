@@ -1,115 +1,211 @@
 /*
- * egui_font.c - 1bpp packed bitmap text, integer only.
+ * egui_font.c - 1bpp / 4bpp A4 packed bitmap text (ASCII & sparse Unicode), integer only.
  *
- * Glyphs live in flash; a codepoint outside the baked range falls back to '?'
- * so a stray byte can never read past the tables.
+ * Glyphs live in flash; a codepoint outside the baked range or sparse table
+ * falls back to '?' so a stray byte can never read past the tables.
  *
  * Two font engines sit behind this file:
- *  - the built-in 1bpp bitmap font (GuiFont), baked by tools/font2c.py: one
- *    bit per pixel, packed byte-aligned into fixed max_width x height cells;
+ *  - the built-in bitmap font (GuiFont), baked by tools/font2c.py: either
+ *    1bpp mono or 4bpp A4 anti-aliased glyphs, addressed via dense ASCII
+ *    range or sorted UTF-32 codepoints[];
  *  - an optional desktop vector backend (EguiFontBackend, implemented in
  *    egui_font_ft.c on FreeType) reached through ctx->font_backend.  Every
  *    measure/paint entry point here prefers the backend when it is attached
  *    and its callback is present, and falls back to the bitmap path when it
  *    is not, so non-desktop builds keep working unchanged.
- *
- * Only uint8 codepoints are addressed in the bitmap path; on desktop the
- * UTF-8 helpers (utf8_cp_bytes and friends) measure full codepoints instead.
  */
 #include "core/egui_internal.h"
 
-/*
- * glyph_advance - horizontal advance of one glyph in the bitmap font.
- *
- * f: font tables (see GuiFont in egui_internal.h).
- * code: the codepoint to advance.
- *
- * Out-of-range codes (below first_code / above last_code) fall back to the
- * '?' glyph; when even '?' is not baked, the maximum cell width is used so
- * layout stays sane.  In-range codes read f->adv (packed 1bpp advance
- * table) directly.
- */
-static uint16_t glyph_advance(const GuiFont *f, uint16_t code)
+/* NUL-safe single-codepoint UTF-8 decoder (ASCII fast path + 2/3/4-byte UTF-8). */
+static uint32_t next_utf8_cp(const char *s, uint16_t *out_len)
 {
-    if (code < f->first_code || code > f->last_code) code = '?';
-    if (code < f->first_code || code > f->last_code) return f->max_width;
-    return f->adv[code - f->first_code];
+    uint8_t b0 = (uint8_t)s[0];
+    if (b0 < 0x80u) {
+        *out_len = 1u;
+        return (uint32_t)b0;
+    }
+    if ((b0 & 0xE0u) == 0xC0u && ((uint8_t)s[1] & 0xC0u) == 0x80u) {
+        *out_len = 2u;
+        return (((uint32_t)(b0 & 0x1Fu)) << 6) | (uint32_t)((uint8_t)s[1] & 0x3Fu);
+    }
+    if ((b0 & 0xF0u) == 0xE0u &&
+        ((uint8_t)s[1] & 0xC0u) == 0x80u &&
+        ((uint8_t)s[2] & 0xC0u) == 0x80u) {
+        *out_len = 3u;
+        return (((uint32_t)(b0 & 0x0Fu)) << 12) |
+               (((uint32_t)((uint8_t)s[1] & 0x3Fu)) << 6) |
+               (uint32_t)((uint8_t)s[2] & 0x3Fu);
+    }
+    if ((b0 & 0xF8u) == 0xF0u &&
+        ((uint8_t)s[1] & 0xC0u) == 0x80u &&
+        ((uint8_t)s[2] & 0xC0u) == 0x80u &&
+        ((uint8_t)s[3] & 0xC0u) == 0x80u) {
+        *out_len = 4u;
+        return (((uint32_t)(b0 & 0x07u)) << 18) |
+               (((uint32_t)((uint8_t)s[1] & 0x3Fu)) << 12) |
+               (((uint32_t)((uint8_t)s[2] & 0x3Fu)) << 6) |
+               (uint32_t)((uint8_t)s[3] & 0x3Fu);
+    }
+    *out_len = 1u;
+    return (uint32_t)'?';
 }
 
-/*
- * egui_text_width - width of a NUL-terminated string in the bitmap font.
- *
- * f: font tables (NULL-safe).
- * s: string; each byte is looked up as a codepoint.
- *
- * Returns the sum of per-glyph advances (pixels) as a uint16 (saturating
- * addition is not needed at string sizes the font can ever hold).  Used by
- * both the single-line and the wrapped text paths.
- */
+static int32_t sparse_cp_lookup(const uint32_t *cps, uint16_t count, uint32_t cp)
+{
+    uint32_t lo = 0u;
+    uint32_t hi = (uint32_t)count;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2u;
+        uint32_t v = cps[mid];
+        if (v == cp) return (int32_t)mid;
+        if (v < cp) lo = mid + 1u;
+        else hi = mid;
+    }
+    return -1;
+}
+
+static int32_t font_find_slot(const GuiFont *f, uint32_t cp)
+{
+    if (!f) return -1;
+    if (f->codepoints && f->glyph_count > 0u) {
+        int32_t slot = sparse_cp_lookup(f->codepoints, f->glyph_count, cp);
+        if (slot < 0 && cp != (uint32_t)'?') {
+            slot = sparse_cp_lookup(f->codepoints, f->glyph_count, (uint32_t)'?');
+        }
+        return slot;
+    }
+    if (cp < (uint32_t)f->first_code || cp > (uint32_t)f->last_code) cp = (uint32_t)'?';
+    if (cp < (uint32_t)f->first_code || cp > (uint32_t)f->last_code) return -1;
+    return (int32_t)(cp - (uint32_t)f->first_code);
+}
+
+static uint16_t font_slot_advance(const GuiFont *f, int32_t slot)
+{
+    if (!f) return 0u;
+    if (slot < 0 || !f->adv) return (uint16_t)f->max_width;
+    return f->adv[slot];
+}
+
+static uint32_t font_row_off(const GuiFont *f, uint32_t slot)
+{
+    if (f->rows32) return f->rows32[slot];
+    if (f->rows) return (uint32_t)f->rows[slot];
+    return 0u;
+}
+
 uint16_t egui_text_width(const GuiFont *f, const char *s)
 {
-    if (!f || !s) return 0;
-    uint16_t total = 0;
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-        total = (uint16_t)(total + glyph_advance(f, *p));
+    if (!f || !s) return 0u;
+    uint16_t total = 0u;
+    const char *p = s;
+    while (*p) {
+        uint16_t len = 1u;
+        uint32_t cp = next_utf8_cp(p, &len);
+        int32_t slot = font_find_slot(f, cp);
+        total = (uint16_t)(total + font_slot_advance(f, slot));
+        p += len;
     }
     return total;
 }
 
 /*
- * glyph_bit - read one pixel of a bitmap glyph.
- *
- * f: font tables.  Glyphs are fixed max_width x height cells (see
- *      tools/font2c.py), so the bit address is cell base + row * stride +
- *      column byte, never past the cell.
- * code: codepoint (out-of-range falls back to '?'; still out of range ->
- *      false, i.e. transparent).
- * gx, gy: pixel column/row within the glyph (top-left origin).
- *
- * f->rows[slot] is the start offset of slot `slot` in the packed glyph
- * array and f->rows[slot+1] its end, so the bounds check
- * `idx >= f->rows[slot + 1]` rejects empty or truncated cells.  Bits are
- * MSB-first within each byte (>> (7 - (gx & 7))).  Returns true when the
- * pixel is "on" (ink).
+ * glyph_cov - read pixel coverage (0..255) for glyph slot `slot` at (gx, gy).
+ * Supports both 1bpp mono (0 or 255) and 4bpp A4 (nib * 17 -> 0..255).
  */
-static bool glyph_bit(const GuiFont *f, uint16_t code, uint8_t gx, uint8_t gy)
+static uint8_t glyph_cov(const GuiFont *f, int32_t slot, uint8_t gx, uint8_t gy)
 {
-    if (code < f->first_code || code > f->last_code) code = '?';
-    if (code < f->first_code || code > f->last_code) return false;
-    if (gx >= f->max_width || gy >= f->height) return false;
-    uint16_t slot = (uint16_t)(code - f->first_code);
-    uint16_t off = f->rows[slot];
-    uint16_t wbytes = (uint16_t)((f->max_width + 7u) / 8u);
-    uint32_t idx = (uint32_t)off + (uint32_t)gy * wbytes + (gx >> 3);
-    if (idx >= f->rows[slot + 1]) return false; /* empty / truncated cell */
-    return (f->glyphs[idx] >> (7 - (gx & 7))) & 1u;
+    if (!f || !f->glyphs || slot < 0) return 0u;
+    if (gx >= f->max_width || gy >= f->height) return 0u;
+    uint32_t off = font_row_off(f, (uint32_t)slot);
+    uint32_t end = font_row_off(f, (uint32_t)slot + 1u);
+    if (f->bpp == 4u) {
+        uint32_t wbytes = ((uint32_t)f->max_width + 1u) / 2u;
+        uint32_t idx = off + (uint32_t)gy * wbytes + (uint32_t)(gx >> 1);
+        if (idx >= end) return 0u;
+        uint8_t byte = f->glyphs[idx];
+        uint8_t nib = (gx & 1u) ? (uint8_t)(byte & 0x0Fu) : (uint8_t)(byte >> 4);
+        return (uint8_t)(nib * 17u);
+    }
+    uint32_t wbytes = ((uint32_t)f->max_width + 7u) / 8u;
+    uint32_t idx = off + (uint32_t)gy * wbytes + (uint32_t)(gx >> 3);
+    if (idx >= end) return 0u;
+    return ((f->glyphs[idx] >> (7u - (gx & 7u))) & 1u) ? 255u : 0u;
 }
 
-/*
- * paint_text - rasterize a single line of text with the bitmap font.
- *
- * buf, stride: tile buffer and row pitch (all indexing tile-local).
- * tile: tile being rendered; clip: global clip window (both combined with
- *      the node's content box).
- * n: node whose n->text is painted; st: resolved CSS.
- * f: font tables.
- *
- * Layout: the content box is the node minus padding+border; the line is
- * positioned at the content box with the resolved text alignment — AUTO
- * centers on buttons, left-aligns otherwise.  The vertical pen is the
- * top of the content box for non-button nodes, or vertically centered.
- * Each glyph is blitted pixel by pixel through glyph_bit (rows/columns
- * outside the combined clip are skipped early); the pen advances by
- * glyph_advance and the loop stops once the next glyph would start past
- * the clip's right edge (no partial-glyph painting; callers that need
- * ellipsis use the wrapped-text path).
- */
+static void blit_bitmap_str(GuiColor *buf, int16_t stride, const GuiRect *tile,
+                            const GuiRect *clip, int16_t pen_x, int16_t pen_y,
+                            const char *s, GuiColor color, const GuiFont *f)
+{
+    if (!buf || !tile || !clip || !f || !f->glyphs || !s || !s[0]) return;
+    GuiRect c = *clip;
+    if (tile->x1 > c.x1) c.x1 = tile->x1;
+    if (tile->y1 > c.y1) c.y1 = tile->y1;
+    if (tile->x2 < c.x2) c.x2 = tile->x2;
+    if (tile->y2 < c.y2) c.y2 = tile->y2;
+    if (c.x1 > c.x2 || c.y1 > c.y2) return;
+
+    int16_t th = (int16_t)f->height;
+    const char *p = s;
+    while (*p) {
+        if (pen_x > c.x2) break;
+        uint16_t len = 1u;
+        uint32_t cp = next_utf8_cp(p, &len);
+        int32_t slot = font_find_slot(f, cp);
+        if (slot >= 0) {
+            for (int16_t gy = 0; gy < th; gy++) {
+                int16_t sy = (int16_t)(pen_y + gy);
+                if (sy < c.y1) continue;
+                if (sy > c.y2) break;
+#if EGUI_DESKTOP
+                if (egui__gpu_backend() || egui__dpi_active()) {
+                    for (uint8_t gx = 0; gx < f->max_width; gx++) {
+                        int16_t sx = (int16_t)(pen_x + gx);
+                        if (sx < c.x1) continue;
+                        if (sx > c.x2) break;
+                        uint8_t cov = glyph_cov(f, slot, gx, (uint8_t)gy);
+                        if (cov == 0u) continue;
+                        GuiColor pc = color;
+#if EGUI_COLOR_DEPTH == 32
+                        if (cov < 255u) {
+                            uint32_t sa = (color >> 24) & 0xFFu;
+                            uint32_t ea = (sa * (uint32_t)cov + 127u) / 255u;
+                            if (ea == 0u) continue;
+                            pc = (color & 0x00FFFFFFu) | (ea << 24);
+                        }
+#endif
+                        egui__put_px_clipped(buf, stride, tile, &c, sx, sy, pc);
+                    }
+                    continue;
+                }
+#endif
+                GuiColor *row = buf + (int32_t)(sy - tile->y1) * stride;
+                for (uint8_t gx = 0; gx < f->max_width; gx++) {
+                    int16_t sx = (int16_t)(pen_x + gx);
+                    if (sx < c.x1) continue;
+                    if (sx > c.x2) break;
+                    uint8_t cov = glyph_cov(f, slot, gx, (uint8_t)gy);
+                    if (cov == 255u) {
+#if EGUI_COLOR_DEPTH == 32
+                        row[sx - tile->x1] = egui__color_blend(row[sx - tile->x1], color, 255u);
+#else
+                        row[sx - tile->x1] = color;
+#endif
+                    } else if (cov > 0u) {
+                        row[sx - tile->x1] = egui__color_blend(row[sx - tile->x1], color, cov);
+                    }
+                }
+            }
+        }
+        pen_x = (int16_t)(pen_x + (int16_t)font_slot_advance(f, slot));
+        p += len;
+    }
+}
+
 static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                        const GuiNode *n, const CssComputed *st, const GuiFont *f)
 {
     if (!buf || !tile || !clip || !n || !st || !f || !n->text || !n->text[0]) return;
 
-    /* content box: the node minus padding (and border); text never leaves it */
     int16_t inset = (int16_t)(st->pad + st->border_w);
     GuiRect cb = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
                    (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
@@ -128,7 +224,6 @@ static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const
     int16_t tw = (int16_t)egui_text_width(f, n->text);
     int16_t cw = (int16_t)(cb.x2 - cb.x1 + 1);
     int16_t chh = (int16_t)(cb.y2 - cb.y1 + 1);
-    /* buttons center their caption by default; text-align overrides when set */
     uint8_t ta = st->text_align;
     if (ta == TEXT_ALIGN_AUTO) ta = (n->tag == TAG_BTN) ? TEXT_ALIGN_CENTER : TEXT_ALIGN_LEFT;
     int16_t pen_x = cb.x1;
@@ -137,37 +232,7 @@ static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const
     int16_t pen_y = (int16_t)(cb.y1 + (chh - th) / 2);
     if (pen_y < cb.y1 && n->tag != TAG_BTN) pen_y = cb.y1;
 
-    for (const unsigned char *p = (const unsigned char *)n->text; *p; p++) {
-        uint16_t code = *p;
-        if (code < f->first_code || code > f->last_code) code = '?';
-        if (pen_x > c.x2) break;
-        for (int16_t gy = 0; gy < th; gy++) {
-            int16_t sy = (int16_t)(pen_y + gy);
-            if (sy < c.y1) continue;
-            if (sy > c.y2) break;
-#if EGUI_DESKTOP
-            if (egui__gpu_backend() || egui__dpi_active()) {
-                for (uint8_t gx = 0; gx < f->max_width; gx++) {
-                    int16_t sx = (int16_t)(pen_x + gx);
-                    if (sx < c.x1) continue;
-                    if (sx > c.x2) break;
-                    if (glyph_bit(f, code, gx, (uint8_t)gy)) {
-                        egui__put_px_clipped(buf, stride, tile, &c, sx, sy, st->text_color);
-                    }
-                }
-                continue;
-            }
-#endif
-            GuiColor *row = buf + (int32_t)(sy - tile->y1) * stride;
-            for (uint8_t gx = 0; gx < f->max_width; gx++) {
-                int16_t sx = (int16_t)(pen_x + gx);
-                if (sx < c.x1) continue;
-                if (sx > c.x2) break;
-                if (glyph_bit(f, code, gx, (uint8_t)gy)) row[sx - tile->x1] = st->text_color;
-            }
-        }
-        pen_x = (int16_t)(pen_x + glyph_advance(f, *p));
-    }
+    blit_bitmap_str(buf, stride, tile, &c, pen_x, pen_y, n->text, st->text_color, f);
 }
 
 /*
@@ -246,8 +311,14 @@ static int16_t measure_cp_w(const GuiCtx *ctx, const char *p, uint16_t *byte_len
 #else
     (void)font_size;
 #endif
+    if (ctx && ctx->font) {
+        uint16_t len = 1u;
+        uint32_t cp = next_utf8_cp(p, &len);
+        int32_t slot = font_find_slot(ctx->font, cp);
+        *byte_len = len;
+        return (int16_t)font_slot_advance(ctx->font, slot);
+    }
     *byte_len = 1u;
-    if (ctx && ctx->font) return (int16_t)glyph_advance(ctx->font, (unsigned char)p[0]);
     return 8;
 }
 
@@ -583,45 +654,7 @@ static void paint_bitmap_str_at(GuiColor *buf, int16_t stride, const GuiRect *ti
                                 const GuiRect *clip, int16_t pen_x, int16_t pen_y,
                                 const char *s, GuiColor color, const GuiFont *f)
 {
-    if (!f || !s || !s[0] || !buf || !tile || !clip) return;
-    GuiRect c = *clip;
-    if (tile->x1 > c.x1) c.x1 = tile->x1;
-    if (tile->y1 > c.y1) c.y1 = tile->y1;
-    if (tile->x2 < c.x2) c.x2 = tile->x2;
-    if (tile->y2 < c.y2) c.y2 = tile->y2;
-    if (c.x1 > c.x2 || c.y1 > c.y2) return;
-    int16_t th = (int16_t)f->height;
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-        uint16_t code = *p;
-        if (code < f->first_code || code > f->last_code) code = '?';
-        if (pen_x > c.x2) break;
-        for (int16_t gy = 0; gy < th; gy++) {
-            int16_t sy = (int16_t)(pen_y + gy);
-            if (sy < c.y1) continue;
-            if (sy > c.y2) break;
-#if EGUI_DESKTOP
-            if (egui__gpu_backend() || egui__dpi_active()) {
-                for (uint8_t gx = 0; gx < f->max_width; gx++) {
-                    int16_t sx = (int16_t)(pen_x + gx);
-                    if (sx < c.x1) continue;
-                    if (sx > c.x2) break;
-                    if (glyph_bit(f, code, gx, (uint8_t)gy)) {
-                        egui__put_px_clipped(buf, stride, tile, &c, sx, sy, color);
-                    }
-                }
-                continue;
-            }
-#endif
-            GuiColor *row = buf + (int32_t)(sy - tile->y1) * stride;
-            for (uint8_t gx = 0; gx < f->max_width; gx++) {
-                int16_t sx = (int16_t)(pen_x + gx);
-                if (sx < c.x1) continue;
-                if (sx > c.x2) break;
-                if (glyph_bit(f, code, gx, (uint8_t)gy)) row[sx - tile->x1] = color;
-            }
-        }
-        pen_x = (int16_t)(pen_x + glyph_advance(f, *p));
-    }
+    blit_bitmap_str(buf, stride, tile, clip, pen_x, pen_y, s, color, f);
 }
 
 /*
@@ -810,10 +843,14 @@ static int16_t input_caret_px(const GuiCtx *ctx, const char *s, uint16_t pos, ui
 #endif
     if (ctx && ctx->font) {
         int32_t total = 0;
-        for (uint16_t i = 0; i < pos && s[i]; i++) {
-            uint8_t ch = (uint8_t)s[i];
-            if ((ch & 0xC0u) == 0x80u) continue;
-            total += glyph_advance(ctx->font, ch);
+        uint16_t i = 0u;
+        while (i < pos && s[i]) {
+            uint16_t len = 1u;
+            uint32_t cp = next_utf8_cp(&s[i], &len);
+            if ((uint32_t)i + len > pos) break;
+            int32_t slot = font_find_slot(ctx->font, cp);
+            total += (int32_t)font_slot_advance(ctx->font, slot);
+            i = (uint16_t)(i + len);
         }
         return (int16_t)(total > 32767 ? 32767 : total);
     }

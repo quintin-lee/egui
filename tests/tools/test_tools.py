@@ -469,6 +469,68 @@ class Font2cTests(unittest.TestCase):
             )
             self.assertIn("static const GuiFont g_cli_fb", out_h.read_text(encoding="utf-8"))
 
+    def test_4bpp_and_unicode_subset_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_h = pathlib.Path(td) / "cjk_a4.h"
+            charset_txt = pathlib.Path(td) / "chars.txt"
+            charset_txt.write_text("世界", encoding="utf-8")
+            subprocess.check_call(
+                [
+                    sys.executable,
+                    str(TOOLS_DIR / "font2c.py"),
+                    "--fallback-mono",
+                    "--bpp",
+                    "4",
+                    "--range",
+                    "0x41-0x42",
+                    "--charset",
+                    "你好",
+                    "--charset-file",
+                    str(charset_txt),
+                    "--name",
+                    "g_cjk_a4",
+                    "--out",
+                    str(out_h),
+                ]
+            )
+            txt = out_h.read_text(encoding="utf-8")
+            self.assertIn("#define G_CJK_A4_BPP   4", txt)
+            self.assertIn("#define G_CJK_A4_COUNT 7", txt)  # '?', 'A', 'B', '世', '界', '你', '好'
+            self.assertIn("g_cjk_a4_codepoints[]", txt)
+            self.assertIn("0x3Fu,0x41u,0x42u,0x4E16u,0x4F60u,0x597Du,0x754Cu,", txt)
+            self.assertIn("4u, 0u, 7u, g_cjk_a4_codepoints, (const uint32_t *)0", txt)
+
+            # Verify PIL 4bpp nibbles when Pillow is available
+            if font2c._have_pil():
+                from PIL import Image, ImageDraw, ImageFont  # type: ignore
+
+                class FakeFont:
+                    def getmetrics(self):
+                        return (4, 2)
+
+                    def getlength(self, ch: str) -> float:
+                        return 4.0
+
+                    def getbbox(self, ch: str):
+                        return (0, 0, 4, 6)
+
+                # Smoke test 4bpp packing via real ImageFont if a system TTF exists
+                ttf = pathlib.Path("/usr/share/fonts/liberation/LiberationSans-Regular.ttf")
+                if ttf.exists():
+                    pil_out = font2c.build(
+                        str(ttf),
+                        12,
+                        0x41,
+                        0x42,
+                        "g_pil_a4",
+                        128,
+                        bpp=4,
+                        codepoints=[ord("?"), ord("A"), 0x4E2D],
+                        sparse=True,
+                    )
+                    self.assertIn("#define G_PIL_A4_BPP   4", pil_out)
+                    self.assertIn("0x3Fu,0x41u,0x4E2Du,", pil_out)
+
 
 class FootprintTests(unittest.TestCase):
     def test_parse_size_output_and_budgets(self) -> None:

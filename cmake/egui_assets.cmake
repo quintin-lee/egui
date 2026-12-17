@@ -112,7 +112,7 @@ endfunction()
 function(egui_add_font)
   cmake_parse_arguments(ARG
     "FALLBACK_MONO"
-    "OUTPUT;NAME;TTF;SIZE;RANGE;COMMENT"
+    "OUTPUT;NAME;TTF;SIZE;RANGE;BPP;CHARSET;CHARSET_FILE;COMMENT"
     ""
     ${ARGN})
   if(NOT ARG_OUTPUT)
@@ -142,9 +142,6 @@ function(egui_add_font)
       --size "${ARG_SIZE}"
       --name "${ARG_NAME}"
       --out "${ARG_OUTPUT}")
-    if(ARG_RANGE)
-      list(APPEND _cmd --range "${ARG_RANGE}")
-    endif()
     list(APPEND _deps "${ARG_TTF}")
     if(NOT ARG_COMMENT)
       set(ARG_COMMENT "font2c: baking ${ARG_TTF} (${ARG_SIZE}px)")
@@ -158,6 +155,19 @@ function(egui_add_font)
     if(NOT ARG_COMMENT)
       set(ARG_COMMENT "font2c: using built-in fallback font")
     endif()
+  endif()
+  if(ARG_RANGE)
+    list(APPEND _cmd --range "${ARG_RANGE}")
+  endif()
+  if(ARG_BPP)
+    list(APPEND _cmd --bpp "${ARG_BPP}")
+  endif()
+  if(ARG_CHARSET)
+    list(APPEND _cmd --charset "${ARG_CHARSET}")
+  endif()
+  if(ARG_CHARSET_FILE)
+    list(APPEND _cmd --charset-file "${ARG_CHARSET_FILE}")
+    list(APPEND _deps "${ARG_CHARSET_FILE}")
   endif()
 
   add_custom_command(

@@ -1,46 +1,141 @@
 #!/usr/bin/env python3
-"""font2c - bake a TTF into a 1bpp packed bitmap font header for eGUI.
+"""font2c - bake a TTF into a 1bpp or 4bpp A4 bitmap font header for eGUI.
 
-Glyphs cover printable ASCII 0x20-0x7E (configurable). Output fits in flash:
-
-    static const uint8_t g_font_glyphs[] = { ... };
-    static const uint8_t g_font_index[]   = { ... };  /* NUL-terminated rows */
-    static const uint16_t g_font_widths[] = { ... }; /* advance per codepoint */
-
-The index/widths arrays are sized so that missing codepoints resolve to a
-built-in '?' fallback instead of reading past the tables.
+Glyphs default to printable ASCII 0x20-0x7E, or a compact sorted Unicode/CJK
+subset via --range, --charset, or --charset-file.
 
 Usage:
     font2c.py --ttf FONT.ttf --size 14 --out font.h [--name g_font]
-               [--range 0x20-0x7E] [--first-code 0x20]
+               [--bpp 1|4] [--range 0x20-0x7E]
+               [--charset "你好世界"] [--charset-file chars.txt]
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 
 
-def build(tff_path: str, size: int, first: int, last: int, name: str, threshold: int) -> str:
+def parse_codepoint_spec(
+    range_spec: str | None = None,
+    charset: str | None = None,
+    charset_file: str | None = None,
+    first_code: int = 0x20,
+    last_code: int = 0x7E,
+) -> tuple[list[int], bool]:
+    """Return (sorted_codepoints, is_sparse) from CLI options."""
+    if not range_spec and charset is None and not charset_file:
+        if not (0 <= first_code <= last_code <= 0x10FFFF):
+            raise ValueError(f"invalid codepoint range 0x{first_code:X}..0x{last_code:X}")
+        codes = list(range(first_code, last_code + 1))
+        return codes, (last_code > 255)
+
+    code_set: set[int] = set()
+    contiguous_ascii_only = charset is None and not charset_file
+    if range_spec:
+        parts = [p.strip() for p in range_spec.split(",") if p.strip()]
+        if len(parts) != 1:
+            contiguous_ascii_only = False
+        for part in parts:
+            if "-" in part:
+                a_s, b_s = part.split("-", 1)
+                a, b = int(a_s.strip(), 0), int(b_s.strip(), 0)
+                if not (0 <= a <= b <= 0x10FFFF):
+                    raise ValueError(f"invalid codepoint range '{part}'")
+                code_set.update(range(a, b + 1))
+            else:
+                contiguous_ascii_only = False
+                cp = int(part, 0)
+                if not (0 <= cp <= 0x10FFFF):
+                    raise ValueError(f"invalid codepoint '{part}'")
+                code_set.add(cp)
+        if contiguous_ascii_only and parts:
+            a_s, b_s = parts[0].split("-", 1)
+            a, b = int(a_s.strip(), 0), int(b_s.strip(), 0)
+            if 0 <= a <= b <= 255:
+                return list(range(a, b + 1)), False
+
+    if charset is not None:
+        for ch in charset:
+            cp = ord(ch)
+            if cp >= 0x20:
+                code_set.add(cp)
+
+    if charset_file:
+        with open(charset_file, "r", encoding="utf-8") as f:
+            for ch in f.read():
+                cp = ord(ch)
+                if cp >= 0x20:
+                    code_set.add(cp)
+
+    if not code_set:
+        raise ValueError("empty character set")
+    code_set.add(ord("?"))
+    return sorted(code_set), True
+
+
+def build(
+    tff_path: str,
+    size: int,
+    first: int,
+    last: int,
+    name: str,
+    threshold: int,
+    bpp: int = 1,
+    codepoints: list[int] | None = None,
+    sparse: bool = False,
+) -> str:
     from PIL import ImageFont
 
     font = ImageFont.truetype(tff_path, size)
-    return bake(font, tff_path, size, first, last, name, threshold)
+    return bake(
+        font,
+        tff_path,
+        size,
+        first,
+        last,
+        name,
+        threshold,
+        bpp=bpp,
+        codepoints=codepoints,
+        sparse=sparse,
+    )
 
 
-def bake(font, tff_path: str, size: int, first: int, last: int, name: str, threshold: int) -> str:
-    codes = list(range(first, last + 1))
-    sample = "".join(chr(c) for c in codes if chr(c).strip())
+def bake(
+    font,
+    tff_path: str,
+    size: int,
+    first: int,
+    last: int,
+    name: str,
+    threshold: int,
+    bpp: int = 1,
+    codepoints: list[int] | None = None,
+    sparse: bool = False,
+) -> str:
+    if bpp not in (1, 4):
+        raise ValueError(f"unsupported bpp '{bpp}' (expected 1 or 4)")
+    codes = list(codepoints) if codepoints is not None else list(range(first, last + 1))
+    if not codes:
+        raise ValueError("empty codepoint list")
+    sample = [chr(c) for c in codes if chr(c).strip()]
     ascent, descent = font.getmetrics()
     fh = ascent + descent
-    fw = max(font.getlength(ch) for ch in sample) if sample else 0
+    fw_f = 0.0
+    for ch in sample:
+        adv_w = float(font.getlength(ch))
+        bbox = font.getbbox(ch)
+        box_w = float(bbox[2]) if bbox else 0.0
+        if adv_w > fw_f:
+            fw_f = adv_w
+        if box_w > fw_f:
+            fw_f = box_w
     if fh <= 0 or fh > 255:
         raise SystemExit(f"font2c: unusable height {fh}")
-    # advance, not bbox, bounds the stored advance table; cap at a sane max
-    if fw <= 0:
-        raise SystemExit("font2c: unusable advance width")
-    fw = int(fw) + 1
-    if fw > 255:
+    fw = int(math.ceil(fw_f)) + 1 if fw_f > 0.0 else 0
+    if fw <= 0 or fw > 255:
         raise SystemExit(f"font2c: unusable advance width {fw}")
 
     from PIL import Image, ImageDraw
@@ -49,11 +144,6 @@ def bake(font, tff_path: str, size: int, first: int, last: int, name: str, thres
     widths: list[int] = []
     rows: list[int] = []
 
-    # Every glyph is stored as one fixed fw x fh cell, row-padded to whole
-    # bytes, rendered with its pen at (0, ascender-top). That is exactly what
-    # egui_font.c decodes: stride = ceil(max_width / 8), `height` rows, so the
-    # baseline and side bearings survive and no read ever leaves the cell.
-    wbytes = (fw + 7) // 8
     for code in codes:
         ch = chr(code)
         widths.append(int(round(font.getlength(ch))))
@@ -61,64 +151,117 @@ def bake(font, tff_path: str, size: int, first: int, last: int, name: str, thres
         cell = Image.new("L", (fw, fh), 0)
         if ch.strip():
             ImageDraw.Draw(cell).text((0, 0), ch, font=font, fill=255)
-        for y in range(fh):
-            for bx in range(wbytes):
-                byte = 0
-                for bit in range(8):
-                    x = bx * 8 + bit
-                    on = x < fw and cell.getpixel((x, y)) >= threshold
-                    byte = (byte << 1) | (1 if on else 0)
-                glyphs.append(byte)
+        if bpp == 4:
+            wbytes = (fw + 1) // 2
+            for y in range(fh):
+                for bx in range(wbytes):
+                    x0 = bx * 2
+                    x1 = x0 + 1
+                    a0 = cell.getpixel((x0, y)) if x0 < fw else 0
+                    a1 = cell.getpixel((x1, y)) if x1 < fw else 0
+                    n0 = min(15, (a0 + 8) // 17)
+                    n1 = min(15, (a1 + 8) // 17)
+                    glyphs.append((n0 << 4) | n1)
+        else:
+            wbytes = (fw + 7) // 8
+            for y in range(fh):
+                for bx in range(wbytes):
+                    byte = 0
+                    for bit in range(8):
+                        x = bx * 8 + bit
+                        on = x < fw and cell.getpixel((x, y)) >= threshold
+                        byte = (byte << 1) | (1 if on else 0)
+                    glyphs.append(byte)
     rows.append(len(glyphs))
-    return _emit_font_header(tff_path, size, first, last, fh, fw, name, glyphs, rows, widths)
+    return _emit_font_header(
+        tff_path,
+        size,
+        codes,
+        fh,
+        fw,
+        name,
+        glyphs,
+        rows,
+        widths,
+        bpp=bpp,
+        sparse=sparse,
+    )
 
 
 def _emit_font_header(
     source_desc: str,
     size: int,
-    first: int,
-    last: int,
+    codes: list[int],
     fh: int,
     fw: int,
     name: str,
     glyphs: list[int],
     rows: list[int],
     widths: list[int],
+    bpp: int = 1,
+    sparse: bool = False,
 ) -> str:
+    first = 0 if sparse else codes[0]
+    last = 0 if sparse else codes[-1]
+    use_rows32 = len(glyphs) > 65535
+
     def c_array(label: str, vals: list[int], width: int = 12) -> list[str]:
         out = [f"static const uint8_t {label}[] = {{"]
         for i in range(0, len(vals), width):
-            out.append("    " + "".join(f"0x{v:02X}," for v in vals[i:i + width]))
+            out.append("    " + "".join(f"0x{v:02X}," for v in vals[i : i + width]))
         if not vals:
             out.append("    0x00,")
         out.append("};")
         return out
 
-    def c_u16_array(label: str, vals: list[int]) -> list[str]:
-        out = [f"static const uint16_t {label}[] = {{"]
+    def c_int_array(ctype: str, label: str, vals: list[int], fmt_hex: bool = False) -> list[str]:
+        out = [f"static const {ctype} {label}[] = {{"]
         for i in range(0, len(vals), 10):
-            out.append("    " + "".join(f"{v}," for v in vals[i:i + 10]))
+            if fmt_hex:
+                out.append("    " + "".join(f"0x{v:X}u," for v in vals[i : i + 10]))
+            else:
+                out.append("    " + "".join(f"{v}," for v in vals[i : i + 10]))
         if not vals:
             out.append("    0,")
         out.append("};")
         return out
 
-    out = [f"/* Auto-generated by tools/font2c.py from {source_desc} (size {size}) */",
-           "#pragma once",
-           "#include \"egui.h\"", "",
-           f"#define {name.upper()}_FIRST 0x{first:02X}",
-           f"#define {name.upper()}_LAST  0x{last:02X}",
-           f"#define {name.upper()}_H     {fh}",
-           f"#define {name.upper()}_W     {fw}", ""]
+    out = [
+        f"/* Auto-generated by tools/font2c.py from {source_desc} (size {size}, {bpp}bpp) */",
+        "#pragma once",
+        '#include "egui.h"',
+        "",
+        f"#define {name.upper()}_FIRST 0x{first:02X}",
+        f"#define {name.upper()}_LAST  0x{last:02X}",
+        f"#define {name.upper()}_H     {fh}",
+        f"#define {name.upper()}_W     {fw}",
+        f"#define {name.upper()}_BPP   {bpp}",
+        f"#define {name.upper()}_COUNT {len(codes)}",
+        "",
+    ]
     out += c_array(f"{name}_glyphs", glyphs)
     out.append("")
-    out += c_u16_array(f"{name}_rows", rows)
+    if use_rows32:
+        out += c_int_array("uint32_t", f"{name}_rows32", rows)
+        rows_expr = "(const uint16_t *)0"
+        rows32_expr = f"{name}_rows32"
+    else:
+        out += c_int_array("uint16_t", f"{name}_rows", rows)
+        rows_expr = f"{name}_rows"
+        rows32_expr = "(const uint32_t *)0"
     out.append("")
-    out += c_u16_array(f"{name}_adv", widths)
+    out += c_int_array("uint16_t", f"{name}_adv", widths)
     out.append("")
+    if sparse:
+        out += c_int_array("uint32_t", f"{name}_codepoints", codes, fmt_hex=True)
+        out.append("")
+        cp_expr = f"{name}_codepoints"
+    else:
+        cp_expr = "(const uint32_t *)0"
     out.append(f"static const GuiFont {name} = {{")
-    out.append(f"    {name}_glyphs, {name}_rows, {name}_adv,")
-    out.append(f"    {name.upper()}_FIRST, {name.upper()}_LAST, {fh}, {fw}")
+    out.append(f"    {name}_glyphs, {rows_expr}, {name}_adv,")
+    out.append(f"    {name.upper()}_FIRST, {name.upper()}_LAST, {fh}, {fw},")
+    out.append(f"    {bpp}u, 0u, {len(codes)}u, {cp_expr}, {rows32_expr}")
     out.append("};")
     out.append("")
     return "\n".join(out)
@@ -224,24 +367,78 @@ BUILTIN_5X7: dict[int, tuple[int, int, int, int, int, int, int]] = {
 }
 
 
-def bake_builtin_5x7(first: int, last: int, name: str) -> str:
-    """Bake a stdlib-only 5x7 ASCII bitmap font (no Pillow required)."""
-    if not (0 <= first <= last <= 255):
-        raise ValueError(f"invalid codepoint range 0x{first:02X}..0x{last:02X}")
+def _fallback_pattern(code: int) -> tuple[int, int, int, int, int, int, int]:
+    if code in BUILTIN_5X7:
+        return BUILTIN_5X7[code]
+    # Deterministic framed 5x7 synthetic glyph for non-ASCII / CJK fallback-mono testing.
+    h0 = (code * 0x9E3779B1) & 0xFFFFFFFF
+    return (
+        0x1F,
+        0x11 | (((h0 >> 0) & 0x07) << 1),
+        0x11 | (((h0 >> 3) & 0x07) << 1),
+        0x11 | (((h0 >> 6) & 0x07) << 1),
+        0x11 | (((h0 >> 9) & 0x07) << 1),
+        0x11 | (((h0 >> 12) & 0x07) << 1),
+        0x1F,
+    )
+
+
+def bake_builtin_5x7(
+    first: int,
+    last: int,
+    name: str,
+    bpp: int = 1,
+    codepoints: list[int] | None = None,
+    sparse: bool = False,
+) -> str:
+    """Bake a stdlib-only 5x7 bitmap font (1bpp or 4bpp A4, no Pillow required)."""
+    if bpp not in (1, 4):
+        raise ValueError(f"unsupported bpp '{bpp}' (expected 1 or 4)")
+    if codepoints is None:
+        if not (0 <= first <= last <= 255):
+            raise ValueError(f"invalid codepoint range 0x{first:02X}..0x{last:02X}")
+        codes = list(range(first, last + 1))
+    else:
+        codes = list(codepoints)
+        if not codes:
+            raise ValueError("empty codepoint list")
+
     fw, fh = 6, 8
     glyphs: list[int] = []
     rows: list[int] = []
     widths: list[int] = []
-    fallback = BUILTIN_5X7[ord("?")]
-    for code in range(first, last + 1):
+    for code in codes:
         widths.append(fw)
         rows.append(len(glyphs))
-        pat = BUILTIN_5X7.get(code, fallback)
-        for y in range(7):
-            glyphs.append((pat[y] & 0x1F) << 3)
-        glyphs.append(0x00)
+        pat = _fallback_pattern(code)
+        if bpp == 4:
+            for y in range(7):
+                row5 = pat[y] & 0x1F
+                for bx in range(3):
+                    x0 = bx * 2
+                    x1 = x0 + 1
+                    n0 = 0xF if (x0 < 5 and ((row5 >> (4 - x0)) & 1)) else 0
+                    n1 = 0xF if (x1 < 5 and ((row5 >> (4 - x1)) & 1)) else 0
+                    glyphs.append((n0 << 4) | n1)
+            glyphs.extend([0x00, 0x00, 0x00])
+        else:
+            for y in range(7):
+                glyphs.append((pat[y] & 0x1F) << 3)
+            glyphs.append(0x00)
     rows.append(len(glyphs))
-    return _emit_font_header("<builtin-5x7>", 8, first, last, fh, fw, name, glyphs, rows, widths)
+    return _emit_font_header(
+        "<builtin-5x7>",
+        8,
+        codes,
+        fh,
+        fw,
+        name,
+        glyphs,
+        rows,
+        widths,
+        bpp=bpp,
+        sparse=sparse,
+    )
 
 
 def _have_pil() -> bool:
@@ -253,11 +450,19 @@ def _have_pil() -> bool:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="bake a TTF into an eGUI 1bpp font")
+    ap = argparse.ArgumentParser(description="bake a TTF into an eGUI 1bpp/4bpp font")
     ap.add_argument("--ttf", default=None, help="a TrueType font to bake")
     ap.add_argument("--size", type=int, default=14)
     ap.add_argument("--first-code", type=lambda s: int(s, 0), default=0x20)
     ap.add_argument("--last-code", type=lambda s: int(s, 0), default=0x7E)
+    ap.add_argument("--range", dest="range_spec", default=None,
+                    help="comma-separated codepoint ranges or hex values (e.g. 0x20-0x7E,0x4E00-0x4E20)")
+    ap.add_argument("--charset", default=None,
+                    help="string of Unicode characters to include (emits sparse codepoints[])")
+    ap.add_argument("--charset-file", default=None,
+                    help="UTF-8 file whose unique characters are included in a sparse subset")
+    ap.add_argument("--bpp", type=int, choices=(1, 4), default=1,
+                    help="bits per pixel: 1 = monochrome (default), 4 = 4bpp A4 anti-aliased")
     ap.add_argument("--name", default="g_font")
     ap.add_argument("--threshold", type=int, default=128)
     ap.add_argument("--out", required=True)
@@ -266,14 +471,37 @@ def main() -> int:
     args = ap.parse_args()
 
     try:
+        codes, sparse = parse_codepoint_spec(
+            range_spec=args.range_spec,
+            charset=args.charset,
+            charset_file=args.charset_file,
+            first_code=args.first_code,
+            last_code=args.last_code,
+        )
         if args.fallback_mono or not args.ttf or not _have_pil():
             if not args.fallback_mono and args.ttf and not _have_pil():
                 print("font2c: Pillow unavailable, using built-in 5x7 fallback font",
                       file=sys.stderr)
-            text = bake_builtin_5x7(args.first_code, args.last_code, args.name)
+            text = bake_builtin_5x7(
+                args.first_code,
+                args.last_code,
+                args.name,
+                bpp=args.bpp,
+                codepoints=codes if sparse else None,
+                sparse=sparse,
+            )
         else:
-            text = build(args.ttf, args.size, args.first_code, args.last_code,
-                         args.name, args.threshold)
+            text = build(
+                args.ttf,
+                args.size,
+                args.first_code,
+                args.last_code,
+                args.name,
+                args.threshold,
+                bpp=args.bpp,
+                codepoints=codes,
+                sparse=sparse,
+            )
     except Exception as exc:  # noqa: BLE001 - CLI boundary
         print(f"font2c: {exc}", file=sys.stderr)
         return 1
