@@ -374,6 +374,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->touch_active = false;
     ctx->key_mods = EGUI_MOD_NONE;
     ctx->debug_flags = 0u;
+    ctx->tile_buf_idx = 0u;
 #if EGUI_DESKTOP
     ctx->dpi_scale_q8 = 256u;
     ctx->sb_clock_ms = 0u;
