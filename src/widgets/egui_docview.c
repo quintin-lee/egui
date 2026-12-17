@@ -34,6 +34,7 @@ int16_t egui__dv_cp_width_bounded(const GuiCtx *ctx, const char *text, uint32_t 
     return cw;
 }
 
+/** Measure total horizontal pixel advance of bounded UTF-8 slice `text[start..end)`. */
 int32_t egui__dv_slice_width(const GuiCtx *ctx, const char *text, uint32_t start,
                               uint32_t end, uint8_t fs)
 {
@@ -101,6 +102,7 @@ void egui__dv_paint_slice(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
     }
 }
 
+/** Initialize/reset a `GuiDocViewSlot` to default flags, empty blocks, and cleared search/sel. */
 static void dv_reset(GuiDocViewSlot *s)
 {
     s->node = EGUI_NULL_IDX;
@@ -146,21 +148,28 @@ static void dv_reset(GuiDocViewSlot *s)
 
 EGUI_DECLARE_SLOT(dv, GuiDocViewSlot, docviews, TAG_DOCVIEW, EGUI_MAX_DOCVIEWS, dv_reset)
 
+/** Find mutable `GuiDocViewSlot` bound to `idx`, or NULL. */
 GuiDocViewSlot *egui__dv_find_slot(GuiCtx *ctx, GuiIdx idx)
 {
     return find_dv(ctx, idx);
 }
 
+/** Find read-only `GuiDocViewSlot` bound to `idx`, or NULL. */
 const GuiDocViewSlot *egui__dv_find_slot_c(const GuiCtx *ctx, GuiIdx idx)
 {
     return find_dv_c(ctx, idx);
 }
 
+/** Find or allocate a `GuiDocViewSlot` for `TAG_DOCVIEW` node `idx`. */
 GuiDocViewSlot *egui__dv_ensure_slot(GuiCtx *ctx, GuiIdx idx)
 {
     return ensure_dv(ctx, idx);
 }
 
+/**
+ * Query effective collapsed state of tool-call block `bi`, XORing caller-owned
+ * `EGUI_DOC_COLLAPSED` bit with widget-local `toggle_xor[]` user toggle overrides.
+ */
 bool egui__dv_block_collapsed_raw(const GuiDocViewSlot *s, uint32_t bi)
 {
     if (!s || !s->blocks || bi >= s->count) return false;
@@ -173,6 +182,10 @@ bool egui__dv_block_collapsed_raw(const GuiDocViewSlot *s, uint32_t bi)
     return base;
 }
 
+/**
+ * Store user collapse override in `toggle_xor[]` relative to `blocks[bi].flags` baseline
+ * so caller-owned `const GuiDocBlock[]` arrays remain immutable.
+ */
 void egui__dv_set_block_collapsed_raw(GuiDocViewSlot *s, uint32_t bi, bool collapsed)
 {
     if (!s || !s->blocks || bi >= s->count) return;
@@ -187,6 +200,10 @@ void egui__dv_set_block_collapsed_raw(GuiDocViewSlot *s, uint32_t bi, bool colla
 #define dv_block_collapsed_raw     egui__dv_block_collapsed_raw
 #define dv_set_block_collapsed_raw egui__dv_set_block_collapsed_raw
 
+/**
+ * Compute docview inner viewport box, usable text column (`cx1`, `cw`), vertical padding,
+ * base font size, and resolved `CssComputed`; returns false if hidden or zero-sized.
+ */
 bool egui__dv_geometry(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                        int16_t *out_cx1, int16_t *out_cw, int16_t *out_pad_y,
                        uint8_t *out_base_fs, CssComputed *out_st)
@@ -224,12 +241,14 @@ bool egui__dv_geometry(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
     if (out_st) *out_st = st;
     return true;
 }
+/** Fold ASCII uppercase `'A'..'Z'` to lowercase for docview case-insensitive search. */
 static char dv_ascii_lower(char c)
 {
     if (c >= 'A' && c <= 'Z') return (char)(c + ('a' - 'A'));
     return c;
 }
 
+/** Case-insensitive ASCII prefix match at `hay[pos..pos + nlen)` within bounded `hay_len`. */
 bool egui__dv_ci_match_at(const char *hay, uint32_t hay_len, uint32_t pos,
                           const char *needle, uint16_t nlen)
 {
@@ -484,6 +503,10 @@ DvWalkRes egui__dv_text_walk(const GuiCtx *ctx, DvWalkMode mode,
 
 #define dv_geometry egui__dv_geometry
 
+/**
+ * Measure a single document block `bi` within column width `cw`, populating outer box bounds,
+ * text metrics, code/diff Copy button rect, tool-call header rect, action buttons, and image box.
+ */
 void egui__dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
                             int16_t cw, uint8_t base_fs, DvBlockMetrics *out)
 {
@@ -816,11 +839,16 @@ void egui__dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t
 
 #define dv_block_metrics egui__dv_block_metrics
 
+/** Return true when cached checkpoint heights match current width `cw` and `base_fs`. */
 static bool dv_cache_valid(const GuiDocViewSlot *s, int16_t cw, uint8_t base_fs)
 {
     return s && !s->layout_dirty && s->cached_w == cw && s->cached_font_size == base_fs;
 }
 
+/**
+ * Rebuild total document height and evenly spaced Y checkpoints (`cp_y[]`) for O(N/C)
+ * virtualized visible-block lookup during scrolling, painting, and hit-testing.
+ */
 static void dv_rebuild_cache(const GuiCtx *ctx, GuiDocViewSlot *s, int16_t cw,
                              int16_t pad_y, uint8_t base_fs)
 {
@@ -857,6 +885,7 @@ static void dv_rebuild_cache(const GuiCtx *ctx, GuiDocViewSlot *s, int16_t cw,
     s->total_h_cache = (int32_t)y;
 }
 
+/** Return total pixel height of all blocks (using cached value when valid). */
 int32_t egui__dv_compute_total_h(const GuiCtx *ctx, const GuiDocViewSlot *s,
                                  int16_t cw, int16_t pad_y, uint8_t base_fs)
 {
@@ -877,6 +906,10 @@ int32_t egui__dv_compute_total_h(const GuiCtx *ctx, const GuiDocViewSlot *s,
 
 #define dv_compute_total_h_c egui__dv_compute_total_h
 
+/**
+ * Binary-search cached checkpoints `s->cp_y[]` to jump directly near vertical document
+ * position `target_y` in O(log CHECKPOINTS) time before linearly scanning remaining blocks.
+ */
 void egui__dv_find_start_block(const GuiDocViewSlot *s, int16_t cw, int16_t pad_y,
                                uint8_t base_fs, int32_t target_y,
                                uint32_t *out_bi, int64_t *out_y)
@@ -909,6 +942,7 @@ void egui__dv_find_start_block(const GuiDocViewSlot *s, int16_t cw, int16_t pad_
     *out_y = s->cp_y[best];
 }
 
+/** Compute document-space Y coordinate and `DvBlockMetrics` for block `target_bi`. */
 static bool dv_block_y_c(const GuiCtx *ctx, const GuiDocViewSlot *s,
                          int16_t cw, int16_t pad_y, uint8_t base_fs,
                          uint32_t target_bi, int64_t *out_y, DvBlockMetrics *out_bm)
@@ -937,6 +971,7 @@ static bool dv_block_y_c(const GuiCtx *ctx, const GuiDocViewSlot *s,
 
 #define dv_find_start_block egui__dv_find_start_block
 
+/** Compute maximum scroll offset `max(0, total_h - view_h)` and optionally output body/total_h. */
 int32_t egui__dv_max_scroll(const GuiCtx *ctx, GuiIdx idx, const GuiDocViewSlot *s,
                             GuiRect *out_body, int32_t *out_total_h)
 {
@@ -959,6 +994,10 @@ int32_t egui__dv_max_scroll(const GuiCtx *ctx, GuiIdx idx, const GuiDocViewSlot 
 
 #define dv_max_scroll_c egui__dv_max_scroll
 
+/**
+ * Rebuild checkpoint cache after block/layout updates and clamp or auto-scroll `scroll_y`
+ * to the bottom when `pin_if_sticky` and sticky-bottom tracking are active.
+ */
 void egui__dv_sync_scroll(GuiCtx *ctx, GuiIdx idx, GuiDocViewSlot *s, bool pin_if_sticky)
 {
     GuiRect body;
@@ -994,6 +1033,7 @@ void egui__docview_init(GuiCtx *ctx)
     }
 }
 
+/** Release the docview slot owned by destroyed node `idx`. */
 void egui__docview_free(GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx) return;
@@ -1004,6 +1044,7 @@ void egui__docview_free(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/** Re-synchronize height cache and sticky-bottom scroll position after layout changes. */
 void egui__docview_on_layout(GuiCtx *ctx, GuiIdx idx)
 {
     GuiDocViewSlot *s = find_dv(ctx, idx);
@@ -1011,6 +1052,7 @@ void egui__docview_on_layout(GuiCtx *ctx, GuiIdx idx)
     dv_sync_scroll(ctx, idx, s, true);
 }
 
+/** Query docview body rect, max scroll, total height, and current `scroll_y` for scrollbars. */
 bool egui__docview_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                                   int32_t *out_max_scroll, int64_t *out_total_h,
                                   int32_t *out_scroll_y)
@@ -1032,6 +1074,11 @@ bool egui__docview_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_bo
     return true;
 }
 
+/**
+ * Virtualized painter for `TAG_DOCVIEW`: renders frame, skips off-screen blocks above the
+ * viewport via checkpoint binary search, paints visible blocks + scrollbar, and stops below
+ * `body.y2`.
+ */
 void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                          const GuiRect *tile, const GuiRect *clip,
                          const GuiNode *n, const CssComputed *st)
@@ -1601,6 +1648,10 @@ static void dv_search_recompute(GuiDocViewSlot *s, int32_t target_idx)
     }
 }
 
+/**
+ * Bind caller-owned `blocks[0..count)` array to docview `idx`, resetting selection/hover state
+ * (and preserving `toggle_xor[]` collapse overrides if `blocks` pointer did not change).
+ */
 bool egui_docview_set_blocks(GuiCtx *ctx, GuiIdx idx, const GuiDocBlock *blocks, uint32_t count)
 {
     GuiDocViewSlot *s = ensure_dv(ctx, idx);
@@ -1628,6 +1679,10 @@ bool egui_docview_set_blocks(GuiCtx *ctx, GuiIdx idx, const GuiDocBlock *blocks,
     return true;
 }
 
+/**
+ * Notify `TAG_DOCVIEW` that caller mutated block contents in-place (e.g. streaming LLM tokens)
+ * so cached block heights, search matches, and bottom-follow scrolling update.
+ */
 void egui_docview_notify_changed(GuiCtx *ctx, GuiIdx idx, bool follow_bottom)
 {
     GuiDocViewSlot *s = find_dv(ctx, idx);
@@ -1644,6 +1699,7 @@ void egui_docview_notify_changed(GuiCtx *ctx, GuiIdx idx, bool follow_bottom)
     egui_invalidate_node(ctx, idx);
 }
 
+/** Configure `EGUI_DOCVIEW_*` behavior flags (`SELECTABLE`, `FOLLOW_BOTTOM`, `PLAIN_TEXT`, etc.). */
 void egui_docview_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
 {
     GuiDocViewSlot *s = ensure_dv(ctx, idx);
@@ -1659,12 +1715,14 @@ void egui_docview_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
     egui_invalidate_node(ctx, idx);
 }
 
+/** Return active `EGUI_DOCVIEW_*` flag bitmask for node `idx`. */
 uint8_t egui_docview_get_flags(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiDocViewSlot *s = find_dv_c(ctx, idx);
     return s ? s->flags : 0u;
 }
 
+/** Register callback invoked when a code/diff block's Copy button is clicked. */
 void egui_docview_set_on_copy_code(GuiCtx *ctx, GuiIdx idx,
                                    void (*on_copy_code)(GuiIdx node, uint32_t block_idx,
                                                         const char *code, uint32_t len,
@@ -1674,6 +1732,7 @@ void egui_docview_set_on_copy_code(GuiCtx *ctx, GuiIdx idx,
     if (s) s->on_copy_code = on_copy_code;
 }
 
+/** Register callback invoked when a tool-call block is collapsed or expanded by the user. */
 void egui_docview_set_on_toggle_block(GuiCtx *ctx, GuiIdx idx,
                                       void (*on_toggle_block)(GuiIdx node, uint32_t block_idx,
                                                               bool collapsed, void *user))
@@ -1682,6 +1741,7 @@ void egui_docview_set_on_toggle_block(GuiCtx *ctx, GuiIdx idx,
     if (s) s->on_toggle_block = on_toggle_block;
 }
 
+/** Register callback invoked when an inline Markdown `[label](url)` link is clicked. */
 void egui_docview_set_on_link_click(GuiCtx *ctx, GuiIdx idx,
                                     void (*on_link_click)(GuiIdx node, uint32_t block_idx,
                                                           const char *url, uint32_t url_len,
@@ -1692,6 +1752,7 @@ void egui_docview_set_on_link_click(GuiCtx *ctx, GuiIdx idx,
     if (s) s->on_link_click = on_link_click;
 }
 
+/** Register callback invoked when an inline block action button (e.g. Approve/Reject) is clicked. */
 void egui_docview_set_on_block_action(GuiCtx *ctx, GuiIdx idx,
                                       void (*on_block_action)(GuiIdx node, uint32_t block_idx,
                                                               uint32_t block_id, uint32_t action_id,
@@ -1701,6 +1762,7 @@ void egui_docview_set_on_block_action(GuiCtx *ctx, GuiIdx idx,
     if (s) s->on_block_action = on_block_action;
 }
 
+/** Compute screen-space bounding rectangle of action button `action_idx` on `block_idx`. */
 bool egui_docview_action_btn_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t block_idx,
                                   uint8_t action_idx, GuiRect *out_rect)
 {
@@ -1738,6 +1800,7 @@ bool egui_docview_action_btn_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t block_
     return true;
 }
 
+/** Immediately set docview `scroll_y`, updating `sticky_bottom` state and invalidating. */
 void egui_docview_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
 {
     GuiDocViewSlot *s = ensure_dv(ctx, idx);
@@ -1758,6 +1821,7 @@ void egui_docview_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
 }
 
 #if EGUI_DESKTOP
+/** Animation step callback driving smooth scroll interpolation on Desktop. */
 static void dv_smooth_step(GuiCtx *ctx, GuiIdx node, int32_t val, void *user)
 {
     (void)user;
@@ -1776,6 +1840,7 @@ static void dv_smooth_step(GuiCtx *ctx, GuiIdx node, int32_t val, void *user)
 }
 #endif
 
+/** Scroll docview to `scroll_y`, using animated ease-out when `EGUI_DOCVIEW_SMOOTH_SCROLL` is set. */
 void egui_docview_scroll_to(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
 {
     GuiDocViewSlot *s = ensure_dv(ctx, idx);
@@ -1800,6 +1865,7 @@ void egui_docview_scroll_to(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
     egui_invalidate_node(ctx, idx);
 }
 
+/** Scroll docview so the top edge of `block_idx` aligns with the viewport top padding. */
 void egui_docview_scroll_to_block(GuiCtx *ctx, GuiIdx idx, uint32_t block_idx)
 {
     const GuiDocViewSlot *s = find_dv_c(ctx, idx);
@@ -1815,6 +1881,7 @@ void egui_docview_scroll_to_block(GuiCtx *ctx, GuiIdx idx, uint32_t block_idx)
     egui_docview_scroll_to(ctx, idx, target_y);
 }
 
+/** Read current vertical scroll offset clamped to valid bounds. */
 int32_t egui_docview_get_scroll(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiDocViewSlot *s = find_dv_c(ctx, idx);
@@ -1830,6 +1897,7 @@ int32_t egui_docview_get_scroll(const GuiCtx *ctx, GuiIdx idx)
     return sy;
 }
 
+/** Pin `sticky_bottom` and scroll immediately to the bottom of the document. */
 void egui_docview_scroll_to_bottom(GuiCtx *ctx, GuiIdx idx)
 {
     GuiDocViewSlot *s = ensure_dv(ctx, idx);
@@ -1839,6 +1907,7 @@ void egui_docview_scroll_to_bottom(GuiCtx *ctx, GuiIdx idx)
     egui_invalidate_node(ctx, idx);
 }
 
+/** Return true if viewport scroll is within 4px of the bottom edge. */
 bool egui_docview_is_at_bottom(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiDocViewSlot *s = find_dv_c(ctx, idx);
@@ -1852,6 +1921,7 @@ bool egui_docview_is_at_bottom(const GuiCtx *ctx, GuiIdx idx)
     return s->scroll_y >= max_s - 4;
 }
 
+/** Query docview body rect, max scroll offset, and total content height. */
 bool egui_docview_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                            int32_t *out_max_scroll, int32_t *out_total_h)
 {
@@ -1866,6 +1936,7 @@ bool egui_docview_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
     return true;
 }
 
+/** Compute screen-space bounding rectangle of `block_idx` relative to current `scroll_y`. */
 bool egui_docview_block_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t block_idx, GuiRect *out_rect)
 {
     const GuiDocViewSlot *s = find_dv_c(ctx, idx);
@@ -1896,6 +1967,7 @@ bool egui_docview_block_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t block_idx, 
     return true;
 }
 
+/** Compute screen-space rect of the code/diff block Copy button (`false` if block has none). */
 bool egui_docview_copy_btn_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t block_idx,
                                 GuiRect *out_rect)
 {
@@ -1933,11 +2005,13 @@ bool egui_docview_copy_btn_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t block_id
     return true;
 }
 
+/** Return effective collapsed state of tool-call `block_idx`. */
 bool egui_docview_is_block_collapsed(const GuiCtx *ctx, GuiIdx idx, uint32_t block_idx)
 {
     return dv_block_collapsed_raw(find_dv_c(ctx, idx), block_idx);
 }
 
+/** Expand or collapse tool-call `block_idx`, resync checkpoint heights, and repaint. */
 void egui_docview_set_block_collapsed(GuiCtx *ctx, GuiIdx idx, uint32_t block_idx, bool collapsed)
 {
     GuiDocViewSlot *s = find_dv(ctx, idx);
@@ -1949,6 +2023,10 @@ void egui_docview_set_block_collapsed(GuiCtx *ctx, GuiIdx idx, uint32_t block_id
     egui_invalidate_node(ctx, idx);
 }
 
+/**
+ * Perform case-insensitive substring search across all blocks, scroll to the first match,
+ * and return total match count (`0` clears search highlights). Truncates at UTF-8 boundary.
+ */
 uint32_t egui_docview_set_search(GuiCtx *ctx, GuiIdx idx, const char *query)
 {
     GuiDocViewSlot *s = ensure_dv(ctx, idx);
@@ -1974,6 +2052,7 @@ uint32_t egui_docview_set_search(GuiCtx *ctx, GuiIdx idx, const char *query)
     return s->search_total;
 }
 
+/** Clear active docview search query and match highlights. */
 void egui_docview_clear_search(GuiCtx *ctx, GuiIdx idx)
 {
     GuiDocViewSlot *s = find_dv(ctx, idx);
@@ -1988,18 +2067,21 @@ void egui_docview_clear_search(GuiCtx *ctx, GuiIdx idx)
     egui_invalidate_node(ctx, idx);
 }
 
+/** Return total number of active search matches across all docview blocks. */
 uint32_t egui_docview_search_count(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiDocViewSlot *s = find_dv_c(ctx, idx);
     return s ? s->search_total : 0u;
 }
 
+/** Return 0-based index of the currently focused search match, or `-1`. */
 int32_t egui_docview_search_current(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiDocViewSlot *s = find_dv_c(ctx, idx);
     return s ? s->search_current : -1;
 }
 
+/** Advance to the next search match (wrapping to 0) and scroll its block into view. */
 bool egui_docview_search_next(GuiCtx *ctx, GuiIdx idx)
 {
     GuiDocViewSlot *s = find_dv(ctx, idx);
@@ -2011,6 +2093,7 @@ bool egui_docview_search_next(GuiCtx *ctx, GuiIdx idx)
     return true;
 }
 
+/** Step backward to the previous search match (wrapping to last) and scroll it into view. */
 bool egui_docview_search_prev(GuiCtx *ctx, GuiIdx idx)
 {
     GuiDocViewSlot *s = find_dv(ctx, idx);

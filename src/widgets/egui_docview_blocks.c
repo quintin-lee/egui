@@ -6,6 +6,7 @@
 
 #if EGUI_USE_DOCVIEW
 
+/** Classification of a single line inside a unified diff block. */
 typedef enum {
     DV_DIFF_CTX = 0,
     DV_DIFF_ADD = 1,
@@ -14,6 +15,7 @@ typedef enum {
     DV_DIFF_META = 4
 } DvDiffLineKind;
 
+/** Classify a unified diff line as context, addition, deletion, hunk header, or file meta. */
 static DvDiffLineKind dv_diff_classify(const char *s, uint32_t len)
 {
     if (!s || len == 0u) return DV_DIFF_CTX;
@@ -28,6 +30,7 @@ static DvDiffLineKind dv_diff_classify(const char *s, uint32_t len)
     return DV_DIFF_CTX;
 }
 
+/** Extract starting `old_ln` and `new_ln` integers from a unified diff `@@ -a,b +c,d @@` line. */
 static bool dv_diff_parse_hunk(const char *s, uint32_t len, uint32_t *old_ln, uint32_t *new_ln)
 {
     if (!dv_starts_lit(s, len, "@@", 2u)) return false;
@@ -57,6 +60,7 @@ static bool dv_diff_parse_hunk(const char *s, uint32_t len, uint32_t *old_ln, ui
     return has_o || has_n;
 }
 
+/** Count added (`+`) and deleted (`-`) lines inside unified diff text, ignoring headers/meta. */
 void egui__dv_diff_stats(const char *text, uint32_t len, uint32_t *out_add, uint32_t *out_del)
 {
     uint32_t add_c = 0u, del_c = 0u;
@@ -73,6 +77,7 @@ void egui__dv_diff_stats(const char *text, uint32_t len, uint32_t *out_add, uint
     if (out_del) *out_del = del_c;
 }
 
+/** Compute dual line-number gutter width (`0` when narrow `< 80px`, capped at `cw / 3`). */
 int16_t egui__dv_diff_gutter_w(const GuiCtx *ctx, int16_t cw, uint8_t hdr_fs)
 {
     if (cw < 80) return 0;
@@ -83,6 +88,7 @@ int16_t egui__dv_diff_gutter_w(const GuiCtx *ctx, int16_t cw, uint8_t hdr_fs)
     return dv_clamp_i16(gw);
 }
 
+/** Right-align and paint an unsigned decimal line number flush against `right_x`. */
 static void dv_paint_num_right(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
                                const GuiRect *tile, const GuiRect *clip,
                                int16_t right_x, int16_t pen_y, uint32_t num,
@@ -286,6 +292,7 @@ typedef struct {
     int16_t pad_y;
 } DvTableLayout;
 
+/** Return true if `s[a..b)` contains any unescaped `|` pipe separator. */
 bool egui__dv_table_has_unescaped_pipe(const char *s, uint32_t a, uint32_t b)
 {
     for (uint32_t i = a; i < b; i++) {
@@ -298,6 +305,10 @@ bool egui__dv_table_has_unescaped_pipe(const char *s, uint32_t a, uint32_t b)
     return false;
 }
 
+/**
+ * Split one GFM pipe table row `[ls, le)` into trimmed cell slices `out_cs[]..out_ce[]`
+ * (up to `DV_TABLE_MAX_COLS`), ignoring escaped `\|` pipes and optional outer border pipes.
+ */
 uint32_t egui__dv_table_split_row(const char *s, uint32_t ls, uint32_t le,
                                    uint32_t out_cs[DV_TABLE_MAX_COLS],
                                    uint32_t out_ce[DV_TABLE_MAX_COLS])
@@ -343,6 +354,10 @@ uint32_t egui__dv_table_split_row(const char *s, uint32_t ls, uint32_t le,
     return ncols;
 }
 
+/**
+ * Parse a GFM alignment separator row (`| :--- | :---: | ---: |`) into per-column alignment enum
+ * values and column count; returns false if any cell contains non-dash/colon tokens.
+ */
 bool egui__dv_table_parse_sep(const char *s, uint32_t ls, uint32_t le,
                                DvColAlign out_align[DV_TABLE_MAX_COLS],
                                uint32_t *out_ncols)
@@ -376,6 +391,10 @@ bool egui__dv_table_parse_sep(const char *s, uint32_t ls, uint32_t le,
     return true;
 }
 
+/**
+ * Compute proportional/clamped GFM table column widths fitting within `cw`, measuring natural
+ * cell widths across all rows and parsing separator row alignments.
+ */
 static void dv_table_layout_cols(const GuiCtx *ctx, const char *text, uint32_t tlen,
                                  uint8_t fs, int16_t cw, DvTableLayout *lay)
 {
@@ -676,6 +695,7 @@ static bool dv_ci_eq_lit(const char *s, uint32_t len, const char *lit)
     return i == len;
 }
 
+/** Exact byte-for-byte equality test between `s[0..len)` and NUL-terminated `lit`. */
 static bool dv_eq_lit(const char *s, uint32_t len, const char *lit)
 {
     uint32_t i = 0u;
@@ -686,6 +706,10 @@ static bool dv_eq_lit(const char *s, uint32_t len, const char *lit)
     return i == len;
 }
 
+/**
+ * Infer syntax-highlighting lexer profile from a fenced code block's title/info string
+ * (first whitespace-delimited token, case-insensitive).
+ */
 DvSyntaxLang egui__dv_detect_lang(const char *title, uint16_t title_len)
 {
     if (!title) return DV_LANG_NONE;
@@ -720,16 +744,19 @@ DvSyntaxLang egui__dv_detect_lang(const char *title, uint16_t title_len)
     return DV_LANG_NONE;
 }
 
+/** Return true for identifier starting characters `[A-Za-z_]`. */
 static bool dv_is_ident_start(char c)
 {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
 
+/** Return true for identifier continuation characters `[A-Za-z0-9_]`. */
 static bool dv_is_ident_char(char c)
 {
     return dv_is_ident_start(c) || (c >= '0' && c <= '9');
 }
 
+/** Check whether identifier token `tok[0..len)` is a reserved keyword for `lang`. */
 static bool dv_is_keyword(DvSyntaxLang lang, const char *tok, uint32_t len)
 {
     static const char *const kw_common[] = {
@@ -788,6 +815,7 @@ static bool dv_is_keyword(DvSyntaxLang lang, const char *tok, uint32_t len)
     return false;
 }
 
+/** Heuristic check identifying PascalCase or C/Rust fixed-width primitive type tokens. */
 static bool dv_is_type_token(DvSyntaxLang lang, const char *tok, uint32_t len)
 {
     if (len == 0u) return false;
@@ -1101,6 +1129,10 @@ static GuiColor dv_ansi_palette(uint8_t code, bool bright, bool is_dark_bg)
 #endif
 }
 
+/**
+ * Parse one ANSI CSI SGR color/style escape sequence (`ESC [ ... m`) at `pos`, updating
+ * `*io_fg` and `*io_bold` (supporting reset `0`, bold `1`/`22`, default fg `39`, 30..37, 90..97).
+ */
 static bool dv_ansi_parse_sgr(const char *text, uint32_t pos, uint32_t len,
                               uint32_t *out_next, GuiColor *io_fg, bool *io_bold,
                               GuiColor def_fg, bool is_dark_bg)
@@ -1153,6 +1185,7 @@ static bool dv_ansi_parse_sgr(const char *text, uint32_t pos, uint32_t len,
     return true;
 }
 
+/** Measure visible pixel width of `text[start..end)` skipping embedded ANSI SGR escapes. */
 static int32_t dv_ansi_slice_width(const GuiCtx *ctx, const char *text,
                                    uint32_t start, uint32_t end, uint8_t fs)
 {
@@ -1381,6 +1414,10 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
     return res;
 }
 
+/**
+ * Copy `src[start..end)` to `dst[0..cap)` stripping valid ANSI SGR escape sequences.
+ * Used when copying tool-call output selections to the clipboard.
+ */
 uint32_t egui__dv_ansi_copy_clean(const char *src, uint32_t start, uint32_t end,
                                   char *dst, uint32_t cap)
 {

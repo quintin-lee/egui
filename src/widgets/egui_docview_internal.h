@@ -1,6 +1,12 @@
 /*
- * egui_docview_internal.h - internal shared types, inline helpers, and
- *                           cross-TU declarations for TAG_DOCVIEW.
+ * egui_docview_internal.h - Shared internal types, layout metrics, inline helpers,
+ *                           and cross-TU interfaces for the TAG_DOCVIEW widget.
+ *
+ * Split across four translation units (zero heap allocation in every path):
+ *   - egui_docview.c        : slot pool, checkpoint height cache, scrolling, public APIs
+ *   - egui_docview_md.c     : block & inline Markdown scanner / styled line walker
+ *   - egui_docview_blocks.c : unified diff, GFM table, syntax code, and ANSI walkers
+ *   - egui_docview_input.c  : hover, cursor, click/toggle/link/action, drag selection, copy
  */
 #ifndef EGUI_DOCVIEW_INTERNAL_H
 #define EGUI_DOCVIEW_INTERNAL_H
@@ -8,19 +14,27 @@
 #include "core/egui_internal.h"
 #include <string.h>
 
+/** Vertical spacing in pixels between consecutive document blocks. */
 #define DV_DOC_GAP     (EGUI_DESKTOP ? 8 : 6)
+/** Minimum content column width in pixels before wrapping clamps. */
 #define DV_MIN_COL_W   24
+/** Saturation ceiling used when accumulating 64-bit cumulative Y offsets into `int32_t`. */
 #define DV_MAX_INT32   2147483000
+/** Horizontal padding in pixels around inline Markdown code pills. */
 #define DV_CODE_PAD    3
+/** Maximum nested inline Markdown emphasis recursion depth (`DV_MD_MAX_DEPTH`). */
 #define DV_MD_MAX_DEPTH 4u
+/** Lookahead byte budget for matching unescaped inline emphasis closing delimiters. */
 #define DV_MD_MAX_SPAN  1024u
 
+/** Bitmask style flags emitted by `egui__dv_md_scan_range` on `DvInlineRun::style`. */
 #define DV_RUN_BOLD   0x01u
 #define DV_RUN_ITALIC 0x02u
 #define DV_RUN_CODE   0x04u
 #define DV_RUN_STRIKE 0x08u
 #define DV_RUN_LINK   0x10u
 
+/** Byte slices locating a `[label](url)` link within a block's text buffer. */
 typedef struct {
     uint32_t link_s;
     uint32_t url_off;
@@ -29,6 +43,7 @@ typedef struct {
     uint32_t lbl_len;
 } DvLinkInfo;
 
+/** Contiguous uniformly styled inline text slice produced by the Markdown scanner. */
 typedef struct {
     uint32_t off;
     uint32_t len;
@@ -36,12 +51,17 @@ typedef struct {
     uint8_t style;
 } DvInlineRun;
 
+/** Traversal mode shared by measure, paint, and coordinate-to-offset hit-testing walkers. */
 typedef enum {
     DV_WALK_MEASURE = 0,
     DV_WALK_PAINT   = 1,
     DV_WALK_HIT     = 2
 } DvWalkMode;
 
+/**
+ * Per-block relative bounding geometry computed by `egui__dv_block_metrics()` inside a known
+ * column width `cw`, reused by renderer, viewport hit-testing, and button rect APIs.
+ */
 typedef struct {
     int32_t total_h;
     int16_t box_x1_rel;
@@ -70,7 +90,7 @@ typedef struct {
     int16_t img_w;
     int16_t img_h;
 } DvBlockMetrics;
-/* Word-wrapping walker shared across measure, paint, and hit-test. */
+/** Result returned by text/diff/table/Markdown line walkers across all 3 traversal modes. */
 typedef struct {
     int32_t total_h;
     int16_t max_line_w;
@@ -81,12 +101,14 @@ typedef struct {
 typedef void (*DvRunEmitFn)(const DvInlineRun *run, void *user);
 #define DV_TABLE_MAX_COLS 12u
 
+/** Column horizontal alignment parsed from GFM separator rows (`:---`, `:---:`, `---:`). */
 typedef enum {
     DV_ALIGN_LEFT = 0,
     DV_ALIGN_CENTER = 1,
     DV_ALIGN_RIGHT = 2
 } DvColAlign;
 
+/** Clamp 64-bit integer coordinate `v` to signed 16-bit screen range `[-32768, 32767]`. */
 static inline int16_t dv_clamp_i16(int64_t v)
 {
     if (v < -32768) return -32768;
@@ -94,6 +116,7 @@ static inline int16_t dv_clamp_i16(int64_t v)
     return (int16_t)v;
 }
 
+/** Return explicit slice byte length if `len > 0`, otherwise `strlen(p)` (0 if `p` is NULL). */
 static inline uint32_t dv_slice_len(const char *p, uint32_t len)
 {
     if (!p) return 0u;
@@ -101,6 +124,7 @@ static inline uint32_t dv_slice_len(const char *p, uint32_t len)
     return (uint32_t)strlen(p);
 }
 
+/** Return clamped 16-bit title byte length (`len` if non-zero, else `strlen(p)`). */
 static inline uint16_t dv_title_len(const char *p, uint16_t len)
 {
     if (!p) return 0u;
@@ -109,6 +133,7 @@ static inline uint16_t dv_title_len(const char *p, uint16_t len)
     return (n > 65535u) ? 65535u : (uint16_t)n;
 }
 
+/** Decode expected UTF-8 byte sequence length (`1..4`) from lead byte `b`. */
 static inline uint8_t dv_utf8_char_len(uint8_t b)
 {
     if (b < 0x80u) return 1u;
@@ -118,6 +143,7 @@ static inline uint8_t dv_utf8_char_len(uint8_t b)
     return 1u;
 }
 
+/** Classify color brightness as dark (`r + g + b < 384`) in both 32bpp and 16bpp builds. */
 static inline bool dv_is_dark_color(GuiColor c)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -133,6 +159,10 @@ static inline bool dv_is_dark_color(GuiColor c)
 #endif
 }
 
+/**
+ * Scan from `pos` to end of line (`\r`, `\n`, or `len`); writes start of following line
+ * (consuming CRLF/LF/CR) into `*out_next` and returns the line-content end offset.
+ */
 static inline uint32_t md_line_end(const char *src, uint32_t len, uint32_t pos, uint32_t *out_next)
 {
     uint32_t p = pos;
@@ -144,18 +174,21 @@ static inline uint32_t md_line_end(const char *src, uint32_t len, uint32_t pos, 
     return p;
 }
 
+/** Skip horizontal spaces/tabs starting at `pos` up to `end`. */
 static inline uint32_t md_skip_hs(const char *src, uint32_t pos, uint32_t end)
 {
     while (pos < end && (src[pos] == ' ' || src[pos] == '\t')) pos++;
     return pos;
 }
 
+/** Trim trailing spaces/tabs backward from `end` down to `start`. */
 static inline uint32_t md_trim_right(const char *src, uint32_t start, uint32_t end)
 {
     while (end > start && (src[end - 1u] == ' ' || src[end - 1u] == '\t')) end--;
     return end;
 }
 
+/** Format unsigned 32-bit integer `v` as ASCII decimal into `buf[0..cap)`. */
 static inline uint32_t dv_fmt_u32(uint32_t v, char *buf, uint32_t cap)
 {
     if (!buf || cap <= 1u) {
@@ -176,6 +209,7 @@ static inline uint32_t dv_fmt_u32(uint32_t v, char *buf, uint32_t cap)
     return out_n;
 }
 
+/** Return true when `s[0..len)` starts with exact byte prefix `lit[0..lit_len)`. */
 static inline bool dv_starts_lit(const char *s, uint32_t len, const char *lit, uint32_t lit_len)
 {
     if (!s || len < lit_len) return false;

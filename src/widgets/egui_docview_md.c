@@ -8,6 +8,7 @@
 
 /* ================================================================ Inline MD */
 
+/** Return true if block `b` should parse inline Markdown (`bold`/`italic`/`code`/`link`). */
 bool egui__dv_use_inline_md(const GuiDocViewSlot *s, const GuiDocBlock *b)
 {
     if (!b || (b->flags & EGUI_DOC_PLAIN_TEXT) != 0u) return false;
@@ -16,6 +17,7 @@ bool egui__dv_use_inline_md(const GuiDocViewSlot *s, const GuiDocBlock *b)
            b->kind == EGUI_DOC_QUOTE || b->kind == EGUI_DOC_LIST_ITEM;
 }
 
+/** Fast pre-check returning true if `text[0..len)` contains any inline Markdown metacharacter. */
 bool egui__dv_has_md_special(const char *text, uint32_t len)
 {
     if (!text) return false;
@@ -28,17 +30,20 @@ bool egui__dv_has_md_special(const char *text, uint32_t len)
     return false;
 }
 
+/** Return true if `c` is ASCII whitespace for inline delimiter flanking rules. */
 static bool dv_is_ws(char c)
 {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r';
 }
 
+/** Return true if `c` is ASCII alphanumeric or UTF-8 non-ASCII byte (word-interior check). */
 static bool dv_is_alnum(char c)
 {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
            ((uint8_t)c >= 0x80u);
 }
 
+/** Return true if `c` can be backslash-escaped in Markdown inline text. */
 static bool dv_is_escapable(char c)
 {
     return c == '\\' || c == '`' || c == '*' || c == '_' || c == '{' || c == '}' ||
@@ -71,6 +76,7 @@ static uint32_t dv_skip_backticks(const char *text, uint32_t pos, uint32_t limit
     }
     return 0u;
 }
+/** Emit one non-empty styled inline run to consumer callback `emit`. */
 static void dv_emit_run_slice(uint32_t off, uint32_t len, uint8_t style,
                               const DvLinkInfo *link, DvRunEmitFn emit, void *user)
 {
@@ -84,6 +90,11 @@ static void dv_emit_run_slice(uint32_t off, uint32_t len, uint8_t style,
     emit(&r, user);
 }
 
+/**
+ * Recursively scan `text[start..end)` for inline Markdown constructs (backslash escapes,
+ * backtick code spans, `[label](url)` links, `~~strike~~`, and `***`/`**`/`*`/`__`/`_`
+ * emphasis up to `DV_MD_MAX_DEPTH`) and emit contiguous slices via `emit`.
+ */
 void egui__dv_md_scan_range(const char *text, uint32_t start, uint32_t end,
                              uint8_t style, const DvLinkInfo *link, uint8_t depth,
                              DvRunEmitFn emit, void *user)
@@ -345,11 +356,13 @@ void egui__dv_md_scan_range(const char *text, uint32_t start, uint32_t end,
 
     dv_emit_run_slice(plain_s, end - plain_s, style, link, emit, user);
 }
+/** Return translucent slate background color used behind inline Markdown code spans. */
 static GuiColor dv_code_pill_bg(void)
 {
     return EGUI_COL(0x64u, 0x74u, 0x8Bu, 0x2Eu);
 }
 
+/** Paint the 3px left rounded end-cap for an inline code pill when entering `DV_RUN_CODE`. */
 static void dv_code_open_line(DvWalkMode mode, GuiColor *buf, int16_t stride,
                               const GuiRect *tile, const GuiRect *clip,
                               int16_t x0, int64_t y0_64, int32_t *cur_x, int32_t cur_line,
@@ -376,6 +389,7 @@ static void dv_code_open_line(DvWalkMode mode, GuiColor *buf, int16_t stride,
     *code_in_line = true;
 }
 
+/** Paint the 3px right rounded end-cap for an inline code pill when exiting `DV_RUN_CODE`. */
 static void dv_code_close_line(DvWalkMode mode, GuiColor *buf, int16_t stride,
                                const GuiRect *tile, const GuiRect *clip,
                                int16_t x0, int64_t y0_64, int32_t *cur_x, int32_t cur_line,
@@ -485,6 +499,10 @@ typedef struct {
     DvLinkInfo hit_link;
 } DvMdWalkCtx;
 
+/**
+ * Paint a wrapped inline Markdown chunk: code pill background, search highlight, text selection,
+ * foreground glyphs (with synthetic bold/italic), link underline, and strikethrough bar.
+ */
 static void dv_md_paint_chunk(DvMdWalkCtx *w, const DvInlineRun *run, uint32_t chunk_off,
                               uint32_t chunk_len, int32_t text_w, int32_t adv_w, uint8_t rfs)
 {
@@ -570,6 +588,10 @@ static void dv_md_paint_chunk(DvMdWalkCtx *w, const DvInlineRun *run, uint32_t c
     }
 }
 
+/**
+ * Hit-test an inline Markdown chunk on `w->target_line`, recording clicked link metadata and
+ * nearest UTF-8 character byte offset.
+ */
 static void dv_md_hit_chunk(DvMdWalkCtx *w, const DvInlineRun *run, uint32_t chunk_off,
                             uint32_t chunk_len, int32_t adv_w, uint8_t rfs)
 {
@@ -613,6 +635,7 @@ static void dv_md_hit_chunk(DvMdWalkCtx *w, const DvInlineRun *run, uint32_t chu
     }
 }
 
+/** Close any open inline code pill, paint newline selection marker, and advance to next line. */
 static void dv_md_newline(DvMdWalkCtx *w, uint32_t nl_off)
 {
     if (w->code_in_line) {
@@ -642,6 +665,7 @@ static void dv_md_newline(DvMdWalkCtx *w, uint32_t nl_off)
     w->prev_style = 0u;
 }
 
+/** `DvRunEmitFn` consumer performing word-level wrapping and dispatching to paint/hit handlers. */
 static void dv_md_emit_run(const DvInlineRun *run, void *user)
 {
     DvMdWalkCtx *w = (DvMdWalkCtx *)user;
@@ -923,6 +947,7 @@ static bool md_ieq_lit(const char *s, uint32_t len, const char *lit, uint32_t li
     return true;
 }
 
+/** Extract target file path from a unified diff's `+++ b/<path>` header line. */
 static void md_diff_title_from_body(const char *body, uint32_t len,
                                     const char **out_title, uint16_t *out_len)
 {
@@ -951,6 +976,7 @@ static void md_diff_title_from_body(const char *body, uint32_t len,
     }
 }
 
+/** Match an opening/closing fenced code marker (3+ backticks or tildes) and optional info string. */
 static bool md_parse_fence(const char *src, uint32_t s, uint32_t e,
                            char *out_ch, uint32_t *out_count,
                            uint32_t *out_lang_s, uint32_t *out_lang_e)
@@ -971,6 +997,7 @@ static bool md_parse_fence(const char *src, uint32_t s, uint32_t e,
     return true;
 }
 
+/** Match a thematic break / horizontal rule (`---`, `***`, or `___` with optional spaces). */
 static bool md_is_divider(const char *src, uint32_t s, uint32_t e)
 {
     uint32_t p = md_skip_hs(src, s, e);
@@ -985,6 +1012,7 @@ static bool md_is_divider(const char *src, uint32_t s, uint32_t e)
     return cnt >= 3u;
 }
 
+/** Match an ATX heading (`#`..`######` followed by whitespace) and clamp level to `1..3`. */
 static bool md_is_heading(const char *src, uint32_t s, uint32_t e,
                           uint16_t *out_lvl, uint32_t *out_ts, uint32_t *out_te)
 {
@@ -1001,6 +1029,7 @@ static bool md_is_heading(const char *src, uint32_t s, uint32_t e,
     return true;
 }
 
+/** Match a Markdown blockquote line beginning with `>`. */
 static bool md_is_quote(const char *src, uint32_t s, uint32_t e,
                         uint32_t *out_ts, uint32_t *out_te)
 {
@@ -1013,6 +1042,7 @@ static bool md_is_quote(const char *src, uint32_t s, uint32_t e,
     return true;
 }
 
+/** Match an unordered (`-`/`*`/`+`) or ordered (`1.`/`1)`) Markdown list item prefix. */
 static bool md_is_list_item(const char *src, uint32_t s, uint32_t e,
                             uint32_t *out_ms, uint32_t *out_me,
                             uint32_t *out_ts, uint32_t *out_te)
@@ -1044,6 +1074,7 @@ static bool md_is_list_item(const char *src, uint32_t s, uint32_t e,
     return false;
 }
 
+/** Check whether the current header line plus next delimiter line form a valid GFM table. */
 static bool md_is_table_start(const char *src, uint32_t len, uint32_t s, uint32_t e,
                               uint32_t next)
 {
@@ -1059,6 +1090,7 @@ static bool md_is_table_start(const char *src, uint32_t len, uint32_t s, uint32_
     return c2 == c1;
 }
 
+/** Return true if line `[s, e)` interrupts a preceding paragraph by opening a new block kind. */
 static bool md_line_starts_block(const char *src, uint32_t s, uint32_t e)
 {
     return md_parse_fence(src, s, e, (char *)0, (uint32_t *)0, (uint32_t *)0, (uint32_t *)0) ||
@@ -1068,6 +1100,17 @@ static bool md_line_starts_block(const char *src, uint32_t s, uint32_t e)
            md_is_list_item(src, s, e, (uint32_t *)0, (uint32_t *)0, (uint32_t *)0, (uint32_t *)0);
 }
 
+/**
+ * Zero-malloc Markdown block parser emitting non-owning slices (`src + offset`, `len`) into
+ * caller-supplied `out_blocks[0..max_blocks)`. Supports fenced code/diff blocks, headings,
+ * horizontal rules, blockquotes, lists, GFM tables, and paragraphs while staying streaming-safe
+ * on unclosed code fences.
+ * @param src         Source Markdown/text buffer (must outlive `out_blocks`).
+ * @param len         Byte length of `src`.
+ * @param out_blocks  Caller-owned destination block array.
+ * @param max_blocks  Capacity of `out_blocks`.
+ * @return            Number of blocks populated in `out_blocks`.
+ */
 uint32_t egui_md_parse_blocks(const char *src, uint32_t len, GuiDocBlock *out_blocks,
                               uint32_t max_blocks)
 {

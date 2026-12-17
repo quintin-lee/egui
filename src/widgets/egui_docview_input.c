@@ -6,6 +6,10 @@
 
 #if EGUI_USE_DOCVIEW
 
+/**
+ * Normalize `(anchor, caret)` selection endpoints into forward-ordered `(start, end)` bounds
+ * clamped to valid blocks/slices; returns false when selection is empty.
+ */
 bool egui__dv_has_nonempty_sel(const GuiDocViewSlot *s,
                                uint32_t *out_sb, uint32_t *out_so,
                                uint32_t *out_eb, uint32_t *out_eo)
@@ -42,6 +46,7 @@ bool egui__dv_has_nonempty_sel(const GuiDocViewSlot *s,
     return true;
 }
 
+/** Target region classification returned by `dv_hit_test_point`. */
 typedef enum {
     DV_HIT_NONE = 0,
     DV_HIT_COPY_BTN = 1,
@@ -50,6 +55,11 @@ typedef enum {
     DV_HIT_ACTION_BTN = 4
 } DvHitPart;
 
+/**
+ * Map screen coordinate `(x, y)` inside `TAG_DOCVIEW` to an interactive affordance (copy
+ * button, collapsible tool header, action button) or the nearest block & byte offset for
+ * text selection / link clicks, using checkpoint-accelerated scrolling offsets.
+ */
 static DvHitPart dv_hit_test_point(const GuiCtx *ctx, GuiIdx idx, const GuiDocViewSlot *s,
                                    int16_t x, int16_t y,
                                    uint32_t *out_bi, uint32_t *out_off,
@@ -167,6 +177,7 @@ static DvHitPart dv_hit_test_point(const GuiCtx *ctx, GuiIdx idx, const GuiDocVi
     return DV_HIT_NONE;
 }
 
+/** Update hovered copy/tool-header/action button or Markdown link state and repaint if changed. */
 void egui__docview_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiDocViewSlot *s = egui__dv_find_slot(ctx, idx);
@@ -195,6 +206,7 @@ void egui__docview_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/** Clear all docview hover targets when pointer leaves the widget. */
 void egui__docview_clear_hover(GuiCtx *ctx, GuiIdx idx)
 {
     GuiDocViewSlot *s = egui__dv_find_slot(ctx, idx);
@@ -212,6 +224,7 @@ void egui__docview_clear_hover(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/** Return hand pointer over interactive affordances/links, else I-beam if selectable. */
 GuiCursor egui__docview_cursor(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiDocViewSlot *s = egui__dv_find_slot_c(ctx, idx);
@@ -223,6 +236,10 @@ GuiCursor egui__docview_cursor(const GuiCtx *ctx, GuiIdx idx)
     return (s->flags & EGUI_DOCVIEW_SELECTABLE) ? EGUI_CURSOR_TEXT : EGUI_CURSOR_DEFAULT;
 }
 
+/**
+ * Handle pointer-down inside `TAG_DOCVIEW`: single-click starts drag selection, double-click
+ * selects UTF-8 word bounds, triple-click selects the entire block, or clears selection on empty hit.
+ */
 void egui__docview_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiDocViewSlot *s = egui__dv_find_slot(ctx, idx);
@@ -281,6 +298,7 @@ void egui__docview_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/** Extend active `TAG_DOCVIEW` drag selection caret as pointer moves during button press. */
 bool egui__docview_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiDocViewSlot *s = egui__dv_find_slot(ctx, idx);
@@ -297,6 +315,10 @@ bool egui__docview_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     return true;
 }
 
+/**
+ * Handle click completion (when not ending a multi-char drag): dispatches action buttons,
+ * code/diff Copy button, tool-call collapse toggle, or Markdown inline link callback.
+ */
 void egui__docview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiDocViewSlot *s = egui__dv_find_slot(ctx, idx);
@@ -345,6 +367,7 @@ void egui__docview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/** Handle Ctrl+A select-all, Escape selection clear, and Up/Down/Page/Home/End scrolling. */
 bool egui__docview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
     GuiDocViewSlot *s = egui__dv_find_slot(ctx, idx);
@@ -403,6 +426,7 @@ bool egui__docview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     return false;
 }
 
+/** Read normalized non-empty selection range `(start_block, start_off, end_block, end_off)`. */
 bool egui_docview_get_selection(const GuiCtx *ctx, GuiIdx idx, uint32_t *out_start_block,
                                 uint32_t *out_start_off, uint32_t *out_end_block,
                                 uint32_t *out_end_off)
@@ -411,6 +435,7 @@ bool egui_docview_get_selection(const GuiCtx *ctx, GuiIdx idx, uint32_t *out_sta
     return egui__dv_has_nonempty_sel(s, out_start_block, out_start_off, out_end_block, out_end_off);
 }
 
+/** Programmatically set selection bounds across docview blocks/byte offsets and repaint. */
 void egui_docview_set_selection(GuiCtx *ctx, GuiIdx idx, uint32_t start_block, uint32_t start_off,
                                 uint32_t end_block, uint32_t end_off)
 {
@@ -430,6 +455,7 @@ void egui_docview_set_selection(GuiCtx *ctx, GuiIdx idx, uint32_t start_block, u
     egui_invalidate_node(ctx, idx);
 }
 
+/** Collapse and clear any active text selection in docview `idx`. */
 void egui_docview_clear_selection(GuiCtx *ctx, GuiIdx idx)
 {
     GuiDocViewSlot *s = egui__dv_find_slot(ctx, idx);
@@ -442,6 +468,7 @@ void egui_docview_clear_selection(GuiCtx *ctx, GuiIdx idx)
     egui_invalidate_node(ctx, idx);
 }
 
+/** Streaming run emitter used by `egui_docview_copy_selection` to strip Markdown syntax. */
 typedef struct {
     const char *text;
     uint32_t sel_a;
@@ -452,6 +479,7 @@ typedef struct {
     bool full;
 } DvCopyEmitCtx;
 
+/** Copy intersected UTF-8 bytes of one plain inline run into caller copy buffer cleanly. */
 static void dv_copy_emit_run(const DvInlineRun *run, void *user)
 {
     DvCopyEmitCtx *c = (DvCopyEmitCtx *)user;
@@ -474,6 +502,11 @@ static void dv_copy_emit_run(const DvInlineRun *run, void *user)
     if (pos < z) c->full = true;
 }
 
+/**
+ * Copy currently selected docview content into `out[0..cap)` as clean plain UTF-8 text
+ * (stripping inline Markdown markup and ANSI SGR escape sequences while preserving code-point
+ * boundaries). Returns byte length excluding trailing NUL.
+ */
 uint32_t egui_docview_copy_selection(const GuiCtx *ctx, GuiIdx idx, char *out, uint32_t cap)
 {
     if (!out || cap == 0u) return 0u;
