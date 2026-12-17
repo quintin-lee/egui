@@ -1044,6 +1044,89 @@ static void test_desktop_range_and_keyboard_deep(void)
     free(ctx);
 }
 
+static void test_desktop_memory_safety(void)
+{
+    /* 1. 32-bit shadow, AA rrect, AA circle & image overflow/canary hardening */
+    GuiColor guard_buf[32];
+    const GuiColor k_canary = 0xCAFEBABEu;
+    for (int i = 0; i < 32; i++) guard_buf[i] = k_canary;
+    GuiColor *work = &guard_buf[12];
+    GuiRect small_tile = { 10, 20, 13, 21 };
+    GuiRect huge_clip = { -100, -100, 500, 500 };
+
+    egui_draw_shadow_rrect(work, 0, &small_tile, &huge_clip, small_tile, 8u, 3u);
+    egui_draw_shadow_rrect(work, 4, &small_tile, &huge_clip,
+                           (GuiRect){ 32750, 32750, 32767, 32767 }, 255u, 3u);
+    egui_draw_shadow_rrect(work, 4, &small_tile, &huge_clip,
+                           (GuiRect){ -10000, -10000, 25000, 25000 }, 255u, 3u);
+    egui_draw_rrect(work, 0, &small_tile, &huge_clip, small_tile, 8u, 0xCC112233u);
+    egui_draw_rrect(work, 4, &small_tile, &huge_clip,
+                    (GuiRect){ -10000, -10000, 25000, 25000 }, 255u, 0xCC112233u);
+    egui_draw_rrect_border(work, 4, &small_tile, &huge_clip,
+                           (GuiRect){ -10000, -10000, 25000, 25000 }, 255u, 4u, 0xCC445566u);
+    egui_draw_circle(work, 4, &small_tile, &huge_clip, 10, 20, 12000, 0xCC778899u, false);
+    egui_draw_circle(work, 0, &small_tile, &huge_clip, 10, 20, 5, 0xCC778899u, true);
+    static const uint32_t img32[4] = { 0xFF112233u, 0x80445566u, 0xFFFFFFFFu, 0x00000000u };
+    GuiImage gimg = { 2u, 2u, EGUI_IMG_ARGB8888, 0u, img32 };
+    egui_draw_image(work, 0, &small_tile, &huge_clip, 10, 20, &gimg, 0u);
+    egui_draw_image(work, 4, &small_tile, &huge_clip, 32767, 32767, &gimg, 0u);
+    for (int i = 0; i < 12; i++) CHECK(guard_buf[i] == k_canary);
+    for (int i = 20; i < 32; i++) CHECK(guard_buf[i] == k_canary);
+
+    /* 2. HiDPI image & DocView tight selection copy / FreeType stride <= 0 */
+    GuiCtx *ctx = (GuiCtx *)calloc(1, sizeof(*ctx));
+    CHECK(ctx != NULL);
+    if (!ctx) return;
+    egui_init(ctx, make_hal(320, 240), &g_pc_light_sheet);
+    egui_set_font(ctx, &g_font_ui);
+    egui_set_dpi_scale(ctx, 512u);
+
+    GuiIdx root = egui_add_node(ctx, EGUI_NULL_IDX, TAG_BOX, 0u);
+    GuiIdx im = egui_add_node(ctx, root, TAG_IMAGE, 0u);
+    egui_image_set(ctx, im, &gimg);
+    egui_set_size(ctx, im, 2, 2);
+
+    GuiDocBlock dbs[2];
+    memset(dbs, 0, sizeof(dbs));
+    dbs[0].kind = EGUI_DOC_PARAGRAPH;
+    dbs[0].id = 1u;
+    dbs[0].text = NULL;
+    dbs[0].text_len = 0u;
+    dbs[1].kind = EGUI_DOC_PARAGRAPH;
+    dbs[1].id = 2u;
+    dbs[1].text = "Hello\nWorld";
+    dbs[1].text_len = 11u;
+    GuiIdx dv = egui_add_node(ctx, root, TAG_DOCVIEW, 0u);
+    egui_set_size(ctx, dv, 200, 100);
+    CHECK(egui_docview_set_blocks(ctx, dv, dbs, 2u));
+    egui_layout(ctx);
+    ctx->nodes[im].x = 319;
+    ctx->nodes[im].y = 239;
+    egui_docview_set_selection(ctx, dv, 1u, 0u, 1u, 11u);
+    char copy_tiny[6];
+    uint32_t copied = egui_docview_copy_selection(ctx, dv, copy_tiny, (uint16_t)sizeof(copy_tiny));
+    CHECK(copied == 5u && copy_tiny[5] == '\0');
+    cap_clear(0u);
+    egui_render_frame(ctx, g_tile_ptrs);
+
+#ifdef EGUI_USE_FREETYPE
+    EguiFtEngine *ft = egui_ft_create(NULL, NULL);
+    if (ft) {
+        const GuiFontBackend *fb = egui_ft_backend(ft);
+        CHECK(fb != NULL && fb->paint != NULL);
+        if (fb && fb->paint) {
+            for (int i = 0; i < 32; i++) guard_buf[i] = k_canary;
+            fb->paint(fb->user, work, 0, &small_tile, &huge_clip, 10, 20, "AB", 14u, 0xFF000000u);
+            fb->paint(fb->user, work, 4, &small_tile, &huge_clip, 32750, 20, "AB", 14u, 0xFF000000u);
+            for (int i = 0; i < 12; i++) CHECK(guard_buf[i] == k_canary);
+            for (int i = 20; i < 32; i++) CHECK(guard_buf[i] == k_canary);
+        }
+        egui_ft_destroy(ft);
+    }
+#endif
+    free(ctx);
+}
+
 void run_desktop_coverage_tests(void)
 {
     test_desktop_keyboard_dispatch_coverage();
@@ -1056,4 +1139,5 @@ void run_desktop_coverage_tests(void)
     test_desktop_layout_and_docview_md_deep();
     test_desktop_range_and_keyboard_deep();
     test_desktop_async_spsc_concurrency();
+    test_desktop_memory_safety();
 }

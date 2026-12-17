@@ -1140,6 +1140,149 @@ static void test_richtext_and_docview_blocks_deep_mcu(void)
     egui_render_frame(&ctx, g_tile_ptrs);
 }
 
+static int g_ms_done_hits;
+static GuiIdx g_ms_target_node = EGUI_NULL_IDX;
+
+static void ms_anim_step_remove(GuiCtx *ctx, GuiIdx node, int32_t val, void *user)
+{
+    (void)val;
+    (void)user;
+    if (node != EGUI_NULL_IDX) egui_remove_node(ctx, node);
+}
+
+static void ms_anim_done_count(GuiCtx *ctx, GuiIdx node, void *user)
+{
+    (void)ctx;
+    (void)node;
+    (void)user;
+    g_ms_done_hits++;
+}
+
+static int g_ms_click_hits;
+static void ms_click_remove_node(GuiIdx node, void *user)
+{
+    GuiCtx *ctx = (GuiCtx *)user;
+    g_ms_click_hits++;
+    if (ctx && node != EGUI_NULL_IDX) egui_remove_node(ctx, node);
+}
+
+static bool ms_dnd_cancel_on_move(GuiIdx src, GuiIdx tgt, GuiDndEvent ev,
+                                  int16_t x, int16_t y, uint32_t pid,
+                                  void *pptr, void *user)
+{
+    (void)src;
+    (void)tgt;
+    (void)x;
+    (void)y;
+    (void)pid;
+    (void)pptr;
+    GuiCtx *ctx = (GuiCtx *)user;
+    if (ev == EGUI_DND_MOVE && ctx) {
+        egui_dnd_cancel(ctx);
+        return true;
+    }
+    return true;
+}
+
+static void test_memory_safety_hardening_mcu(void)
+{
+    /* 1. Rasterizer negative coordinate, stride <= 0, narrow-stride canary checks */
+    GuiColor guard_buf[32];
+    const GuiColor k_canary = (GuiColor)0xA55Au;
+    for (int i = 0; i < 32; i++) guard_buf[i] = k_canary;
+    GuiColor *work = &guard_buf[12]; /* 4x2 pixels at work[0..7], 12 before & 12 after */
+    GuiRect small_tile = R(10, 20, 13, 21);
+    GuiRect huge_clip = R(-100, -100, 500, 500);
+
+    egui_hal_fill_rect(work, 0, R(0, 0, 3, 1), (GuiColor)0x1111u);
+    egui_hal_fill_rect(work, -4, R(0, 0, 3, 1), (GuiColor)0x1111u);
+    egui_hal_fill_rect(work, 4, R(-5, -2, 20, 5), (GuiColor)0x1111u);
+    egui_hal_draw_hline(work, 0, 0, 3, 0, (GuiColor)0x2222u);
+    egui_hal_draw_hline(work, 4, -4, 20, -1, (GuiColor)0x2222u);
+    egui_hal_draw_hline(work, 4, -2, 10, 0, (GuiColor)0x2222u);
+    for (int i = 0; i < 12; i++) CHECK(guard_buf[i] == k_canary);
+    for (int i = 20; i < 32; i++) CHECK(guard_buf[i] == k_canary);
+
+    /* 2. Vector & rounded rect extreme int16 coordinates (zero UBSan / OOB) */
+    for (int i = 0; i < 32; i++) guard_buf[i] = k_canary;
+    egui_draw_circle(work, 4, &small_tile, &huge_clip, 32760, 32760, 30000, (GuiColor)0x3333u, true);
+    egui_draw_circle(work, 4, &small_tile, &huge_clip, -32760, -32760, 30000, (GuiColor)0x3333u, false);
+    egui_draw_circle(work, 0, &small_tile, &huge_clip, 11, 20, 2, (GuiColor)0x3333u, true);
+    egui_draw_line(work, 0, &small_tile, &huge_clip, 10, 20, 13, 21, 3u, (GuiColor)0x4444u);
+    egui_draw_line(work, 4, &small_tile, &huge_clip, -32760, -32760, 32760, 32767, 4u, (GuiColor)0x4444u);
+    egui_paint_icon(work, 0, &small_tile, &huge_clip, R(0, 0, 20, 20), EGUI_ICON_CHECK, (GuiColor)0x5555u);
+    egui_paint_icon(work, 4, &small_tile, &huge_clip, R(32750, 32750, 32767, 32767),
+                    EGUI_ICON_CLOSE, (GuiColor)0x5555u);
+    egui_draw_rrect(work, 0, &small_tile, &huge_clip, R(0, 0, 20, 20), 6u, (GuiColor)0x6666u);
+    egui_draw_rrect(work, 4, &small_tile, &huge_clip, R(-10000, -10000, 25000, 25000), 255u, (GuiColor)0x6666u);
+    egui_draw_rrect_border(work, 4, &small_tile, &huge_clip, R(-10000, -10000, 25000, 25000),
+                           255u, 4u, (GuiColor)0x7777u);
+    static const uint16_t img_px[4] = { 0x1111u, 0x2222u, 0x3333u, 0x4444u };
+    GuiImage tiny_img = { 2u, 2u, EGUI_IMG_RGB565, 0u, img_px };
+    egui_draw_image(work, 0, &small_tile, &huge_clip, 10, 20, &tiny_img, (GuiColor)0u);
+    egui_draw_image(work, 4, &small_tile, &huge_clip, 32767, 32767, &tiny_img, (GuiColor)0u);
+    for (int i = 0; i < 12; i++) CHECK(guard_buf[i] == k_canary);
+    for (int i = 20; i < 32; i++) CHECK(guard_buf[i] == k_canary);
+
+    /* 3. NULL tile buffers / flush_cb & anim/key/DnD callback re-entrancy */
+    GuiCtx ctx;
+    GuiHal hal = cap_hal();
+    hal.flush_cb = NULL;
+    egui_init(&ctx, hal, &g_ui_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_render_frame(NULL, NULL);
+    egui_render_rect(&ctx, R(0, 0, 15, 7), g_tile_ptrs);
+    ctx.hal.flush_cb = cap_flush;
+    egui_render_rect(&ctx, R(0, 0, 15, 7), NULL);
+    GuiColor *half_null[2] = { g_tile_ptrs[0], NULL };
+    egui_render_rect(&ctx, R(0, 0, 15, 7), half_null);
+
+    /* on_step frees node -> on_done must NOT run for dead node */
+    g_ms_done_hits = 0;
+    GuiIdx a1 = egui_add_node(&ctx, root, TAG_BOX, 0u);
+    CHECK(egui_anim_start(&ctx, a1, 1u, 0, 10, 0u, EGUI_EASE_LINEAR,
+                          ms_anim_step_remove, ms_anim_done_count));
+    CHECK((ctx.nodes[a1].reserved & EGUI_NODE_FREE) != 0u);
+    CHECK(g_ms_done_hits == 0);
+
+    GuiIdx a2 = egui_add_node(&ctx, root, TAG_BOX, 0u);
+    CHECK(egui_anim_start(&ctx, a2, 2u, 0, 10, 50u, EGUI_EASE_LINEAR,
+                          ms_anim_step_remove, ms_anim_done_count));
+    egui_tick(&ctx, 100u);
+    CHECK((ctx.nodes[a2].reserved & EGUI_NODE_FREE) != 0u);
+    CHECK(g_ms_done_hits == 0);
+
+    /* Unbound EGUI_NULL_IDX animation still invokes on_done */
+    CHECK(egui_anim_start(&ctx, EGUI_NULL_IDX, 3u, 0, 10, 20u, EGUI_EASE_LINEAR,
+                          ms_anim_step_remove, ms_anim_done_count));
+    egui_tick(&ctx, 30u);
+    CHECK(g_ms_done_hits == 1);
+
+    /* Key activation self-removal safety */
+    g_ms_click_hits = 0;
+    g_ms_target_node = egui_add_node(&ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_set_user_data(&ctx, &ctx);
+    egui_set_on_click(&ctx, g_ms_target_node, ms_click_remove_node);
+    egui_layout(&ctx);
+    ctx.focused_node = g_ms_target_node;
+    egui_set_state(&ctx, g_ms_target_node, ST_FOCUSED, true);
+    egui_input_key(&ctx, EGUI_KEY_SPACE, true);
+    egui_input_key(&ctx, EGUI_KEY_SPACE, false);
+    CHECK(g_ms_click_hits == 1 && (ctx.nodes[g_ms_target_node].reserved & EGUI_NODE_FREE) != 0u);
+
+    /* DnD on_dnd cancelling active DnD during move does not leave accepted=true */
+    GuiIdx dsrc = egui_add_node(&ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_layout(&ctx);
+    egui_dnd_set_handler(&ctx, ms_dnd_cancel_on_move);
+    CHECK(egui_dnd_begin(&ctx, dsrc, 99u, NULL, "drag", true));
+    CHECK(!egui_dnd_is_active(&ctx));
+    CHECK(egui_dnd_begin(&ctx, dsrc, 100u, NULL, "drag2", false));
+    ctx.dnd.pending = false;
+    ctx.dnd.active = true;
+    egui_input_pointer_move(&ctx, 10, 10);
+    CHECK(!egui_dnd_is_active(&ctx) && !ctx.dnd.accepted);
+}
+
 void run_mcu_coverage_tests(void)
 {
     test_init_poison_and_core_helpers_mcu();
@@ -1151,4 +1294,5 @@ void run_mcu_coverage_tests(void)
     test_style_all_props_and_datepicker_deep_mcu();
     test_palette_combobox_nav_deep_mcu();
     test_richtext_and_docview_blocks_deep_mcu();
+    test_memory_safety_hardening_mcu();
 }

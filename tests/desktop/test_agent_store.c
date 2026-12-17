@@ -276,6 +276,24 @@ int main(void)
     test_agent_buf();
     test_agent_store_lifecycle_and_persist();
     test_agent_git_helpers();
+
+    /* Edge persistence checks: empty state_path & filename without directory separator */
+    AgentStore edge_st;
+    agent_store_init(&edge_st, "", false);
+    edge_st.persist_enabled = true;
+    CHECK(!agent_store_save(&edge_st));
+    CHECK(!agent_store_load(&edge_st));
+    snprintf(edge_st.state_path, sizeof(edge_st.state_path), "egui_agent_rel_tmp.jsonl");
+    CHECK(agent_store_new_session(&edge_st, "Rel", ".", "main") != NULL);
+    if (agent_store_save(&edge_st)) {
+        AgentStore reloaded;
+        agent_store_init(&reloaded, "egui_agent_rel_tmp.jsonl", true);
+        CHECK(agent_store_load(&reloaded) && reloaded.count == 1u);
+        agent_store_free(&reloaded);
+        remove("egui_agent_rel_tmp.jsonl");
+    }
+    agent_store_free(&edge_st);
+
     if (g_fail == 0) {
         printf("PASSED: %d agent store/git checks, 0 failures\n", g_checks);
         return 0;
