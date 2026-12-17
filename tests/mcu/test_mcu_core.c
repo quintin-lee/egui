@@ -1603,6 +1603,90 @@ static void test_drag_and_drop_mcu(void)
     CHECK(!egui_dnd_is_active(&ctx) && g_mcu_dnd.cancels == 1);
 }
 
+static const GuiColor *g_mcu_flush_ptrs[8];
+static int g_mcu_flush_count;
+
+static void track_ptr_flush(const GuiRect *area, const GuiColor *px)
+{
+    (void)area;
+    if (g_mcu_flush_count < 8) {
+        g_mcu_flush_ptrs[g_mcu_flush_count++] = px;
+    }
+}
+
+static void test_memory_safety_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx pg = egui_add_node(&ctx, root, TAG_PAGINATION, 0u);
+    egui_set_size(&ctx, pg, 260, 32);
+    CHECK(egui_pagination_set_total(&ctx, pg, 65535u, 65532u));
+
+    GuiTreeItem t_items[2] = {
+        { "Root", 0u, EGUI_TREE_EXPANDED, NULL, 0u },
+        { "Child", 1u, 0u, NULL, 0u }
+    };
+    GuiIdx tr = egui_add_node(&ctx, root, TAG_TREE, 0u);
+    egui_set_size(&ctx, tr, 160, 80);
+    egui_tree_set_items(&ctx, tr, t_items, 2u);
+    egui_tree_set_selected(&ctx, tr, 65536);
+    CHECK(egui_tree_get_selected(&ctx, tr) == -1);
+    ctx.focused_node = tr;
+    egui_set_state(&ctx, tr, ST_FOCUSED, true);
+    egui_input_key(&ctx, EGUI_KEY_LEFT, true);
+
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, 0u);
+    /* Before layout: 0x0 size -> viewport must cleanly return false */
+    GuiRect body = { 11, 22, 33, 44 };
+    CHECK(!egui_docview_viewport(&ctx, dv, &body, NULL, NULL));
+    ctx.focused_node = dv;
+    egui_set_state(&ctx, dv, ST_FOCUSED, true);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+
+    egui_layout(&ctx);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiRect pg_btn = { 0, 0, 0, 0 };
+    CHECK(egui_pagination_btn_rect(&ctx, pg, 65535, &pg_btn));
+
+    /* Public layout guards on invalid/freed nodes & NULL out-pointers */
+    egui_measure(&ctx, EGUI_NULL_IDX, NULL, NULL);
+    GuiIdx tmp = egui_add_node(&ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_remove_node(&ctx, tmp);
+    egui_layout_subtree(&ctx, tmp);
+
+    /* Consecutive 1-tile renders must alternate tile_bufs[0] and tile_bufs[1] */
+    GuiHal track_hal = cap_hal();
+    track_hal.flush_cb = track_ptr_flush;
+    egui_init(&ctx, track_hal, &g_ui_sheet);
+    (void)egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    egui_layout(&ctx);
+    g_mcu_flush_count = 0;
+    egui_render_rect(&ctx, R(0, 0, 15, 7), g_tile_ptrs);
+    egui_render_rect(&ctx, R(0, 0, 15, 7), g_tile_ptrs);
+    CHECK(g_mcu_flush_count == 2);
+    CHECK(g_mcu_flush_ptrs[0] == g_tile_ptrs[0] && g_mcu_flush_ptrs[1] == g_tile_ptrs[1]);
+
+    /* Async queue sanity */
+    GuiWorkerEvent slots[4];
+    GuiWorkerQueue q;
+    CHECK(egui_worker_queue_init(&q, slots, 4u, NULL, NULL));
+    GuiWorkerEvent ev = { 0 };
+    ev.job_id = 1u;
+    ev.kind = EGUI_WORKER_EV_TEXT_DELTA;
+    ev.len = 2u;
+    ev.text[0] = 'o';
+    ev.text[1] = 'k';
+    CHECK(egui_worker_queue_push(&q, &ev));
+    CHECK(egui_worker_queue_count(&q) == 1u);
+    GuiWorkerEvent out_ev;
+    CHECK(egui_worker_queue_pop(&q, &out_ev));
+    CHECK(out_ev.len == 2u && out_ev.text[0] == 'o' && out_ev.text[1] == 'k');
+}
+
 void run_mcu_core_tests(void)
 {
     test_no_float_deps();
@@ -1632,4 +1716,5 @@ void run_mcu_core_tests(void)
     test_scrollable_popups_and_toast_mcu();
     test_nested_modal_stack_mcu();
     test_drag_and_drop_mcu();
+    test_memory_safety_mcu();
 }

@@ -1,6 +1,7 @@
 #include "test_desktop_common.h"
 #include "font_ui.h"
 #include "pc_style_light.h"
+#include <stdlib.h>
 
 static void test_desktop_types_and_32_classes(void)
 {
@@ -1587,6 +1588,203 @@ static void test_drag_and_drop_desktop(void)
     CHECK(!egui_dnd_is_active(&ctx) && g_desk_dnd.cancels == 2);
 }
 
+typedef struct {
+    int rrect_calls;
+    int shadow_calls;
+    int image_calls;
+    int line_calls;
+    int circle_calls;
+} MockGpuStats;
+
+static void mock_gpu_begin(void *u, int16_t lw, int16_t lh, uint16_t sq8)
+{
+    (void)u; (void)lw; (void)lh; (void)sq8;
+}
+static void mock_gpu_end(void *u) { (void)u; }
+static void mock_gpu_rrect(void *u, GuiRect clip, GuiRect box, int16_t rad,
+                           GuiColor fc, bool df, int16_t bw, GuiColor bc)
+{
+    (void)clip; (void)box; (void)rad; (void)fc; (void)df; (void)bw; (void)bc;
+    ((MockGpuStats *)u)->rrect_calls++;
+}
+static void mock_gpu_shadow(void *u, GuiRect clip, GuiRect box, uint8_t rad, uint8_t el)
+{
+    (void)clip; (void)box; (void)rad; (void)el;
+    ((MockGpuStats *)u)->shadow_calls++;
+}
+static void mock_gpu_image(void *u, GuiRect clip, int16_t x, int16_t y,
+                           const GuiImage *img, GuiColor tint)
+{
+    (void)clip; (void)x; (void)y; (void)img; (void)tint;
+    ((MockGpuStats *)u)->image_calls++;
+}
+static void mock_gpu_line(void *u, GuiRect clip, int16_t x0, int16_t y0,
+                          int16_t x1, int16_t y1, int16_t th, GuiColor c)
+{
+    (void)clip; (void)x0; (void)y0; (void)x1; (void)y1; (void)th; (void)c;
+    ((MockGpuStats *)u)->line_calls++;
+}
+static void mock_gpu_circle(void *u, GuiRect clip, int16_t cx, int16_t cy,
+                            int16_t rad, GuiColor c, bool filled)
+{
+    (void)clip; (void)cx; (void)cy; (void)rad; (void)c; (void)filled;
+    ((MockGpuStats *)u)->circle_calls++;
+}
+
+static struct {
+    GuiCtx *ctx;
+    GuiIdx root;
+    GuiIdx target;
+    int dnd_cancels;
+    int ac_closes;
+    GuiIdx re_added[2];
+} g_reent;
+
+static bool on_reent_dnd(GuiIdx src, GuiIdx tgt, GuiDndEvent ev, int16_t x, int16_t y,
+                         uint32_t pid, void *pptr, void *user)
+{
+    (void)tgt; (void)x; (void)y; (void)pid; (void)pptr; (void)user;
+    if (ev == EGUI_DND_CANCEL) {
+        g_reent.dnd_cancels++;
+        egui_remove_node(g_reent.ctx, src);
+        g_reent.re_added[0] = egui_add_node(g_reent.ctx, g_reent.root, TAG_BTN, CLS_PRIMARY);
+    }
+    return true;
+}
+
+static void on_reent_ac_close(void *user)
+{
+    (void)user;
+    g_reent.ac_closes++;
+    egui_remove_node(g_reent.ctx, g_reent.target);
+}
+
+static void test_memory_safety_regressions(void)
+{
+    static uint32_t big_img_px[320u * 40u];
+    for (size_t i = 0u; i < 320u * 40u; i++) big_img_px[i] = 0xFF336699u;
+    GuiImage big_img = { 320u, 40u, EGUI_IMG_ARGB8888, 0u, big_img_px };
+
+    static const char *const sel_opts[] = { "One", "Two" };
+    GuiDocBlock dv_blocks[1];
+    memset(dv_blocks, 0, sizeof(dv_blocks));
+    dv_blocks[0].kind = EGUI_DOC_IMAGE;
+    dv_blocks[0].id = 1u;
+    dv_blocks[0].title = "img";
+    dv_blocks[0].title_len = 3u;
+    dv_blocks[0].image = &big_img;
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 640), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    char in_buf[32] = "hello";
+    GuiIdx inp = egui_add_node(&ctx, root, TAG_INPUT, 0u);
+    egui_set_size(&ctx, inp, 160, 32);
+    egui_input_bind(&ctx, inp, in_buf, (uint16_t)sizeof(in_buf), "ph");
+    ctx.focused_node = inp;
+    egui_set_state(&ctx, inp, ST_FOCUSED, true);
+    egui_input_key(&ctx, EGUI_KEY_SELECT_ALL, true);
+    egui_input_set_composition_ex(&ctx, "ab", 1, 1);
+
+    GuiIdx cb = egui_add_node(&ctx, root, TAG_CHECKBOX, 0u);
+    egui_set_text(&ctx, cb, "Check");
+    egui_set_state(&ctx, cb, ST_CHECKED, true);
+
+    GuiIdx sel = egui_add_node(&ctx, root, TAG_SELECT, CLS_PRIMARY);
+    egui_set_size(&ctx, sel, 120, 30);
+    egui_select_set_options(&ctx, sel, sel_opts, 2u, 0u);
+
+    GuiIdx sb = egui_add_node(&ctx, root, TAG_SPINBOX, 0u);
+    egui_set_size(&ctx, sb, 120, 30);
+
+    GuiIdx sp = egui_add_node(&ctx, root, TAG_SPINNER, 0u);
+    egui_set_size(&ctx, sp, 32, 32);
+
+    GuiIdx arc = egui_add_node(&ctx, root, TAG_ARC, 0u);
+    egui_set_size(&ctx, arc, 48, 48);
+
+    GuiIdx gauge = egui_add_node(&ctx, root, TAG_GAUGE, 0u);
+    egui_set_size(&ctx, gauge, 64, 64);
+
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, CLS_BODY);
+    egui_set_size(&ctx, dv, 180, 120);
+    egui_docview_set_blocks(&ctx, dv, dv_blocks, 1u);
+
+    GuiIdx dlg = egui_add_node(&ctx, root, TAG_BOX, CLS_CARD);
+    egui_set_size(&ctx, dlg, 200, 120);
+    egui_modal_open(&ctx, dlg, true, NULL);
+
+    egui_layout(&ctx);
+
+    /* 1. GPU dummy-buffer safety (full backend & partial-NULL backend) */
+    MockGpuStats stats = { 0 };
+    GuiRenderBackend full_gpu = {
+        &stats, mock_gpu_begin, mock_gpu_end, mock_gpu_rrect,
+        mock_gpu_shadow, NULL, mock_gpu_image, mock_gpu_line, mock_gpu_circle
+    };
+    egui_set_render_backend(&ctx, &full_gpu);
+    egui_invalidate(&ctx, (GuiRect){ 0, 0, 479, 639 });
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(stats.rrect_calls > 0 && stats.line_calls > 0 && stats.image_calls > 0);
+
+    GuiRenderBackend empty_gpu = { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+    egui_set_render_backend(&ctx, &empty_gpu);
+    egui_invalidate(&ctx, (GuiRect){ 0, 0, 479, 639 });
+    egui_render_frame(&ctx, g_tile_ptrs);
+    egui_set_render_backend(&ctx, NULL);
+
+    /* 2. HiDPI software mode with exact heap-sized tile buffers */
+    const uint16_t scales[2] = { 257u, 320u };
+    for (int si = 0; si < 2; si++) {
+        uint16_t sc = scales[si];
+        int32_t phys_w = ((int32_t)480 * (int32_t)sc + 128) >> 8;
+        size_t cap_px = (size_t)phys_w * (size_t)EGUI_TILE_H;
+        GuiColor *htiles[2];
+        htiles[0] = (GuiColor *)calloc(cap_px, sizeof(GuiColor));
+        htiles[1] = (GuiColor *)calloc(cap_px, sizeof(GuiColor));
+        CHECK(htiles[0] != NULL && htiles[1] != NULL);
+        egui_set_dpi_scale(&ctx, sc);
+        egui_render_rect(&ctx, (GuiRect){ 0, 0, 479, 639 }, htiles);
+        egui_render_rect(&ctx, (GuiRect){ 10, 10, 10, 10 }, htiles);
+        free(htiles[0]);
+        free(htiles[1]);
+    }
+    egui_set_dpi_scale(&ctx, 256u);
+
+    /* 3. free_subtree deferred callbacks must not corrupt free_head on re-entry */
+    GuiCtx rctx;
+    egui_init(&rctx, make_hal(320, 240), &g_pc_light_sheet);
+    GuiIdx rroot = egui_add_node(&rctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx rsrc = egui_add_node(&rctx, rroot, TAG_BTN, CLS_PRIMARY);
+    egui_set_size(&rctx, rsrc, 80, 24);
+    (void)egui_add_node(&rctx, rsrc, TAG_LABEL, CLS_BODY);
+    egui_layout(&rctx);
+
+    memset(&g_reent, 0, sizeof(g_reent));
+    g_reent.ctx = &rctx;
+    g_reent.root = rroot;
+    g_reent.target = rsrc;
+    g_reent.re_added[0] = EGUI_NULL_IDX;
+    g_reent.re_added[1] = EGUI_NULL_IDX;
+
+    static const GuiAutoItem ac_items[1] = { { "/help", "desc", "/help", 1u } };
+    egui_autocomplete_open(&rctx, rsrc, (GuiRect){ 0, 0, 80, 24 }, "Cmds",
+                           ac_items, 1u, "", NULL, on_reent_ac_close);
+    egui_dnd_set_handler(&rctx, on_reent_dnd);
+    CHECK(egui_dnd_begin(&rctx, rsrc, 7u, NULL, "reent", true));
+
+    egui_remove_node(&rctx, rsrc);
+    g_reent.re_added[1] = egui_add_node(&rctx, rroot, TAG_LABEL, CLS_BODY);
+    CHECK(g_reent.ac_closes == 1 && g_reent.dnd_cancels == 1);
+    CHECK(g_reent.re_added[0] != EGUI_NULL_IDX && g_reent.re_added[1] != EGUI_NULL_IDX);
+    CHECK(g_reent.re_added[0] != g_reent.re_added[1]);
+    GuiIdx extra = egui_add_node(&rctx, rroot, TAG_BTN, CLS_PRIMARY);
+    CHECK(extra != EGUI_NULL_IDX && extra != g_reent.re_added[0] && extra != g_reent.re_added[1]);
+    egui_layout(&rctx);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -1613,4 +1811,5 @@ void run_desktop_core_tests(void)
     test_scrollable_popups_and_toast_queue_desktop();
     test_nested_modal_stack_desktop();
     test_drag_and_drop_desktop();
+    test_memory_safety_regressions();
 }
