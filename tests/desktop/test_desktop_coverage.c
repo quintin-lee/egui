@@ -546,7 +546,7 @@ static void *desk_producer_thread(void *arg)
     done_ev.job_id = 42u;
     done_ev.kind = EGUI_WORKER_EV_DONE;
     while (!egui_worker_queue_push(pa->q, &done_ev)) {
-        sched_yield();
+        egui_test_yield();
     }
     egui_cancel_request(pa->cancel);
     pa->checksum = h;

@@ -116,7 +116,7 @@ jobs:
           fi
 
       - name: Build MCU port stubs (STM32 / ESP32)
-        run: cmake -S . -B build-stubs -DEGUI_BUILD_TESTS=OFF -DEGUI_BUILD_SIM=OFF -DEGUI_BUILD_DESKTOP=OFF -DEGUI_CHECK_MCU_PORTS=ON && cmake --build build-stubs -j
+        run: cmake -S . -B build-stubs -DEGUI_BUILD_TESTS=OFF -DEGUI_BUILD_SIM=OFF -DEGUI_BUILD_DESKTOP=OFF -DEGUI_BUILD_BENCHMARKS=OFF -DEGUI_CHECK_MCU_PORTS=ON && cmake --build build-stubs -j
 
   clang-build:
     runs-on: ubuntu-latest
@@ -175,7 +175,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=MinSizeRel \
             -DEGUI_BUILD_TESTS=OFF -DEGUI_BUILD_SIM=OFF \
             -DEGUI_BUILD_DESKTOP=OFF -DEGUI_BUILD_EXAMPLES=OFF \
-            -DEGUI_CHECK_MCU_PORTS=ON
+            -DEGUI_BUILD_BENCHMARKS=OFF -DEGUI_CHECK_MCU_PORTS=ON
           cmake --build build-arm-full -j
 
           MIN_FLAGS="-DEGUI_USE_DOCVIEW=0 -DEGUI_USE_RICHTEXT=0 -DEGUI_USE_TEXTAREA=0 \
@@ -191,7 +191,7 @@ jobs:
             -DCMAKE_C_FLAGS="$MIN_FLAGS" \
             -DEGUI_BUILD_TESTS=OFF -DEGUI_BUILD_SIM=OFF \
             -DEGUI_BUILD_DESKTOP=OFF -DEGUI_BUILD_EXAMPLES=OFF \
-            -DEGUI_CHECK_MCU_PORTS=OFF
+            -DEGUI_BUILD_BENCHMARKS=OFF -DEGUI_CHECK_MCU_PORTS=OFF
           cmake --build build-arm-min -j
 
       - name: Enforce ARM Cortex-M footprint gates

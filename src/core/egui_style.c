@@ -172,7 +172,7 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
 {
     egui__resolve_style_raw(ctx, n, out);
 #if EGUI_USE_TRANSITIONS
-    if (ctx && ctx->trans_active_count > 0u) {
+    if (ctx->trans_active_count > 0u) {
         egui__transition_apply(ctx, n, out);
     }
 #endif

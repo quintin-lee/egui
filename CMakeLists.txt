@@ -22,7 +22,12 @@ option(EGUI_CHECK_MCU_PORTS "compile STM32/ESP32 port stubs" ${EGUI_IS_TOP_LEVEL
 option(EGUI_BUILD_WIDGET_DEMOS "build per-widget standalone demos" ${EGUI_IS_TOP_LEVEL})
 option(EGUI_BUILD_SHARED "build eGUI libraries as shared libraries" OFF)
 option(EGUI_BUILD_WASM_DEMO "build WebAssembly Canvas demo" OFF)
-option(EGUI_BUILD_BENCHMARKS "build cross-platform benchmark binaries" ${EGUI_IS_TOP_LEVEL})
+if(EGUI_IS_TOP_LEVEL AND NOT CMAKE_CROSSCOMPILING)
+  set(EGUI_BENCHMARKS_DEFAULT ON)
+else()
+  set(EGUI_BENCHMARKS_DEFAULT OFF)
+endif()
+option(EGUI_BUILD_BENCHMARKS "build cross-platform benchmark binaries" ${EGUI_BENCHMARKS_DEFAULT})
 option(EGUI_INSTALL "generate CMake install targets" ${EGUI_IS_TOP_LEVEL})
 
 if(EGUI_BUILD_SHARED)

@@ -7,7 +7,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <sys/utime.h>
+#define test_stat_t    struct _stat
+#define test_stat_fn   _stat
+#define test_utimbuf_t struct _utimbuf
+#define test_utime_fn  _utime
+#else
 #include <utime.h>
+#define test_stat_t    struct stat
+#define test_stat_fn   stat
+#define test_utimbuf_t struct utimbuf
+#define test_utime_fn  utime
+#endif
 
 static int g_fail = 0;
 static int g_checks = 0;
@@ -93,7 +105,16 @@ static void test_parse_real_stylesheets(void)
 
 static void test_hotreload_poll_and_rollback(void)
 {
-    const char *tmp_css = "/tmp/egui_test_hotreload.css";
+    char tmp_css[512];
+#ifdef _WIN32
+    const char *tmp_dir = getenv("TEMP");
+    if (!tmp_dir || !tmp_dir[0]) tmp_dir = getenv("TMP");
+    if (!tmp_dir || !tmp_dir[0]) tmp_dir = ".";
+#else
+    const char *tmp_dir = getenv("TMPDIR");
+    if (!tmp_dir || !tmp_dir[0]) tmp_dir = "/tmp";
+#endif
+    (void)snprintf(tmp_css, sizeof(tmp_css), "%s/egui_test_hotreload.css", tmp_dir);
     const char *v1 =
         ":root { --bg: #112233; --pad-x: 12px; }\n"
         "box.card { width: 200px; height: 80px; background-color: var(--bg);\n"
@@ -128,12 +149,12 @@ static void test_hotreload_poll_and_rollback(void)
         ":root { --bg: #445566; }\n"
         "box.card { width: 220px; height: 90px; background-color: var(--bg); padding: 10px 20px; }\n";
     write_file_str(tmp_css, v2);
-    struct stat stbuf;
-    if (stat(tmp_css, &stbuf) == 0) {
-        struct utimbuf tb;
+    test_stat_t stbuf;
+    if (test_stat_fn(tmp_css, &stbuf) == 0) {
+        test_utimbuf_t tb;
         tb.actime = stbuf.st_atime + 2;
         tb.modtime = stbuf.st_mtime + 2;
-        (void)utime(tmp_css, &tb);
+        (void)test_utime_fn(tmp_css, &tb);
     }
 
     CHECK(egui_css_hotreload_poll(hr, &ctx));
@@ -145,11 +166,11 @@ static void test_hotreload_poll_and_rollback(void)
     /* Malformed edit -> returns false, sets error, keeps previous v2 theme active */
     const char *bad = "box.card { background-color: not-a-color; }\n";
     write_file_str(tmp_css, bad);
-    if (stat(tmp_css, &stbuf) == 0) {
-        struct utimbuf tb;
+    if (test_stat_fn(tmp_css, &stbuf) == 0) {
+        test_utimbuf_t tb;
         tb.actime = stbuf.st_atime + 4;
         tb.modtime = stbuf.st_mtime + 4;
-        (void)utime(tmp_css, &tb);
+        (void)test_utime_fn(tmp_css, &tb);
     }
     CHECK(!egui_css_hotreload_poll(hr, &ctx));
     CHECK(egui_css_hotreload_last_error(hr)[0] != '\0');

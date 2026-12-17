@@ -1061,13 +1061,13 @@ static bool hr_parse_selector(HrBuild *b, const char *sel, size_t len,
         }
     }
 
-    uint16_t spec = (uint16_t)((spec_cls << 4) | (tag != 0u ? 1u : 0u));
+    uint16_t spec = (uint16_t)(((uint32_t)spec_cls << 4) | (tag != 0u ? 1u : 0u));
     if (spec > 0xFFu || order > 0xFFu) {
         hr_set_err(b, "CSS rule specificity/order exceeded 8-bit escape field");
         return false;
     }
     HrRuleItem item;
-    item.rule.escape = (uint16_t)((spec << 8) | order);
+    item.rule.escape = (uint16_t)(((uint32_t)spec << 8) | (uint32_t)order);
     item.rule.tag = tag;
     item.rule.state_mask = st_mask;
     item.rule.class_mask = cls_mask;

@@ -14,6 +14,7 @@
 #include "ui_style.h"
 #endif
 
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -236,7 +237,7 @@ int main(int argc, char **argv)
         printf("  \"sizeof_css_computed\": %zu,\n", sizeof(CssComputed));
         printf("  \"benchmarks\": [\n");
         for (size_t i = 0u; i < 5u; i++) {
-            printf("    {\"name\": \"%s\", \"iters\": %u, \"total_us\": %.2f, "
+            printf("    {\"name\": \"%s\", \"iters\": %" PRIu32 ", \"total_us\": %.2f, "
                    "\"us_per_op\": %.3f, \"ops_per_sec\": %.1f}%s\n",
                    results[i].name, results[i].iters, results[i].total_us,
                    results[i].us_per_op, results[i].ops_per_sec,
@@ -249,7 +250,7 @@ int main(int argc, char **argv)
                BENCH_PROFILE, BENCH_W, BENCH_H, (unsigned)tree.count,
                sizeof(GuiCtx), sizeof(GuiNode), sizeof(CssComputed));
         for (size_t i = 0u; i < 5u; i++) {
-            printf("  %-22s %10.2f us/op  (%10.1f ops/s, %u iters)\n",
+            printf("  %-22s %10.2f us/op  (%10.1f ops/s, %" PRIu32 " iters)\n",
                    results[i].name, results[i].us_per_op,
                    results[i].ops_per_sec, results[i].iters);
         }
