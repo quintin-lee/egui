@@ -8,6 +8,10 @@
 typedef void (*WidgetKeyFn)(GuiCtx *ctx, GuiIdx idx, GuiKey key, bool pressed);
 
 #if EGUI_DESKTOP
+/**
+ * Scroll the nearest scrollable ancestor of `focused_node` (or the root's first scrollable
+ * container) by 3/4 of its viewport height in response to `PageUp`/`PageDown`.
+ */
 static void desktop_page_scroll(GuiCtx *ctx, GuiKey key)
 {
     GuiIdx sc = EGUI_NULL_IDX;
@@ -29,6 +33,10 @@ static void desktop_page_scroll(GuiCtx *ctx, GuiKey key)
 }
 #endif
 
+/**
+ * Default Space/Enter activation handler for generic interactive nodes (buttons, checkboxes,
+ * switches, radios): sets `ST_PRESSED` on key-down and fires toggle/on_click on key-up.
+ */
 static void key_default_activate(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
     if (key != EGUI_KEY_ENTER && key != EGUI_KEY_SPACE) return;
@@ -45,6 +53,10 @@ static void key_default_activate(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed
     }
 }
 
+/**
+ * Keyboard handler for sliders and spinboxes: arrows step by 1x `step`, PageUp/Down step by 5x,
+ * Home/End jump to bounds, and Enter/Space toggles the active thumb on dual-thumb sliders.
+ */
 static void key_range(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
     if (!pressed) return;
@@ -75,6 +87,7 @@ static void key_range(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 }
 
 #if EGUI_USE_TABS
+/** Keyboard navigation across tabs using Left/Right/Up/Down/Home/End. */
 static void key_tabs(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
     if (!pressed) return;
@@ -96,6 +109,10 @@ static void key_tabs(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 #endif
 
 #if EGUI_USE_LIST
+/**
+ * Keyboard navigation and row activation (`Up`/`Down`/`PageUp`/`PageDown`/`Home`/`End`/`Enter`/
+ * `Space`) for virtualized `TAG_LIST` widgets.
+ */
 static void key_list(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
     if (!pressed) return;
@@ -136,6 +153,10 @@ static void key_list(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 }
 #endif
 
+/**
+ * Keyboard handler for `TAG_SELECT`: opens/commits popup on Enter/Space and moves highlight
+ * within the popup (or cycles selection when closed on Up/Down).
+ */
 static void key_select(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
     if (!pressed) return;
@@ -182,6 +203,10 @@ static void key_select(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
     }
 }
 
+/**
+ * Keyboard handler for single-line `TAG_INPUT`: editing keys, UTF-8 caret movement, selection,
+ * clipboard (Desktop), undo/redo (Ctrl+Z/Y), and `on_submit` on Enter.
+ */
 static void key_input(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
     if (!pressed) return;
@@ -324,6 +349,7 @@ static void key_input(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 }
 
 #if EGUI_USE_TEXTAREA
+/** Keyboard handler for multi-line `TAG_TEXTAREA` (delegates PageUp/Down on desktop). */
 static void key_textarea(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
     if (!pressed) return;
@@ -338,6 +364,7 @@ static void key_textarea(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 #endif
 
 #if EGUI_USE_RICHTEXT
+/** Keyboard handler for `TAG_RICHTEXT`; falls back to generic activation if unhandled. */
 static void key_richtext(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
 #if EGUI_DESKTOP
@@ -352,6 +379,7 @@ static void key_richtext(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 #endif
 
 #if EGUI_USE_DOCVIEW
+/** Keyboard handler for `TAG_DOCVIEW`; falls back to generic activation if unhandled. */
 static void key_docview(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
 #if EGUI_DESKTOP
@@ -366,6 +394,7 @@ static void key_docview(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 #endif
 
 #if EGUI_USE_CUSTOM_WIDGETS
+/** Keyboard handler forwarding key press/release to `TAG_CUSTOM` ops->on_key callback. */
 static void key_custom(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
     if (egui__custom_key(ctx, f, key, pressed)) return;
@@ -476,12 +505,16 @@ EGUI_STATIC_ASSERT(TAG_CUSTOM + 1u == TAG_COUNT,
 EGUI_STATIC_ASSERT(sizeof(k_widget_key_handlers) / sizeof(k_widget_key_handlers[0]) == TAG_COUNT,
                    "k_widget_key_handlers size must match TAG_COUNT");
 
+/** Look up the O(1) keyboard dispatch handler for `tag`, or NULL for default activation. */
 static WidgetKeyFn find_widget_key_handler(uint8_t tag)
 {
     return (tag <= TAG_CUSTOM) ? k_widget_key_handlers[tag] : (WidgetKeyFn)0;
 }
 
 #if EGUI_USE_MENU
+/**
+ * Navigate the open cascading menu tree with Up/Down/Home/End/Left/Right/Enter/Escape/Tab.
+ */
 static void dispatch_menu_key(GuiCtx *ctx, GuiKey key)
 {
     uint8_t top = (uint8_t)(egui_menu_depth(ctx) - 1u);
@@ -618,6 +651,14 @@ static void dispatch_key_event(GuiCtx *ctx, GuiKey key, bool pressed)
     }
 }
 
+/**
+ * Dispatch a key press/release event with explicit modifier flags (`EGUI_MOD_*`), saving and
+ * restoring `ctx->key_mods` around nested shortcut/callback dispatch.
+ * @param ctx      Context.
+ * @param key      Virtual key code (`GuiKey`).
+ * @param mods     Modifier bitmask (`EGUI_MOD_SHIFT`, `EGUI_MOD_CTRL`, `EGUI_MOD_ALT`, etc.).
+ * @param pressed  true for key-down, false for key-up.
+ */
 void egui_input_key_mod(GuiCtx *ctx, GuiKey key, uint8_t mods, bool pressed)
 {
     if (!ctx || ctx->root == EGUI_NULL_IDX) return;
@@ -627,16 +668,32 @@ void egui_input_key_mod(GuiCtx *ctx, GuiKey key, uint8_t mods, bool pressed)
     ctx->key_mods = prev_mods;
 }
 
+/**
+ * Convenience key input entry point with `EGUI_MOD_NONE`.
+ * @param ctx      Context.
+ * @param key      Virtual key code.
+ * @param pressed  true for key-down, false for key-up.
+ */
 void egui_input_key(GuiCtx *ctx, GuiKey key, bool pressed)
 {
     egui_input_key_mod(ctx, key, EGUI_MOD_NONE, pressed);
 }
 
+/**
+ * Return the active modifier mask observed during the current key dispatch.
+ * @param ctx  Context.
+ * @return     Active `EGUI_MOD_*` bitmask (`EGUI_MOD_NONE` if `ctx` is NULL).
+ */
 uint8_t egui_input_get_mods(const GuiCtx *ctx)
 {
     return ctx ? ctx->key_mods : EGUI_MOD_NONE;
 }
 
+/**
+ * Register a global pre-dispatch keyboard shortcut callback (runs before widget key routing).
+ * @param ctx  Context.
+ * @param cb   Shortcut callback returning true when it consumes the key, or NULL to clear.
+ */
 void egui_set_on_shortcut(GuiCtx *ctx, GuiShortcutFn cb)
 {
     if (ctx) ctx->on_shortcut = cb;

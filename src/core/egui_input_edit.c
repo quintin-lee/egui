@@ -3,6 +3,13 @@
  */
 #include "core/egui_internal.h"
 
+/**
+ * Look up the mutable `GuiInputSlot` bound to node `idx`.
+ * Uses `O(1)` `n->input_slot` indexing on Desktop and scans `ctx->inputs[]` on MCU.
+ * @param ctx  Context.
+ * @param idx  Target node index.
+ * @return     Bound slot pointer with valid backing buffer, or NULL.
+ */
 GuiInputSlot *egui__get_input_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx)) return (GuiInputSlot *)0;
@@ -23,6 +30,9 @@ GuiInputSlot *egui__get_input_slot(GuiCtx *ctx, GuiIdx idx)
 #endif
 }
 
+/**
+ * Const variant of `egui__get_input_slot` for read-only rendering and layout queries.
+ */
 static const GuiInputSlot *get_input_slot_c(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx)) return (const GuiInputSlot *)0;
@@ -254,6 +264,10 @@ void egui__input_undo_clear(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/**
+ * Evict the oldest undo record from ring-style contiguous byte buffer `u` to make room for new
+ * edits without dynamic allocation.
+ */
 static void input_history_drop_oldest(GuiInputUndoState *u)
 {
     if (!u || u->count == 0u) return;
@@ -272,6 +286,12 @@ static void input_history_drop_oldest(GuiInputUndoState *u)
     if (u->cursor > 0u) u->cursor = (uint16_t)(u->cursor - 1u);
 }
 
+/**
+ * Begin recording an undoable text edit on `idx` before mutating `slot->buf`.
+ * Truncates any forward redo branch if the user edited after an undo, drops oldest history
+ * entries until `old_len + new_len` bytes fit inside `EGUI_INPUT_UNDO_BYTES`, copies the
+ * replaced `old_len` slice, and returns the slot for post-edit storage of `new_len`.
+ */
 GuiTextAreaUndoOp *egui__input_history_begin(GuiCtx *ctx, GuiIdx idx, GuiInputSlot *slot,
                                              uint16_t pos, uint16_t old_len, uint16_t new_len,
                                              uint16_t caret_before, uint16_t anchor_before,
@@ -321,6 +341,10 @@ GuiTextAreaUndoOp *egui__input_history_begin(GuiCtx *ctx, GuiIdx idx, GuiInputSl
     return op;
 }
 
+/**
+ * Copy the newly inserted text bytes into the second half of undo record `op` after splicing
+ * `slot->buf`.
+ */
 void egui__input_history_store_new(GuiCtx *ctx, const GuiInputSlot *slot,
                                    const GuiTextAreaUndoOp *op)
 {
@@ -329,6 +353,10 @@ void egui__input_history_store_new(GuiCtx *ctx, const GuiInputSlot *slot,
                      slot->buf + op->pos, op->new_len);
 }
 
+/**
+ * Apply one undo (`is_redo == false`) or redo (`is_redo == true`) step to input node `idx`.
+ * Clears corrupt/out-of-bounds history defensively, restores caret/selection, and fires `on_change`.
+ */
 static bool input_apply_history(GuiCtx *ctx, GuiIdx idx, bool is_redo)
 {
     GuiInputSlot *slot = egui__get_input_slot(ctx, idx);
@@ -388,16 +416,19 @@ static bool input_apply_history(GuiCtx *ctx, GuiIdx idx, bool is_redo)
     return true;
 }
 
+/** Revert the most recent text edit on input node `idx`; returns true if state changed. */
 bool egui_input_undo(GuiCtx *ctx, GuiIdx idx)
 {
     return input_apply_history(ctx, idx, false);
 }
 
+/** Re-apply the next undone text edit on input node `idx`; returns true if state changed. */
 bool egui_input_redo(GuiCtx *ctx, GuiIdx idx)
 {
     return input_apply_history(ctx, idx, true);
 }
 
+/** Return true if writable input `idx` currently has an undoable edit in history. */
 bool egui_input_can_undo(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiInputSlot *slot = get_input_slot_c(ctx, idx);
@@ -405,6 +436,7 @@ bool egui_input_can_undo(const GuiCtx *ctx, GuiIdx idx)
            ctx->input_undo.node == idx && ctx->input_undo.cursor > 0u;
 }
 
+/** Return true if writable input `idx` currently has a redoable edit in history. */
 bool egui_input_can_redo(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiInputSlot *slot = get_input_slot_c(ctx, idx);
@@ -741,6 +773,11 @@ void egui_input_set_composition_ex(GuiCtx *ctx, const char *utf8,
     }
 }
 
+/**
+ * [Desktop only] Update active IME preedit composition text without an explicit selection span.
+ * @param ctx   Context.
+ * @param utf8  UTF-8 preedit string, or NULL/"" to clear composition.
+ */
 void egui_input_set_composition(GuiCtx *ctx, const char *utf8)
 {
     egui_input_set_composition_ex(ctx, utf8, -1, 0);

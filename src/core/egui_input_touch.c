@@ -3,6 +3,16 @@
  */
 #include "core/egui_internal.h"
 
+/**
+ * Dispatch a pointer/touch press, drag-move (`pressed == true`), or release (`pressed == false`)
+ * event at screen coordinates `(x, y)`.
+ * Handles pending-to-active drag-and-drop promotion, modal/popover/menu/popup dismissal and
+ * picking, scrollbar/splitter/slider/text-selection drags, multi-click tracking, and finally
+ * widget click dispatch upon release over the pressed node.
+ * @param ctx      Context.
+ * @param x, y     Screen pixel coordinates.
+ * @param pressed  true when button/finger is down, false on release.
+ */
 void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
     if (ctx->root == EGUI_NULL_IDX) return;
@@ -711,6 +721,12 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
     }
 }
 
+/**
+ * Return the consecutive multi-click count detected on the latest press (`1` single, `2` double,
+ * `3` triple click).
+ * @param ctx  Context.
+ * @return     Click streak count, or `0` if `ctx` is NULL.
+ */
 uint8_t egui_input_click_count(const GuiCtx *ctx)
 {
     return ctx ? ctx->click_count : 0u;

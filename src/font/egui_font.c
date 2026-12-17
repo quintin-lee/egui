@@ -50,6 +50,10 @@ static uint32_t next_utf8_cp(const char *s, uint16_t *out_len)
     return (uint32_t)'?';
 }
 
+/**
+ * Binary search a sorted sparse Unicode codepoint array `cps[0..count)` for `cp`.
+ * @return Matching glyph slot index, or `-1` if `cp` is absent from the subset.
+ */
 static int32_t sparse_cp_lookup(const uint32_t *cps, uint16_t count, uint32_t cp)
 {
     uint32_t lo = 0u;
@@ -64,6 +68,10 @@ static int32_t sparse_cp_lookup(const uint32_t *cps, uint16_t count, uint32_t cp
     return -1;
 }
 
+/**
+ * Resolve Unicode codepoint `cp` to a glyph slot in `f`, falling back to `'?'` if missing.
+ * Supports both dense range fonts (`first_code..last_code`) and sparse Unicode subsets.
+ */
 static int32_t font_find_slot(const GuiFont *f, uint32_t cp)
 {
     if (!f) return -1;
@@ -79,6 +87,7 @@ static int32_t font_find_slot(const GuiFont *f, uint32_t cp)
     return (int32_t)(cp - (uint32_t)f->first_code);
 }
 
+/** Return horizontal advance in pixels for glyph `slot` (defaults to `f->max_width` if missing). */
 static uint16_t font_slot_advance(const GuiFont *f, int32_t slot)
 {
     if (!f) return 0u;
@@ -86,6 +95,7 @@ static uint16_t font_slot_advance(const GuiFont *f, int32_t slot)
     return f->adv[slot];
 }
 
+/** Read the byte offset of glyph `slot` within `f->glyphs[]` (`rows32` for large fonts). */
 static uint32_t font_row_off(const GuiFont *f, uint32_t slot)
 {
     if (f->rows32) return f->rows32[slot];
@@ -93,6 +103,12 @@ static uint32_t font_row_off(const GuiFont *f, uint32_t slot)
     return 0u;
 }
 
+/**
+ * Measure total pixel advance of UTF-8 string `s` using static bitmap font `f`.
+ * @param f  Bitmap font descriptor.
+ * @param s  NUL-terminated UTF-8 string.
+ * @return   Horizontal pixel width (`0` if `f` or `s` is NULL).
+ */
 uint16_t egui_text_width(const GuiFont *f, const char *s)
 {
     if (!f || !s) return 0u;
@@ -132,6 +148,10 @@ static uint8_t glyph_cov(const GuiFont *f, int32_t slot, uint8_t gx, uint8_t gy)
     return ((f->glyphs[idx] >> (7u - (gx & 7u))) & 1u) ? 255u : 0u;
 }
 
+/**
+ * Rasterize NUL-terminated UTF-8 string `s` at `(pen_x, pen_y)` using static bitmap font `f`.
+ * Supports 1bpp mono and 4bpp A4 anti-aliased glyphs, plus desktop GPU/HiDPI pixel emission.
+ */
 static void blit_bitmap_str(GuiColor *buf, int16_t stride, const GuiRect *tile,
                             const GuiRect *clip, int16_t pen_x, int16_t pen_y,
                             const char *s, GuiColor color, const GuiFont *f)
@@ -201,6 +221,10 @@ static void blit_bitmap_str(GuiColor *buf, int16_t stride, const GuiRect *tile,
     }
 }
 
+/**
+ * Paint single-line node label `n->text` clipped inside `n`'s padding box using bitmap font `f`,
+ * honoring CSS `text-align` and vertical centering.
+ */
 static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                        const GuiNode *n, const CssComputed *st, const GuiFont *f)
 {
@@ -1067,6 +1091,17 @@ void egui__paint_ime_comp(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
 }
 #endif
 
+/**
+ * Paint an editable `TAG_INPUT` node's text, selection highlight, placeholder (if empty),
+ * horizontal scroll viewport, blinking/focused caret, and Desktop IME composition underline.
+ * @param ctx     Context holding input slots, font backend, and IME preedit state.
+ * @param buf     Destination tile buffer.
+ * @param stride  Tile row pitch in pixels.
+ * @param tile    Tile bounding rectangle.
+ * @param clip    Caller clip rectangle.
+ * @param n       `TAG_INPUT` node.
+ * @param st      Resolved computed CSS style for `n`.
+ */
 void egui_paint_input(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
                       const GuiRect *clip, const GuiNode *n, const CssComputed *st)
 {

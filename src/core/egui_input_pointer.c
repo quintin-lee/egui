@@ -1,26 +1,10 @@
 /*
- * egui_input_pointer.c - desktop pointer hover and leave handling.
+ * egui_input_pointer.c - Desktop pointer hover tracking, cursor selection,
+ *                        and zero-malloc drag-and-drop (DnD) state machine.
  */
 #include "core/egui_internal.h"
 
-/* ------------------------- pointer & cursor input ------------------------- */
-/**
- * Handle a pointer-move (mouse or touch-drag) event at screen
- * coordinate (x,y).  The handler dispatches to the correct widget
- * based on the current interaction state:
- *   - open message box, menu, or combobox popup: handled there
- *   - list column resize: updates col_widths
- *   - splitter drag: moves the sash
- *   - scrollbar drag: updates scroll position
- *   - open select popup: updates hover item
- *   - otherwise: hit-test and update hover state for all widgets
- *
- * @param ctx  Context.
- * @param x    Screen x.
- * @param y    Screen y.
- * Side effects: updates hover, press, and scroll state; invalidates
- *   affected nodes.
- */
+/** Reset all drag-and-drop runtime state fields (preserves registered `on_dnd` handler). */
 static void dnd_reset(GuiCtx *ctx)
 {
     ctx->dnd.active = false;
@@ -33,6 +17,7 @@ static void dnd_reset(GuiCtx *ctx)
     ctx->dnd.label[0] = '\0';
 }
 
+/** Invalidate the full viewport so drag ghost badges / drop highlights repaint cleanly. */
 static void dnd_invalidate_all(GuiCtx *ctx)
 {
     if (!ctx || ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) return;
@@ -40,11 +25,28 @@ static void dnd_invalidate_all(GuiCtx *ctx)
                                     (int16_t)(ctx->hal.screen_h - 1) });
 }
 
+/**
+ * Register the global drag-and-drop lifecycle callback (`EGUI_DND_START`/`MOVE`/`DROP`/`CANCEL`).
+ * @param ctx     Context.
+ * @param on_dnd  Callback pointer, or NULL to clear.
+ */
 void egui_dnd_set_handler(GuiCtx *ctx, GuiDndFn on_dnd)
 {
     if (ctx) ctx->dnd.on_dnd = on_dnd;
 }
 
+/**
+ * Initiate or arm a drag-and-drop session from `source`.
+ * When `immediate` is true, enters active drag at once and fires `EGUI_DND_START` + initial
+ * `EGUI_DND_MOVE`; otherwise stays pending until pointer motion crosses `EGUI_DND_THRESHOLD`.
+ * @param ctx          Context.
+ * @param source       Dragging source node index (must be alive).
+ * @param payload_id   Application-defined payload type/item ID.
+ * @param payload_ptr  Opaque application payload pointer.
+ * @param label        Optional drag badge label copied into fixed `dnd.label` buffer.
+ * @param immediate    true to start immediately, false to wait for drag threshold.
+ * @return             true on success; false if `ctx` or `source` is invalid.
+ */
 bool egui_dnd_begin(GuiCtx *ctx, GuiIdx source, uint32_t payload_id, void *payload_ptr,
                     const char *label, bool immediate)
 {
@@ -92,6 +94,11 @@ bool egui_dnd_begin(GuiCtx *ctx, GuiIdx source, uint32_t payload_id, void *paylo
     return true;
 }
 
+/**
+ * Cancel any active or pending drag-and-drop operation, resetting state before dispatching
+ * `EGUI_DND_CANCEL` so callbacks never observe stale DnD state.
+ * @param ctx  Context.
+ */
 void egui_dnd_cancel(GuiCtx *ctx)
 {
     if (!ctx) return;
@@ -111,6 +118,13 @@ void egui_dnd_cancel(GuiCtx *ctx)
     }
 }
 
+/**
+ * Clean up DnD state when node `idx` is removed; queues a deferred `EGUI_DND_CANCEL`
+ * callback on `def` if the freed node was the active drag source.
+ * @param ctx  Context.
+ * @param idx  Node being freed.
+ * @param def  Deferred callback collector invoked after tree mutations finish.
+ */
 void egui__dnd_on_node_free(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
 {
     if (!ctx) return;
@@ -137,31 +151,43 @@ void egui__dnd_on_node_free(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
     }
 }
 
+/** Return true if a drag-and-drop gesture is actively underway from a live source node. */
 bool egui_dnd_is_active(const GuiCtx *ctx)
 {
     return ctx && ctx->dnd.active && egui__node_alive(ctx, ctx->dnd.source);
 }
 
+/** Return the source node index of the active DnD session, or `EGUI_NULL_IDX`. */
 GuiIdx egui_dnd_source(const GuiCtx *ctx)
 {
     return egui_dnd_is_active(ctx) ? ctx->dnd.source : EGUI_NULL_IDX;
 }
 
+/** Return the current hovered drop-target node index, or `EGUI_NULL_IDX`. */
 GuiIdx egui_dnd_target(const GuiCtx *ctx)
 {
     return egui_dnd_is_active(ctx) ? ctx->dnd.target : EGUI_NULL_IDX;
 }
 
+/** Return the application `payload_id` of the active DnD session, or `0`. */
 uint32_t egui_dnd_payload_id(const GuiCtx *ctx)
 {
     return egui_dnd_is_active(ctx) ? ctx->dnd.payload_id : 0u;
 }
 
+/** Return the opaque `payload_ptr` of the active DnD session, or `NULL`. */
 void *egui_dnd_payload_ptr(const GuiCtx *ctx)
 {
     return egui_dnd_is_active(ctx) ? ctx->dnd.payload_ptr : (void *)0;
 }
 
+/**
+ * Process desktop pointer hover movement at screen coordinates `(x, y)`.
+ * Routes active drags (DnD, active overlays/menus, list dividers, splitters, scrollbars)
+ * before hit-testing widgets to update `ST_HOVERED`, widget sub-hover state, tooltips, and cursor.
+ * @param ctx   Context.
+ * @param x, y  Screen pixel coordinates.
+ */
 void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
 {
     if (ctx->root == EGUI_NULL_IDX) return;

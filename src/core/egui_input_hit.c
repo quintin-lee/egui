@@ -74,6 +74,16 @@ static GuiIdx hit_test_children(const GuiCtx *ctx, GuiIdx parent, int16_t x, int
     return EGUI_NULL_IDX;
 }
 
+/**
+ * Recursive hit-test through node `idx` clipped to `clip`.
+ * Mirrors the reverse paint order: inspects `POS_ABS` children before normal in-flow
+ * children, and returns `idx` itself only when no clipped child claimed `(x, y)`.
+ * @param ctx   Context owning nodes and stylesheets.
+ * @param idx   Root node index of the subtree to probe.
+ * @param x, y  Screen-space pointer/touch coordinates.
+ * @param clip  Effective viewport clip inherited from ancestor overflow/pageview containers.
+ * @return      Deepest matching live visible node index, or `EGUI_NULL_IDX`.
+ */
 static GuiIdx hit_test_node(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, GuiRect clip)
 {
     if (!egui__node_alive(ctx, idx)) return EGUI_NULL_IDX;
@@ -161,6 +171,9 @@ GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y)
  *         keyboard interaction (buttons, inputs, lists, menus, etc.).
  */
 #if EGUI_USE_TABS
+/**
+ * Update hovered tab index and close-button index on `TAG_TABS` when pointer moves.
+ */
 static void ops_tabs_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiTabsSlot *ts = egui__tabs_find_slot(ctx, idx);
@@ -174,6 +187,9 @@ static void ops_tabs_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/**
+ * Clear tab and close-button hover highlights when pointer leaves `TAG_TABS`.
+ */
 static void ops_tabs_clear_hover(GuiCtx *ctx, GuiIdx idx)
 {
     GuiTabsSlot *ts = egui__tabs_find_slot(ctx, idx);
@@ -183,6 +199,10 @@ static void ops_tabs_clear_hover(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/**
+ * Handle click on `TAG_TABS`: scroll arrows first if scrollable, otherwise tab close button or
+ * tab activation (`egui__tabs_commit_active`). Returns true to suppress generic `on_click`.
+ */
 static bool ops_tabs_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiTabsSlot *ts = egui__tabs_find_slot(ctx, idx);
@@ -214,6 +234,7 @@ static bool ops_tabs_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 }
 #endif
 
+/** Track hovered +/- stepper button part on `TAG_SPINBOX` (`-1` dec, `0` body, `+1` inc). */
 static void ops_spinbox_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     (void)y;
@@ -224,6 +245,7 @@ static void ops_spinbox_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/** Step spinbox value by `+/- step` when clicking its left/right stepper zone. */
 static bool ops_spinbox_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     (void)y;
@@ -238,6 +260,7 @@ static bool ops_spinbox_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 }
 
 #if EGUI_USE_LIST
+/** Update hovered row and column-resize divider state for `TAG_LIST`. */
 static void ops_list_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiListSlot *ls = egui__list_find_slot(ctx, idx);
@@ -253,12 +276,17 @@ static void ops_list_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/** Clear row hover index when pointer exits `TAG_LIST`. */
 static void ops_list_clear_hover(GuiCtx *ctx, GuiIdx idx)
 {
     GuiListSlot *ls = egui__list_find_slot(ctx, idx);
     if (ls) ls->hover_row = -1;
 }
 
+/**
+ * Dispatch `TAG_LIST` click to column header callback or row selection/multi-toggle +
+ * double-click row activation (`ctx->click_count == 2u`).
+ */
 static bool ops_list_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiListSlot *ls = egui__list_find_slot(ctx, idx);
@@ -287,6 +315,7 @@ static bool ops_list_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 #endif
 
 #if EGUI_USE_MENU
+/** Highlight the top-level menu item currently under `(x, y)` inside `TAG_MENUBAR`. */
 static void ops_menubar_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiMenubarSlot *mb = egui__menubar_find_slot(ctx, idx);
@@ -297,12 +326,14 @@ static void ops_menubar_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/** Clear top-level menubar item hover highlight. */
 static void ops_menubar_clear_hover(GuiCtx *ctx, GuiIdx idx)
 {
     GuiMenubarSlot *mb = egui__menubar_find_slot(ctx, idx);
     if (mb) mb->hover_idx = -1;
 }
 
+/** Open the dropdown menu for whichever top-level `TAG_MENUBAR` item was clicked. */
 static bool ops_menubar_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     int16_t bi = egui__menubar_hit_item(ctx, idx, x, y);
@@ -311,6 +342,7 @@ static bool ops_menubar_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 }
 #endif
 
+/** Open the dropdown popup for `TAG_SELECT` and allow optional user `on_click`. */
 static bool ops_select_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     (void)x;
@@ -319,6 +351,7 @@ static bool ops_select_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     return false;
 }
 
+/** Return I-beam text cursor for single-line `TAG_INPUT`. */
 static GuiCursor ops_input_cursor(const GuiCtx *ctx, GuiIdx idx)
 {
     (void)ctx;
@@ -326,18 +359,21 @@ static GuiCursor ops_input_cursor(const GuiCtx *ctx, GuiIdx idx)
     return EGUI_CURSOR_TEXT;
 }
 
+/** Return default pointer over overlay scrollbars, or I-beam text cursor inside `TAG_TEXTAREA`. */
 static GuiCursor ops_textarea_cursor(const GuiCtx *ctx, GuiIdx idx)
 {
     return (ctx->sb_hover_node == idx) ? EGUI_CURSOR_DEFAULT : EGUI_CURSOR_TEXT;
 }
 
 #if EGUI_USE_ACCORDION
+/** Forward click to `egui__accordion_click` to toggle accordion section expansion. */
 static bool ops_accordion_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     egui__accordion_click(ctx, idx, x, y);
     return true;
 }
 
+/** Return hand pointer cursor only when hovering an accordion section header bar. */
 static GuiCursor ops_accordion_cursor(const GuiCtx *ctx, GuiIdx idx)
 {
     return egui__accordion_is_header_hovered(ctx, idx) ? EGUI_CURSOR_POINTER : EGUI_CURSOR_DEFAULT;
@@ -345,6 +381,7 @@ static GuiCursor ops_accordion_cursor(const GuiCtx *ctx, GuiIdx idx)
 #endif
 
 #if EGUI_USE_PAGEVIEW
+/** Forward click to pageview pagination/tab controls. */
 static bool ops_pageview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     egui__pageview_click(ctx, idx, x, y);
@@ -353,6 +390,7 @@ static bool ops_pageview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 #endif
 
 #if EGUI_USE_ARC_LED
+/** Return pointer cursor only for interactive (non-readonly) circular `TAG_ARC` sliders. */
 static GuiCursor ops_arc_cursor(const GuiCtx *ctx, GuiIdx idx)
 {
     return egui__arc_is_readonly(ctx, idx) ? EGUI_CURSOR_DEFAULT : EGUI_CURSOR_POINTER;
@@ -360,23 +398,27 @@ static GuiCursor ops_arc_cursor(const GuiCtx *ctx, GuiIdx idx)
 #endif
 
 #if EGUI_USE_NAV
+/** Forward click to `TAG_SEGMENTED` segment selector. */
 static bool ops_segmented_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     egui__segmented_click(ctx, idx, x, y);
     return true;
 }
 
+/** Forward click to `TAG_CHIP` (handles close icon vs selectable pill). */
 static bool ops_chip_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     return egui__chip_click(ctx, idx, x, y);
 }
 
+/** Forward click to `TAG_BREADCRUMB` path segment activation. */
 static bool ops_breadcrumb_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     egui__breadcrumb_click(ctx, idx, x, y);
     return true;
 }
 
+/** Forward click to `TAG_PAGINATION` prev/page/next controls. */
 static bool ops_pagination_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     egui__pagination_click(ctx, idx, x, y);
@@ -385,6 +427,7 @@ static bool ops_pagination_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 #endif
 
 #if EGUI_USE_TREE
+/** Forward click to `TAG_TREE` expand chevron or node selection. */
 static bool ops_tree_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     egui__tree_click(ctx, idx, x, y);
@@ -393,6 +436,7 @@ static bool ops_tree_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 #endif
 
 #if EGUI_USE_CHART
+/** Forward click to `TAG_CHART` point/bar hit-testing. */
 static bool ops_chart_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     egui__chart_click(ctx, idx, x, y);
@@ -401,6 +445,7 @@ static bool ops_chart_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 #endif
 
 #if EGUI_USE_PICKERS
+/** Forward click to `TAG_DATEPICKER` month nav / day selection. */
 static bool ops_datepicker_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     egui__datepicker_click(ctx, idx, x, y);
@@ -409,12 +454,14 @@ static bool ops_datepicker_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 #endif
 
 #if EGUI_USE_GRIDVIEW
+/** Forward click to `TAG_GRIDVIEW` cell selection/activation. */
 static bool ops_gridview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     egui__gridview_click(ctx, idx, x, y);
     return true;
 }
 
+/** Return default cursor over `TAG_GRIDVIEW` scrollbar, or pointer over grid cells. */
 static GuiCursor ops_gridview_cursor(const GuiCtx *ctx, GuiIdx idx)
 {
     return (ctx->sb_hover_node == idx) ? EGUI_CURSOR_DEFAULT : EGUI_CURSOR_POINTER;
@@ -422,12 +469,14 @@ static GuiCursor ops_gridview_cursor(const GuiCtx *ctx, GuiIdx idx)
 #endif
 
 #if EGUI_USE_RICHTEXT
+/** Forward click to `TAG_RICHTEXT` link/selection handler. */
 static bool ops_richtext_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     egui__richtext_click(ctx, idx, x, y);
     return true;
 }
 
+/** Return pointer over links, I-beam over selectable text, or default otherwise. */
 static GuiCursor ops_richtext_cursor(const GuiCtx *ctx, GuiIdx idx)
 {
     if (egui__richtext_has_hover_link(ctx, idx)) return EGUI_CURSOR_POINTER;
@@ -436,12 +485,14 @@ static GuiCursor ops_richtext_cursor(const GuiCtx *ctx, GuiIdx idx)
 #endif
 
 #if EGUI_USE_DOCVIEW
+/** Forward click to `TAG_DOCVIEW` link/copy/selection handler. */
 static bool ops_docview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     egui__docview_click(ctx, idx, x, y);
     return true;
 }
 
+/** Return default cursor on scrollbar, otherwise delegate to docview link/text/default query. */
 static GuiCursor ops_docview_cursor(const GuiCtx *ctx, GuiIdx idx)
 {
     return (ctx->sb_hover_node == idx) ? EGUI_CURSOR_DEFAULT : egui__docview_cursor(ctx, idx);
@@ -553,11 +604,13 @@ EGUI_STATIC_ASSERT(TAG_CUSTOM + 1u == TAG_COUNT,
 EGUI_STATIC_ASSERT(sizeof(k_widget_ops) / sizeof(k_widget_ops[0]) == TAG_COUNT,
                    "k_widget_ops size must match TAG_COUNT");
 
+/** Look up the O(1) interaction ops vtable entry for widget `tag`. */
 const EguiWidgetOps *egui__widget_ops(uint8_t tag)
 {
     return (tag <= TAG_CUSTOM) ? &k_widget_ops[tag] : (const EguiWidgetOps *)0;
 }
 
+/** Return true if `tag` inherently accepts pointer/keyboard interaction even without `on_click`. */
 bool egui__is_interactive_tag(uint8_t tag)
 {
     const EguiWidgetOps *ops = egui__widget_ops(tag);
@@ -821,6 +874,12 @@ uint16_t egui__select_popup_vis_count(const GuiCtx *ctx, GuiIdx idx, GuiRect pr,
     return (uint16_t)vis;
 }
 
+/**
+ * Adjust `ctx->select_scroll` so option `item` is visible inside the open select popup.
+ * @param ctx   Context owning `select_scroll`.
+ * @param idx   Owning `TAG_SELECT` node index.
+ * @param item  Option index to keep within the visible popup window.
+ */
 void egui__select_ensure_visible(GuiCtx *ctx, GuiIdx idx, uint16_t item)
 {
     const GuiSelectSlot *s = egui__find_select_slot_c(ctx, idx);
@@ -845,6 +904,13 @@ void egui__select_ensure_visible(GuiCtx *ctx, GuiIdx idx, uint16_t item)
     }
 }
 
+/**
+ * Scroll the open `TAG_SELECT` dropdown popup by 1 row when mouse wheel fires inside `pr`.
+ * @param ctx   Context.
+ * @param x, y  Pointer screen coordinates.
+ * @param dy    Signed wheel delta (positive = scroll down).
+ * @return      true if `(x, y)` fell inside the open select popup (consuming the wheel event).
+ */
 bool egui__select_popup_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy)
 {
     if (!ctx || ctx->open_select == EGUI_NULL_IDX || dy == 0) return false;
@@ -868,6 +934,16 @@ bool egui__select_popup_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy)
     return true;
 }
 
+/**
+ * Map screen coordinate `y` inside select popup `pr` to the underlying option index.
+ * Accounts for the 4px top popup padding and `ctx->select_scroll` offset.
+ * @param ctx      Context.
+ * @param sel_idx  Open `TAG_SELECT` node index.
+ * @param pr       Popup rect computed by `egui_select_popup_rect`.
+ * @param ih       Item row height in pixels.
+ * @param y        Screen Y coordinate to hit-test.
+ * @return         Option index `[0, count)`, or `-1` if out of bounds.
+ */
 int16_t egui__popup_item_at(const GuiCtx *ctx, GuiIdx sel_idx, GuiRect pr, int16_t ih, int16_t y)
 {
     const GuiSelectSlot *s = egui__find_select_slot_c(ctx, sel_idx);

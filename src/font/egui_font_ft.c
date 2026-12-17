@@ -169,6 +169,7 @@ static bool file_exists(const char *p)
     return true;
 }
 
+/** Case-insensitive ASCII string equality helper used when matching Fontconfig family names. */
 static bool str_eq_ci(const char *a, const char *b)
 {
     if (!a || !b) return false;
@@ -244,6 +245,10 @@ static char *discover_font_indexed(const char *fc_query, const char *const *fall
 }
 
 #ifdef EGUI_HAVE_FONTCONFIG
+/**
+ * Query Fontconfig in preference order for an exact family match from `families[]`,
+ * returning a newly allocated font file path + TTC face index (caller must `free`).
+ */
 static char *discover_preferred_family(const char *const *families, size_t fam_cnt,
                                        const char *suffix, char *matched_fam, size_t matched_cap,
                                        FT_Long *out_index)
@@ -305,16 +310,19 @@ static char *discover_preferred_family(const char *const *families, size_t fam_c
  * glyphs).  Every entry point in this file normalizes before touching a
  * face so the cache key is always a clamped value.
  */
+/** Return true if `EGUI_FONT_MONO` modifier bit is set in `font_size`. */
 static bool is_mono_size(uint8_t font_size)
 {
     return (font_size & EGUI_FONT_MONO) != 0u;
 }
 
+/** Return true if `EGUI_FONT_BOLD` modifier bit is set in `font_size`. */
 static bool is_bold_size(uint8_t font_size)
 {
     return (font_size & EGUI_FONT_BOLD) != 0u;
 }
 
+/** Strip modifier bits and clamp point size into `[8, 96]` px (0 maps to 14 px default). */
 static uint8_t norm_px(uint8_t font_size)
 {
     uint8_t px = (uint8_t)(font_size & EGUI_FONT_SIZE_MASK);
@@ -389,11 +397,13 @@ static void ensure_face_px(FT_Face face, uint16_t *cur_px, uint16_t px)
     if (FT_Set_Pixel_Sizes(face, 0, px) == 0) *cur_px = px;
 }
 
+/** Return the engine's Q8 HiDPI scale clamped to `>= 256` (`1.0x`). */
 static uint16_t ft_dpi_q8(const EguiFtEngine *eng)
 {
     return (eng && eng->dpi_scale_q8 > 256u) ? eng->dpi_scale_q8 : 256u;
 }
 
+/** Convert logical font height `px` to physical pixels by Q8 scale `s`, clamped to `[8, 192]`. */
 static uint16_t scale_px(uint8_t px, uint16_t s)
 {
     if (s <= 256u) return (uint16_t)px;
@@ -668,6 +678,10 @@ static void face_metrics(EguiFtEngine *eng, uint16_t px, bool mono, bool bold,
     *line_h = lh;
 }
 
+/**
+ * Look up FreeType kerning offset in rounded whole physical pixels between adjacent glyphs on
+ * the same proportional font face (mono faces always return 0).
+ */
 static int16_t ft_kern_px(EguiFtEngine *eng, uint8_t prev_fid, uint32_t prev_gi,
                           uint8_t cur_fid, uint32_t cur_gi, uint16_t px)
 {
@@ -689,6 +703,7 @@ static int16_t ft_kern_px(EguiFtEngine *eng, uint8_t prev_fid, uint32_t prev_gi,
     return (int16_t)k;
 }
 
+/** `GuiFontBackend::line_height` callback returning logical line height for `font_size`. */
 static int16_t ft_line_height_cb(void *user, uint8_t font_size)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
@@ -700,6 +715,7 @@ static int16_t ft_line_height_cb(void *user, uint8_t font_size)
     return (int16_t)(((int32_t)lh * 256 + (int32_t)s / 2) / (int32_t)s);
 }
 
+/** `GuiFontBackend::measure` callback returning logical `(w, h)` of a single-line UTF-8 string. */
 static void ft_measure_cb(void *user, const char *utf8, uint8_t font_size, int16_t *w, int16_t *h)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
@@ -730,6 +746,7 @@ static void ft_measure_cb(void *user, const char *utf8, uint8_t font_size, int16
     if (h) *h = lh;
 }
 
+/** `GuiFontBackend::caret_x` callback returning logical pixel X of UTF-8 byte offset `byte_pos`. */
 static int16_t ft_caret_x_cb(void *user, const char *utf8, uint16_t byte_pos, uint8_t font_size)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
@@ -761,6 +778,7 @@ static int16_t ft_caret_x_cb(void *user, const char *utf8, uint16_t byte_pos, ui
     return (int16_t)total;
 }
 
+/** `GuiFontBackend::hit_byte` callback mapping logical `target_x` to nearest glyph byte boundary. */
 static uint16_t ft_hit_byte_cb(void *user, const char *utf8, int16_t target_x, uint8_t font_size)
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
@@ -1027,6 +1045,10 @@ static bool same_font_slot(const char *path_a, FT_Long idx_a, const char *path_b
     return path_a && path_b && strcmp(path_a, path_b) == 0 && idx_a == idx_b;
 }
 
+/**
+ * Open `*path_slot` in FreeType avoiding `(skip_path, skip_index)` duplicates, falling back
+ * sequentially through `fallbacks[]` and updating `*path_slot` if a fallback succeeds.
+ */
 static void open_face_with_fallbacks(FT_Library ft, char **path_slot, FT_Long *index_slot,
                                      FT_Face *face_slot, const char *skip_path,
                                      FT_Long skip_index, const char *const *fallbacks,
@@ -1052,6 +1074,14 @@ static void open_face_with_fallbacks(FT_Library ft, char **path_slot, FT_Long *i
     }
 }
 
+/**
+ * Create a Desktop FreeType font engine with explicit optional paths for primary UI,
+ * bold (auto-discovered sibling/fallback), CJK fallback, and monospace fonts.
+ * @param primary_ttf       Path to proportional sans TTF/TTC, or NULL for Fontconfig/OS search.
+ * @param fallback_cjk_ttf  Path to CJK fallback TTF/TTC, or NULL for OS search.
+ * @param mono_ttf          Path to monospace TTF/OTF, or NULL for OS search.
+ * @return                  Initialized engine handle, or NULL if FreeType/primary load failed.
+ */
 EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cjk_ttf,
                                 const char *mono_ttf)
 {
@@ -1230,16 +1260,21 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
     return eng;
 }
 
+/**
+ * Convenience wrapper around `egui_ft_create_ex` with automatic monospace font discovery.
+ */
 EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_ttf)
 {
     return egui_ft_create_ex(primary_ttf, fallback_cjk_ttf, NULL);
 }
 
+/** Return true if a dedicated monospace `FT_Face` was loaded. */
 bool egui_ft_has_mono(const EguiFtEngine *eng)
 {
     return eng != NULL && eng->mono != NULL;
 }
 
+/** Return true if a dedicated bold `FT_Face` was loaded. */
 bool egui_ft_has_bold(const EguiFtEngine *eng)
 {
     return eng != NULL && eng->bold != NULL;
@@ -1287,6 +1322,9 @@ const GuiFontBackend *egui_ft_backend(EguiFtEngine *eng)
     return eng ? &eng->backend : NULL;
 }
 
+/**
+ * Set engine HiDPI scale factor in Q8 fixed-point (`256 == 1.0x`), clamped to `[256, 768]`.
+ */
 void egui_ft_set_dpi_scale(EguiFtEngine *eng, uint16_t scale_q8)
 {
     if (!eng) return;
@@ -1300,13 +1338,12 @@ void egui_ft_set_dpi_scale(EguiFtEngine *eng, uint16_t scale_q8)
  *
  * When EGUI_DESKTOP is 0 or EGUI_USE_FREETYPE is undefined, the above
  * FreeType implementation is not compiled.  These inert stubs keep the
- * three public symbols linkable so callers (egui.c, apps) can unconditionally
- * call egui_ft_create / egui_ft_destroy / egui_ft_backend without
- * #ifdef guards: create always returns NULL, destroy is a no-op, and
- * backend always returns NULL.
+ * public symbols linkable so callers (egui.c, apps) can unconditionally
+ * call egui_ft_* APIs without #ifdef guards.
  */
 #else
 
+/** No-FreeType stub for `egui_ft_create_ex`; always returns NULL. */
 EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cjk_ttf,
                                 const char *mono_ttf)
 {
@@ -1316,6 +1353,7 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
     return NULL;
 }
 
+/** No-FreeType stub for `egui_ft_create`; always returns NULL. */
 EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_ttf)
 {
     (void)primary_ttf;
@@ -1323,29 +1361,34 @@ EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_t
     return NULL;
 }
 
+/** No-FreeType stub for `egui_ft_has_mono`; always returns false. */
 bool egui_ft_has_mono(const EguiFtEngine *eng)
 {
     (void)eng;
     return false;
 }
 
+/** No-FreeType stub for `egui_ft_has_bold`; always returns false. */
 bool egui_ft_has_bold(const EguiFtEngine *eng)
 {
     (void)eng;
     return false;
 }
 
+/** No-FreeType stub for `egui_ft_destroy`; no-op. */
 void egui_ft_destroy(EguiFtEngine *eng)
 {
     (void)eng;
 }
 
+/** No-FreeType stub for `egui_ft_backend`; always returns NULL. */
 const GuiFontBackend *egui_ft_backend(EguiFtEngine *eng)
 {
     (void)eng;
     return NULL;
 }
 
+/** No-FreeType stub for `egui_ft_set_dpi_scale`; no-op. */
 void egui_ft_set_dpi_scale(EguiFtEngine *eng, uint16_t scale_q8)
 {
     (void)eng;
