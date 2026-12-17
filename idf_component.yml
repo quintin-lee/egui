@@ -1,0 +1,14 @@
+version: "0.3.0"
+description: "Cross-platform, zero-malloc, CSS-styled C11 GUI core for embedded MCUs and native desktops."
+license: "MIT"
+dependencies:
+  idf: ">=5.0"
+files:
+  exclude:
+    - "examples/**"
+    - "tests/**"
+    - "port/desktop/**"
+    - "port/sim/**"
+    - "build-*/**"
+    - "dist/**"
+    - ".github/**"

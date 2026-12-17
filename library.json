@@ -1,0 +1,23 @@
+{
+  "name": "eGUI",
+  "version": "0.3.0",
+  "description": "Cross-platform, zero-malloc, CSS-styled C11 GUI core for embedded MCUs and native desktops.",
+  "keywords": ["gui", "ui", "css", "embedded", "mcu", "hmi", "stm32", "esp32", "riscv", "c11"],
+  "license": "MIT",
+  "frameworks": ["arduino", "espidf", "stm32cube", "zephyr", "cmsis"],
+  "platforms": ["ststm32", "espressif32", "riscv_gap", "native"],
+  "headers": ["egui/egui.h", "egui/async.h"],
+  "build": {
+    "includeDir": "include",
+    "srcDir": "src",
+    "srcFilter": [
+      "+<core/*.c>",
+      "+<font/egui_font.c>",
+      "+<async/*.c>",
+      "+<overlay/*.c>",
+      "+<widgets/*.c>",
+      "-<font/egui_font_ft.c>"
+    ],
+    "flags": ["-std=c11", "-Isrc"]
+  }
+}

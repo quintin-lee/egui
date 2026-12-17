@@ -490,5 +490,45 @@ class FootprintTests(unittest.TestCase):
             check_footprint.parse_size_output("empty.a", "   text data bss dec hex filename\n")
 
 
+class ManifestTests(unittest.TestCase):
+    def test_versions_and_sources_in_sync(self) -> None:
+        import json
+
+        root = TOOLS_DIR.parent
+        ver_h = (root / "include" / "egui" / "egui_version.h").read_text(encoding="utf-8")
+        m_ver = re.search(r'#define\s+EGUI_VERSION_STR\s+"([^"]+)"', ver_h)
+        self.assertIsNotNone(m_ver)
+        version = m_ver.group(1)  # type: ignore[union-attr]
+
+        cmake_txt = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn(f"project(egui VERSION {version} ", cmake_txt)
+
+        lib_json = json.loads((root / "library.json").read_text(encoding="utf-8"))
+        self.assertEqual(lib_json["version"], version)
+        src_filter = lib_json["build"]["srcFilter"]
+        self.assertIn("-<font/egui_font_ft.c>", src_filter)
+
+        sources_cmake = (root / "cmake" / "egui_sources.cmake").read_text(encoding="utf-8")
+        common_srcs = set(re.findall(r"src/[^\s\)]+\.c", sources_cmake))
+        self.assertIn("src/font/egui_font_ft.c", common_srcs)
+        mcu_srcs = sorted(p for p in common_srcs if p != "src/font/egui_font_ft.c")
+        self.assertGreater(len(mcu_srcs), 30)
+        for p in mcu_srcs:
+            rel = p[len("src/") :]
+            matched = any(
+                f == f"+<{rel}>" or (f.startswith("+<") and f.endswith("/*.c>") and rel.startswith(f[2:-4]))
+                for f in src_filter
+            )
+            self.assertTrue(matched, f"library.json srcFilter missing {p}")
+
+        idf_yml = (root / "idf_component.yml").read_text(encoding="utf-8")
+        self.assertIn(f'version: "{version}"', idf_yml)
+
+        zephyr_mod = (root / "zephyr" / "module.yml").read_text(encoding="utf-8")
+        self.assertIn("name: egui", zephyr_mod)
+        zephyr_cmake = (root / "zephyr" / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn("egui_sources.cmake", zephyr_cmake)
+
+
 if __name__ == "__main__":
     unittest.main()

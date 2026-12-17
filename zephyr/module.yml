@@ -1,0 +1,3 @@
+name: egui
+build:
+  cmake: zephyr
