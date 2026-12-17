@@ -42,35 +42,35 @@ typedef struct EguiFtEngine EguiFtEngine;
  * NULL for a fully auto-configured engine.
  *
  * Returns NULL on failure (out of memory or no usable font found). */
-EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_ttf);
+EGUI_API EguiFtEngine *egui_ft_create(const char *primary_ttf, const char *fallback_cjk_ttf);
 
 /* Create a FreeType2 font engine with an explicit optional monospace font path.
  *
  * Pass NULL for any parameter to auto-discover a suitable face via Fontconfig
  * and common system directories. `mono_ttf` backs spans and widgets rendered
  * with EGUI_FONT_MONO. */
-EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cjk_ttf,
-                                const char *mono_ttf);
+EGUI_API EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cjk_ttf,
+                                         const char *mono_ttf);
 
 /* Return true when a dedicated monospace face is loaded in the engine. */
-bool egui_ft_has_mono(const EguiFtEngine *eng);
+EGUI_API bool egui_ft_has_mono(const EguiFtEngine *eng);
 
 /* Return true when a dedicated bold face is loaded in the engine. */
-bool egui_ft_has_bold(const EguiFtEngine *eng);
+EGUI_API bool egui_ft_has_bold(const EguiFtEngine *eng);
 
 /* Destroy the engine and free all associated FreeType resources.
  * Safe to call on NULL. The engine must not be in use by any running
  * GuiCtx when this is called. */
-void egui_ft_destroy(EguiFtEngine *eng);
+EGUI_API void egui_ft_destroy(EguiFtEngine *eng);
 
 /* Return the GuiFontBackend vtable for this engine.
  *
  * The returned pointer is owned by the engine; it remains valid for
  * the engine's entire lifetime. Pass it to egui_set_font_backend(). */
-const GuiFontBackend *egui_ft_backend(EguiFtEngine *eng);
+EGUI_API const GuiFontBackend *egui_ft_backend(EguiFtEngine *eng);
 
 /* Set HiDPI scale factor in Q8 fixed-point (256 = 1.0x, 512 = 2.0x). */
-void egui_ft_set_dpi_scale(EguiFtEngine *eng, uint16_t scale_q8);
+EGUI_API void egui_ft_set_dpi_scale(EguiFtEngine *eng, uint16_t scale_q8);
 
 #ifdef __cplusplus
 }

@@ -13,6 +13,43 @@
 #endif
 #endif
 
+/* Public symbol export / visibility macros for static & shared library builds. */
+#ifndef EGUI_API
+#if defined(EGUI_SHARED)
+#if defined(_WIN32) || defined(__CYGWIN__)
+#if defined(EGUI_BUILDING_DLL)
+#define EGUI_API __declspec(dllexport)
+#else
+#define EGUI_API __declspec(dllimport)
+#endif
+#elif defined(__GNUC__) || defined(__clang__)
+#define EGUI_API __attribute__((visibility("default")))
+#else
+#define EGUI_API
+#endif
+#else
+#define EGUI_API
+#endif
+#endif
+
+#ifndef EGUI_PORT_API
+#if defined(EGUI_SHARED)
+#if defined(_WIN32) || defined(__CYGWIN__)
+#if defined(EGUI_PORT_BUILDING_DLL)
+#define EGUI_PORT_API __declspec(dllexport)
+#else
+#define EGUI_PORT_API __declspec(dllimport)
+#endif
+#elif defined(__GNUC__) || defined(__clang__)
+#define EGUI_PORT_API __attribute__((visibility("default")))
+#else
+#define EGUI_PORT_API
+#endif
+#else
+#define EGUI_PORT_API
+#endif
+#endif
+
 /* ------------------------------------------------------------------ config */
 
 #ifndef EGUI_DESKTOP

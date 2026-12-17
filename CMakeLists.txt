@@ -20,7 +20,14 @@ option(EGUI_USE_FREETYPE "use FreeType2 + Fontconfig for PC UTF-8 fonts" ON)
 option(EGUI_ENABLE_SANITIZERS "enable ASan and UBSan" OFF)
 option(EGUI_CHECK_MCU_PORTS "compile STM32/ESP32 port stubs" ${EGUI_IS_TOP_LEVEL})
 option(EGUI_BUILD_WIDGET_DEMOS "build per-widget standalone demos" ${EGUI_IS_TOP_LEVEL})
+option(EGUI_BUILD_SHARED "build eGUI libraries as shared libraries" OFF)
 option(EGUI_INSTALL "generate CMake install targets" ${EGUI_IS_TOP_LEVEL})
+
+if(EGUI_BUILD_SHARED)
+  set(EGUI_LIB_TYPE SHARED)
+else()
+  set(EGUI_LIB_TYPE STATIC)
+endif()
 
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
@@ -74,7 +81,7 @@ if(EGUI_BUILD_TESTS OR EGUI_BUILD_SIM OR EGUI_BUILD_EXAMPLES)
 endif()
 
 # ---- core library (MCU profile) -------------------------------------------
-add_library(egui_core STATIC ${EGUI_COMMON_SRCS})
+add_library(egui_core ${EGUI_LIB_TYPE} ${EGUI_COMMON_SRCS})
 add_library(egui::core ALIAS egui_core)
 set_target_properties(egui_core PROPERTIES EXPORT_NAME core)
 target_include_directories(egui_core
@@ -84,12 +91,20 @@ target_include_directories(egui_core
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(egui_core PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
 target_link_options(egui_core PUBLIC ${EGUI_SAN_FLAGS})
+if(EGUI_BUILD_SHARED)
+  set_target_properties(egui_core PROPERTIES
+    C_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR})
+  target_compile_definitions(egui_core PUBLIC EGUI_SHARED PRIVATE EGUI_BUILDING_DLL)
+endif()
 
 # ---- desktop library (PC profile) -----------------------------------------
 set(EGUI_FOUND_FREETYPE FALSE)
 set(EGUI_FOUND_FONTCONFIG FALSE)
 if(EGUI_BUILD_DESKTOP)
-  add_library(egui_desktop STATIC ${EGUI_COMMON_SRCS})
+  add_library(egui_desktop ${EGUI_LIB_TYPE} ${EGUI_COMMON_SRCS})
   add_library(egui::desktop ALIAS egui_desktop)
   set_target_properties(egui_desktop PROPERTIES EXPORT_NAME desktop)
   target_include_directories(egui_desktop
@@ -103,6 +118,14 @@ if(EGUI_BUILD_DESKTOP)
   endif()
   target_compile_options(egui_desktop PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   target_link_options(egui_desktop PUBLIC ${EGUI_SAN_FLAGS})
+  if(EGUI_BUILD_SHARED)
+    set_target_properties(egui_desktop PROPERTIES
+      C_VISIBILITY_PRESET hidden
+      VISIBILITY_INLINES_HIDDEN ON
+      VERSION ${PROJECT_VERSION}
+      SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_definitions(egui_desktop PUBLIC EGUI_SHARED PRIVATE EGUI_BUILDING_DLL)
+  endif()
 
   if(EGUI_BUILD_TESTS OR EGUI_BUILD_EXAMPLES)
     set(PC_LIGHT_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/pc_workbench/pc_light.css)
@@ -258,7 +281,7 @@ if(EGUI_BUILD_SIM)
   if(NOT TARGET SDL2::SDL2)
     message(FATAL_ERROR "SDL2 not found: required for simulator")
   endif()
-  add_library(egui_port_sim STATIC port/sim/port_sdl2.c)
+  add_library(egui_port_sim ${EGUI_LIB_TYPE} port/sim/port_sdl2.c)
   add_library(egui::port_sim ALIAS egui_port_sim)
   set_target_properties(egui_port_sim PROPERTIES EXPORT_NAME port_sim)
   target_include_directories(egui_port_sim
@@ -268,6 +291,14 @@ if(EGUI_BUILD_SIM)
   target_link_libraries(egui_port_sim PUBLIC egui_core PRIVATE SDL2::SDL2)
   target_compile_options(egui_port_sim PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
   target_link_options(egui_port_sim PUBLIC ${EGUI_SAN_FLAGS})
+  if(EGUI_BUILD_SHARED)
+    set_target_properties(egui_port_sim PROPERTIES
+      C_VISIBILITY_PRESET hidden
+      VISIBILITY_INLINES_HIDDEN ON
+      VERSION ${PROJECT_VERSION}
+      SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_definitions(egui_port_sim PRIVATE EGUI_PORT_BUILDING_DLL)
+  endif()
 
   add_executable(egui_sim examples/mcu_demo/main.c)
   target_include_directories(egui_sim PRIVATE ${GEN_DIR})
@@ -341,7 +372,7 @@ endif()
 if(EGUI_BUILD_DESKTOP)
   if(TARGET SDL2::SDL2)
     find_package(OpenGL QUIET)
-    add_library(egui_port_desktop STATIC
+    add_library(egui_port_desktop ${EGUI_LIB_TYPE}
       port/desktop/port_pc_sdl2.c
       port/desktop/port_pc_gpu.c)
     add_library(egui::port_desktop ALIAS egui_port_desktop)
@@ -360,6 +391,14 @@ if(EGUI_BUILD_DESKTOP)
     endif()
     target_compile_options(egui_port_desktop PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
     target_link_options(egui_port_desktop PUBLIC ${EGUI_SAN_FLAGS})
+    if(EGUI_BUILD_SHARED)
+      set_target_properties(egui_port_desktop PROPERTIES
+        C_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+      target_compile_definitions(egui_port_desktop PRIVATE EGUI_PORT_BUILDING_DLL)
+    endif()
   endif()
 
   if(EGUI_BUILD_TESTS)
@@ -447,7 +486,7 @@ if(EGUI_BUILD_TESTS)
 
   add_executable(egui_fuzz_utf8_smoke tests/fuzz/fuzz_utf8.c)
   target_include_directories(egui_fuzz_utf8_smoke PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  target_link_libraries(egui_fuzz_utf8_smoke PRIVATE egui_core)
+  target_link_libraries(egui_fuzz_utf8_smoke PRIVATE egui_core_min)
   target_compile_definitions(egui_fuzz_utf8_smoke PRIVATE EGUI_FUZZ_SMOKE)
   target_compile_options(egui_fuzz_utf8_smoke PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   add_test(NAME egui_fuzz_utf8_smoke COMMAND egui_fuzz_utf8_smoke)
