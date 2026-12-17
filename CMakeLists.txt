@@ -647,6 +647,38 @@ if(EGUI_BUILD_TESTS)
   target_compile_options(egui_fuzz_richtext_smoke PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   add_test(NAME egui_fuzz_richtext_smoke COMMAND egui_fuzz_richtext_smoke)
 
+  include(CheckLanguage)
+  check_language(CXX)
+  if(CMAKE_CXX_COMPILER)
+    enable_language(CXX)
+    if(MSVC)
+      set(EGUI_CXX_OPTS /W4 /utf-8 /EHs-c- /GR-)
+    else()
+      set(EGUI_CXX_OPTS -Wall -Wextra -Wshadow -Wconversion -Werror -fno-exceptions -fno-rtti)
+    endif()
+    add_executable(egui_cpp_mcu_tests tests/cpp/test_egui_cpp.cpp)
+    target_link_libraries(egui_cpp_mcu_tests PRIVATE egui_core)
+    set_target_properties(egui_cpp_mcu_tests PROPERTIES
+      CXX_STANDARD 20
+      CXX_STANDARD_REQUIRED ON
+      CXX_EXTENSIONS OFF)
+    target_compile_options(egui_cpp_mcu_tests PRIVATE ${EGUI_CXX_OPTS} ${EGUI_SAN_FLAGS})
+    target_link_options(egui_cpp_mcu_tests PRIVATE ${EGUI_SAN_FLAGS})
+    add_test(NAME egui_cpp_mcu_tests COMMAND egui_cpp_mcu_tests)
+
+    if(TARGET egui_desktop)
+      add_executable(egui_cpp_desktop_tests tests/cpp/test_egui_cpp.cpp)
+      target_link_libraries(egui_cpp_desktop_tests PRIVATE egui_desktop)
+      set_target_properties(egui_cpp_desktop_tests PROPERTIES
+        CXX_STANDARD 20
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF)
+      target_compile_options(egui_cpp_desktop_tests PRIVATE ${EGUI_CXX_OPTS} ${EGUI_SAN_FLAGS})
+      target_link_options(egui_cpp_desktop_tests PRIVATE ${EGUI_SAN_FLAGS})
+      add_test(NAME egui_cpp_desktop_tests COMMAND egui_cpp_desktop_tests)
+    endif()
+  endif()
+
   if(TARGET egui_sim OR TARGET egui_phone OR TARGET egui_pc_demo OR TARGET egui_agent)
     set(EGUI_VIS_ARGS)
     if(TARGET egui_sim)
