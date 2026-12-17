@@ -1,16 +1,24 @@
 cmake_minimum_required(VERSION 3.16)
-project(egui C)
+project(egui VERSION 0.3.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-option(EGUI_BUILD_TESTS "build the correctness suite" ON)
-option(EGUI_BUILD_SIM "build the SDL2 simulator" ON)
-option(EGUI_BUILD_DESKTOP "build PC desktop library, demo and tests" ON)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  set(EGUI_IS_TOP_LEVEL ON)
+else()
+  set(EGUI_IS_TOP_LEVEL OFF)
+endif()
+
+option(EGUI_BUILD_TESTS "build the correctness suite" ${EGUI_IS_TOP_LEVEL})
+option(EGUI_BUILD_SIM "build the SDL2 simulator" ${EGUI_IS_TOP_LEVEL})
+option(EGUI_BUILD_DESKTOP "build PC desktop library" ON)
+option(EGUI_BUILD_EXAMPLES "build desktop workbench and agent examples" ${EGUI_IS_TOP_LEVEL})
 option(EGUI_USE_FREETYPE "use FreeType2 + Fontconfig for PC UTF-8 fonts" ON)
 option(EGUI_ENABLE_SANITIZERS "enable ASan and UBSan" OFF)
-option(EGUI_CHECK_MCU_PORTS "compile STM32/ESP32 port stubs" ON)
-option(EGUI_BUILD_WIDGET_DEMOS "build per-widget standalone demos" ON)
+option(EGUI_CHECK_MCU_PORTS "compile STM32/ESP32 port stubs" ${EGUI_IS_TOP_LEVEL})
+option(EGUI_BUILD_WIDGET_DEMOS "build per-widget standalone demos" ${EGUI_IS_TOP_LEVEL})
+option(EGUI_INSTALL "generate CMake install targets" ${EGUI_IS_TOP_LEVEL})
 
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
@@ -28,65 +36,68 @@ include(cmake/egui_sources.cmake)
 include(cmake/egui_deps.cmake)
 
 set(GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
-file(MAKE_DIRECTORY ${GEN_DIR})
 
-# ---- AOT assets -----------------------------------------------------------
-set(UI_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/mcu_demo/ui.css)
-set(STYLE_OUT ${GEN_DIR}/ui_style.h)
-set(DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/mcu_demo/ui_dark.css)
-set(DARK_OUT ${GEN_DIR}/ui_style_dark.h)
-set(FONT_TTF /usr/share/fonts/liberation/LiberationSans-Regular.ttf)
-set(FONT_OUT ${GEN_DIR}/font_ui.h)
+# ---- AOT assets (only for tests, simulator, and examples) ----------------
+if(EGUI_BUILD_TESTS OR EGUI_BUILD_SIM OR EGUI_BUILD_EXAMPLES)
+  egui_find_python()
+  file(MAKE_DIRECTORY ${GEN_DIR})
 
-add_custom_command(
-  OUTPUT ${STYLE_OUT}
-  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-          ${UI_CSS} --prefix g_ui > ${STYLE_OUT}
-  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${UI_CSS}
-  COMMENT "css2c: compiling ${UI_CSS}"
-  VERBATIM)
+  set(UI_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/mcu_demo/ui.css)
+  set(STYLE_OUT ${GEN_DIR}/ui_style.h)
+  set(DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/mcu_demo/ui_dark.css)
+  set(DARK_OUT ${GEN_DIR}/ui_style_dark.h)
+  set(FONT_TTF /usr/share/fonts/liberation/LiberationSans-Regular.ttf)
+  set(FONT_OUT ${GEN_DIR}/font_ui.h)
 
-add_custom_command(
-  OUTPUT ${DARK_OUT}
-  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-          ${DARK_CSS} --classes-from ${UI_CSS} --no-class-macros --prefix g_dark > ${DARK_OUT}
-  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${DARK_CSS} ${UI_CSS}
-  COMMENT "css2c: compiling ${DARK_CSS} (dark theme)"
-  VERBATIM)
-
-if(EXISTS ${FONT_TTF})
   add_custom_command(
-    OUTPUT ${FONT_OUT}
-    COMMAND ${EGUI_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py
-            --ttf ${FONT_TTF} --size 14 --name g_font_ui --out ${FONT_OUT}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py ${FONT_TTF}
-    COMMENT "font2c: baking LiberationSans 14px")
-else()
-  # No system font: ship a tiny built-in fallback so the build never breaks.
+    OUTPUT ${STYLE_OUT}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
+            ${UI_CSS} --prefix g_ui > ${STYLE_OUT}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${UI_CSS}
+    COMMENT "css2c: compiling ${UI_CSS}"
+    VERBATIM)
+
   add_custom_command(
-    OUTPUT ${FONT_OUT}
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py
-            --fallback-mono --name g_font_ui --out ${FONT_OUT}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py
-    COMMENT "font2c: using built-in fallback font")
+    OUTPUT ${DARK_OUT}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
+            ${DARK_CSS} --classes-from ${UI_CSS} --no-class-macros --prefix g_dark > ${DARK_OUT}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${DARK_CSS} ${UI_CSS}
+    COMMENT "css2c: compiling ${DARK_CSS} (dark theme)"
+    VERBATIM)
+
+  if(EXISTS ${FONT_TTF})
+    add_custom_command(
+      OUTPUT ${FONT_OUT}
+      COMMAND ${EGUI_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py
+              --ttf ${FONT_TTF} --size 14 --name g_font_ui --out ${FONT_OUT}
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py ${FONT_TTF}
+      COMMENT "font2c: baking LiberationSans 14px")
+  else()
+    # No system font: ship a tiny built-in fallback so the build never breaks.
+    add_custom_command(
+      OUTPUT ${FONT_OUT}
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py
+              --fallback-mono --name g_font_ui --out ${FONT_OUT}
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py
+      COMMENT "font2c: using built-in fallback font")
+  endif()
+
+  add_custom_target(egui_gen DEPENDS ${STYLE_OUT} ${DARK_OUT} ${FONT_OUT})
 endif()
-
-add_custom_target(egui_gen ALL DEPENDS ${STYLE_OUT} ${DARK_OUT} ${FONT_OUT})
 
 # ---- core library (MCU profile) -------------------------------------------
 add_library(egui_core STATIC ${EGUI_COMMON_SRCS})
 target_include_directories(egui_core
-  PUBLIC include ${GEN_DIR}
+  PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(egui_core PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
 target_link_options(egui_core PUBLIC ${EGUI_SAN_FLAGS})
-add_dependencies(egui_core egui_gen)
 
 # ---- desktop library (PC profile) -----------------------------------------
 if(EGUI_BUILD_DESKTOP)
   add_library(egui_desktop STATIC ${EGUI_COMMON_SRCS})
   target_include_directories(egui_desktop
-    PUBLIC include
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_compile_definitions(egui_desktop PUBLIC EGUI_DESKTOP=1)
   if(EGUI_USE_FREETYPE)
@@ -95,63 +106,65 @@ if(EGUI_BUILD_DESKTOP)
   target_compile_options(egui_desktop PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   target_link_options(egui_desktop PUBLIC ${EGUI_SAN_FLAGS})
 
-  set(PC_LIGHT_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/pc_workbench/pc_light.css)
-  set(PC_LIGHT_OUT ${GEN_DIR}/pc_style_light.h)
-  set(PC_DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/pc_workbench/pc_dark.css)
-  set(PC_DARK_OUT ${GEN_DIR}/pc_style_dark.h)
-  set(PC_LOGO_OUT ${GEN_DIR}/pc_logo.h)
+  if(EGUI_BUILD_TESTS OR EGUI_BUILD_EXAMPLES)
+    set(PC_LIGHT_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/pc_workbench/pc_light.css)
+    set(PC_LIGHT_OUT ${GEN_DIR}/pc_style_light.h)
+    set(PC_DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/pc_workbench/pc_dark.css)
+    set(PC_DARK_OUT ${GEN_DIR}/pc_style_dark.h)
+    set(PC_LOGO_OUT ${GEN_DIR}/pc_logo.h)
 
-  add_custom_command(
-    OUTPUT ${PC_LIGHT_OUT}
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-            ${PC_LIGHT_CSS} --color-format argb8888 --class-bits 32 --prefix g_pc_light > ${PC_LIGHT_OUT}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${PC_LIGHT_CSS}
-    COMMENT "css2c: compiling ${PC_LIGHT_CSS} (PC light theme)"
-    VERBATIM)
+    add_custom_command(
+      OUTPUT ${PC_LIGHT_OUT}
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
+              ${PC_LIGHT_CSS} --color-format argb8888 --class-bits 32 --prefix g_pc_light > ${PC_LIGHT_OUT}
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${PC_LIGHT_CSS}
+      COMMENT "css2c: compiling ${PC_LIGHT_CSS} (PC light theme)"
+      VERBATIM)
 
-  add_custom_command(
-    OUTPUT ${PC_DARK_OUT}
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-            ${PC_DARK_CSS} --classes-from ${PC_LIGHT_CSS} --no-class-macros
-            --color-format argb8888 --class-bits 32 --prefix g_pc_dark > ${PC_DARK_OUT}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${PC_DARK_CSS} ${PC_LIGHT_CSS}
-    COMMENT "css2c: compiling ${PC_DARK_CSS} (PC dark theme)"
-    VERBATIM)
+    add_custom_command(
+      OUTPUT ${PC_DARK_OUT}
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
+              ${PC_DARK_CSS} --classes-from ${PC_LIGHT_CSS} --no-class-macros
+              --color-format argb8888 --class-bits 32 --prefix g_pc_dark > ${PC_DARK_OUT}
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${PC_DARK_CSS} ${PC_LIGHT_CSS}
+      COMMENT "css2c: compiling ${PC_DARK_CSS} (PC dark theme)"
+      VERBATIM)
 
-  add_custom_command(
-    OUTPUT ${PC_LOGO_OUT}
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/img2c.py
-            --builtin-icon logo --format argb8888 --size 28x28
-            --name g_pc_logo --out ${PC_LOGO_OUT}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/img2c.py
-    COMMENT "img2c: generating PC workbench logo"
-    VERBATIM)
+    add_custom_command(
+      OUTPUT ${PC_LOGO_OUT}
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/img2c.py
+              --builtin-icon logo --format argb8888 --size 28x28
+              --name g_pc_logo --out ${PC_LOGO_OUT}
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/img2c.py
+      COMMENT "img2c: generating PC workbench logo"
+      VERBATIM)
 
-  add_custom_target(egui_pc_gen ALL DEPENDS ${PC_LIGHT_OUT} ${PC_DARK_OUT} ${PC_LOGO_OUT})
+    add_custom_target(egui_pc_gen DEPENDS ${PC_LIGHT_OUT} ${PC_DARK_OUT} ${PC_LOGO_OUT})
 
-  set(AGENT_LIGHT_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/agent/agent_light.css)
-  set(AGENT_LIGHT_OUT ${GEN_DIR}/agent_style_light.h)
-  set(AGENT_DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/agent/agent_dark.css)
-  set(AGENT_DARK_OUT ${GEN_DIR}/agent_style_dark.h)
+    set(AGENT_LIGHT_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/agent/agent_light.css)
+    set(AGENT_LIGHT_OUT ${GEN_DIR}/agent_style_light.h)
+    set(AGENT_DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/agent/agent_dark.css)
+    set(AGENT_DARK_OUT ${GEN_DIR}/agent_style_dark.h)
 
-  add_custom_command(
-    OUTPUT ${AGENT_LIGHT_OUT}
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-            ${AGENT_LIGHT_CSS} --color-format argb8888 --class-bits 32 --prefix g_agent_light > ${AGENT_LIGHT_OUT}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${AGENT_LIGHT_CSS}
-    COMMENT "css2c: compiling ${AGENT_LIGHT_CSS} (Agent light theme)"
-    VERBATIM)
+    add_custom_command(
+      OUTPUT ${AGENT_LIGHT_OUT}
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
+              ${AGENT_LIGHT_CSS} --color-format argb8888 --class-bits 32 --prefix g_agent_light > ${AGENT_LIGHT_OUT}
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${AGENT_LIGHT_CSS}
+      COMMENT "css2c: compiling ${AGENT_LIGHT_CSS} (Agent light theme)"
+      VERBATIM)
 
-  add_custom_command(
-    OUTPUT ${AGENT_DARK_OUT}
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-            ${AGENT_DARK_CSS} --classes-from ${AGENT_LIGHT_CSS} --no-class-macros
-            --color-format argb8888 --class-bits 32 --prefix g_agent_dark > ${AGENT_DARK_OUT}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${AGENT_DARK_CSS} ${AGENT_LIGHT_CSS}
-    COMMENT "css2c: compiling ${AGENT_DARK_CSS} (Agent dark theme)"
-    VERBATIM)
+    add_custom_command(
+      OUTPUT ${AGENT_DARK_OUT}
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
+              ${AGENT_DARK_CSS} --classes-from ${AGENT_LIGHT_CSS} --no-class-macros
+              --color-format argb8888 --class-bits 32 --prefix g_agent_dark > ${AGENT_DARK_OUT}
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${AGENT_DARK_CSS} ${AGENT_LIGHT_CSS}
+      COMMENT "css2c: compiling ${AGENT_DARK_CSS} (Agent dark theme)"
+      VERBATIM)
 
-  add_custom_target(egui_agent_gen ALL DEPENDS ${AGENT_LIGHT_OUT} ${AGENT_DARK_OUT})
+    add_custom_target(egui_agent_gen DEPENDS ${AGENT_LIGHT_OUT} ${AGENT_DARK_OUT})
+  endif()
 endif()
 
 # ---- MCU port stubs -------------------------------------------------------
@@ -177,8 +190,10 @@ if(EGUI_BUILD_TESTS)
     tests/mcu/test_mcu_hmi.c
     tests/mcu/test_mcu_ai.c
     tests/mcu/test_mcu_coverage.c)
+  target_include_directories(egui_tests PRIVATE ${GEN_DIR})
   target_link_libraries(egui_tests PRIVATE egui_core)
   target_compile_options(egui_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+  add_dependencies(egui_tests egui_gen)
   add_test(NAME egui_tests COMMAND egui_tests)
 
   set(EGUI_MIN_DEFS
@@ -205,16 +220,17 @@ if(EGUI_BUILD_TESTS)
     EGUI_USE_SPLITTER=0)
   add_library(egui_core_min STATIC ${EGUI_COMMON_SRCS})
   target_include_directories(egui_core_min
-    PUBLIC include ${GEN_DIR}
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_compile_definitions(egui_core_min PUBLIC ${EGUI_MIN_DEFS})
   target_compile_options(egui_core_min PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   target_link_options(egui_core_min PUBLIC ${EGUI_SAN_FLAGS})
-  add_dependencies(egui_core_min egui_gen)
 
   add_executable(egui_mcu_minimal tests/mcu/test_mcu_minimal.c)
+  target_include_directories(egui_mcu_minimal PRIVATE ${GEN_DIR})
   target_link_libraries(egui_mcu_minimal PRIVATE egui_core_min)
   target_compile_options(egui_mcu_minimal PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+  add_dependencies(egui_mcu_minimal egui_gen)
   add_test(NAME egui_mcu_minimal COMMAND egui_mcu_minimal)
 
   add_test(NAME egui_tools_tests
@@ -238,7 +254,9 @@ if(EGUI_BUILD_TESTS)
   add_test(NAME egui_port_esp32_tests COMMAND egui_port_esp32_tests)
 endif()
 
-egui_find_sdl2()
+if(EGUI_BUILD_SIM OR (EGUI_BUILD_DESKTOP AND (EGUI_BUILD_EXAMPLES OR EGUI_BUILD_TESTS)))
+  egui_find_sdl2()
+endif()
 
 # ---- SDL2 simulator -------------------------------------------------------
 if(EGUI_BUILD_SIM)
@@ -249,6 +267,7 @@ if(EGUI_BUILD_SIM)
   target_include_directories(egui_sim PRIVATE ${GEN_DIR} port/sim)
   target_link_libraries(egui_sim PRIVATE egui_core SDL2::SDL2)
   target_compile_options(egui_sim PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
+  add_dependencies(egui_sim egui_gen)
 
   # Phone demo: home screen + 6 apps
   file(MAKE_DIRECTORY ${GEN_DIR})
@@ -268,7 +287,7 @@ if(EGUI_BUILD_SIM)
   target_include_directories(egui_phone PRIVATE ${GEN_DIR} port/sim)
   target_link_libraries(egui_phone PRIVATE egui_core SDL2::SDL2)
   target_compile_options(egui_phone PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
-  add_dependencies(egui_phone phone_gen)
+  add_dependencies(egui_phone phone_gen egui_gen)
   if(EGUI_BUILD_TESTS)
     add_test(NAME egui_sim_headless
              COMMAND ${Python3_EXECUTABLE} -c
@@ -351,16 +370,7 @@ if(EGUI_BUILD_DESKTOP)
     add_test(NAME egui_agent_tests COMMAND egui_agent_tests)
   endif()
 
-  if(TARGET SDL2::SDL2)
-    if(EGUI_BUILD_TESTS)
-      add_executable(egui_worker_tests
-        tests/desktop/test_pc_worker.c
-        examples/pc_workbench/pc_worker.c)
-      target_include_directories(egui_worker_tests PRIVATE include examples/pc_workbench)
-      target_link_libraries(egui_worker_tests PRIVATE egui_desktop SDL2::SDL2)
-      target_compile_options(egui_worker_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
-      add_test(NAME egui_worker_tests COMMAND egui_worker_tests)
-    endif()
+  if(TARGET SDL2::SDL2 AND EGUI_BUILD_EXAMPLES)
     find_package(OpenGL QUIET)
     add_executable(egui_pc_demo
       port/desktop/port_pc_sdl2.c
@@ -412,6 +422,15 @@ if(EGUI_BUILD_DESKTOP)
                $<TARGET_FILE:egui_agent>
                ${CMAKE_CURRENT_BINARY_DIR}/agent_headless_smoke.ppm)
     endif()
+  endif()
+  if(TARGET SDL2::SDL2 AND EGUI_BUILD_TESTS)
+    add_executable(egui_worker_tests
+      tests/desktop/test_pc_worker.c
+      examples/pc_workbench/pc_worker.c)
+    target_include_directories(egui_worker_tests PRIVATE include examples/pc_workbench)
+    target_link_libraries(egui_worker_tests PRIVATE egui_desktop SDL2::SDL2)
+    target_compile_options(egui_worker_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+    add_test(NAME egui_worker_tests COMMAND egui_worker_tests)
   endif()
 endif()
 
