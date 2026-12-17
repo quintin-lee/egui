@@ -190,6 +190,7 @@ static const char *k_fs_src =
     "    }\n"
     "}\n";
 
+/** Dynamically resolve all required OpenGL 3.3 function pointers via SDL_GL_GetProcAddress. */
 static bool load_gl_procs(PcGpuCtx *g)
 {
 #define LOAD_GL(type, name) \
@@ -230,6 +231,7 @@ static bool load_gl_procs(PcGpuCtx *g)
     return true;
 }
 
+/** Compile a GLSL shader stage and log diagnostics to stderr on failure. */
 static GLuint compile_shader(PcGpuCtx *g, GLenum kind, const char *src)
 {
     GLuint sh = g->glCreateShader(kind);
@@ -247,6 +249,7 @@ static GLuint compile_shader(PcGpuCtx *g, GLenum kind, const char *src)
     return sh;
 }
 
+/** Unpack a packed 32-bit ARGB GuiColor into normalized RGBA float[4] shader attributes. */
 static void unpack_color(GuiColor c, float out[4])
 {
     out[0] = (float)((c >> 16) & 0xFFu) / 255.0f;
@@ -255,6 +258,7 @@ static void unpack_color(GuiColor c, float out[4])
     out[3] = (float)((c >> 24) & 0xFFu) / 255.0f;
 }
 
+/** Upload accumulated vertex quads and draw the current scissor/texture batch. */
 static void gpu_flush(PcGpuCtx *g)
 {
     if (g->vert_count == 0u) return;
@@ -293,11 +297,13 @@ static void gpu_flush(PcGpuCtx *g)
     g->vert_count = 0u;
 }
 
+/** Return true when two screen-space clip rectangles match exactly. */
 static bool rect_eq(GuiRect a, GuiRect b)
 {
     return a.x1 == b.x1 && a.y1 == b.y1 && a.x2 == b.x2 && a.y2 == b.y2;
 }
 
+/** Scale a logical GuiRect by Q8.8 DPI factor into physical framebuffer pixels. */
 static GuiRect scale_rect_phys(const PcGpuCtx *g, GuiRect r)
 {
     int32_t s = (int32_t)g->scale_q8;
@@ -310,11 +316,13 @@ static GuiRect scale_rect_phys(const PcGpuCtx *g, GuiRect r)
     };
 }
 
+/** Scale a single logical pixel dimension by the active Q8.8 DPI scale. */
 static float scale_dim_f(const PcGpuCtx *g, int16_t v)
 {
     return (float)v * ((float)g->scale_q8 / 256.0f);
 }
 
+/** Flush on clip/texture/capacity change and append a 6-vertex quad to the batch. */
 static void push_quad(PcGpuCtx *g, GuiRect clip_phys, GLuint tex,
                       float x1, float y1, float x2, float y2,
                       float u0, float v0, float u1, float v1,
@@ -349,6 +357,7 @@ static void push_quad(PcGpuCtx *g, GuiRect clip_phys, GLuint tex,
     g->vert_count += 6u;
 }
 
+/** GuiRenderBackend::begin_frame: bind GL context, configure viewport/blend, clear buffer. */
 static void gpu_begin_frame(void *user, int16_t log_w, int16_t log_h, uint16_t scale_q8)
 {
     PcGpuCtx *g = (PcGpuCtx *)user;
@@ -373,6 +382,7 @@ static void gpu_begin_frame(void *user, int16_t log_w, int16_t log_h, uint16_t s
     g->cur_tex = g->atlas_tex;
 }
 
+/** GuiRenderBackend::end_frame: flush pending quads, disable scissor, swap window buffers. */
 static void gpu_end_frame(void *user)
 {
     PcGpuCtx *g = (PcGpuCtx *)user;
@@ -381,6 +391,7 @@ static void gpu_end_frame(void *user)
     SDL_GL_SwapWindow(g->win);
 }
 
+/** Emit an SDF rounded-rectangle quad (shader mode 0) with optional fill and border. */
 static void gpu_draw_rrect(void *user, GuiRect clip, GuiRect box, int16_t radius,
                            GuiColor fill_c, bool draw_fill, int16_t border_w, GuiColor border_c)
 {
@@ -403,6 +414,7 @@ static void gpu_draw_rrect(void *user, GuiRect clip, GuiRect box, int16_t radius
               0.0f, 0.0f, 0.0f, 0.0f, cx, cy, hw, hh, rad, bw, 0.0f, 0.0f, fc, bc);
 }
 
+/** Emit a soft drop-shadow SDF quad (shader mode 1) based on elevation level 0..3. */
 static void gpu_draw_shadow(void *user, GuiRect clip, GuiRect box, uint8_t radius, uint8_t elevation)
 {
     PcGpuCtx *g = (PcGpuCtx *)user;
@@ -429,6 +441,7 @@ static void gpu_draw_shadow(void *user, GuiRect clip, GuiRect box, uint8_t radiu
 
 static void gpu_flush(PcGpuCtx *g);
 
+/** Look up or shelf-pack an 8-bit glyph bitmap into the R8 GPU atlas, resetting if full. */
 static const GpuGlyphEntry *atlas_get_glyph(PcGpuCtx *g, uint64_t key, uint16_t w, uint16_t h,
                                             const uint8_t *alpha)
 {
@@ -490,6 +503,7 @@ static const GpuGlyphEntry *atlas_get_glyph(PcGpuCtx *g, uint64_t key, uint16_t 
     return target;
 }
 
+/** GuiRenderBackend::draw_glyph: upload/fetch atlas glyph and queue an A8 quad (mode 2). */
 static void gpu_draw_glyph(void *user, GuiRect clip, int16_t x, int16_t y, uint16_t w, uint16_t h,
                            const uint8_t *alpha, uint64_t glyph_key, GuiColor color)
 {
@@ -505,6 +519,7 @@ static void gpu_draw_glyph(void *user, GuiRect clip, int16_t x, int16_t y, uint1
               0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.0f, fc, bc);
 }
 
+/** Look up or LRU-upload a GuiImage texture in the small GPU texture cache. */
 static GLuint get_image_tex(PcGpuCtx *g, const GuiImage *img)
 {
     GpuImgEntry *empty = NULL;
@@ -553,6 +568,7 @@ static GLuint get_image_tex(PcGpuCtx *g, const GuiImage *img)
     return slot->tex;
 }
 
+/** Saturate an int32 pixel coordinate to the int16 GuiRect domain. */
 static int16_t gpu_clamp16(int32_t v)
 {
     if (v < -32768) return -32768;
@@ -560,6 +576,7 @@ static int16_t gpu_clamp16(int32_t v)
     return (int16_t)v;
 }
 
+/** GuiRenderBackend::draw_image: bind cached texture and emit an image or A8-tinted quad. */
 static void gpu_draw_image(void *user, GuiRect clip, int16_t x, int16_t y,
                            const GuiImage *img, GuiColor tint)
 {
@@ -577,6 +594,7 @@ static void gpu_draw_image(void *user, GuiRect clip, int16_t x, int16_t y,
               0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, mode, 0.0f, fc, bc);
 }
 
+/** GuiRenderBackend::draw_line: emit axis-aligned rect or capsule-SDF diagonal segment. */
 static void gpu_draw_line(void *user, GuiRect clip, int16_t x0, int16_t y0,
                           int16_t x1, int16_t y1, int16_t thickness, GuiColor color)
 {
@@ -620,6 +638,7 @@ static void gpu_draw_line(void *user, GuiRect clip, int16_t x0, int16_t y0,
               fx0, fy0, fx1, fy1, r, 0.0f, 4.0f, 0.0f, fc, bc);
 }
 
+/** GuiRenderBackend::draw_circle: render a filled or stroked circle via SDF rounded rect. */
 static void gpu_draw_circle(void *user, GuiRect clip, int16_t cx, int16_t cy,
                             int16_t radius, GuiColor color, bool filled)
 {
@@ -637,6 +656,7 @@ static void gpu_draw_circle(void *user, GuiRect clip, int16_t cx, int16_t cy,
               0.0f, 0.0f, 0.0f, 0.0f, fcx, fcy, fr, fr, fr, filled ? 0.0f : s, 0.0f, 0.0f, fc, bc);
 }
 
+/** Initialize OpenGL 3.3 context, shaders, VAO/VBO, glyph atlas, and backend vtable. */
 PcGpuCtx *pc_gpu_create(SDL_Window *win)
 {
     if (!win) return NULL;
@@ -722,6 +742,7 @@ PcGpuCtx *pc_gpu_create(SDL_Window *win)
     return g;
 }
 
+/** Destroy GL textures, buffers, shader program, and free PcGpuCtx. */
 void pc_gpu_destroy(PcGpuCtx *g)
 {
     if (!g) return;
@@ -739,11 +760,13 @@ void pc_gpu_destroy(PcGpuCtx *g)
     free(g);
 }
 
+/** Return the GuiRenderBackend callback table for @p g (or NULL). */
 const GuiRenderBackend *pc_gpu_backend(PcGpuCtx *g)
 {
     return g ? &g->backend : NULL;
 }
 
+/** Update cached physical drawable width and height on window resize. */
 void pc_gpu_resize(PcGpuCtx *g, int phys_w, int phys_h)
 {
     if (!g) return;

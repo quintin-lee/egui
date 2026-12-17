@@ -68,6 +68,7 @@ static PcPort g_default_port;
 static PcPort *g_active_port = NULL;
 static int g_sdl_video_refs = 0;
 
+/** Free all cursors, GPU backend, SDL surfaces/window, tile buffers, and refcounted SDL init. */
 static void port_cleanup_in_place(PcPort *p)
 {
     if (!p) return;
@@ -93,6 +94,7 @@ static void port_cleanup_in_place(PcPort *p)
     memset(p, 0, sizeof(*p));
 }
 
+/** Ensure the dual tile-row buffers fit width @p w without integer overflow. */
 static int alloc_tiles(PcPort *p, int w)
 {
     if (w <= 0) return -1;
@@ -115,6 +117,7 @@ static int alloc_tiles(PcPort *p, int w)
     return 0;
 }
 
+/** Create or recreate the software ARGB8888 surface and streaming SDL texture at @p w x @p h. */
 static int create_backing(PcPort *p, int w, int h)
 {
     if (w < 1) w = 1;
@@ -150,6 +153,7 @@ static int create_backing(PcPort *p, int w, int h)
     return 0;
 }
 
+/** GuiHal::flush_cb: blit a rendered tile rect into the active port's ARGB8888 surface. */
 static void pc_flush(const GuiRect *area, const GuiColor *pixels)
 {
     PcPort *p = g_active_port ? g_active_port : &g_default_port;
@@ -170,6 +174,7 @@ static void pc_flush(const GuiRect *area, const GuiColor *pixels)
     }
 }
 
+/** Compute Q8.8 DPI scale factor from logical window width vs physical drawable width. */
 static uint16_t compute_scale_q8(int win_w, int out_w)
 {
     if (win_w <= 0 || out_w <= win_w) return 256u;
@@ -179,6 +184,7 @@ static uint16_t compute_scale_q8(int win_w, int out_w)
     return (uint16_t)sq;
 }
 
+/** Initialize @p p, optionally creating the SDL window, renderer, GL backend, and cursors. */
 static int port_init_in_place(PcPort *p, const PcPortConfig *cfg)
 {
     memset(p, 0, sizeof(*p));
@@ -315,6 +321,7 @@ init_cursors:
     return 0;
 }
 
+/** Allocate and initialize a new multi-instance PcPort window from @p cfg. */
 PcPort *pc_port_create(const PcPortConfig *cfg)
 {
     PcPort *p = (PcPort *)calloc(1u, sizeof(PcPort));
@@ -327,6 +334,7 @@ PcPort *pc_port_create(const PcPortConfig *cfg)
     return p;
 }
 
+/** Clean up and free a dynamically created PcPort instance. */
 void pc_port_destroy(PcPort *port)
 {
     if (!port) return;
@@ -334,6 +342,7 @@ void pc_port_destroy(PcPort *port)
     free(port);
 }
 
+/** Legacy wrapper initializing the global default PC port instance. */
 int pc_init(const PcPortConfig *cfg)
 {
     int rc = port_init_in_place(&g_default_port, cfg);
@@ -341,6 +350,7 @@ int pc_init(const PcPortConfig *cfg)
     return rc;
 }
 
+/** Build a GuiHal pointing to @p p's logical dimensions and software flush callback. */
 GuiHal pc_port_hal(PcPort *p)
 {
     GuiHal hal;
@@ -356,22 +366,26 @@ GuiHal pc_port_hal(PcPort *p)
     return hal;
 }
 
+/** Legacy wrapper returning the default port's GuiHal descriptor. */
 GuiHal pc_hal(void)
 {
     return pc_port_hal(&g_default_port);
 }
 
+/** Return the Q8.8 DPI scale factor clamped to at least 256 (1.0x). */
 uint16_t pc_port_dpi_scale_q8(const PcPort *p)
 {
     if (!p) return 256u;
     return (p->dpi_scale_q8 > 256u) ? p->dpi_scale_q8 : 256u;
 }
 
+/** Legacy wrapper returning the default port's Q8.8 DPI scale factor. */
 uint16_t pc_dpi_scale_q8(void)
 {
     return pc_port_dpi_scale_q8(&g_default_port);
 }
 
+/** SDL hit-test callback enabling edge resizing and titlebar dragging on borderless windows. */
 static SDL_HitTestResult SDLCALL pc_hit_test(SDL_Window *win, const SDL_Point *pt, void *data)
 {
     (void)win;
@@ -400,6 +414,7 @@ static SDL_HitTestResult SDLCALL pc_hit_test(SDL_Window *win, const SDL_Point *p
     return SDL_HITTEST_NORMAL;
 }
 
+/** Bind context/font engine, install borderless hit-testing, and push DPI + GPU backend. */
 void pc_port_sync_dpi(PcPort *p, GuiCtx *ctx, EguiFtEngine *ft)
 {
     if (!p) return;
@@ -416,21 +431,25 @@ void pc_port_sync_dpi(PcPort *p, GuiCtx *ctx, EguiFtEngine *ft)
     }
 }
 
+/** Legacy wrapper syncing DPI and backend state for the default port. */
 void pc_sync_dpi(GuiCtx *ctx, EguiFtEngine *ft)
 {
     pc_port_sync_dpi(&g_default_port, ctx, ft);
 }
 
+/** Minimize the window associated with @p p. */
 void pc_port_window_minimize(const PcPort *p)
 {
     if (p && !p->headless && p->win) SDL_MinimizeWindow(p->win);
 }
 
+/** Legacy wrapper minimizing the default port window. */
 void pc_window_minimize(void)
 {
     pc_port_window_minimize(&g_default_port);
 }
 
+/** Toggle between restored and maximized window state for @p p. */
 void pc_port_window_toggle_max(PcPort *p)
 {
     if (!p || p->headless || !p->win) return;
@@ -443,12 +462,14 @@ void pc_port_window_toggle_max(PcPort *p)
     }
 }
 
+/** Legacy wrapper toggling maximized state on the default port window. */
 void pc_window_toggle_max(void)
 {
     pc_port_window_toggle_max(&g_default_port);
 }
 
 #if defined(__linux__) || defined(__APPLE__)
+/** Fork/exec a desktop helper (e.g. zenity/kdialog/osascript) and capture its trimmed stdout. */
 static int run_dialog_exec(char *const argv[], char *out_path, size_t cap)
 {
     int pfd[2];
@@ -498,6 +519,7 @@ static int run_dialog_exec(char *const argv[], char *out_path, size_t cap)
 }
 #endif
 
+/** Open a platform-native file picker dialog and store the selected path in @p out_path. */
 bool pc_port_open_file_dialog(const PcPort *p, const char *title, char *out_path, size_t cap)
 {
     if (!p || !out_path || cap == 0u || p->headless) return false;
@@ -553,21 +575,25 @@ bool pc_port_open_file_dialog(const PcPort *p, const char *title, char *out_path
 #endif
 }
 
+/** Legacy wrapper opening a native file dialog for the default port. */
 bool pc_open_file_dialog(const char *title, char *out_path, size_t cap)
 {
     return pc_port_open_file_dialog(&g_default_port, title, out_path, cap);
 }
 
+/** Return the double-buffered tile scratch buffer pointers owned by @p p. */
 GuiColor **pc_port_tile_bufs(PcPort *p)
 {
     return p ? p->tiles : NULL;
 }
 
+/** Legacy wrapper returning the default port's tile buffers. */
 GuiColor **pc_tile_bufs(void)
 {
     return pc_port_tile_bufs(&g_default_port);
 }
 
+/** Resize software surfaces or GPU drawable extents and update @p ctx's screen dimensions. */
 int pc_port_resize_surface(PcPort *p, GuiCtx *ctx, int w, int h)
 {
     if (!p) return -1;
@@ -608,11 +634,13 @@ int pc_port_resize_surface(PcPort *p, GuiCtx *ctx, int w, int h)
     return 0;
 }
 
+/** Legacy wrapper resizing the default port's surface and viewport. */
 int pc_resize_surface(GuiCtx *ctx, int w, int h)
 {
     return pc_port_resize_surface(&g_default_port, ctx, w, h);
 }
 
+/** Update the OS mouse cursor to match egui_get_cursor(@p ctx) when changed. */
 static void sync_cursor(PcPort *p, const GuiCtx *ctx)
 {
     if (p->headless) return;
@@ -632,6 +660,7 @@ static void sync_cursor(PcPort *p, const GuiCtx *ctx)
     if (sc) SDL_SetCursor(sc);
 }
 
+/** Return true if the focused node in @p ctx is an input, textarea, or combobox. */
 static bool focused_is_text_entry(const GuiCtx *ctx)
 {
     if (!ctx || ctx->focused_node == EGUI_NULL_IDX ||
@@ -643,6 +672,7 @@ static bool focused_is_text_entry(const GuiCtx *ctx)
     return tag == TAG_INPUT || tag == TAG_TEXTAREA || tag == TAG_COMBOBOX;
 }
 
+/** Enable/disable SDL text input and update the candidate IME rectangle for @p ctx. */
 static void sync_ime(PcPort *p, const GuiCtx *ctx)
 {
     if (p->headless) return;
@@ -670,6 +700,7 @@ static void sync_ime(PcPort *p, const GuiCtx *ctx)
     }
 }
 
+/** Copy the active selection from the focused input, textarea, or richtext node to clipboard. */
 static void copy_input_selection(const GuiCtx *ctx)
 {
     if (!ctx || ctx->focused_node == EGUI_NULL_IDX ||
@@ -724,6 +755,7 @@ static void copy_input_selection(const GuiCtx *ctx)
     free(tmp);
 }
 
+/** Translate an SDL modifier bitmask to eGUI's EGUI_MOD_* flags. */
 static uint8_t sdl_to_egui_mods(Uint16 mod)
 {
     uint8_t m = EGUI_MOD_NONE;
@@ -734,6 +766,7 @@ static uint8_t sdl_to_egui_mods(Uint16 mod)
     return m;
 }
 
+/** Wake a sleeping event loop by pushing at most one pending wake SDL user event. */
 void pc_port_wake(PcPort *p)
 {
     if (!p) return;
@@ -746,11 +779,13 @@ void pc_port_wake(PcPort *p)
     }
 }
 
+/** Legacy wrapper waking the default port event loop. */
 void pc_wake(void)
 {
     pc_port_wake(&g_default_port);
 }
 
+/** Set the drag-and-drop file callback on @p p. */
 void pc_port_set_drop_file_cb(PcPort *p, PcDropFileFn cb, void *user)
 {
     if (!p) return;
@@ -758,11 +793,13 @@ void pc_port_set_drop_file_cb(PcPort *p, PcDropFileFn cb, void *user)
     p->drop_file_user = user;
 }
 
+/** Legacy wrapper setting the drag-and-drop file callback on the default port. */
 void pc_set_drop_file_cb(PcDropFileFn cb, void *user)
 {
     pc_port_set_drop_file_cb(&g_default_port, cb, user);
 }
 
+/** Set the theme-toggle callback on @p p. */
 void pc_port_set_theme_toggle_cb(PcPort *p, PcThemeToggleFn cb, void *user)
 {
     if (!p) return;
@@ -770,21 +807,25 @@ void pc_port_set_theme_toggle_cb(PcPort *p, PcThemeToggleFn cb, void *user)
     p->theme_toggle_user = user;
 }
 
+/** Legacy wrapper setting the theme-toggle callback on the default port. */
 void pc_set_theme_toggle_cb(PcThemeToggleFn cb, void *user)
 {
     pc_port_set_theme_toggle_cb(&g_default_port, cb, user);
 }
 
+/** Write UTF-8 text to the SDL clipboard on non-headless ports. */
 void pc_port_set_clipboard_text(const PcPort *p, const char *utf8)
 {
     if (p && !p->headless && utf8) SDL_SetClipboardText(utf8);
 }
 
+/** Legacy wrapper writing UTF-8 text to the SDL clipboard via the default port. */
 void pc_set_clipboard_text(const char *utf8)
 {
     pc_port_set_clipboard_text(&g_default_port, utf8);
 }
 
+/** Return true for navigation/editing keys suppressed while SDL IME composition is active. */
 static bool sdl_key_owned_by_ime(SDL_Keycode sym)
 {
     switch (sym) {
@@ -809,6 +850,7 @@ static bool sdl_key_owned_by_ime(SDL_Keycode sym)
     }
 }
 
+/** Translate and dispatch one SDL_Event to @p ctx, updating @p *redraw and close state. */
 static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
 {
     if (p->wake_event != 0u && p->wake_event != (Uint32)-1 &&
@@ -1058,6 +1100,7 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
     return 1;
 }
 
+/** Extract the target SDL window ID from window-scoped SDL events (0 if global). */
 static Uint32 event_window_id(const SDL_Event *e)
 {
     switch (e->type) {
@@ -1084,6 +1127,7 @@ static Uint32 event_window_id(const SDL_Event *e)
     }
 }
 
+/** Tick UI animations/timers and tighten @p *wait_ms while active timers or drags run. */
 static void port_poll_prepare(PcPort *p, GuiCtx *ctx, int *redraw,
                               uint32_t now, int *wait_ms)
 {
@@ -1099,11 +1143,13 @@ static void port_poll_prepare(PcPort *p, GuiCtx *ctx, int *redraw,
     if (ctx && ctx->has_dirty) *redraw = 1;
 }
 
+/** Make @p p the active destination for legacy global HAL flush calls. */
 void pc_port_make_active(PcPort *p)
 {
     g_active_port = p;
 }
 
+/** Render @p ctx into @p p (software tiles or GPU backend) and present the frame. */
 void pc_port_render(PcPort *p, GuiCtx *ctx)
 {
     if (!p || !ctx || p->closed) return;
@@ -1113,16 +1159,19 @@ void pc_port_render(PcPort *p, GuiCtx *ctx)
     pc_port_present(p);
 }
 
+/** Return the OS window ID associated with @p p, or 0 if headless. */
 uint32_t pc_port_window_id(const PcPort *p)
 {
     return p ? p->win_id : 0u;
 }
 
+/** Return true if @p p is NULL or its window has received a close request. */
 bool pc_port_is_closed(const PcPort *p)
 {
     return !p || p->closed;
 }
 
+/** Advance UI state, drain SDL events for @p p, and synchronize cursor and IME state. */
 int pc_port_poll(PcPort *p, GuiCtx *ctx, int *redraw, int wait_ms)
 {
     if (!p || p->closed) return 0;
@@ -1145,6 +1194,7 @@ int pc_port_poll(PcPort *p, GuiCtx *ctx, int *redraw, int wait_ms)
     return 1;
 }
 
+/** Poll and route SDL events across @p count independent port/context pairs. */
 int pc_port_poll_multi(PcPort * const *ports, GuiCtx * const *ctxs,
                        int *redraws, int count, int wait_ms)
 {
@@ -1217,11 +1267,13 @@ int pc_port_poll_multi(PcPort * const *ports, GuiCtx * const *ctxs,
     return open_cnt;
 }
 
+/** Legacy wrapper polling the default port instance. */
 int pc_poll(GuiCtx *ctx, int *redraw, int wait_ms)
 {
     return pc_port_poll(&g_default_port, ctx, redraw, wait_ms);
 }
 
+/** Upload the software surface pixels and present the SDL renderer frame. */
 void pc_port_present(PcPort *p)
 {
     if (!p || p->gpu || p->headless || !p->ren || !p->tex || !p->screen) return;
@@ -1232,11 +1284,13 @@ void pc_port_present(PcPort *p)
     SDL_RenderPresent(p->ren);
 }
 
+/** Legacy wrapper presenting the default port frame. */
 void pc_present(void)
 {
     pc_port_present(&g_default_port);
 }
 
+/** Dump the software ARGB8888 surface pixels to a binary P6 PPM file at @p path. */
 void pc_port_dump_ppm(const PcPort *p, const char *path)
 {
     if (!p || !p->screen || !path) return;
@@ -1257,11 +1311,13 @@ void pc_port_dump_ppm(const PcPort *p, const char *path)
     fclose(f);
 }
 
+/** Legacy wrapper dumping the default port framebuffer to a PPM file. */
 void pc_dump_ppm(const char *path)
 {
     pc_port_dump_ppm(&g_default_port, path);
 }
 
+/** Clean up the legacy global default port instance. */
 void pc_shutdown(void)
 {
     port_cleanup_in_place(&g_default_port);

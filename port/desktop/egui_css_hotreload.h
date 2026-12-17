@@ -40,8 +40,11 @@ EGUI_PORT_API bool egui_css_hotreload_reload(EguiCssHotReload *hr, GuiCtx *ctx);
  * mtime or size changed (or on first successful load). Returns true if applied. */
 EGUI_PORT_API bool egui_css_hotreload_poll(EguiCssHotReload *hr, GuiCtx *ctx);
 
+/** Return the currently active stylesheet pointer, or NULL before the first valid load. */
 EGUI_PORT_API const GuiStylesheet *egui_css_hotreload_sheet(const EguiCssHotReload *hr);
+/** Return the diagnostic string from the most recent failed parse/stat operation. */
 EGUI_PORT_API const char *egui_css_hotreload_last_error(const EguiCssHotReload *hr);
+/** Look up the active bitmask for class @p class_name, or 0 if not interned. */
 EGUI_PORT_API uint32_t egui_css_hotreload_class_mask(const EguiCssHotReload *hr,
                                                      const char *class_name);
 

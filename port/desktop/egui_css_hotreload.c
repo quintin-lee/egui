@@ -80,6 +80,7 @@ struct EguiCssHotReload {
     char last_error[HR_ERR_CAP];
 };
 
+/** Case-insensitive ASCII prefix comparison for @p n bytes. */
 static bool hr_strncaseeq(const char *a, const char *b, size_t n)
 {
     for (size_t i = 0u; i < n; i++) {
@@ -88,11 +89,13 @@ static bool hr_strncaseeq(const char *a, const char *b, size_t n)
     return true;
 }
 
+/** Round a floating-point CSS numeric value to the nearest signed long integer. */
 static long hr_round_to_long(double v)
 {
     return (long)(v >= 0.0 ? (v + 0.5) : (v - 0.5));
 }
 
+/** Heap-duplicate a fixed-length string slice of @p n bytes with NUL termination. */
 static char *hr_strdup_n(const char *s, size_t n)
 {
     char *p = (char *)malloc(n + 1u);
@@ -102,6 +105,7 @@ static char *hr_strdup_n(const char *s, size_t n)
     return p;
 }
 
+/** Trim leading and trailing ASCII whitespace within [@p start, @p end). */
 static char *hr_trim_span(const char *start, const char *end, size_t *out_len)
 {
     while (start < end && isspace((unsigned char)*start)) start++;
@@ -110,6 +114,7 @@ static char *hr_trim_span(const char *start, const char *end, size_t *out_len)
     return (char *)(uintptr_t)start;
 }
 
+/** Record the first parse diagnostic into @p b->err without overwriting earlier errors. */
 static void hr_set_err(HrBuild *b, const char *fmt, ...)
 {
     if (b->err[0] != '\0') return;
@@ -119,6 +124,7 @@ static void hr_set_err(HrBuild *b, const char *fmt, ...)
     va_end(ap);
 }
 
+/** Release temporary parse buffers held by @p b (variables, rules, properties). */
 static void hr_build_free(HrBuild *b)
 {
     for (size_t i = 0u; i < b->var_count; i++) {
@@ -130,6 +136,7 @@ static void hr_build_free(HrBuild *b)
     free(b->props);
 }
 
+/** Append one compiled CssProp entry to @p b, growing the staging array on demand. */
 static bool hr_push_prop(HrBuild *b, uint8_t id, uint8_t unit, CssProp prop)
 {
     prop.id = id;
@@ -148,6 +155,7 @@ static bool hr_push_prop(HrBuild *b, uint8_t id, uint8_t unit, CssProp prop)
     return true;
 }
 
+/** Helper appending a signed 16-bit CssProp value with @p unit. */
 static bool hr_push_prop_i16(HrBuild *b, uint8_t id, uint8_t unit, int16_t v)
 {
     CssProp p;
@@ -156,6 +164,7 @@ static bool hr_push_prop_i16(HrBuild *b, uint8_t id, uint8_t unit, int16_t v)
     return hr_push_prop(b, id, unit, p);
 }
 
+/** Helper appending an unsigned 16-bit CssProp value with @p unit. */
 static bool hr_push_prop_u16(HrBuild *b, uint8_t id, uint8_t unit, uint16_t v)
 {
     CssProp p;
@@ -164,6 +173,7 @@ static bool hr_push_prop_u16(HrBuild *b, uint8_t id, uint8_t unit, uint16_t v)
     return hr_push_prop(b, id, unit, p);
 }
 
+/** Convert 32-bit ARGB into active depth (ARGB8888 or RGB565) and append CssProp. */
 static bool hr_push_prop_color(HrBuild *b, uint8_t id, uint32_t argb)
 {
     CssProp p;
@@ -179,6 +189,7 @@ static bool hr_push_prop_color(HrBuild *b, uint8_t id, uint32_t argb)
     return hr_push_prop(b, id, UNIT_RAW, p);
 }
 
+/** Append one compiled selector rule item to @p b, growing the staging array on demand. */
 static bool hr_push_rule(HrBuild *b, const HrRuleItem *item)
 {
     if (b->rule_count >= b->rule_cap) {
@@ -195,6 +206,7 @@ static bool hr_push_rule(HrBuild *b, const HrRuleItem *item)
     return true;
 }
 
+/** Map a CSS element tag name (or '*') to its TAG_* enum ID, or -1 if unknown. */
 static int hr_find_tag(const char *name, size_t len)
 {
     static const struct {
@@ -226,6 +238,7 @@ static int hr_find_tag(const char *name, size_t len)
     return -1;
 }
 
+/** Map a pseudo-class token (hover, pressed, focused, checked, disabled) to ST_* bit. */
 static int hr_find_state(const char *name, size_t len)
 {
     static const struct {
@@ -246,6 +259,7 @@ static int hr_find_state(const char *name, size_t len)
     return -1;
 }
 
+/** Look up or assign a class bit index (seeded + runtime), failing if mask width overflows. */
 static bool hr_intern_class(HrBuild *b, const char *name, size_t len, uint32_t *out_bit)
 {
     if (len == 0u || len >= HR_CLASS_LEN) {
@@ -270,6 +284,7 @@ static bool hr_intern_class(HrBuild *b, const char *name, size_t len, uint32_t *
     return true;
 }
 
+/** Allocate a copy of @p src with CSS block comments replaced by spaces (fails if unclosed). */
 static char *hr_strip_comments(HrBuild *b, const char *src)
 {
     size_t len = strlen(src);
@@ -305,6 +320,7 @@ static char *hr_strip_comments(HrBuild *b, const char *src)
     return out;
 }
 
+/** Insert or overwrite a CSS custom property (--name) in @p b's variable table. */
 static bool hr_set_var(HrBuild *b, const char *name, size_t nlen,
                        const char *val, size_t vlen)
 {
@@ -345,6 +361,7 @@ static bool hr_set_var(HrBuild *b, const char *name, size_t nlen,
     return true;
 }
 
+/** Look up the raw string value for CSS custom property @p name (NULL if undefined). */
 static const char *hr_find_var(const HrBuild *b, const char *name, size_t nlen)
 {
     for (size_t i = 0u; i < b->var_count; i++) {
@@ -356,6 +373,7 @@ static const char *hr_find_var(const HrBuild *b, const char *name, size_t nlen)
     return NULL;
 }
 
+/** Recursively expand var(--name[, fallback]) expressions up to HR_VAR_DEPTH levels. */
 static char *hr_resolve_vars(HrBuild *b, const char *val, int depth)
 {
     if (depth > HR_VAR_DEPTH) {
@@ -432,6 +450,7 @@ static char *hr_resolve_vars(HrBuild *b, const char *val, int depth)
     return buf;
 }
 
+/** Parse custom-property declarations inside a :root { ... } block into @p b. */
 static bool hr_parse_root_decls(HrBuild *b, const char *body, const char *end)
 {
     const char *p = body;
@@ -460,6 +479,7 @@ static bool hr_parse_root_decls(HrBuild *b, const char *body, const char *end)
     return true;
 }
 
+/** Convert one hexadecimal ASCII character to its 0..15 value. */
 static bool hr_hex_digit(char c, uint32_t *out)
 {
     if (c >= '0' && c <= '9') {
@@ -477,6 +497,7 @@ static bool hr_hex_digit(char c, uint32_t *out)
     return false;
 }
 
+/** Parse a two-character hexadecimal byte starting at @p p. */
 static bool hr_parse_hex_byte(const char *p, uint32_t *out)
 {
     uint32_t hi = 0u, lo = 0u;
@@ -485,6 +506,7 @@ static bool hr_parse_hex_byte(const char *p, uint32_t *out)
     return true;
 }
 
+/** Strictly parse a whole signed base-10 integer slice with no trailing characters. */
 static bool hr_parse_int_strict(const char *s, size_t len, long *out)
 {
     size_t tlen = 0u;
@@ -501,6 +523,7 @@ static bool hr_parse_int_strict(const char *s, size_t len, long *out)
     return true;
 }
 
+/** Strictly parse a finite double slice with no trailing garbage. */
 static bool hr_parse_double_strict(const char *s, size_t len, double *out)
 {
     size_t tlen = 0u;
@@ -517,6 +540,7 @@ static bool hr_parse_double_strict(const char *s, size_t len, double *out)
     return true;
 }
 
+/** Parse CSS color syntax (transparent, #rgb/#rrggbb/#rrggbbaa, rgb(), rgba()) to ARGB. */
 static bool hr_parse_color(HrBuild *b, const char *val, uint32_t *out_argb)
 {
     size_t len = 0u;
@@ -612,6 +636,7 @@ static bool hr_parse_color(HrBuild *b, const char *val, uint32_t *out_argb)
     return false;
 }
 
+/** Parse 'auto', '<n>%', or '<n>px' length values into int16 + UNIT_* enum. */
 static bool hr_parse_length(HrBuild *b, const char *s, size_t len,
                             int16_t *out_val, uint8_t *out_unit, const char *prop)
 {
@@ -643,6 +668,7 @@ static bool hr_parse_length(HrBuild *b, const char *s, size_t len,
     return true;
 }
 
+/** Parse a non-negative 0..255 pixel integer property value. */
 static bool hr_parse_u8_px(HrBuild *b, const char *s, size_t len,
                            int16_t *out_val, const char *prop)
 {
@@ -657,6 +683,7 @@ static bool hr_parse_u8_px(HrBuild *b, const char *s, size_t len,
     return true;
 }
 
+/** Parse 1-value or 2-value (vertical horizontal) box shorthand properties (e.g. padding). */
 static bool hr_parse_box_2(HrBuild *b, const char *val, const char *prop,
                            uint8_t y_pid, uint8_t x_pid)
 {
@@ -691,6 +718,7 @@ static bool hr_parse_box_2(HrBuild *b, const char *val, const char *prop,
     return false;
 }
 
+/** Parse comma-separated CSS transition clauses into transition mask and duration cs. */
 static bool hr_parse_transition(HrBuild *b, const char *val)
 {
     size_t len = 0u;
@@ -799,6 +827,7 @@ static bool hr_parse_transition(HrBuild *b, const char *val)
                             (uint16_t)((trans_mask << 8) | trans_cs));
 }
 
+/** Look up and emit a keyword enum value for CSS property @p pid (flex, align, cursor, etc.). */
 static bool hr_parse_enum(HrBuild *b, uint8_t pid, const char *prop, const char *val)
 {
     static const struct {
@@ -854,6 +883,7 @@ static bool hr_parse_enum(HrBuild *b, uint8_t pid, const char *prop, const char 
     return false;
 }
 
+/** Parse and compile a single 'key: val' CSS property declaration into @p b. */
 static bool hr_parse_prop(HrBuild *b, const char *key, const char *val)
 {
     if (strcmp(key, "background-color") == 0) {
@@ -1002,6 +1032,7 @@ static bool hr_parse_prop(HrBuild *b, const char *key, const char *val)
     return false;
 }
 
+/** Parse one CSS selector component (tag, .class, :state) and push a compiled rule item. */
 static bool hr_parse_selector(HrBuild *b, const char *sel, size_t len,
                               uint16_t order, uint16_t prop_offset,
                               uint8_t prop_count)
@@ -1079,6 +1110,7 @@ static bool hr_parse_selector(HrBuild *b, const char *sel, size_t len,
     return hr_push_rule(b, &item);
 }
 
+/** qsort comparator ordering rules by specificity, source rule order, and emit sequence. */
 static int hr_cmp_rules(const void *pa, const void *pb)
 {
     const HrRuleItem *a = (const HrRuleItem *)pa;
@@ -1088,6 +1120,7 @@ static int hr_cmp_rules(const void *pa, const void *pb)
     return (a->emit_seq < b->emit_seq) ? -1 : (a->emit_seq > b->emit_seq ? 1 : 0);
 }
 
+/** Parse a complete stylesheet string (:root vars + rule blocks) into @p b. */
 static bool hr_parse_css(HrBuild *b, const char *src)
 {
     char *clean = hr_strip_comments(b, src);
@@ -1210,6 +1243,7 @@ static bool hr_parse_css(HrBuild *b, const char *src)
     return true;
 }
 
+/** Allocate a hot-reload context watching @p css_path and pre-seeding AOT class indices. */
 EguiCssHotReload *egui_css_hotreload_create(const char *css_path,
                                              const char *const *seed_classes,
                                              uint32_t seed_class_count)
@@ -1240,6 +1274,7 @@ EguiCssHotReload *egui_css_hotreload_create(const char *css_path,
     return hr;
 }
 
+/** Release all stylesheet allocations and free the hot-reload context. */
 void egui_css_hotreload_destroy(EguiCssHotReload *hr)
 {
     if (!hr) return;
@@ -1249,6 +1284,7 @@ void egui_css_hotreload_destroy(EguiCssHotReload *hr)
     free(hr);
 }
 
+/** Parse CSS from memory and atomically swap active rules/props only on success. */
 bool egui_css_hotreload_load_string(EguiCssHotReload *hr,
                                      const char *css_text,
                                      char *err_buf,
@@ -1324,6 +1360,7 @@ bool egui_css_hotreload_load_string(EguiCssHotReload *hr,
     return true;
 }
 
+/** Read the entire CSS file from disk and capture its mtime/size for change detection. */
 static char *hr_read_file(const char *path, int64_t *out_mtime, int64_t *out_size,
                           char *err, size_t err_cap)
 {
@@ -1368,6 +1405,7 @@ static char *hr_read_file(const char *path, int64_t *out_mtime, int64_t *out_siz
     return buf;
 }
 
+/** Read @p hr's watched file, parse it, and apply the new theme to @p ctx if valid. */
 bool egui_css_hotreload_reload(EguiCssHotReload *hr, GuiCtx *ctx)
 {
     if (!hr || !hr->path) return false;
@@ -1387,6 +1425,7 @@ bool egui_css_hotreload_reload(EguiCssHotReload *hr, GuiCtx *ctx)
     return ok;
 }
 
+/** Stat the watched CSS file and reload it into @p ctx only when mtime or size changed. */
 bool egui_css_hotreload_poll(EguiCssHotReload *hr, GuiCtx *ctx)
 {
     if (!hr || !hr->path) return false;
@@ -1404,18 +1443,21 @@ bool egui_css_hotreload_poll(EguiCssHotReload *hr, GuiCtx *ctx)
     return egui_css_hotreload_reload(hr, ctx);
 }
 
+/** Return the active parsed GuiStylesheet, or NULL before the first valid load. */
 const GuiStylesheet *egui_css_hotreload_sheet(const EguiCssHotReload *hr)
 {
     if (!hr || !hr->loaded) return NULL;
     return &hr->sheet;
 }
 
+/** Return the last parse/file error string (or empty string). */
 const char *egui_css_hotreload_last_error(const EguiCssHotReload *hr)
 {
     if (!hr) return "";
     return hr->last_error;
 }
 
+/** Return the bitmask corresponding to @p class_name in the active stylesheet (0 if missing). */
 uint32_t egui_css_hotreload_class_mask(const EguiCssHotReload *hr, const char *class_name)
 {
     if (!hr || !class_name) return 0u;
