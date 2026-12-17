@@ -324,6 +324,15 @@ if(EGUI_BUILD_DESKTOP)
     target_compile_options(egui_desktop_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
     add_dependencies(egui_desktop_tests egui_pc_gen egui_gen)
     add_test(NAME egui_desktop_tests COMMAND egui_desktop_tests)
+
+    add_executable(egui_agent_tests
+      tests/desktop/test_agent_store.c
+      examples/agent/agent_store.c
+      examples/agent/agent_git.c)
+    target_include_directories(egui_agent_tests PRIVATE include examples/agent)
+    target_compile_options(egui_agent_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+    target_link_options(egui_agent_tests PRIVATE ${EGUI_SAN_FLAGS})
+    add_test(NAME egui_agent_tests COMMAND egui_agent_tests)
   endif()
 
   if(TARGET SDL2::SDL2)
