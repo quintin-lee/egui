@@ -22,6 +22,7 @@ option(EGUI_CHECK_MCU_PORTS "compile STM32/ESP32 port stubs" ${EGUI_IS_TOP_LEVEL
 option(EGUI_BUILD_WIDGET_DEMOS "build per-widget standalone demos" ${EGUI_IS_TOP_LEVEL})
 option(EGUI_BUILD_SHARED "build eGUI libraries as shared libraries" OFF)
 option(EGUI_BUILD_WASM_DEMO "build WebAssembly Canvas demo" OFF)
+option(EGUI_BUILD_BENCHMARKS "build cross-platform benchmark binaries" ${EGUI_IS_TOP_LEVEL})
 option(EGUI_INSTALL "generate CMake install targets" ${EGUI_IS_TOP_LEVEL})
 
 if(EGUI_BUILD_SHARED)
@@ -60,7 +61,7 @@ include(cmake/egui_assets.cmake)
 set(GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 # ---- AOT assets (only for tests, simulator, and examples) ----------------
-if(EGUI_BUILD_TESTS OR EGUI_BUILD_SIM OR EGUI_BUILD_EXAMPLES)
+if(EGUI_BUILD_TESTS OR EGUI_BUILD_SIM OR EGUI_BUILD_EXAMPLES OR EGUI_BUILD_BENCHMARKS)
   egui_find_python()
 
   set(UI_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/mcu_demo/ui.css)
@@ -147,7 +148,7 @@ if(EGUI_BUILD_DESKTOP)
     target_compile_definitions(egui_desktop PUBLIC EGUI_SHARED PRIVATE EGUI_BUILDING_DLL)
   endif()
 
-  if(EGUI_BUILD_TESTS OR EGUI_BUILD_EXAMPLES)
+  if(EGUI_BUILD_TESTS OR EGUI_BUILD_EXAMPLES OR EGUI_BUILD_BENCHMARKS)
     set(PC_LIGHT_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/pc_workbench/pc_light.css)
     set(PC_LIGHT_OUT ${GEN_DIR}/pc_style_light.h)
     set(PC_DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/pc_workbench/pc_dark.css)
@@ -697,6 +698,33 @@ if(EGUI_BUILD_TESTS)
              COMMAND ${Python3_EXECUTABLE}
                      ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_visual_regression.py
                      ${EGUI_VIS_ARGS})
+  endif()
+endif()
+
+if(EGUI_BUILD_BENCHMARKS)
+  add_executable(egui_bench_mcu benchmarks/bench_egui.c)
+  target_include_directories(egui_bench_mcu PRIVATE ${GEN_DIR})
+  target_link_libraries(egui_bench_mcu PRIVATE egui_core)
+  target_compile_options(egui_bench_mcu PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+  target_link_options(egui_bench_mcu PRIVATE ${EGUI_SAN_FLAGS})
+  add_dependencies(egui_bench_mcu egui_gen)
+
+  set(EGUI_BENCH_ARGS --smoke --mcu $<TARGET_FILE:egui_bench_mcu>)
+  if(TARGET egui_desktop)
+    add_executable(egui_bench_desktop benchmarks/bench_egui.c)
+    target_include_directories(egui_bench_desktop PRIVATE ${GEN_DIR})
+    target_link_libraries(egui_bench_desktop PRIVATE egui_desktop)
+    target_compile_options(egui_bench_desktop PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+    target_link_options(egui_bench_desktop PRIVATE ${EGUI_SAN_FLAGS})
+    add_dependencies(egui_bench_desktop egui_pc_gen egui_gen)
+    list(APPEND EGUI_BENCH_ARGS --desktop $<TARGET_FILE:egui_bench_desktop>)
+  endif()
+
+  if(EGUI_BUILD_TESTS)
+    add_test(NAME egui_benchmarks_smoke
+             COMMAND ${Python3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_benchmarks.py
+                     ${EGUI_BENCH_ARGS})
   endif()
 endif()
 
