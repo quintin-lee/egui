@@ -339,7 +339,9 @@ bool egui_anim_start(GuiCtx *ctx, GuiIdx node, uint16_t tag,
     if (duration_ms == 0u) {
         if (match >= 0) clear_anim_slot(&ctx->anims[match]);
         if (on_step) on_step(ctx, node, end_val, ctx->user_data);
-        if (on_done) on_done(ctx, node, ctx->user_data);
+        if (on_done && (node == EGUI_NULL_IDX || egui__node_alive(ctx, node))) {
+            on_done(ctx, node, ctx->user_data);
+        }
         return true;
     }
     int32_t slot = (match >= 0) ? match : empty;
@@ -545,7 +547,9 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
             GuiAnimDoneFn on_done = a->on_done;
             if (finished) clear_anim_slot(a);
             if (on_step) on_step(ctx, anode, val, ctx->user_data);
-            if (finished && on_done) on_done(ctx, anode, ctx->user_data);
+            if (finished && on_done && (anode == EGUI_NULL_IDX || egui__node_alive(ctx, anode))) {
+                on_done(ctx, anode, ctx->user_data);
+            }
         }
     }
     bool has_anim = false;

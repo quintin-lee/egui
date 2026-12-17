@@ -336,8 +336,12 @@ void egui__docview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     } else if (part == DV_HIT_TEXT && ctx->click_count < 2u && is_link &&
                s->blocks && bi < s->count && s->on_link_click) {
         const char *txt = s->blocks[bi].text;
-        s->on_link_click(idx, bi, txt + li.url_off, li.url_len,
-                         txt + li.lbl_off, li.lbl_len, ctx->user_data);
+        uint32_t tlen = dv_slice_len(txt, s->blocks[bi].text_len);
+        if (txt && li.url_off <= tlen && li.url_len <= tlen - li.url_off &&
+            li.lbl_off <= tlen && li.lbl_len <= tlen - li.lbl_off) {
+            s->on_link_click(idx, bi, txt + li.url_off, li.url_len,
+                             txt + li.lbl_off, li.lbl_len, ctx->user_data);
+        }
     }
 }
 
@@ -496,8 +500,7 @@ uint32_t egui_docview_copy_selection(const GuiCtx *ctx, GuiIdx idx, char *out, u
         if (z <= a && b->kind == EGUI_DOC_TOOL_CALL && tlen == 0u) continue;
 
         if (first_emitted) {
-            if (written < avail) out[written++] = '\n';
-            else break;
+            out[written++] = '\n';
         }
         first_emitted = true;
 

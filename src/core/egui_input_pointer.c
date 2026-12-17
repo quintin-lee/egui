@@ -169,14 +169,15 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
     ctx->pointer_y = y;
     if (ctx->dnd.active) {
         GuiIdx tgt = egui_hit_test(ctx, x, y);
+        GuiDndFn cb = ctx->dnd.on_dnd;
+        GuiIdx src = ctx->dnd.source;
+        uint32_t pid = ctx->dnd.payload_id;
+        void *pptr = ctx->dnd.payload_ptr;
         ctx->dnd.cur_x = x;
         ctx->dnd.cur_y = y;
         ctx->dnd.target = tgt;
-        ctx->dnd.accepted = ctx->dnd.on_dnd
-                                ? ctx->dnd.on_dnd(ctx->dnd.source, tgt, EGUI_DND_MOVE, x, y,
-                                                  ctx->dnd.payload_id, ctx->dnd.payload_ptr,
-                                                  ctx->user_data)
-                                : false;
+        bool acc = cb ? cb(src, tgt, EGUI_DND_MOVE, x, y, pid, pptr, ctx->user_data) : false;
+        if (ctx->dnd.active) ctx->dnd.accepted = acc;
         dnd_invalidate_all(ctx);
         return;
     }

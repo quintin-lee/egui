@@ -592,7 +592,8 @@ static const FtGlyphEntry *fetch_glyph(EguiFtEngine *eng, uint32_t cp, uint16_t 
     // still valid.
     unsigned int bw = gs->bitmap.width;
     unsigned int bh = gs->bitmap.rows;
-    if (bw > 0 && bh > 0 && gs->bitmap.buffer) {
+    if (bw > 0u && bh > 0u && bw <= 0xFFFFu && bh <= 0xFFFFu &&
+        gs->bitmap.buffer && (size_t)bw <= SIZE_MAX / (size_t)bh) {
         size_t total = (size_t)bw * (size_t)bh;
         uint8_t *alpha = (uint8_t *)malloc(total);
         if (alpha) {
@@ -913,6 +914,8 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
         GuiRect pt = egui__dpi_phys_tile();
         tile = &pt;
         stride = egui__dpi_phys_stride();
+        if (stride <= 0 || pt.x1 > pt.x2 || pt.y1 > pt.y2) return;
+        int32_t stride_max_x = (int32_t)pt.x1 + (int32_t)stride - 1;
         int16_t asc = 0, lh = 0;
         face_metrics(eng, px, mono, bold, &asc, &lh);
         int16_t base_y = (int16_t)(pen_y + asc);
@@ -926,23 +929,24 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
             if (!mono) cur_x += ft_kern_px(eng, prev_fid, prev_gi, g->face_id, g->glyph_idx, px);
             if (cur_x > eff_clip.x2 + (int32_t)px) break;
             if (g->alpha && g->w > 0 && g->h > 0) {
-                int16_t gx1 = (int16_t)(cur_x + g->left);
-                int16_t gy1 = (int16_t)(base_y - g->top);
-                int16_t gx2 = (int16_t)(gx1 + (int16_t)g->w - 1);
-                int16_t gy2 = (int16_t)(gy1 + (int16_t)g->h - 1);
-                int16_t rx1 = gx1 > eff_clip.x1 ? gx1 : eff_clip.x1;
-                int16_t ry1 = gy1 > eff_clip.y1 ? gy1 : eff_clip.y1;
-                int16_t rx2 = gx2 < eff_clip.x2 ? gx2 : eff_clip.x2;
-                int16_t ry2 = gy2 < eff_clip.y2 ? gy2 : eff_clip.y2;
-                if (rx1 < pt.x1) rx1 = pt.x1;
-                if (ry1 < pt.y1) ry1 = pt.y1;
-                if (rx2 > pt.x2) rx2 = pt.x2;
-                if (ry2 > pt.y2) ry2 = pt.y2;
+                int32_t gx1 = cur_x + g->left;
+                int32_t gy1 = (int32_t)base_y - g->top;
+                int32_t gx2 = gx1 + (int32_t)g->w - 1;
+                int32_t gy2 = gy1 + (int32_t)g->h - 1;
+                int32_t rx1 = gx1 > eff_clip.x1 ? gx1 : eff_clip.x1;
+                int32_t ry1 = gy1 > eff_clip.y1 ? gy1 : eff_clip.y1;
+                int32_t rx2 = gx2 < eff_clip.x2 ? gx2 : eff_clip.x2;
+                int32_t ry2 = gy2 < eff_clip.y2 ? gy2 : eff_clip.y2;
+                if ((int32_t)pt.x1 > rx1) rx1 = pt.x1;
+                if ((int32_t)pt.y1 > ry1) ry1 = pt.y1;
+                if ((int32_t)pt.x2 < rx2) rx2 = pt.x2;
+                if ((int32_t)pt.y2 < ry2) ry2 = pt.y2;
+                if (stride_max_x < rx2) rx2 = stride_max_x;
                 if (rx1 <= rx2 && ry1 <= ry2) {
-                    for (int16_t sy = ry1; sy <= ry2; sy++) {
+                    for (int32_t sy = ry1; sy <= ry2; sy++) {
                         const uint8_t *arow = g->alpha + (size_t)(sy - gy1) * g->w;
-                        GuiColor *drow = buf + (int32_t)(sy - pt.y1) * stride;
-                        for (int16_t sx = rx1; sx <= rx2; sx++) {
+                        GuiColor *drow = buf + (sy - (int32_t)pt.y1) * (int32_t)stride;
+                        for (int32_t sx = rx1; sx <= rx2; sx++) {
                             uint8_t cov = arow[sx - gx1];
                             if (cov) drow[sx - pt.x1] = blend_text_px(drow[sx - pt.x1], color, cov);
                         }
@@ -955,6 +959,8 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
         }
         return;
     }
+    if (stride <= 0 || tile->x1 > tile->x2 || tile->y1 > tile->y2) return;
+    int32_t stride_max_x = (int32_t)tile->x1 + (int32_t)stride - 1;
     int16_t asc = 0, lh = 0;
     face_metrics(eng, px, mono, bold, &asc, &lh);
     int16_t base_y = (int16_t)(pen_y + asc);
@@ -969,23 +975,24 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
         if (!mono) cur_x += ft_kern_px(eng, prev_fid, prev_gi, g->face_id, g->glyph_idx, px);
         if (cur_x > clip->x2 + (int32_t)px) break;
         if (g->alpha && g->w > 0 && g->h > 0) {
-            int16_t gx1 = (int16_t)(cur_x + g->left);
-            int16_t gy1 = (int16_t)(base_y - g->top);
-            int16_t gx2 = (int16_t)(gx1 + (int16_t)g->w - 1);
-            int16_t gy2 = (int16_t)(gy1 + (int16_t)g->h - 1);
-            int16_t rx1 = gx1 > clip->x1 ? gx1 : clip->x1;
-            int16_t ry1 = gy1 > clip->y1 ? gy1 : clip->y1;
-            int16_t rx2 = gx2 < clip->x2 ? gx2 : clip->x2;
-            int16_t ry2 = gy2 < clip->y2 ? gy2 : clip->y2;
-            if (rx1 < tile->x1) rx1 = tile->x1;
-            if (ry1 < tile->y1) ry1 = tile->y1;
-            if (rx2 > tile->x2) rx2 = tile->x2;
-            if (ry2 > tile->y2) ry2 = tile->y2;
+            int32_t gx1 = cur_x + g->left;
+            int32_t gy1 = (int32_t)base_y - g->top;
+            int32_t gx2 = gx1 + (int32_t)g->w - 1;
+            int32_t gy2 = gy1 + (int32_t)g->h - 1;
+            int32_t rx1 = gx1 > clip->x1 ? gx1 : clip->x1;
+            int32_t ry1 = gy1 > clip->y1 ? gy1 : clip->y1;
+            int32_t rx2 = gx2 < clip->x2 ? gx2 : clip->x2;
+            int32_t ry2 = gy2 < clip->y2 ? gy2 : clip->y2;
+            if ((int32_t)tile->x1 > rx1) rx1 = tile->x1;
+            if ((int32_t)tile->y1 > ry1) ry1 = tile->y1;
+            if ((int32_t)tile->x2 < rx2) rx2 = tile->x2;
+            if ((int32_t)tile->y2 < ry2) ry2 = tile->y2;
+            if (stride_max_x < rx2) rx2 = stride_max_x;
             if (rx1 <= rx2 && ry1 <= ry2) {
-                for (int16_t sy = ry1; sy <= ry2; sy++) {
+                for (int32_t sy = ry1; sy <= ry2; sy++) {
                     const uint8_t *arow = g->alpha + (size_t)(sy - gy1) * g->w;
-                    GuiColor *drow = buf + (int32_t)(sy - tile->y1) * stride;
-                    for (int16_t sx = rx1; sx <= rx2; sx++) {
+                    GuiColor *drow = buf + (sy - (int32_t)tile->y1) * (int32_t)stride;
+                    for (int32_t sx = rx1; sx <= rx2; sx++) {
                         uint8_t cov = arow[sx - gx1];
                         if (cov) drow[sx - tile->x1] = blend_text_px(drow[sx - tile->x1], color, cov);
                     }

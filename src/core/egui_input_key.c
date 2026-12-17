@@ -41,7 +41,9 @@ static void key_default_activate(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed
         ctx->nodes[f].state &= (uint8_t)~ST_PRESSED;
         egui_invalidate_node(ctx, f);
         egui__activate_toggle_or_radio(ctx, f);
-        if (ctx->nodes[f].on_click) ctx->nodes[f].on_click(f, ctx->user_data);
+        if (egui__node_alive(ctx, f) && ctx->nodes[f].on_click) {
+            ctx->nodes[f].on_click(f, ctx->user_data);
+        }
     }
 }
 
