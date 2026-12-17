@@ -94,13 +94,21 @@ static void port_cleanup_in_place(PcPort *p)
 
 static int alloc_tiles(PcPort *p, int w)
 {
+    if (w <= 0) return -1;
     if (w <= p->tile_cap_w && p->tiles[0] && p->tiles[1]) return 0;
-    size_t count = (size_t)w * EGUI_TILE_H;
-    GuiColor *t0 = (GuiColor *)realloc(p->tiles[0], count * sizeof(GuiColor));
+    size_t max_w = SIZE_MAX / ((size_t)EGUI_TILE_H * sizeof(GuiColor));
+    if ((size_t)w > max_w) return -1;
+    size_t bytes = (size_t)w * EGUI_TILE_H * sizeof(GuiColor);
+    GuiColor *t0 = (GuiColor *)malloc(bytes);
     if (!t0) return -1;
+    GuiColor *t1 = (GuiColor *)malloc(bytes);
+    if (!t1) {
+        free(t0);
+        return -1;
+    }
+    free(p->tiles[0]);
+    free(p->tiles[1]);
     p->tiles[0] = t0;
-    GuiColor *t1 = (GuiColor *)realloc(p->tiles[1], count * sizeof(GuiColor));
-    if (!t1) return -1;
     p->tiles[1] = t1;
     p->tile_cap_w = w;
     return 0;
@@ -117,17 +125,22 @@ static int create_backing(PcPort *p, int w, int h)
         fprintf(stderr, "pc_sdl2: surface error: %s\n", SDL_GetError());
         return -1;
     }
-    if (p->screen) SDL_FreeSurface(p->screen);
-    p->screen = surf;
 
+    SDL_Texture *tex = NULL;
     if (!p->headless && p->ren) {
-        SDL_Texture *tex = SDL_CreateTexture(p->ren, SDL_PIXELFORMAT_ARGB8888,
-                                             SDL_TEXTUREACCESS_STREAMING, w, h);
+        tex = SDL_CreateTexture(p->ren, SDL_PIXELFORMAT_ARGB8888,
+                                SDL_TEXTUREACCESS_STREAMING, w, h);
         if (!tex) {
             fprintf(stderr, "pc_sdl2: texture error: %s\n", SDL_GetError());
+            SDL_FreeSurface(surf);
             return -1;
         }
         SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
+    }
+
+    if (p->screen) SDL_FreeSurface(p->screen);
+    p->screen = surf;
+    if (tex) {
         if (p->tex) SDL_DestroyTexture(p->tex);
         p->tex = tex;
     }
@@ -139,7 +152,7 @@ static int create_backing(PcPort *p, int w, int h)
 static void pc_flush(const GuiRect *area, const GuiColor *pixels)
 {
     PcPort *p = g_active_port ? g_active_port : &g_default_port;
-    if (!p->screen || !pixels || area->x2 < area->x1 || area->y2 < area->y1) return;
+    if (!p->screen || !area || !pixels || area->x2 < area->x1 || area->y2 < area->y1) return;
     int w = p->screen->w, h = p->screen->h;
     int32_t span = (int32_t)(area->x2 - area->x1 + 1);
     uint8_t *base = (uint8_t *)p->screen->pixels;

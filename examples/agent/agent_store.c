@@ -27,6 +27,15 @@ static void safe_copy_str(char *dst, size_t cap, const char *src)
     dst[len] = '\0';
 }
 
+static bool agent_next_cap(uint32_t cur, uint32_t init_cap, size_t elem_size, uint32_t *out_cap)
+{
+    if (elem_size == 0u || cur > 0x3FFFFFFFu) return false;
+    uint32_t nc = (cur == 0u) ? init_cap : (cur * 2u);
+    if (nc == 0u || (size_t)nc > SIZE_MAX / elem_size) return false;
+    *out_cap = nc;
+    return true;
+}
+
 void agent_buf_init(AgentBuf *b)
 {
     if (!b) return;
@@ -184,7 +193,8 @@ AgentSession *agent_store_new_session(AgentStore *st, const char *title, const c
 {
     if (!st) return NULL;
     if (st->count >= st->cap) {
-        uint32_t nc = (st->cap == 0u) ? 8u : (st->cap * 2u);
+        uint32_t nc = 0u;
+        if (!agent_next_cap(st->cap, 8u, sizeof(*st->sessions), &nc)) return NULL;
         AgentSession *ns = (AgentSession *)realloc(st->sessions, (size_t)nc * sizeof(*ns));
         if (!ns) return NULL;
         st->sessions = ns;
@@ -263,7 +273,8 @@ AgentSession *agent_store_fork_session(AgentStore *st, uint32_t src_idx)
     const AgentSession *src = &st->sessions[src_idx];
     for (uint32_t i = 0u; i < src->turn_count; i++) {
         if (forked->turn_count >= forked->turn_cap) {
-            uint32_t nc = (forked->turn_cap == 0u) ? 8u : (forked->turn_cap * 2u);
+            uint32_t nc = 0u;
+            if (!agent_next_cap(forked->turn_cap, 8u, sizeof(*forked->turns), &nc)) break;
             AgentTurn *nt = (AgentTurn *)realloc(forked->turns, (size_t)nc * sizeof(*nt));
             if (!nt) break;
             forked->turns = nt;
@@ -297,7 +308,8 @@ AgentTurn *agent_session_add_turn(AgentSession *sess, const char *user_prompt)
 {
     if (!sess) return NULL;
     if (sess->turn_count >= sess->turn_cap) {
-        uint32_t nc = (sess->turn_cap == 0u) ? 8u : (sess->turn_cap * 2u);
+        uint32_t nc = 0u;
+        if (!agent_next_cap(sess->turn_cap, 8u, sizeof(*sess->turns), &nc)) return NULL;
         AgentTurn *nt = (AgentTurn *)realloc(sess->turns, (size_t)nc * sizeof(*nt));
         if (!nt) return NULL;
         sess->turns = nt;
@@ -326,7 +338,8 @@ AgentToolCall *agent_turn_find_or_add_tool(AgentTurn *turn, int32_t tool_id, con
         }
     }
     if (turn->tool_count >= turn->tool_cap) {
-        uint32_t nc = (turn->tool_cap == 0u) ? 4u : (turn->tool_cap * 2u);
+        uint32_t nc = 0u;
+        if (!agent_next_cap(turn->tool_cap, 4u, sizeof(*turn->tools), &nc)) return NULL;
         AgentToolCall *nt = (AgentToolCall *)realloc(turn->tools, (size_t)nc * sizeof(*nt));
         if (!nt) return NULL;
         turn->tools = nt;
@@ -366,6 +379,7 @@ static void write_json_str(FILE *fp, const char *s, uint32_t len)
 
 static void ensure_parent_dirs(const char *path)
 {
+    if (!path || !path[0]) return;
     char tmp[512];
     safe_copy_str(tmp, sizeof(tmp), path);
     for (char *p = tmp + 1; *p; p++) {

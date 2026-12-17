@@ -419,6 +419,10 @@ static void gpu_flush(PcGpuCtx *g);
 static const GpuGlyphEntry *atlas_get_glyph(PcGpuCtx *g, uint64_t key, uint16_t w, uint16_t h,
                                             const uint8_t *alpha)
 {
+    if (!g || !alpha || w == 0u || h == 0u ||
+        (int)w + 1 > GPU_ATLAS_W || (int)h + 1 > GPU_ATLAS_H) {
+        return NULL;
+    }
     uint32_t mask = GPU_GLYPH_CAP - 1u;
     uint32_t idx = (uint32_t)((key * 11400714819323198485ull) >> 53) & mask;
     GpuGlyphEntry *target = NULL;
@@ -483,8 +487,8 @@ static void gpu_draw_glyph(void *user, GuiRect clip, int16_t x, int16_t y, uint1
     float fc[4];
     float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     unpack_color(color, fc);
-    push_quad(g, clip, g->atlas_tex, (float)x, (float)y, (float)(x + (int16_t)w),
-              (float)(y + (int16_t)h), ge->u0, ge->v0, ge->u1, ge->v1,
+    push_quad(g, clip, g->atlas_tex, (float)x, (float)y, (float)x + (float)w,
+              (float)y + (float)h, ge->u0, ge->v0, ge->u1, ge->v1,
               0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.0f, fc, bc);
 }
 
@@ -536,6 +540,13 @@ static GLuint get_image_tex(PcGpuCtx *g, const GuiImage *img)
     return slot->tex;
 }
 
+static int16_t gpu_clamp16(int32_t v)
+{
+    if (v < -32768) return -32768;
+    if (v > 32767) return 32767;
+    return (int16_t)v;
+}
+
 static void gpu_draw_image(void *user, GuiRect clip, int16_t x, int16_t y,
                            const GuiImage *img, GuiColor tint)
 {
@@ -543,8 +554,8 @@ static void gpu_draw_image(void *user, GuiRect clip, int16_t x, int16_t y,
     if (!img || !img->pixels || img->w == 0u || img->h == 0u) return;
     GLuint tex = get_image_tex(g, img);
     GuiRect pc = scale_rect_phys(g, clip);
-    GuiRect dst = scale_rect_phys(g, (GuiRect){ x, y, (int16_t)(x + (int16_t)img->w - 1),
-                                                (int16_t)(y + (int16_t)img->h - 1) });
+    GuiRect dst = scale_rect_phys(g, (GuiRect){ x, y, gpu_clamp16((int32_t)x + (int32_t)img->w - 1),
+                                                gpu_clamp16((int32_t)y + (int32_t)img->h - 1) });
     float fc[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
     float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     float mode = (img->format == EGUI_IMG_A8) ? 2.0f : 3.0f;
