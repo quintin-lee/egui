@@ -90,6 +90,14 @@ if(EGUI_BUILD_TESTS OR EGUI_BUILD_SIM OR EGUI_BUILD_EXAMPLES)
     SIZE 14)
 
   add_custom_target(egui_gen DEPENDS ${STYLE_OUT} ${DARK_OUT} ${FONT_OUT})
+
+  set(TEST_UI_OUT ${GEN_DIR}/test_layout_ui.h)
+  egui_add_ui(
+    OUTPUT ${TEST_UI_OUT}
+    INPUT ${CMAKE_CURRENT_SOURCE_DIR}/tests/mcu/test_layout.ui
+    CSS ${UI_CSS}
+    PREFIX g_test_ui)
+  add_custom_target(egui_test_ui_gen DEPENDS ${TEST_UI_OUT})
 endif()
 
 # ---- core library (MCU profile) -------------------------------------------
@@ -223,7 +231,7 @@ if(EGUI_BUILD_TESTS)
   target_include_directories(egui_tests PRIVATE ${GEN_DIR})
   target_link_libraries(egui_tests PRIVATE egui_core)
   target_compile_options(egui_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
-  add_dependencies(egui_tests egui_gen)
+  add_dependencies(egui_tests egui_gen egui_test_ui_gen)
   add_test(NAME egui_tests COMMAND egui_tests)
 
   set(EGUI_MIN_DEFS
@@ -689,7 +697,7 @@ if(EGUI_INSTALL)
           DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
   set(EGUI_TOOLS_INSTALL_DIR ${CMAKE_INSTALL_DATADIR}/egui/tools)
-  install(FILES tools/css2c.py tools/font2c.py tools/img2c.py
+  install(FILES tools/css2c.py tools/font2c.py tools/img2c.py tools/ui2c.py
           DESTINATION ${EGUI_TOOLS_INSTALL_DIR})
 
   set(EGUI_CMAKE_INSTALL_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/egui)

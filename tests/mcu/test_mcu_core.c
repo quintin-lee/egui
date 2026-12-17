@@ -2,6 +2,7 @@
 #include "font_ui.h"
 #include "ui_style.h"
 #include "ui_style_dark.h"
+#include "test_layout_ui.h"
 
 static bool g_clicked;
 
@@ -1885,6 +1886,67 @@ static void test_box_model_and_transitions_mcu(void)
     CHECK(!egui_transition_is_running(&ctx, b1));
 }
 
+static void test_ui2c_click_cb(GuiIdx node, void *user)
+{
+    GuiIdx *clicked = (GuiIdx *)user;
+    if (clicked) *clicked = node;
+}
+
+static void test_ui2c_slider_cb(GuiIdx node, int16_t value, void *user)
+{
+    (void)node;
+    int16_t *out = (int16_t *)user;
+    if (out) *out = value;
+}
+
+static void test_ui2c_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+
+    GuiIdx clicked_node = EGUI_NULL_IDX;
+    int16_t slider_val = -1;
+    g_test_ui_ids ids;
+    g_test_ui_cbs cbs = {
+        .on_save = test_ui2c_click_cb,
+        .on_slider = test_ui2c_slider_cb,
+    };
+    GuiIdx root = g_test_ui_build(&ctx, EGUI_NULL_IDX, &ids, &cbs);
+    CHECK(root != EGUI_NULL_IDX && root == ids.root && ids.root == ids.screen);
+    CHECK(ids.toolbar != EGUI_NULL_IDX && ids.title != EGUI_NULL_IDX);
+    CHECK(ids.save_btn != EGUI_NULL_IDX && ids.enabled_chk != EGUI_NULL_IDX);
+    CHECK(ids.level_slider != EGUI_NULL_IDX && ids.hidden_btn != EGUI_NULL_IDX);
+
+    CHECK(ctx.nodes[ids.screen].tag == TAG_BOX);
+    CHECK((ctx.nodes[ids.screen].class_mask & CLS_SCREEN) != 0u);
+    CHECK(ctx.nodes[ids.save_btn].tag == TAG_BTN);
+    CHECK((ctx.nodes[ids.save_btn].class_mask & CLS_CHIP) != 0u);
+    CHECK((ctx.nodes[ids.enabled_chk].state & ST_CHECKED) != 0u);
+    CHECK((ctx.nodes[ids.hidden_btn].state & ST_DISABLED) != 0u);
+    CHECK(!egui_is_visible(&ctx, ids.hidden_btn));
+    CHECK(ctx.nodes[ids.hidden_btn].w == 90 && ctx.nodes[ids.hidden_btn].h == 28);
+    CHECK(egui_get_value(&ctx, ids.level_slider) == 40);
+
+    egui_layout(&ctx);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    egui_set_user_data(&ctx, &clicked_node);
+    const GuiNode *btn = &ctx.nodes[ids.save_btn];
+    int16_t bx = (int16_t)(btn->x + btn->w / 2);
+    int16_t by = (int16_t)(btn->y + btn->h / 2);
+    egui_input_touch(&ctx, bx, by, true);
+    egui_input_touch(&ctx, bx, by, false);
+    CHECK(clicked_node == ids.save_btn);
+
+    egui_set_user_data(&ctx, &slider_val);
+    const GuiNode *sl = &ctx.nodes[ids.level_slider];
+    int16_t sx = (int16_t)(sl->x + (sl->w * 3) / 4);
+    int16_t sy = (int16_t)(sl->y + sl->h / 2);
+    egui_input_touch(&ctx, sx, sy, true);
+    egui_input_touch(&ctx, sx, sy, false);
+    CHECK(slider_val >= 60);
+}
+
 void run_mcu_core_tests(void)
 {
     test_no_float_deps();
@@ -1892,6 +1954,7 @@ void run_mcu_core_tests(void)
     test_multi_dirty_rects_mcu();
     test_font_4bpp_and_unicode_mcu();
     test_box_model_and_transitions_mcu();
+    test_ui2c_mcu();
     test_cascade();
     test_theme_switch();
     test_layout();

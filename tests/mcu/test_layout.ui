@@ -1,0 +1,11 @@
+<ui>
+  <box id="screen" class="screen">
+    <box id="toolbar" class="toolbar">
+      <label id="title" class="title" text="Declarative UI" />
+      <btn id="save_btn" class="chip" text="Save" on-click="on_save" tooltip="Save configuration" />
+    </box>
+    <checkbox id="enabled_chk" text="Auto Sync" checked="true" />
+    <slider id="level_slider" min="0" max="100" value="40" step="5" on-change="on_slider" />
+    <btn id="hidden_btn" text="Hidden" visible="false" disabled="true" width="90" height="28" />
+  </box>
+</ui>

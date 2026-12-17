@@ -236,3 +236,60 @@ function(egui_add_image)
     COMMENT "${ARG_COMMENT}"
     VERBATIM)
 endfunction()
+
+# egui_add_ui(
+#   OUTPUT <ui.h>
+#   INPUT <in.ui>
+#   [CSS <style.css>...]
+#   [PREFIX <sym>]
+#   [DESKTOP]
+#   [CLASS_BITS <16|32>]
+#   [COMMENT <text>])
+function(egui_add_ui)
+  cmake_parse_arguments(ARG
+    "DESKTOP"
+    "OUTPUT;INPUT;PREFIX;CLASS_BITS;COMMENT"
+    "CSS"
+    ${ARGN})
+  if(NOT ARG_OUTPUT OR NOT ARG_INPUT)
+    message(FATAL_ERROR "egui_add_ui: OUTPUT and INPUT are required")
+  endif()
+
+  _egui_ensure_python()
+  _egui_resolve_tools_dir(_tools_dir)
+
+  get_filename_component(_out_dir "${ARG_OUTPUT}" DIRECTORY)
+  if(_out_dir)
+    file(MAKE_DIRECTORY "${_out_dir}")
+  endif()
+
+  set(_cmd
+    "${EGUI_PYTHON}" "${_tools_dir}/ui2c.py"
+    --out "${ARG_OUTPUT}")
+  set(_deps "${_tools_dir}/ui2c.py" "${ARG_INPUT}")
+
+  if(ARG_PREFIX)
+    list(APPEND _cmd --prefix "${ARG_PREFIX}")
+  endif()
+  if(ARG_DESKTOP)
+    list(APPEND _cmd --desktop)
+  elseif(ARG_CLASS_BITS)
+    list(APPEND _cmd --class-bits "${ARG_CLASS_BITS}")
+  endif()
+  foreach(_css IN LISTS ARG_CSS)
+    list(APPEND _cmd --css "${_css}")
+    list(APPEND _deps "${_css}")
+  endforeach()
+  list(APPEND _cmd "${ARG_INPUT}")
+
+  if(NOT ARG_COMMENT)
+    set(ARG_COMMENT "ui2c: compiling ${ARG_INPUT} -> ${ARG_OUTPUT}")
+  endif()
+
+  add_custom_command(
+    OUTPUT "${ARG_OUTPUT}"
+    COMMAND ${_cmd}
+    DEPENDS ${_deps}
+    COMMENT "${ARG_COMMENT}"
+    VERBATIM)
+endfunction()

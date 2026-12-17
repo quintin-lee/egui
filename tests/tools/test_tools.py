@@ -19,6 +19,7 @@ import check_footprint  # noqa: E402
 import css2c  # noqa: E402
 import font2c  # noqa: E402
 import img2c  # noqa: E402
+import ui2c  # noqa: E402
 
 
 class Css2cTests(unittest.TestCase):
@@ -635,6 +636,81 @@ class ManifestTests(unittest.TestCase):
         self.assertIn("name: egui", zephyr_mod)
         zephyr_cmake = (root / "zephyr" / "CMakeLists.txt").read_text(encoding="utf-8")
         self.assertIn("egui_sources.cmake", zephyr_cmake)
+
+
+class Ui2cTests(unittest.TestCase):
+    def test_compile_ui_with_css_and_escaping(self) -> None:
+        css = """
+        box.card { padding: 8px; }
+        btn.primary { background-color: #1d4ed8; }
+        """
+        classes = css2c.extract_classes(css)
+        xml = """
+        <ui>
+          <box id="panel" class="card">
+            <label id="lbl-one" text="Line1&#10;&quot;Quoted&quot;" />
+            <btn id="ok-btn" class="primary" on-click="handle-ok" tooltip="Confirm">OK</btn>
+            <btn id="ok-2" class="primary" on-click="handle_ok" />
+            <slider id="vol" min="-10" max="10" value="0" step="2" on-change="on_vol" />
+          </box>
+        </ui>
+        """
+        out = ui2c.compile_ui(xml, prefix="demo_ui", classes=classes)
+        self.assertIn('#include "egui/egui.h"', out)
+        self.assertNotIn("NULL)", out)
+        self.assertIn("typedef struct demo_ui_ids {", out)
+        self.assertIn("GuiIdx lbl_one;", out)
+        self.assertIn("GuiIdx ok_btn;", out)
+        self.assertEqual(out.count("void (*handle_ok)(GuiIdx node, void *user);"), 1)
+        self.assertIn("void (*on_vol)(GuiIdx node, int16_t value, void *user);", out)
+        self.assertIn('(GuiClassMask)0x0001u', out)
+        self.assertIn('(GuiClassMask)0x0002u', out)
+        self.assertIn('Line1\\n\\"Quoted\\"', out)
+        self.assertIn("egui_set_range(ctx, n4, (int16_t)-10, (int16_t)10, (int16_t)0, (int16_t)2)", out)
+
+    def test_desktop_32bit_class_mask_and_cli(self) -> None:
+        css = "\n".join(f".c{i} {{ gap: 1px; }}" for i in range(20))
+        with tempfile.TemporaryDirectory() as td:
+            td_p = pathlib.Path(td)
+            css_p = td_p / "d.css"
+            ui_p = td_p / "d.ui"
+            out_h = td_p / "d_ui.h"
+            css_p.write_text(css, encoding="utf-8")
+            ui_p.write_text('<box id="root" class="c19"><custom id="ext" /></box>', encoding="utf-8")
+            subprocess.check_call(
+                [
+                    sys.executable,
+                    str(TOOLS_DIR / "ui2c.py"),
+                    "--desktop",
+                    "--css",
+                    str(css_p),
+                    "--prefix",
+                    "desk_ui",
+                    "--out",
+                    str(out_h),
+                    str(ui_p),
+                ]
+            )
+            txt = out_h.read_text(encoding="utf-8")
+            self.assertEqual(txt.count("GuiIdx root;"), 1)
+            self.assertIn("GuiIdx ext;", txt)
+            self.assertIn("TAG_CUSTOM", txt)
+            self.assertIn("0x00080000u", txt)
+            self.assertIn("uint8_t _unused;", txt)
+
+    def test_error_rejections(self) -> None:
+        classes = css2c.extract_classes(".known { gap: 2px; }")
+        bad_cases = [
+            "<box><unknown /></box>",
+            '<box bogus="1" />',
+            '<box class="missing" />',
+            '<box><btn id="a" /><btn id="a" /></box>',
+            '<box><btn on-click="cb" /><slider on-change="cb" /></box>',
+            "<box>",
+        ]
+        for xml in bad_cases:
+            with self.assertRaises(ui2c.UiError):
+                ui2c.compile_ui(xml, classes=classes)
 
 
 if __name__ == "__main__":
