@@ -220,6 +220,22 @@ if(EGUI_BUILD_TESTS)
   add_test(NAME egui_tools_tests
            COMMAND ${Python3_EXECUTABLE} -m unittest discover
                    -s ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools -p "test_*.py" -v)
+
+  add_executable(egui_port_stm32_tests
+    tests/mcu/test_port_stm32.c
+    port/mcu/port_stm32.c)
+  target_include_directories(egui_port_stm32_tests PRIVATE include tests/mcu/mock_hal)
+  target_compile_options(egui_port_stm32_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+  target_link_options(egui_port_stm32_tests PRIVATE ${EGUI_SAN_FLAGS})
+  add_test(NAME egui_port_stm32_tests COMMAND egui_port_stm32_tests)
+
+  add_executable(egui_port_esp32_tests
+    tests/mcu/test_port_esp32.c
+    port/mcu/port_esp32.c)
+  target_include_directories(egui_port_esp32_tests PRIVATE include tests/mcu/mock_hal)
+  target_compile_options(egui_port_esp32_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+  target_link_options(egui_port_esp32_tests PRIVATE ${EGUI_SAN_FLAGS})
+  add_test(NAME egui_port_esp32_tests COMMAND egui_port_esp32_tests)
 endif()
 
 egui_find_sdl2()
