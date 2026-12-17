@@ -169,7 +169,7 @@ static uint16_t pal_score_text(const char *hay, const char *q, uint16_t qlen)
         }
     }
     if (qi < qlen) return 0u;
-    if (first_match != 0xFFFFu && first_match < 40u) {
+    if (first_match < 40u) {
         score = (uint16_t)(score + (40u - first_match));
     }
     if (score > 450u) score = 450u;
@@ -1533,7 +1533,7 @@ void egui__autocomplete_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, in
                        div_c);
     }
 
-    uint8_t row_fs = EGUI_DESKTOP ? 12u : 12u;
+    uint8_t row_fs = 12u;
     uint8_t det_fs = EGUI_DESKTOP ? 11u : 12u;
     for (uint16_t r = 0u; r < vis; r++) {
         uint16_t mpos = (uint16_t)(ac->scroll_row + r);

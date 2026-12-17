@@ -869,7 +869,8 @@ void egui__dv_paint_code_line(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
                 pos++;
             }
             col = c_cmt;
-        } else if (c_like && pos + 1u < len && line[pos] == '/' && line[pos + 1u] == '/') {
+        } else if ((c_like && pos + 1u < len && line[pos] == '/' && line[pos + 1u] == '/') ||
+                   (hash_cmt && line[pos] == '#')) {
             pos = len;
             col = c_cmt;
         } else if (c_like && pos + 1u < len && line[pos] == '/' && line[pos + 1u] == '*') {
@@ -883,9 +884,6 @@ void egui__dv_paint_code_line(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
                 }
                 pos++;
             }
-            col = c_cmt;
-        } else if (hash_cmt && line[pos] == '#') {
-            pos = len;
             col = c_cmt;
         } else if (lang == DV_LANG_C && line[pos] == '#') {
             pos++;

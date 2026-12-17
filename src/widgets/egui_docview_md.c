@@ -320,12 +320,10 @@ void egui__dv_md_scan_range(const char *text, uint32_t start, uint32_t end,
                             uint32_t rc = 0u;
                             while (p + rc < limit && text[p + rc] == c) rc++;
                             uint32_t cand = 0u;
-                            if (dc == 1u && rc == 1u) {
+                            if ((dc == 1u && rc == 1u) || (dc == 3u && rc == 3u)) {
                                 cand = p;
                             } else if (dc == 2u && (rc == 2u || rc == 3u)) {
                                 cand = (rc == 3u) ? (p + 1u) : p;
-                            } else if (dc == 3u && rc == 3u) {
-                                cand = p;
                             }
                             if (cand > pos + dc && !dv_is_ws(text[cand - 1u]) &&
                                 (c != '_' || cand + dc == end || !dv_is_alnum(text[cand + dc]))) {
