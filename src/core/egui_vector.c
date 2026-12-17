@@ -10,25 +10,33 @@
 static void draw_disk(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                       int16_t cx, int16_t cy, int16_t r, GuiColor c)
 {
+    if (!buf || !tile || !clip || stride <= 0) return;
     if (r <= 0) {
         egui__put_px_raw(buf, stride, tile, clip, cx, cy, c);
         return;
     }
-    int16_t x1 = (int16_t)(cx - r);
-    int16_t y1 = (int16_t)(cy - r);
-    int16_t x2 = (int16_t)(cx + r);
-    int16_t y2 = (int16_t)(cy + r);
+    int32_t x1 = (int32_t)cx - r;
+    int32_t y1 = (int32_t)cy - r;
+    int32_t x2 = (int32_t)cx + r;
+    int32_t y2 = (int32_t)cy + r;
     if (x1 < clip->x1) x1 = clip->x1;
     if (y1 < clip->y1) y1 = clip->y1;
     if (x2 > clip->x2) x2 = clip->x2;
     if (y2 > clip->y2) y2 = clip->y2;
-    int32_t r2 = (int32_t)r * r;
-    for (int16_t y = y1; y <= y2; y++) {
-        int32_t dy = (int32_t)y - cy;
-        for (int16_t x = x1; x <= x2; x++) {
-            int32_t dx = (int32_t)x - cx;
+    if (x1 < tile->x1) x1 = tile->x1;
+    if (y1 < tile->y1) y1 = tile->y1;
+    if (x2 > tile->x2) x2 = tile->x2;
+    if (y2 > tile->y2) y2 = tile->y2;
+    int32_t stride_max_x = (int32_t)tile->x1 + (int32_t)stride - 1;
+    if (x2 > stride_max_x) x2 = stride_max_x;
+    if (x1 > x2 || y1 > y2) return;
+    int64_t r2 = (int64_t)r * r;
+    for (int32_t y = y1; y <= y2; y++) {
+        int64_t dy = y - cy;
+        for (int32_t x = x1; x <= x2; x++) {
+            int64_t dx = x - cx;
             if (dx * dx + dy * dy <= r2) {
-                egui__put_px_raw(buf, stride, tile, clip, x, y, c);
+                egui__put_px_raw(buf, stride, tile, clip, (int16_t)x, (int16_t)y, c);
             }
         }
     }
@@ -38,6 +46,7 @@ static void draw_line_raw(GuiColor *buf, int16_t stride, const GuiRect *tile, co
                           int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t thickness,
                           GuiColor color)
 {
+    if (!buf || !tile || !clip || stride <= 0) return;
     GuiRect eff;
     if (!egui__rect_intersect(*clip, *tile, &eff)) return;
 
@@ -127,54 +136,57 @@ void egui_draw_circle(GuiColor *buf, int16_t stride, const GuiRect *tile, const 
         stride = egui__dpi_phys_stride();
     }
 #endif
+    if (stride <= 0) return;
     GuiRect eff;
     if (!egui__rect_intersect(sclip, *tile, &eff)) return;
 
-    int16_t x1 = (int16_t)(cx - radius);
-    int16_t y1 = (int16_t)(cy - radius);
-    int16_t x2 = (int16_t)(cx + radius);
-    int16_t y2 = (int16_t)(cy + radius);
+    int32_t x1 = (int32_t)cx - radius;
+    int32_t y1 = (int32_t)cy - radius;
+    int32_t x2 = (int32_t)cx + radius;
+    int32_t y2 = (int32_t)cy + radius;
     if (x1 < eff.x1) x1 = eff.x1;
     if (y1 < eff.y1) y1 = eff.y1;
     if (x2 > eff.x2) x2 = eff.x2;
     if (y2 > eff.y2) y2 = eff.y2;
+    int32_t stride_max_x = (int32_t)tile->x1 + (int32_t)stride - 1;
+    if (x2 > stride_max_x) x2 = stride_max_x;
     if (x1 > x2 || y1 > y2) return;
 
 #if EGUI_COLOR_DEPTH == 32
-    int32_t r8 = (int32_t)radius * 8 + 4;
-    int32_t r2 = r8 * r8;
-    int32_t ir8 = (radius > 0) ? ((int32_t)(radius - 1) * 8 + 4) : 0;
-    int32_t ir2 = ir8 * ir8;
-    for (int16_t y = y1; y <= y2; y++) {
-        int32_t by8 = ((int32_t)y - cy) * 8;
-        for (int16_t x = x1; x <= x2; x++) {
-            int32_t bx8 = ((int32_t)x - cx) * 8;
+    int64_t r8 = (int64_t)radius * 8 + 4;
+    int64_t r2 = r8 * r8;
+    int64_t ir8 = (radius > 0) ? ((int64_t)(radius - 1) * 8 + 4) : 0;
+    int64_t ir2 = ir8 * ir8;
+    for (int32_t y = y1; y <= y2; y++) {
+        int64_t by8 = (y - cy) * 8;
+        for (int32_t x = x1; x <= x2; x++) {
+            int64_t bx8 = (x - cx) * 8;
             int32_t hits = 0;
-            for (int32_t sy = 0; sy < 4; sy++) {
-                int32_t dy8 = by8 + 2 * sy - 3;
-                for (int32_t sx = 0; sx < 4; sx++) {
-                    int32_t dx8 = bx8 + 2 * sx - 3;
-                    int32_t d2 = dx8 * dx8 + dy8 * dy8;
+            for (int64_t sy = 0; sy < 4; sy++) {
+                int64_t dy8 = by8 + 2 * sy - 3;
+                for (int64_t sx = 0; sx < 4; sx++) {
+                    int64_t dx8 = bx8 + 2 * sx - 3;
+                    int64_t d2 = dx8 * dx8 + dy8 * dy8;
                     if (d2 <= r2 && (filled || radius == 0 || d2 > ir2)) hits++;
                 }
             }
             if (hits > 0) {
                 uint8_t cov = (uint8_t)((hits * 255 + 8) / 16);
-                egui__put_px_cov(buf, stride, tile, &eff, x, y, color, cov);
+                egui__put_px_cov(buf, stride, tile, &eff, (int16_t)x, (int16_t)y, color, cov);
             }
         }
     }
 #else
-    int32_t r2 = (int32_t)radius * radius;
-    int32_t ir = (radius > 0) ? (int32_t)(radius - 1) : 0;
-    int32_t ir2 = ir * ir;
-    for (int16_t y = y1; y <= y2; y++) {
-        int32_t dy = (int32_t)y - cy;
-        for (int16_t x = x1; x <= x2; x++) {
-            int32_t dx = (int32_t)x - cx;
-            int32_t d2 = dx * dx + dy * dy;
+    int64_t r2 = (int64_t)radius * radius;
+    int64_t ir = (radius > 0) ? (int64_t)(radius - 1) : 0;
+    int64_t ir2 = ir * ir;
+    for (int32_t y = y1; y <= y2; y++) {
+        int64_t dy = y - cy;
+        for (int32_t x = x1; x <= x2; x++) {
+            int64_t dx = x - cx;
+            int64_t d2 = dx * dx + dy * dy;
             if (d2 <= r2 && (filled || radius == 0 || d2 > ir2)) {
-                egui__put_px_raw(buf, stride, tile, &eff, x, y, color);
+                egui__put_px_raw(buf, stride, tile, &eff, (int16_t)x, (int16_t)y, color);
             }
         }
     }
@@ -306,20 +318,21 @@ void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
         return;
     }
 #endif
-    int16_t dx = (int16_t)(x1 - x0);
-    int16_t dy = (int16_t)(y1 - y0);
-    int16_t adx = dx < 0 ? (int16_t)(-dx) : dx;
-    int16_t ady = dy < 0 ? (int16_t)(-dy) : dy;
-    int16_t steps = adx > ady ? adx : ady;
+    if (!buf || !tile || !clip || stride <= 0) return;
+    int32_t dx = (int32_t)x1 - (int32_t)x0;
+    int32_t dy = (int32_t)y1 - (int32_t)y0;
+    int32_t adx = dx < 0 ? -dx : dx;
+    int32_t ady = dy < 0 ? -dy : dy;
+    int32_t steps = adx > ady ? adx : ady;
     if (steps <= 0) {
         egui__put_px_raw(buf, stride, tile, clip, x0, y0, c);
         return;
     }
-    for (int16_t i = 0; i <= steps; i++) {
-        int16_t px = (int16_t)(x0 + (int32_t)dx * i / steps);
-        int16_t py = (int16_t)(y0 + (int32_t)dy * i / steps);
+    for (int32_t i = 0; i <= steps; i++) {
+        int16_t px = (int16_t)(x0 + (int64_t)dx * i / steps);
+        int16_t py = (int16_t)(y0 + (int64_t)dy * i / steps);
         egui__put_px_raw(buf, stride, tile, clip, px, py, c);
-        egui__put_px_raw(buf, stride, tile, clip, px, (int16_t)(py + 1), c);
+        if (py < 32767) egui__put_px_raw(buf, stride, tile, clip, px, (int16_t)(py + 1), c);
     }
 }
 

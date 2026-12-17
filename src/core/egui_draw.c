@@ -393,7 +393,7 @@ static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bou
  */
 void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
 {
-    if (ctx->root == EGUI_NULL_IDX) return;
+    if (!ctx || ctx->root == EGUI_NULL_IDX || !egui__node_alive(ctx, ctx->root)) return;
     if (ctx->relayout) egui_layout(ctx);
     if (r.x1 < 0) r.x1 = 0;
     if (r.y1 < 0) r.y1 = 0;
@@ -476,6 +476,7 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
         stride = (int16_t)(loop_r.x2 - loop_r.x1 + 1);
     }
 #endif
+    if (!tile_bufs || !tile_bufs[0] || !tile_bufs[1] || !ctx->hal.flush_cb) return;
     int buf_idx = (int)(ctx->tile_buf_idx & 1u);
     for (int16_t ty = loop_r.y1; ty <= loop_r.y2; ty += EGUI_TILE_H) {
         int16_t ty2 = (int16_t)(ty + EGUI_TILE_H - 1);
@@ -577,6 +578,7 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
  */
 void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2])
 {
+    if (!ctx) return;
     if (ctx->relayout && ctx->root != EGUI_NULL_IDX) {
         /* geometry may move anywhere: the pre-layout dirty rect cannot know
          * where nodes used to be, so repaint the whole screen once. */

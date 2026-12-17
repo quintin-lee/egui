@@ -16,6 +16,7 @@
  * scrollbars only compile when EGUI_COLOR_DEPTH == 32 or on desktop.
  */
 #include "core/egui_internal.h"
+#include <stddef.h>
 
 #if EGUI_COLOR_DEPTH == 32 && EGUI_DESKTOP
 #include "core/egui_gamma_lut.h"
@@ -136,7 +137,10 @@ static inline int16_t dpi_dim(int16_t v)
  */
 void egui_hal_fill_rect(GuiColor *buf, int16_t stride, GuiRect r, GuiColor c)
 {
-    if (r.x1 > r.x2 || r.y1 > r.y2 || !buf) return;
+    if (!buf || stride <= 0 || r.x1 > r.x2 || r.y1 > r.y2 || r.y1 < 0) return;
+    if (r.x1 < 0) r.x1 = 0;
+    if (r.x2 >= stride) r.x2 = (int16_t)(stride - 1);
+    if (r.x1 > r.x2) return;
     for (int16_t y = r.y1; y <= r.y2; y++) {
         GuiColor *row = buf + (int32_t)y * stride + r.x1;
         for (int16_t x = r.x1; x <= r.x2; x++) *row++ = c;
@@ -154,7 +158,10 @@ void egui_hal_fill_rect(GuiColor *buf, int16_t stride, GuiRect r, GuiColor c)
  */
 void egui_hal_draw_hline(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, int16_t y, GuiColor c)
 {
-    if (!buf || x1 > x2) return;
+    if (!buf || stride <= 0 || y < 0 || x1 > x2) return;
+    if (x1 < 0) x1 = 0;
+    if (x2 >= stride) x2 = (int16_t)(stride - 1);
+    if (x1 > x2) return;
     GuiColor *row = buf + (int32_t)y * stride + x1;
     for (int16_t x = x1; x <= x2; x++) *row++ = c;
 }
@@ -231,27 +238,6 @@ static int16_t row_inset(int16_t y, int16_t top, int16_t bottom, int16_t r)
 }
 #endif
 
-/*
- * fill_run - opaque horizontal fill run with clamping to [lx, rx].
- *
- * buf, stride, x1, x2, y: destination tile buffer and the horizontal run to
- *        paint (tile-local, inclusive).
- * lx, rx: allowed column window; the run is clipped to it before writing.
- * c: solid color (opaque over, no blending).
- *
- * No return.  Used by the 16-bit rounded-rect and ring paths, which compute
- * per-row insets and then fill [box.x1+inset, box.x2-inset].
- */
-static void fill_run(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, int16_t y,
-                     int16_t lx, int16_t rx, GuiColor c)
-{
-    if (x2 < lx || x1 > rx) return;
-    if (x1 < lx) x1 = lx;
-    if (x2 > rx) x2 = rx;
-    if (x1 > x2) return;
-    egui_hal_draw_hline(buf, stride, x1, x2, y, c);
-}
-
 #if EGUI_COLOR_DEPTH == 32
 /*
  * blend_argb - premultiplied-free ARGB8888 source-over blend.
@@ -292,28 +278,16 @@ static void blend_hline(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, i
                         GuiColor c)
 {
     uint32_t a = (c >> 24) & 0xFFu;
-    if (!buf || x1 > x2 || a == 0u) return;
+    if (!buf || stride <= 0 || y < 0 || x1 > x2 || a == 0u) return;
+    if (x1 < 0) x1 = 0;
+    if (x2 >= stride) x2 = (int16_t)(stride - 1);
+    if (x1 > x2) return;
     if (a == 255u) {
         egui_hal_draw_hline(buf, stride, x1, x2, y, c);
         return;
     }
     GuiColor *row = buf + (int32_t)y * stride;
     for (int16_t x = x1; x <= x2; x++) row[x] = blend_argb(row[x], c, 255u);
-}
-
-/*
- * blend_run - alpha-blend a horizontal run clamped to the column window
- * [lx, rx] (32-bit depth profile).  Mirrors fill_run but blends instead of
- * overwriting; used for the straight middle rows of rounded rects/rings where
- * no AA sampling is needed.
- */
-static void blend_run(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, int16_t y,
-                      int16_t lx, int16_t rx, GuiColor c)
-{
-    if (x2 < lx || x1 > rx) return;
-    if (x1 < lx) x1 = lx;
-    if (x2 > rx) x2 = rx;
-    blend_hline(buf, stride, x1, x2, y, c);
 }
 
 /*
@@ -327,7 +301,10 @@ void egui__blend_fill_rect(GuiColor *buf, int16_t stride, GuiRect r, GuiColor c)
     if (g_gpu.backend) return;
 #endif
     uint32_t a = (c >> 24) & 0xFFu;
-    if (r.x1 > r.x2 || r.y1 > r.y2 || !buf || a == 0u) return;
+    if (!buf || stride <= 0 || r.y1 < 0 || r.x1 > r.x2 || r.y1 > r.y2 || a == 0u) return;
+    if (r.x1 < 0) r.x1 = 0;
+    if (r.x2 >= stride) r.x2 = (int16_t)(stride - 1);
+    if (r.x1 > r.x2) return;
     if (a == 255u) {
         egui_hal_fill_rect(buf, stride, r, c);
         return;
@@ -355,7 +332,10 @@ static bool subpixel_in_rrect(int32_t px8, int32_t py8, int32_t w8, int32_t h8, 
     if (r8 <= 0) return true;
     int32_t dx8 = (px8 < r8) ? (r8 - px8) : (px8 > w8 - r8 ? px8 - (w8 - r8) : 0);
     int32_t dy8 = (py8 < r8) ? (r8 - py8) : (py8 > h8 - r8 ? py8 - (h8 - r8) : 0);
-    if (dx8 > 0 && dy8 > 0) return dx8 * dx8 + dy8 * dy8 <= r8 * r8;
+    if (dx8 > 0 && dy8 > 0) {
+        return (int64_t)dx8 * (int64_t)dx8 + (int64_t)dy8 * (int64_t)dy8 <=
+               (int64_t)r8 * (int64_t)r8;
+    }
     return true;
 }
 
@@ -370,11 +350,11 @@ static bool subpixel_in_rrect(int32_t px8, int32_t py8, int32_t w8, int32_t h8, 
  * hits scaled to 0..255 (round-half-up).  0 = pixel fully outside, 255 =
  * fully inside; intermediate values feed blend_argb() as coverage.
  */
-static uint8_t rrect_pixel_cov(int16_t lx, int16_t ly, int32_t w8, int32_t h8, int32_t r8)
+static uint8_t rrect_pixel_cov(int32_t lx, int32_t ly, int32_t w8, int32_t h8, int32_t r8)
 {
     int32_t hits = 0;
-    int32_t bx8 = (int32_t)lx * 8;
-    int32_t by8 = (int32_t)ly * 8;
+    int32_t bx8 = lx * 8;
+    int32_t by8 = ly * 8;
     for (int32_t sy = 0; sy < 4; sy++) {
         int32_t py8 = by8 + 2 * sy + 1;
         for (int32_t sx = 0; sx < 4; sx++) {
@@ -397,12 +377,12 @@ static uint8_t rrect_pixel_cov(int16_t lx, int16_t ly, int32_t w8, int32_t h8, i
  * inner test uses the sample shifted by -bw8, i.e. coordinates in the inner
  * box's top-left frame.
  */
-static uint8_t rring_pixel_cov(int16_t lx, int16_t ly, int32_t w8, int32_t h8, int32_t r8,
+static uint8_t rring_pixel_cov(int32_t lx, int32_t ly, int32_t w8, int32_t h8, int32_t r8,
                                int32_t bw8, int32_t iw8, int32_t ih8, int32_t ir8)
 {
     int32_t hits = 0;
-    int32_t bx8 = (int32_t)lx * 8;
-    int32_t by8 = (int32_t)ly * 8;
+    int32_t bx8 = lx * 8;
+    int32_t by8 = ly * 8;
     bool has_in = (iw8 > 0 && ih8 > 0);
     for (int32_t sy = 0; sy < 4; sy++) {
         int32_t py8 = by8 + 2 * sy + 1;
@@ -428,10 +408,11 @@ static uint8_t rring_pixel_cov(int16_t lx, int16_t ly, int32_t w8, int32_t h8, i
  * circles, so it is clamped to min(bw,bh)/2; negative values clamp to 0
  * (square corners).
  */
-static int16_t clamp_radius(int16_t radius, int16_t bw, int16_t bh)
+static int16_t clamp_radius(int16_t radius, int32_t bw, int32_t bh)
 {
-    int16_t max_r = (int16_t)((bw < bh ? bw : bh) / 2);
-    if (radius > max_r) radius = max_r;
+    int32_t max_r = (bw < bh ? bw : bh) / 2;
+    if (max_r > 32767) max_r = 32767;
+    if (radius > max_r) radius = (int16_t)max_r;
     return radius < 0 ? 0 : radius;
 }
 
@@ -446,43 +427,57 @@ static int16_t clamp_radius(int16_t radius, int16_t bw, int16_t bh)
 void egui__fill_rounded_rect(GuiColor *buf, int16_t stride, GuiRect clip, GuiRect box,
                               int16_t radius, GuiColor c)
 {
-    if (clip.x1 > clip.x2 || clip.y1 > clip.y2) return;
-    int16_t bw = (int16_t)(box.x2 - box.x1 + 1);
-    int16_t bh = (int16_t)(box.y2 - box.y1 + 1);
+    if (!buf || stride <= 0 || clip.y1 < 0 || clip.x1 > clip.x2 || clip.y1 > clip.y2) return;
+    if (clip.x1 < 0) clip.x1 = 0;
+    if (clip.x2 >= stride) clip.x2 = (int16_t)(stride - 1);
+    if (clip.x1 > clip.x2) return;
+    int32_t bx1 = box.x1, by1 = box.y1, bx2 = box.x2, by2 = box.y2;
+    int32_t bw = bx2 - bx1 + 1;
+    int32_t bh = by2 - by1 + 1;
+    if (bw <= 0 || bh <= 0) return;
     radius = clamp_radius(radius, bw, bh);
 #if EGUI_COLOR_DEPTH == 32
     if (((c >> 24) & 0xFFu) == 0u) return;
-    int32_t w8 = (int32_t)bw * 8, h8 = (int32_t)bh * 8, r8 = (int32_t)radius * 8;
-    int16_t lc_end = (int16_t)(box.x1 + radius - 1);
-    int16_t rc_beg = (int16_t)(box.x2 - radius + 1);
+    int32_t w8 = bw * 8, h8 = bh * 8, r8 = (int32_t)radius * 8;
+    int32_t lc_end = bx1 + radius - 1;
+    int32_t rc_beg = bx2 - radius + 1;
     for (int16_t y = clip.y1; y <= clip.y2; y++) {
-        bool in_corner_y = (y < box.y1 + radius) || (y > box.y2 - radius);
+        bool in_corner_y = ((int32_t)y < by1 + radius) || ((int32_t)y > by2 - radius);
         if (!in_corner_y) {
-            blend_run(buf, stride, clip.x1, clip.x2, y, box.x1, box.x2, c);
+            int32_t mx1 = (bx1 > clip.x1) ? bx1 : clip.x1;
+            int32_t mx2 = (bx2 < clip.x2) ? bx2 : clip.x2;
+            if (mx1 <= mx2) blend_hline(buf, stride, (int16_t)mx1, (int16_t)mx2, y, c);
             continue;
         }
         GuiColor *row = buf + (int32_t)y * stride;
-        int16_t ly = (int16_t)(y - box.y1);
-        int16_t lx_end = clip.x2 < lc_end ? clip.x2 : lc_end;
-        for (int16_t x = clip.x1 > box.x1 ? clip.x1 : box.x1; x <= lx_end; x++) {
-            uint8_t cov = rrect_pixel_cov((int16_t)(x - box.x1), ly, w8, h8, r8);
+        int32_t ly = (int32_t)y - by1;
+        int32_t lx_beg = (bx1 > clip.x1) ? bx1 : clip.x1;
+        int32_t lx_end = (lc_end < clip.x2) ? lc_end : clip.x2;
+        for (int32_t x = lx_beg; x <= lx_end; x++) {
+            uint8_t cov = rrect_pixel_cov(x - bx1, ly, w8, h8, r8);
             if (cov) row[x] = blend_argb(row[x], c, cov);
         }
-        blend_run(buf, stride, clip.x1, clip.x2, y, (int16_t)(box.x1 + radius),
-                  (int16_t)(box.x2 - radius), c);
-        int16_t rx_beg = clip.x1 > rc_beg ? clip.x1 : rc_beg;
-        int16_t rx_end = clip.x2 < box.x2 ? clip.x2 : box.x2;
-        if (rx_beg <= lc_end) rx_beg = (int16_t)(lc_end + 1);
-        for (int16_t x = rx_beg; x <= rx_end; x++) {
-            uint8_t cov = rrect_pixel_cov((int16_t)(x - box.x1), ly, w8, h8, r8);
+        int32_t mx1 = bx1 + radius;
+        int32_t mx2 = bx2 - radius;
+        if (mx1 < clip.x1) mx1 = clip.x1;
+        if (mx2 > clip.x2) mx2 = clip.x2;
+        if (mx1 <= mx2) blend_hline(buf, stride, (int16_t)mx1, (int16_t)mx2, y, c);
+        int32_t rx_beg = (rc_beg > clip.x1) ? rc_beg : clip.x1;
+        int32_t rx_end = (bx2 < clip.x2) ? bx2 : clip.x2;
+        if (rx_beg <= lc_end) rx_beg = lc_end + 1;
+        for (int32_t x = rx_beg; x <= rx_end; x++) {
+            uint8_t cov = rrect_pixel_cov(x - bx1, ly, w8, h8, r8);
             if (cov) row[x] = blend_argb(row[x], c, cov);
         }
     }
 #else
     for (int16_t y = clip.y1; y <= clip.y2; y++) {
         int16_t inset = row_inset(y, box.y1, box.y2, radius);
-        fill_run(buf, stride, clip.x1, clip.x2, y, (int16_t)(box.x1 + inset),
-                 (int16_t)(box.x2 - inset), c);
+        int32_t rx1 = bx1 + inset;
+        int32_t rx2 = bx2 - inset;
+        if (rx1 < clip.x1) rx1 = clip.x1;
+        if (rx2 > clip.x2) rx2 = clip.x2;
+        if (rx1 <= rx2) egui_hal_draw_hline(buf, stride, (int16_t)rx1, (int16_t)rx2, y, c);
     }
 #endif
 }
@@ -509,12 +504,18 @@ void egui__fill_rounded_rect(GuiColor *buf, int16_t stride, GuiRect clip, GuiRec
 static void fill_rounded_ring(GuiColor *buf, int16_t stride, GuiRect clip, GuiRect box,
                               int16_t radius, int16_t bw, GuiColor c)
 {
-    if (clip.x1 > clip.x2 || clip.y1 > clip.y2 || bw <= 0) return;
-    int16_t box_w = (int16_t)(box.x2 - box.x1 + 1);
-    int16_t box_h = (int16_t)(box.y2 - box.y1 + 1);
+    if (!buf || stride <= 0 || clip.y1 < 0 || clip.x1 > clip.x2 || clip.y1 > clip.y2 || bw <= 0) {
+        return;
+    }
+    if (clip.x1 < 0) clip.x1 = 0;
+    if (clip.x2 >= stride) clip.x2 = (int16_t)(stride - 1);
+    if (clip.x1 > clip.x2) return;
+    int32_t bx1 = box.x1, by1 = box.y1, bx2 = box.x2, by2 = box.y2;
+    int32_t box_w = bx2 - bx1 + 1;
+    int32_t box_h = by2 - by1 + 1;
+    if (box_w <= 0 || box_h <= 0) return;
     radius = clamp_radius(radius, box_w, box_h);
-    GuiRect in = { (int16_t)(box.x1 + bw), (int16_t)(box.y1 + bw),
-                   (int16_t)(box.x2 - bw), (int16_t)(box.y2 - bw) };
+    int32_t in_x1 = bx1 + bw, in_y1 = by1 + bw, in_x2 = bx2 - bw, in_y2 = by2 - bw;
     int16_t in_r = (int16_t)(radius - bw);
     if (in_r < 0) in_r = 0;
 #if EGUI_COLOR_DEPTH == 32
@@ -522,51 +523,66 @@ static void fill_rounded_ring(GuiColor *buf, int16_t stride, GuiRect clip, GuiRe
     if (radius == 0 && ((c >> 24) & 0xFFu) == 0xFFu) {
         /* fast crisp path when radius is 0 */
         for (int16_t y = clip.y1; y <= clip.y2; y++) {
-            if (in.x1 > in.x2 || y < in.y1 || y > in.y2) {
-                fill_run(buf, stride, clip.x1, clip.x2, y, box.x1, box.x2, c);
+            if (in_x1 > in_x2 || (int32_t)y < in_y1 || (int32_t)y > in_y2) {
+                int32_t rx1 = (bx1 > clip.x1) ? bx1 : clip.x1;
+                int32_t rx2 = (bx2 < clip.x2) ? bx2 : clip.x2;
+                if (rx1 <= rx2) egui_hal_draw_hline(buf, stride, (int16_t)rx1, (int16_t)rx2, y, c);
             } else {
-                fill_run(buf, stride, clip.x1, clip.x2, y, box.x1, (int16_t)(in.x1 - 1), c);
-                fill_run(buf, stride, clip.x1, clip.x2, y, (int16_t)(in.x2 + 1), box.x2, c);
+                int32_t l1 = (bx1 > clip.x1) ? bx1 : clip.x1;
+                int32_t l2 = (in_x1 - 1 < clip.x2) ? (in_x1 - 1) : clip.x2;
+                if (l1 <= l2) egui_hal_draw_hline(buf, stride, (int16_t)l1, (int16_t)l2, y, c);
+                int32_t r1 = (in_x2 + 1 > clip.x1) ? (in_x2 + 1) : clip.x1;
+                int32_t r2 = (bx2 < clip.x2) ? bx2 : clip.x2;
+                if (r1 <= r2) egui_hal_draw_hline(buf, stride, (int16_t)r1, (int16_t)r2, y, c);
             }
         }
         return;
     }
-    int32_t w8 = (int32_t)box_w * 8, h8 = (int32_t)box_h * 8, r8 = (int32_t)radius * 8;
+    int32_t w8 = box_w * 8, h8 = box_h * 8, r8 = (int32_t)radius * 8;
     int32_t bw8 = (int32_t)bw * 8;
     int32_t iw8 = w8 - 2 * bw8, ih8 = h8 - 2 * bw8, ir8 = (int32_t)in_r * 8;
     int16_t cspan = radius > bw ? radius : bw;
     for (int16_t y = clip.y1; y <= clip.y2; y++) {
-        bool top_bot_band = (in.x1 > in.x2 || y < in.y1 || y > in.y2);
-        bool in_corner_y = (y < box.y1 + cspan) || (y > box.y2 - cspan);
+        bool top_bot_band = (in_x1 > in_x2 || (int32_t)y < in_y1 || (int32_t)y > in_y2);
+        bool in_corner_y = ((int32_t)y < by1 + cspan) || ((int32_t)y > by2 - cspan);
         if (!in_corner_y) {
             if (top_bot_band) {
-                blend_run(buf, stride, clip.x1, clip.x2, y, box.x1, box.x2, c);
+                int32_t rx1 = (bx1 > clip.x1) ? bx1 : clip.x1;
+                int32_t rx2 = (bx2 < clip.x2) ? bx2 : clip.x2;
+                if (rx1 <= rx2) blend_hline(buf, stride, (int16_t)rx1, (int16_t)rx2, y, c);
             } else {
-                blend_run(buf, stride, clip.x1, clip.x2, y, box.x1, (int16_t)(in.x1 - 1), c);
-                blend_run(buf, stride, clip.x1, clip.x2, y, (int16_t)(in.x2 + 1), box.x2, c);
+                int32_t l1 = (bx1 > clip.x1) ? bx1 : clip.x1;
+                int32_t l2 = (in_x1 - 1 < clip.x2) ? (in_x1 - 1) : clip.x2;
+                if (l1 <= l2) blend_hline(buf, stride, (int16_t)l1, (int16_t)l2, y, c);
+                int32_t r1 = (in_x2 + 1 > clip.x1) ? (in_x2 + 1) : clip.x1;
+                int32_t r2 = (bx2 < clip.x2) ? bx2 : clip.x2;
+                if (r1 <= r2) blend_hline(buf, stride, (int16_t)r1, (int16_t)r2, y, c);
             }
             continue;
         }
         GuiColor *row = buf + (int32_t)y * stride;
-        int16_t ly = (int16_t)(y - box.y1);
-        int16_t lc_end = (int16_t)(box.x1 + cspan - 1);
-        int16_t rc_beg = (int16_t)(box.x2 - cspan + 1);
-        int16_t lx_beg = clip.x1 > box.x1 ? clip.x1 : box.x1;
-        int16_t lx_end = clip.x2 < lc_end ? clip.x2 : lc_end;
-        for (int16_t x = lx_beg; x <= lx_end; x++) {
-            uint8_t cov = rring_pixel_cov((int16_t)(x - box.x1), ly, w8, h8, r8,
+        int32_t ly = (int32_t)y - by1;
+        int32_t lc_end = bx1 + cspan - 1;
+        int32_t rc_beg = bx2 - cspan + 1;
+        int32_t lx_beg = (bx1 > clip.x1) ? bx1 : clip.x1;
+        int32_t lx_end = (lc_end < clip.x2) ? lc_end : clip.x2;
+        for (int32_t x = lx_beg; x <= lx_end; x++) {
+            uint8_t cov = rring_pixel_cov(x - bx1, ly, w8, h8, r8,
                                           bw8, iw8, ih8, ir8);
             if (cov) row[x] = blend_argb(row[x], c, cov);
         }
         if (top_bot_band) {
-            blend_run(buf, stride, clip.x1, clip.x2, y, (int16_t)(box.x1 + cspan),
-                      (int16_t)(box.x2 - cspan), c);
+            int32_t mx1 = bx1 + cspan;
+            int32_t mx2 = bx2 - cspan;
+            if (mx1 < clip.x1) mx1 = clip.x1;
+            if (mx2 > clip.x2) mx2 = clip.x2;
+            if (mx1 <= mx2) blend_hline(buf, stride, (int16_t)mx1, (int16_t)mx2, y, c);
         }
-        int16_t rx_beg = clip.x1 > rc_beg ? clip.x1 : rc_beg;
-        int16_t rx_end = clip.x2 < box.x2 ? clip.x2 : box.x2;
-        if (rx_beg <= lc_end) rx_beg = (int16_t)(lc_end + 1);
-        for (int16_t x = rx_beg; x <= rx_end; x++) {
-            uint8_t cov = rring_pixel_cov((int16_t)(x - box.x1), ly, w8, h8, r8,
+        int32_t rx_beg = (rc_beg > clip.x1) ? rc_beg : clip.x1;
+        int32_t rx_end = (bx2 < clip.x2) ? bx2 : clip.x2;
+        if (rx_beg <= lc_end) rx_beg = lc_end + 1;
+        for (int32_t x = rx_beg; x <= rx_end; x++) {
+            uint8_t cov = rring_pixel_cov(x - bx1, ly, w8, h8, r8,
                                           bw8, iw8, ih8, ir8);
             if (cov) row[x] = blend_argb(row[x], c, cov);
         }
@@ -574,15 +590,21 @@ static void fill_rounded_ring(GuiColor *buf, int16_t stride, GuiRect clip, GuiRe
 #else
     for (int16_t y = clip.y1; y <= clip.y2; y++) {
         int16_t o = row_inset(y, box.y1, box.y2, radius);
-        int16_t ol = (int16_t)(box.x1 + o), orr = (int16_t)(box.x2 - o);
-        if (in.x1 > in.x2 || y < in.y1 || y > in.y2) { /* top/bottom band: full run */
-            fill_run(buf, stride, clip.x1, clip.x2, y, ol, orr, c);
+        int32_t ol = bx1 + o, orr = bx2 - o;
+        if (in_x1 > in_x2 || (int32_t)y < in_y1 || (int32_t)y > in_y2) { /* top/bottom band: full run */
+            int32_t rx1 = (ol > clip.x1) ? ol : clip.x1;
+            int32_t rx2 = (orr < clip.x2) ? orr : clip.x2;
+            if (rx1 <= rx2) egui_hal_draw_hline(buf, stride, (int16_t)rx1, (int16_t)rx2, y, c);
             continue;
         }
-        int16_t i = row_inset(y, in.y1, in.y2, in_r);
-        int16_t il = (int16_t)(in.x1 + i), ir = (int16_t)(in.x2 - i);
-        fill_run(buf, stride, clip.x1, clip.x2, y, ol, (int16_t)(il - 1), c);
-        fill_run(buf, stride, clip.x1, clip.x2, y, (int16_t)(ir + 1), orr, c);
+        int16_t i = row_inset(y, (int16_t)in_y1, (int16_t)in_y2, in_r);
+        int32_t il = in_x1 + i, ir = in_x2 - i;
+        int32_t l1 = (ol > clip.x1) ? ol : clip.x1;
+        int32_t l2 = (il - 1 < clip.x2) ? (il - 1) : clip.x2;
+        if (l1 <= l2) egui_hal_draw_hline(buf, stride, (int16_t)l1, (int16_t)l2, y, c);
+        int32_t r1 = (ir + 1 > clip.x1) ? (ir + 1) : clip.x1;
+        int32_t r2 = (orr < clip.x2) ? orr : clip.x2;
+        if (r1 <= r2) egui_hal_draw_hline(buf, stride, (int16_t)r1, (int16_t)r2, y, c);
     }
 #endif
 }
@@ -756,7 +778,10 @@ void egui__put_px_raw(GuiColor *buf, int16_t stride, const GuiRect *tile,
 #if EGUI_DESKTOP
     if (g_gpu.backend) return;
 #endif
+    if (!buf || !tile || !clip || stride <= 0) return;
     if (x < clip->x1 || x > clip->x2 || y < clip->y1 || y > clip->y2) return;
+    if (x < tile->x1 || x > tile->x2 || y < tile->y1 || y > tile->y2) return;
+    if ((int32_t)x - (int32_t)tile->x1 >= (int32_t)stride) return;
     GuiColor *dst = buf + (int32_t)(y - tile->y1) * stride + (x - tile->x1);
 #if EGUI_COLOR_DEPTH == 32
     *dst = blend_argb(*dst, c, 255u);
@@ -815,7 +840,10 @@ void egui__put_px_cov(GuiColor *buf, int16_t stride, const GuiRect *tile,
 #if EGUI_DESKTOP
     if (g_gpu.backend) return;
 #endif
-    if (cov == 0u || x < clip->x1 || x > clip->x2 || y < clip->y1 || y > clip->y2) return;
+    if (!buf || !tile || !clip || stride <= 0 || cov == 0u) return;
+    if (x < clip->x1 || x > clip->x2 || y < clip->y1 || y > clip->y2) return;
+    if (x < tile->x1 || x > tile->x2 || y < tile->y1 || y > tile->y2) return;
+    if ((int32_t)x - (int32_t)tile->x1 >= (int32_t)stride) return;
     GuiColor *dst = buf + (int32_t)(y - tile->y1) * stride + (x - tile->x1);
     *dst = blend_argb(*dst, c, cov);
 }
@@ -995,48 +1023,65 @@ void egui_draw_shadow_rrect(GuiColor *buf, int16_t stride, const GuiRect *tile, 
         stride = g_dpi.phys_stride;
     }
 #endif
-    if (spread <= 0) return;
-    GuiRect sr = { r.x1, (int16_t)(r.y1 + dy), r.x2, (int16_t)(r.y2 + dy) };
-    GuiRect outer = { (int16_t)(sr.x1 - spread), (int16_t)(sr.y1 - spread),
-                      (int16_t)(sr.x2 + spread), (int16_t)(sr.y2 + spread) };
-    GuiRect eff;
-    if (!egui__rect_intersect(outer, sclip, &eff) || !egui__rect_intersect(eff, *tile, &eff)) return;
+    if (spread <= 0 || stride <= 0 || tile->x1 > tile->x2 || tile->y1 > tile->y2) return;
+    int32_t rx1 = r.x1, ry1 = r.y1, rx2 = r.x2, ry2 = r.y2;
+    int32_t sr_x1 = rx1, sr_y1 = ry1 + dy, sr_x2 = rx2, sr_y2 = ry2 + dy;
+    int32_t eff_x1 = sr_x1 - spread, eff_y1 = sr_y1 - spread;
+    int32_t eff_x2 = sr_x2 + spread, eff_y2 = sr_y2 + spread;
+    if ((int32_t)sclip.x1 > eff_x1) eff_x1 = sclip.x1;
+    if ((int32_t)sclip.y1 > eff_y1) eff_y1 = sclip.y1;
+    if ((int32_t)sclip.x2 < eff_x2) eff_x2 = sclip.x2;
+    if ((int32_t)sclip.y2 < eff_y2) eff_y2 = sclip.y2;
+    if ((int32_t)tile->x1 > eff_x1) eff_x1 = tile->x1;
+    if ((int32_t)tile->y1 > eff_y1) eff_y1 = tile->y1;
+    if ((int32_t)tile->x2 < eff_x2) eff_x2 = tile->x2;
+    if ((int32_t)tile->y2 < eff_y2) eff_y2 = tile->y2;
+    int32_t stride_max_x = (int32_t)tile->x1 + (int32_t)stride - 1;
+    if (stride_max_x < eff_x2) eff_x2 = stride_max_x;
+    if (eff_x1 > eff_x2 || eff_y1 > eff_y2) return;
 
-    int16_t rw = (int16_t)(sr.x2 - sr.x1 + 1);
-    int16_t rh = (int16_t)(sr.y2 - sr.y1 + 1);
-    if (rad > rw / 2) rad = (int16_t)(rw / 2);
-    if (rad > rh / 2) rad = (int16_t)(rh / 2);
-    if (rad < 0) rad = 0;
+    int32_t rw = sr_x2 - sr_x1 + 1;
+    int32_t rh = sr_y2 - sr_y1 + 1;
+    int32_t rad32 = rad;
+    if (rad32 > rw / 2) rad32 = rw / 2;
+    if (rad32 > rh / 2) rad32 = rh / 2;
+    if (rad32 < 0) rad32 = 0;
 
-    int16_t ix1 = (int16_t)(sr.x1 + rad);
-    int16_t ix2 = (int16_t)(sr.x2 - rad);
-    int16_t iy1 = (int16_t)(sr.y1 + rad);
-    int16_t iy2 = (int16_t)(sr.y2 - rad);
-    int16_t cx1 = (int16_t)(r.x1 + rad);
-    int16_t cx2 = (int16_t)(r.x2 - rad);
-    int16_t cy1 = (int16_t)(r.y1 + rad);
-    int16_t cy2 = (int16_t)(r.y2 - rad);
+    int32_t ix1 = sr_x1 + rad32;
+    int32_t ix2 = sr_x2 - rad32;
+    int32_t iy1 = sr_y1 + rad32;
+    int32_t iy2 = sr_y2 - rad32;
+    int32_t cx1 = rx1 + rad32;
+    int32_t cx2 = rx2 - rad32;
+    int32_t cy1 = ry1 + rad32;
+    int32_t cy2 = ry2 - rad32;
     uint32_t sp2 = (uint32_t)spread * (uint32_t)spread;
+    int32_t lim = (int32_t)spread + rad32;
 
-    for (int16_t y = eff.y1; y <= eff.y2; y++) {
-        GuiColor *drow = buf + (int32_t)(y - tile->y1) * stride;
+    for (int32_t y = eff_y1; y <= eff_y2; y++) {
+        GuiColor *drow = buf + (y - (int32_t)tile->y1) * (int32_t)stride;
         bool in_cy = (cy1 <= cy2 && y >= cy1 && y <= cy2);
         int32_t dy_c = (y < iy1) ? (iy1 - y) : ((y > iy2) ? (y - iy2) : 0);
-        for (int16_t x = eff.x1; x <= eff.x2; x++) {
+        if (dy_c >= lim) continue;
+        for (int32_t x = eff_x1; x <= eff_x2; x++) {
             if (in_cy && cx1 <= cx2 && x == cx1) {
-                x = cx2;
+                x = (cx2 < eff_x2) ? cx2 : eff_x2;
                 continue;
             }
             int32_t dx = (x < ix1) ? (ix1 - x) : ((x > ix2) ? (x - ix2) : 0);
+            if (dx >= lim) continue;
             int32_t dist;
             if (dx == 0 && dy_c == 0) {
                 dist = 0;
             } else if (dx == 0) {
-                dist = dy_c - rad;
+                dist = dy_c - rad32;
             } else if (dy_c == 0) {
-                dist = dx - rad;
+                dist = dx - rad32;
             } else {
-                dist = shadow_isqrt32((uint32_t)(dx * dx + dy_c * dy_c)) - rad;
+                uint64_t sq = (uint64_t)(uint32_t)dx * (uint32_t)dx +
+                              (uint64_t)(uint32_t)dy_c * (uint32_t)dy_c;
+                if (sq >= (uint64_t)(uint32_t)lim * (uint32_t)lim) continue;
+                dist = shadow_isqrt32((uint32_t)sq) - rad32;
             }
             if (dist < 0) dist = 0;
             if (dist >= spread) continue;
@@ -1082,13 +1127,15 @@ void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
     }
     if (dpi_active()) {
         int32_t s = (int32_t)g_dpi.scale_q8;
-        GuiRect dr = dpi_rect((GuiRect){ dst_x, dst_y,
-                                         (int16_t)(dst_x + (int16_t)img->w - 1),
-                                         (int16_t)(dst_y + (int16_t)img->h - 1) });
-        GuiRect sclip = dpi_rect(*clip);
         GuiRect pt = g_dpi.phys_tile;
         int16_t pstride = g_dpi.phys_stride;
-        int32_t x1 = dr.x1, y1 = dr.y1, x2 = dr.x2, y2 = dr.y2;
+        if (pstride <= 0 || pt.x1 > pt.x2 || pt.y1 > pt.y2) return;
+        int32_t dr_x1 = ((int32_t)dst_x * s + 128) >> 8;
+        int32_t dr_y1 = ((int32_t)dst_y * s + 128) >> 8;
+        int32_t dr_x2 = ((((int32_t)dst_x + (int32_t)img->w) * s + 128) >> 8) - 1;
+        int32_t dr_y2 = ((((int32_t)dst_y + (int32_t)img->h) * s + 128) >> 8) - 1;
+        GuiRect sclip = dpi_rect(*clip);
+        int32_t x1 = dr_x1, y1 = dr_y1, x2 = dr_x2, y2 = dr_y2;
         if ((int32_t)sclip.x1 > x1) x1 = sclip.x1;
         if ((int32_t)sclip.y1 > y1) y1 = sclip.y1;
         if ((int32_t)sclip.x2 < x2) x2 = sclip.x2;
@@ -1097,17 +1144,21 @@ void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
         if ((int32_t)pt.y1 > y1) y1 = pt.y1;
         if ((int32_t)pt.x2 < x2) x2 = pt.x2;
         if ((int32_t)pt.y2 < y2) y2 = pt.y2;
+        int32_t stride_max_x = (int32_t)pt.x1 + (int32_t)pstride - 1;
+        if (stride_max_x < x2) x2 = stride_max_x;
         if (x1 > x2 || y1 > y2) return;
         int32_t lx0 = x1 - (int32_t)pt.x1;
         int32_t count = x2 - x1 + 1;
         for (int32_t y = y1; y <= y2; y++) {
-            int32_t sy = ((y - (int32_t)dr.y1) * 256) / s;
+            int32_t sy = ((y - dr_y1) * 256) / s;
+            if (sy < 0) sy = 0;
             if (sy >= (int32_t)img->h) sy = (int32_t)img->h - 1;
             GuiColor *dst_row = buf + (y - (int32_t)pt.y1) * (int32_t)pstride + lx0;
             for (int32_t i = 0; i < count; i++) {
-                int32_t sx = (((x1 + i) - (int32_t)dr.x1) * 256) / s;
+                int32_t sx = (((x1 + i) - dr_x1) * 256) / s;
+                if (sx < 0) sx = 0;
                 if (sx >= (int32_t)img->w) sx = (int32_t)img->w - 1;
-                int32_t src_off = sy * (int32_t)img->w + sx;
+                size_t src_off = (size_t)sy * (size_t)img->w + (size_t)sx;
                 if (img->format == EGUI_IMG_ARGB8888) {
                     uint32_t p = ((const uint32_t *)img->pixels)[src_off];
                     uint32_t a = (p >> 24) & 0xFFu;
@@ -1129,6 +1180,7 @@ void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
         return;
     }
 #endif
+    if (stride <= 0 || tile->x1 > tile->x2 || tile->y1 > tile->y2) return;
     int32_t x1 = (int32_t)dst_x;
     int32_t y1 = (int32_t)dst_y;
     int32_t x2 = x1 + (int32_t)img->w - 1;
@@ -1141,6 +1193,8 @@ void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
     if ((int32_t)tile->y1 > y1) y1 = tile->y1;
     if ((int32_t)tile->x2 < x2) x2 = tile->x2;
     if ((int32_t)tile->y2 < y2) y2 = tile->y2;
+    int32_t stride_max_x = (int32_t)tile->x1 + (int32_t)stride - 1;
+    if (stride_max_x < x2) x2 = stride_max_x;
     if (x1 > x2 || y1 > y2) return;
 
     int32_t src_x0 = x1 - (int32_t)dst_x;
@@ -1149,7 +1203,7 @@ void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
 
     for (int32_t y = y1; y <= y2; y++) {
         int32_t src_y = y - (int32_t)dst_y;
-        int32_t src_off = src_y * (int32_t)img->w + src_x0;
+        size_t src_off = (size_t)src_y * (size_t)img->w + (size_t)src_x0;
         GuiColor *dst_row = buf + (y - (int32_t)tile->y1) * (int32_t)stride + lx0;
 
         if (img->format == EGUI_IMG_ARGB8888) {
