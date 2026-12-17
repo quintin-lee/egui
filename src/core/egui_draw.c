@@ -583,11 +583,38 @@ void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2])
         /* geometry may move anywhere: the pre-layout dirty rect cannot know
          * where nodes used to be, so repaint the whole screen once. */
         egui_layout(ctx);
+        ctx->has_dirty = false;
+        ctx->dirty_count = 0u;
         egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
                                          (int16_t)(ctx->hal.screen_h - 1) });
     }
     if (!ctx->has_dirty) return;
-    GuiRect d = ctx->dirty_rect;
-    egui_render_rect(ctx, d, tile_bufs);
+    bool use_multi = (ctx->dirty_count > 0u);
+#if EGUI_DESKTOP
+    if (ctx->render_backend != NULL) use_multi = false;
+#endif
+    if (use_multi) {
+        GuiRect u = ctx->dirty_rects[0];
+        for (uint8_t i = 1u; i < ctx->dirty_count; i++) {
+            GuiRect r = ctx->dirty_rects[i];
+            if (r.x1 < u.x1) u.x1 = r.x1;
+            if (r.y1 < u.y1) u.y1 = r.y1;
+            if (r.x2 > u.x2) u.x2 = r.x2;
+            if (r.y2 > u.y2) u.y2 = r.y2;
+        }
+        if (u.x1 != ctx->dirty_rect.x1 || u.y1 != ctx->dirty_rect.y1 ||
+            u.x2 != ctx->dirty_rect.x2 || u.y2 != ctx->dirty_rect.y2) {
+            use_multi = false;
+        }
+    }
+    if (use_multi) {
+        for (uint8_t i = 0u; i < ctx->dirty_count; i++) {
+            egui_render_rect(ctx, ctx->dirty_rects[i], tile_bufs);
+        }
+    } else {
+        GuiRect d = ctx->dirty_rect;
+        egui_render_rect(ctx, d, tile_bufs);
+    }
     ctx->has_dirty = false;
+    ctx->dirty_count = 0u;
 }

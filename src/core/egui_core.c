@@ -75,6 +75,53 @@ static void rect_merge(GuiRect *dst, GuiRect src)
     if (src.y2 > dst->y2) dst->y2 = src.y2;
 }
 
+static bool rect_contains(GuiRect outer, GuiRect inner)
+{
+    return outer.x1 <= inner.x1 && outer.y1 <= inner.y1 &&
+           outer.x2 >= inner.x2 && outer.y2 >= inner.y2;
+}
+
+static bool rect_touches_or_overlaps(GuiRect a, GuiRect b)
+{
+    return (int32_t)a.x1 <= (int32_t)b.x2 + 1 && (int32_t)b.x1 <= (int32_t)a.x2 + 1 &&
+           (int32_t)a.y1 <= (int32_t)b.y2 + 1 && (int32_t)b.y1 <= (int32_t)a.y2 + 1;
+}
+
+static int32_t rect_area_i32(GuiRect r)
+{
+    if (r.x2 < r.x1 || r.y2 < r.y1) return 0;
+    return ((int32_t)r.x2 - (int32_t)r.x1 + 1) * ((int32_t)r.y2 - (int32_t)r.y1 + 1);
+}
+
+static int32_t rect_merge_waste(GuiRect a, GuiRect b)
+{
+    GuiRect u = a;
+    rect_merge(&u, b);
+    int32_t wasted = rect_area_i32(u) - (rect_area_i32(a) + rect_area_i32(b));
+    return wasted > 0 ? wasted : 0;
+}
+
+static void dirty_collapse_overlaps(GuiCtx *ctx)
+{
+    bool merged = true;
+    while (merged && ctx->dirty_count > 1u) {
+        merged = false;
+        for (uint8_t i = 0u; i < ctx->dirty_count && !merged; i++) {
+            for (uint8_t j = (uint8_t)(i + 1u); j < ctx->dirty_count; j++) {
+                if (rect_touches_or_overlaps(ctx->dirty_rects[i], ctx->dirty_rects[j])) {
+                    rect_merge(&ctx->dirty_rects[i], ctx->dirty_rects[j]);
+                    for (uint8_t k = (uint8_t)(j + 1u); k < ctx->dirty_count; k++) {
+                        ctx->dirty_rects[k - 1u] = ctx->dirty_rects[k];
+                    }
+                    ctx->dirty_count--;
+                    merged = true;
+                    break;
+                }
+            }
+        }
+    }
+}
+
 /**
  * Reset a GuiCtx to its initial state: clear the node pool, all widget
  * slot arrays, popup/menu state, and every widget-specific sub-system
@@ -370,6 +417,8 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->user_data = (void *)0;
     ctx->dirty_rect = (GuiRect) { 0, 0, (int16_t)(hal.screen_w - 1), (int16_t)(hal.screen_h - 1) };
     ctx->has_dirty = (hal.screen_w > 0 && hal.screen_h > 0);
+    ctx->dirty_rects[0] = ctx->dirty_rect;
+    ctx->dirty_count = ctx->has_dirty ? 1u : 0u;
     ctx->relayout = true;
     ctx->touch_active = false;
     ctx->key_mods = EGUI_MOD_NONE;
@@ -455,6 +504,7 @@ void egui_resize(GuiCtx *ctx, int16_t w, int16_t h)
     ctx->hal.screen_w = w;
     ctx->hal.screen_h = h;
     ctx->has_dirty = false;
+    ctx->dirty_count = 0u;
     egui_request_relayout(ctx);
 }
 
@@ -587,7 +637,9 @@ GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, GuiClassMask class
         ctx->root = idx;
         ctx->dirty_rect = (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
                                       (int16_t)(ctx->hal.screen_h - 1) };
-        ctx->has_dirty = true;
+        ctx->has_dirty = (ctx->hal.screen_w > 0 && ctx->hal.screen_h > 0);
+        ctx->dirty_rects[0] = ctx->dirty_rect;
+        ctx->dirty_count = ctx->has_dirty ? 1u : 0u;
     } else {
         GuiNode *par = &ctx->nodes[parent];
         if (par->first_child == EGUI_NULL_IDX) {
@@ -1156,7 +1208,7 @@ bool egui_is_visible(const GuiCtx *ctx, GuiIdx idx)
  */
 void egui_invalidate(GuiCtx *ctx, GuiRect r)
 {
-    if (ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) return;
+    if (!ctx || ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) return;
     if (!rect_valid(r)) return;
     if (r.x1 < 0) r.x1 = 0;
     if (r.y1 < 0) r.y1 = 0;
@@ -1165,10 +1217,72 @@ void egui_invalidate(GuiCtx *ctx, GuiRect r)
     if (!rect_valid(r)) return;
     if (!ctx->has_dirty) {
         ctx->dirty_rect = r;
+        ctx->dirty_rects[0] = r;
+        ctx->dirty_count = 1u;
         ctx->has_dirty = true;
-    } else {
-        rect_merge(&ctx->dirty_rect, r);
+        return;
     }
+    rect_merge(&ctx->dirty_rect, r);
+    if (ctx->dirty_count == 0u) {
+        ctx->dirty_rects[0] = ctx->dirty_rect;
+        ctx->dirty_count = 1u;
+        return;
+    }
+    for (uint8_t i = 0u; i < ctx->dirty_count; i++) {
+        if (rect_contains(ctx->dirty_rects[i], r)) return;
+    }
+    uint8_t best_close = 0xFFu;
+    int32_t best_close_waste = 1025;
+    for (uint8_t i = 0u; i < ctx->dirty_count; i++) {
+        if (rect_touches_or_overlaps(ctx->dirty_rects[i], r)) {
+            best_close = i;
+            break;
+        }
+        int32_t w = rect_merge_waste(ctx->dirty_rects[i], r);
+        if (w < best_close_waste) {
+            best_close_waste = w;
+            best_close = i;
+        }
+    }
+    if (best_close != 0xFFu) {
+        rect_merge(&ctx->dirty_rects[best_close], r);
+        dirty_collapse_overlaps(ctx);
+        return;
+    }
+    if (ctx->dirty_count < (uint8_t)EGUI_MAX_DIRTY_RECTS) {
+        ctx->dirty_rects[ctx->dirty_count++] = r;
+        return;
+    }
+    uint8_t best_i = 0u;
+    int32_t best_waste = rect_merge_waste(ctx->dirty_rects[0], r);
+    for (uint8_t i = 1u; i < ctx->dirty_count; i++) {
+        int32_t w = rect_merge_waste(ctx->dirty_rects[i], r);
+        if (w < best_waste) {
+            best_waste = w;
+            best_i = i;
+        }
+    }
+    rect_merge(&ctx->dirty_rects[best_i], r);
+    dirty_collapse_overlaps(ctx);
+}
+
+uint8_t egui_dirty_rect_count(const GuiCtx *ctx)
+{
+    if (!ctx || !ctx->has_dirty) return 0u;
+    return (ctx->dirty_count > 0u) ? ctx->dirty_count : 1u;
+}
+
+bool egui_dirty_rect_at(const GuiCtx *ctx, uint8_t index, GuiRect *out_rect)
+{
+    if (!ctx || !ctx->has_dirty || !out_rect) return false;
+    if (ctx->dirty_count == 0u) {
+        if (index != 0u) return false;
+        *out_rect = ctx->dirty_rect;
+        return true;
+    }
+    if (index >= ctx->dirty_count) return false;
+    *out_rect = ctx->dirty_rects[index];
+    return true;
 }
 
 /**

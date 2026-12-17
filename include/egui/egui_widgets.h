@@ -1036,7 +1036,9 @@ typedef struct GuiCtx {
     uint32_t anim_ms;                 /* accumulated time driving egui_tick */
     GuiHal hal;                       /* hardware abstraction (from egui_init) */
     void *user_data;                  /* app pointer passed to every callback */
-    GuiRect dirty_rect;               /* union of invalidated regions */
+    GuiRect dirty_rect;               /* bounding union of invalidated regions */
+    GuiRect dirty_rects[EGUI_MAX_DIRTY_RECTS]; /* coalesced disjoint dirty sub-regions */
+    uint8_t dirty_count;              /* active entries in dirty_rects[] */
     bool has_dirty;                   /* a repaint is pending */
     bool relayout;                    /* a re-layout is pending */
     bool touch_active;                /* a touch is in flight */

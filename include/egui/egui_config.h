@@ -237,6 +237,14 @@
 #endif
 #endif
 
+#ifndef EGUI_MAX_DIRTY_RECTS
+#if EGUI_DESKTOP
+#define EGUI_MAX_DIRTY_RECTS 8u
+#else
+#define EGUI_MAX_DIRTY_RECTS 4u
+#endif
+#endif
+
 #ifndef EGUI_MODAL_MAX_DEPTH
 #if EGUI_DESKTOP
 #define EGUI_MODAL_MAX_DEPTH 4

@@ -1799,10 +1799,32 @@ static void test_version_and_abi_desktop(void)
     CHECK(ctx.hal.screen_w == 320 && ctx.hal.screen_h == 240);
 }
 
+static void test_multi_dirty_rects_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    (void)root;
+    egui_layout(&ctx);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(egui_dirty_rect_count(&ctx) == 0u);
+
+    cap_clear(0x11223344u);
+    egui_invalidate(&ctx, (GuiRect){ 0, 0, 23, 23 });
+    egui_invalidate(&ctx, (GuiRect){ 610, 450, 639, 479 });
+    CHECK(egui_dirty_rect_count(&ctx) == 2u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(px_at(10, 10) != 0x11223344u);
+    CHECK(px_at(625, 465) != 0x11223344u);
+    CHECK(px_at(320, 240) == 0x11223344u);
+    CHECK(egui_dirty_rect_count(&ctx) == 0u);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
     test_version_and_abi_desktop();
+    test_multi_dirty_rects_desktop();
     test_alpha_blend_and_aa_rounded();
     test_resize_hover_and_cursor();
     test_scroll_container_and_wheel();

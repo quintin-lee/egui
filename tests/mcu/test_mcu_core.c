@@ -1700,10 +1700,53 @@ static void test_version_and_abi_mcu(void)
     CHECK(ctx.hal.screen_w == 320 && ctx.hal.screen_h == 240);
 }
 
+static void test_multi_dirty_rects_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    (void)root;
+    egui_layout(&ctx);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(egui_dirty_rect_count(&ctx) == 0u);
+
+    cap_clear(0xF81Fu);
+    egui_invalidate(&ctx, R(0, 0, 15, 15));
+    egui_invalidate(&ctx, R(300, 220, 319, 239));
+    CHECK(egui_dirty_rect_count(&ctx) == 2u);
+    GuiRect r0 = { 0, 0, 0, 0 }, r1 = { 0, 0, 0, 0 };
+    CHECK(egui_dirty_rect_at(&ctx, 0u, &r0));
+    CHECK(egui_dirty_rect_at(&ctx, 1u, &r1));
+    CHECK(!egui_dirty_rect_at(&ctx, 2u, &r0));
+    CHECK(r0.x1 == 0 && r0.y1 == 0 && r0.x2 == 15 && r0.y2 == 15);
+    CHECK(r1.x1 == 300 && r1.y1 == 220 && r1.x2 == 319 && r1.y2 == 239);
+    CHECK(ctx.dirty_rect.x1 == 0 && ctx.dirty_rect.y1 == 0 &&
+          ctx.dirty_rect.x2 == 319 && ctx.dirty_rect.y2 == 239);
+
+    g_tiles_flushed = 0;
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(g_tiles_flushed == 2);
+    CHECK(egui_dirty_rect_count(&ctx) == 0u);
+    CHECK(px(8, 8) != 0xF81Fu);
+    CHECK(px(310, 230) != 0xF81Fu);
+    CHECK(px(160, 120) == 0xF81Fu);
+
+    /* Overflow past EGUI_MAX_DIRTY_RECTS coalesces without exceeding cap */
+    egui_invalidate(&ctx, R(0, 0, 10, 10));
+    egui_invalidate(&ctx, R(300, 0, 319, 10));
+    egui_invalidate(&ctx, R(0, 220, 10, 239));
+    egui_invalidate(&ctx, R(300, 220, 319, 239));
+    egui_invalidate(&ctx, R(150, 110, 165, 125));
+    CHECK(egui_dirty_rect_count(&ctx) <= (uint8_t)EGUI_MAX_DIRTY_RECTS);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(!ctx.has_dirty);
+}
+
 void run_mcu_core_tests(void)
 {
     test_no_float_deps();
     test_version_and_abi_mcu();
+    test_multi_dirty_rects_mcu();
     test_cascade();
     test_theme_switch();
     test_layout();

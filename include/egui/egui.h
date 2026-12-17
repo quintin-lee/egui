@@ -130,6 +130,8 @@ EGUI_API void egui_set_visible(GuiCtx *ctx, GuiIdx idx, bool visible);
 EGUI_API bool egui_is_visible(const GuiCtx *ctx, GuiIdx idx);
 EGUI_API void egui_invalidate(GuiCtx *ctx, GuiRect r);
 EGUI_API void egui_invalidate_node(GuiCtx *ctx, GuiIdx idx);
+EGUI_API uint8_t egui_dirty_rect_count(const GuiCtx *ctx);
+EGUI_API bool egui_dirty_rect_at(const GuiCtx *ctx, uint8_t index, GuiRect *out_rect);
 EGUI_API bool egui_request_relayout(GuiCtx *ctx);
 
 /* Style resolution and layout.
