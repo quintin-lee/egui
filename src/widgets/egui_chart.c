@@ -127,6 +127,7 @@ static void chart_str_append(char *dst, uint16_t cap, const char *src)
     dst[pos] = '\0';
 }
 
+/** Return true when legend rendering is enabled and at least one named series has data. */
 static bool chart_has_legend(const GuiChartSlot *s)
 {
     if (!s || (s->flags & EGUI_CHART_SHOW_LEGEND) == 0u) return false;
@@ -139,11 +140,13 @@ static bool chart_has_legend(const GuiChartSlot *s)
     return false;
 }
 
+/** Return true when at least one X-axis category label array is attached. */
 static bool chart_has_x_labels(const GuiChartSlot *s)
 {
     return s && s->x_labels && s->x_label_count > 0u;
 }
 
+/** Reset a chart slot to its default line-chart configuration and empty series list. */
 static void chart_reset_slot(GuiChartSlot *s)
 {
     s->node = EGUI_NULL_IDX;
@@ -627,6 +630,7 @@ static int16_t chart_bucket_x(const GuiChartSlot *s, GuiRect plot, uint16_t mc, 
     return chart_pt_x(plot, mc, bidx);
 }
 
+/** Paint color-swatch and series-name legend items across the top strip above the plot. */
 static void chart_paint_legend(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
                                const GuiRect *tile, const GuiRect *clip,
                                const GuiNode *n, const CssComputed *st,
@@ -667,6 +671,7 @@ static void chart_paint_legend(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
     }
 }
 
+/** Paint non-overlapping X-axis category labels below the plot area. */
 static void chart_paint_x_labels(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
                                  const GuiRect *tile, const GuiRect *clip,
                                  const GuiNode *n, const CssComputed *st,
@@ -703,6 +708,7 @@ static void chart_paint_x_labels(const GuiCtx *ctx, GuiColor *buf, int16_t strid
     }
 }
 
+/** Paint the floating hover tooltip card listing series values for the hovered bucket. */
 static void chart_paint_tooltip(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
                                 const GuiRect *tile, const GuiRect *clip,
                                 const GuiNode *n, const CssComputed *st,
@@ -805,6 +811,7 @@ static void chart_paint_tooltip(const GuiCtx *ctx, GuiColor *buf, int16_t stride
     }
 }
 
+/** Internal node paint hook for TAG_CHART (frame, grid/axes, series, legend, tooltip). */
 void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                        const GuiRect *tile, const GuiRect *clip,
                        const GuiNode *n, const CssComputed *st)
@@ -1135,6 +1142,7 @@ void egui_chart_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
     }
 }
 
+/** Return the active EGUI_CHART_* feature bitmask for a chart node, or 0 if unbound. */
 uint8_t egui_chart_get_flags(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiChartSlot *s = find_chart_slot_c(ctx, idx);
@@ -1181,6 +1189,7 @@ void egui_chart_set_on_select(GuiCtx *ctx, GuiIdx idx,
     if (s) s->on_select = on_select;
 }
 
+/** Assign a legend label to series slot @p series_idx (NULL clears the label). */
 void egui_chart_set_series_name(GuiCtx *ctx, GuiIdx idx, uint8_t series_idx, const char *name)
 {
     if (series_idx >= EGUI_CHART_MAX_SERIES) return;
@@ -1190,6 +1199,7 @@ void egui_chart_set_series_name(GuiCtx *ctx, GuiIdx idx, uint8_t series_idx, con
     egui_invalidate_node(ctx, idx);
 }
 
+/** Borrow an external array of @p count category labels for the chart X axis. */
 void egui_chart_set_x_labels(GuiCtx *ctx, GuiIdx idx, const char *const *labels, uint16_t count)
 {
     GuiChartSlot *s = ensure_chart_slot(ctx, idx);

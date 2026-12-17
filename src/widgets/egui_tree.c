@@ -43,6 +43,7 @@ static void tree_reset_slot(GuiTreeSlot *ts)
     ts->on_activate = (void (*)(GuiIdx, uint16_t, void *))0;
 }
 
+/** Clamp an int32 pixel coordinate to the int16-safe drawing range [-30000, 30000]. */
 static int16_t tree_clamp_i16(int32_t v)
 {
     if (v < -30000) return -30000;
@@ -159,6 +160,7 @@ static void tree_prune_multi(GuiTreeSlot *ts)
     ts->multi_count = out;
 }
 
+/** Add or remove @p item_index in the multi-selection array, capped at EGUI_TREE_MAX_MULTI. */
 static void tree_toggle_multi(GuiTreeSlot *ts, uint16_t item_index)
 {
     for (uint16_t i = 0u; i < ts->multi_count; i++) {
@@ -175,6 +177,7 @@ static void tree_toggle_multi(GuiTreeSlot *ts, uint16_t item_index)
     }
 }
 
+/** Compute maximum horizontal scroll offset across all currently expanded visible rows. */
 static int32_t tree_max_scroll_x(const GuiCtx *ctx, GuiIdx idx, const GuiTreeSlot *ts)
 {
     GuiRect body;
@@ -221,6 +224,7 @@ static int32_t tree_max_scroll_x(const GuiCtx *ctx, GuiIdx idx, const GuiTreeSlo
     return (max_row_w > view_w) ? (max_row_w - view_w) : 0;
 }
 
+/** Clamp scroll_y and scroll_x to valid bounds for the current tree viewport. */
 static void tree_clamp_scroll(const GuiCtx *ctx, GuiIdx idx, GuiTreeSlot *ts)
 {
     GuiRect body;
@@ -267,6 +271,7 @@ void egui__tree_init(GuiCtx *ctx)
     }
 }
 
+/** Release any tree slot bound to @p idx when the node is freed. */
 void egui__tree_free(GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx) return;
@@ -586,6 +591,7 @@ void egui__tree_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     }
 }
 
+/** Return true when @p c is dark enough (RGB sum < 384) to use dark-theme icon accents. */
 static bool tree_is_dark(GuiColor c)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -601,6 +607,7 @@ static bool tree_is_dark(GuiColor c)
 #endif
 }
 
+/** Case-insensitive ASCII suffix match (expecting lowercase @p suf) for file icons. */
 static bool tree_ends_with(const char *s, const char *suf)
 {
     if (!s || !suf) return false;
@@ -617,6 +624,7 @@ static bool tree_ends_with(const char *s, const char *suf)
     return true;
 }
 
+/** Choose a file-type accent dot color from the item's filename extension. */
 static GuiColor tree_file_accent(const char *label, bool dark)
 {
     if (tree_ends_with(label, ".c") || tree_ends_with(label, ".h") ||
@@ -638,6 +646,7 @@ static GuiColor tree_file_accent(const char *label, bool dark)
     return dark ? EGUI_COL(0x64, 0x74, 0x8B) : EGUI_COL(0x94, 0xA3, 0xB8);
 }
 
+/** Draw a compact 9x9 folder or document glyph at (@p ix, @p cy) for a tree row. */
 static void tree_paint_icon(GuiColor *buf, int16_t stride, const GuiRect *tile,
                             const GuiRect *clip, int16_t ix, int16_t cy,
                             bool is_dir, bool expanded, const char *label,
@@ -664,6 +673,7 @@ static void tree_paint_icon(GuiColor *buf, int16_t stride, const GuiRect *tile,
     }
 }
 
+/** Internal node paint hook for TAG_TREE (chrome, visible rows, badges, scrollbars). */
 void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                       const GuiRect *tile, const GuiRect *clip,
                       const GuiNode *n, const CssComputed *st)
@@ -1051,6 +1061,7 @@ int32_t egui_tree_get_scroll(const GuiCtx *ctx, GuiIdx idx)
     return ts ? ts->scroll_y : 0;
 }
 
+/** Set the horizontal scroll offset (clamped to widest visible row) and invalidate. */
 void egui_tree_set_scroll_x(GuiCtx *ctx, GuiIdx idx, int32_t scroll_x)
 {
     GuiTreeSlot *ts = find_tree_slot(ctx, idx);
@@ -1063,6 +1074,7 @@ void egui_tree_set_scroll_x(GuiCtx *ctx, GuiIdx idx, int32_t scroll_x)
     egui_invalidate_node(ctx, idx);
 }
 
+/** Return the current horizontal scroll offset clamped to valid bounds. */
 int32_t egui_tree_get_scroll_x(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTreeSlot *ts = find_tree_slot_c(ctx, idx);
@@ -1073,6 +1085,7 @@ int32_t egui_tree_get_scroll_x(const GuiCtx *ctx, GuiIdx idx)
     return ts->scroll_x;
 }
 
+/** Enable or disable multi-item selection; disabling clears any tracked multi-selection. */
 void egui_tree_set_multi_select(GuiCtx *ctx, GuiIdx idx, bool enabled)
 {
     GuiTreeSlot *ts = ensure_tree_slot(ctx, idx);
@@ -1082,6 +1095,7 @@ void egui_tree_set_multi_select(GuiCtx *ctx, GuiIdx idx, bool enabled)
     egui_invalidate_node(ctx, idx);
 }
 
+/** Return true when @p item_index is currently selected (single or multi mode). */
 bool egui_tree_is_item_selected(const GuiCtx *ctx, GuiIdx idx, uint16_t item_index)
 {
     const GuiTreeSlot *ts = find_tree_slot_c(ctx, idx);
@@ -1093,6 +1107,7 @@ bool egui_tree_is_item_selected(const GuiCtx *ctx, GuiIdx idx, uint16_t item_ind
     return false;
 }
 
+/** Toggle @p item_index in multi-select mode if multi-select is active and item is enabled. */
 void egui_tree_toggle_item_selected(GuiCtx *ctx, GuiIdx idx, uint16_t item_index)
 {
     GuiTreeSlot *ts = find_tree_slot(ctx, idx);
@@ -1102,6 +1117,7 @@ void egui_tree_toggle_item_selected(GuiCtx *ctx, GuiIdx idx, uint16_t item_index
     egui_invalidate_node(ctx, idx);
 }
 
+/** Clear both single-selection and multi-selection state on the tree node. */
 void egui_tree_clear_selection(GuiCtx *ctx, GuiIdx idx)
 {
     GuiTreeSlot *ts = find_tree_slot(ctx, idx);
@@ -1113,6 +1129,7 @@ void egui_tree_clear_selection(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/** Return the number of selected tree items (0 or 1 in single-select mode). */
 uint16_t egui_tree_get_selected_count(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTreeSlot *ts = find_tree_slot_c(ctx, idx);

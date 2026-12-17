@@ -235,6 +235,7 @@ static bool dp_layout_geom(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_prev, Gui
     return true;
 }
 
+/** Compute cell rectangle at `(row, col)` inside the 6x7 calendar day grid. */
 static GuiRect dp_cell_rect(GuiRect grid, uint8_t row, uint8_t col)
 {
     int32_t gw = (int32_t)grid.x2 - (int32_t)grid.x1 + 1;
@@ -248,6 +249,7 @@ static GuiRect dp_cell_rect(GuiRect grid, uint8_t row, uint8_t col)
     return (GuiRect) { x1, y1, x2, y2 };
 }
 
+/** Format `(year, month)` as `"YYYY-MM"` into 8-byte `buf` without `snprintf`. */
 static void dp_fmt_ym(int16_t year, uint8_t month, char *buf)
 {
     int32_t y = year;
@@ -262,6 +264,7 @@ static void dp_fmt_ym(int16_t year, uint8_t month, char *buf)
     buf[7] = '\0';
 }
 
+/** Format day-of-month `1..31` as `"D"` or `"DD"` into 4-byte `buf`. */
 static void dp_fmt_day(uint8_t day, char *buf)
 {
     if (day >= 10u) {
@@ -274,6 +277,7 @@ static void dp_fmt_day(uint8_t day, char *buf)
     }
 }
 
+/** Advance or rewind the viewed calendar month by `delta`, clamped to `[min_ym, max_ym]`. */
 static void dp_step_view_month(GuiDatePickerSlot *s, int32_t delta)
 {
     int32_t ym = (int32_t)s->view_year * 12 + (int32_t)(s->view_month - 1u) + delta;
@@ -285,6 +289,7 @@ static void dp_step_view_month(GuiDatePickerSlot *s, int32_t delta)
     s->view_month = (uint8_t)(ym % 12 + 1);
 }
 
+/** Compute screen rectangle for the previous (`next == false`) or next (`next == true`) month button. */
 bool egui_datepicker_nav_rect(const GuiCtx *ctx, GuiIdx idx, bool next, GuiRect *out_rect)
 {
     GuiRect prev_r, next_r;
@@ -295,6 +300,7 @@ bool egui_datepicker_nav_rect(const GuiCtx *ctx, GuiIdx idx, bool next, GuiRect 
     return true;
 }
 
+/** Compute screen rectangle for day cell `day` (`1..days_in_month`) in the displayed month. */
 bool egui_datepicker_day_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t day, GuiRect *out_rect)
 {
     const GuiDatePickerSlot *s = find_dp_slot_c(ctx, idx);
@@ -314,6 +320,7 @@ bool egui_datepicker_day_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t day, GuiRec
     return true;
 }
 
+/** Track hovered prev/next navigation button (`100`/`101`) or selectable day grid cell (`0..41`). */
 void egui__datepicker_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiDatePickerSlot *s = find_dp_slot(ctx, idx);
@@ -342,6 +349,7 @@ void egui__datepicker_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/** Clear calendar hover highlight when pointer exits `TAG_DATEPICKER`. */
 void egui__datepicker_clear_hover(GuiCtx *ctx, GuiIdx idx)
 {
     GuiDatePickerSlot *s = find_dp_slot(ctx, idx);
@@ -351,6 +359,7 @@ void egui__datepicker_clear_hover(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/** Handle click on prev/next month buttons or in-bounds calendar day cell. */
 void egui__datepicker_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiDatePickerSlot *s = ensure_dp_slot(ctx, idx);
@@ -389,6 +398,7 @@ void egui__datepicker_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/** Step selected date via Left/Right (+/-1 day), Up/Down (+/-7 days), or PageUp/Down (+/-1 month). */
 void egui__datepicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
     GuiDatePickerSlot *s = ensure_dp_slot(ctx, idx);
@@ -422,6 +432,7 @@ void egui__datepicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     if (changed && s->on_change) s->on_change(idx, s->year, s->month, s->day, ctx->user_data);
 }
 
+/** Paint calendar header (`YYYY-MM` + `<` / `>` buttons), weekday labels, and 6x7 day grid. */
 void egui__datepicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                             const GuiRect *tile, const GuiRect *clip,
                             const GuiNode *n, const CssComputed *st)
@@ -494,6 +505,7 @@ void egui__datepicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
     }
 }
 
+/** Configure initial selected date (normalized/clamped to bounds) and synchronize view month. */
 bool egui_datepicker_configure(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t month, uint8_t day)
 {
     GuiDatePickerSlot *s = ensure_dp_slot(ctx, idx);
@@ -508,6 +520,7 @@ bool egui_datepicker_configure(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t mo
     return true;
 }
 
+/** Update selected date (clamped to min/max bounds) and switch displayed calendar month to it. */
 void egui_datepicker_set_date(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t month, uint8_t day)
 {
     GuiDatePickerSlot *s = ensure_dp_slot(ctx, idx);
@@ -521,6 +534,7 @@ void egui_datepicker_set_date(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t mon
     egui_invalidate_node(ctx, idx);
 }
 
+/** Read currently selected `(year, month, day)`; returns false if `idx` has no bound slot. */
 bool egui_datepicker_get_date(const GuiCtx *ctx, GuiIdx idx, int16_t *out_year,
                               uint8_t *out_month, uint8_t *out_day)
 {
@@ -532,6 +546,7 @@ bool egui_datepicker_get_date(const GuiCtx *ctx, GuiIdx idx, int16_t *out_year,
     return true;
 }
 
+/** Switch visible calendar month without altering the selected date. */
 void egui_datepicker_set_view(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t month)
 {
     GuiDatePickerSlot *s = ensure_dp_slot(ctx, idx);
@@ -543,6 +558,7 @@ void egui_datepicker_set_view(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t mon
     egui_invalidate_node(ctx, idx);
 }
 
+/** Read currently displayed `(view_year, view_month)`. */
 bool egui_datepicker_get_view(const GuiCtx *ctx, GuiIdx idx, int16_t *out_year,
                               uint8_t *out_month)
 {
@@ -553,6 +569,7 @@ bool egui_datepicker_get_view(const GuiCtx *ctx, GuiIdx idx, int16_t *out_year,
     return true;
 }
 
+/** Restrict selectable date range to `[min_*, max_*]` and re-clamp the current selection. */
 void egui_datepicker_set_bounds(GuiCtx *ctx, GuiIdx idx, int16_t min_year, uint8_t min_month,
                                 uint8_t min_day, int16_t max_year, uint8_t max_month,
                                 uint8_t max_day)
@@ -576,6 +593,7 @@ void egui_datepicker_set_bounds(GuiCtx *ctx, GuiIdx idx, int16_t min_year, uint8
     egui_invalidate_node(ctx, idx);
 }
 
+/** Register callback invoked when user clicks or keyboard-navigates to a different date. */
 void egui_datepicker_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                    void (*on_change)(GuiIdx node, int16_t year,
                                                      uint8_t month, uint8_t day, void *user))
@@ -584,11 +602,13 @@ void egui_datepicker_set_on_change(GuiCtx *ctx, GuiIdx idx,
     if (s) s->on_change = on_change;
 }
 
+/** Initialize all datepicker slots during context setup. */
 void egui__datepicker_init(GuiCtx *ctx)
 {
     for (uint16_t i = 0u; i < EGUI_MAX_DATEPICKERS; i++) dp_reset_slot(&ctx->datepickers[i]);
 }
 
+/** Release datepicker slot owned by destroyed node `idx`. */
 void egui__datepicker_free(GuiCtx *ctx, GuiIdx idx)
 {
     for (uint16_t i = 0u; i < EGUI_MAX_DATEPICKERS; i++) {

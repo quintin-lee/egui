@@ -5,6 +5,7 @@
 
 #if EGUI_USE_LIST
 
+/** Return the mutable GuiListSlot bound to @p idx, or NULL if unbound or dead. */
 GuiListSlot *egui__list_find_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx)) return (GuiListSlot *)0;
@@ -14,6 +15,7 @@ GuiListSlot *egui__list_find_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiListSlot *)0;
 }
 
+/** Return the read-only GuiListSlot bound to @p idx, or NULL if unbound or dead. */
 const GuiListSlot *egui__list_find_slot_c(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx)) return (const GuiListSlot *)0;
@@ -23,6 +25,7 @@ const GuiListSlot *egui__list_find_slot_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiListSlot *)0;
 }
 
+/** Find or allocate and zero-initialize a list slot for TAG_LIST node @p idx. */
 static GuiListSlot *ensure_list_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx || !egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_LIST) return (GuiListSlot *)0;
@@ -119,6 +122,7 @@ static int32_t list_col_metrics(const GuiCtx *ctx, GuiIdx idx, const GuiListSlot
     return (int32_t)cols;
 }
 
+/** Return the maximum horizontal scroll offset across configured table columns. */
 int32_t egui__list_max_scroll_x(const GuiCtx *ctx, GuiIdx idx, const GuiListSlot *ls)
 {
     int32_t avail_w = 0;
@@ -129,6 +133,7 @@ int32_t egui__list_max_scroll_x(const GuiCtx *ctx, GuiIdx idx, const GuiListSlot
     return (total_w > avail_w) ? (total_w - avail_w) : 0;
 }
 
+/** Clamp list scroll_y and scroll_x to valid bounds for the current viewport and columns. */
 void egui__list_clamp_scroll(const GuiCtx *ctx, GuiIdx idx, GuiListSlot *ls)
 {
     GuiRect body;
@@ -574,6 +579,7 @@ int32_t egui_list_get_scroll(const GuiCtx *ctx, GuiIdx idx)
     return ls->scroll_y;
 }
 
+/** Set the horizontal table scroll offset (clamped to column width) and invalidate. */
 void egui_list_set_scroll_x(GuiCtx *ctx, GuiIdx idx, int32_t scroll_x)
 {
     GuiListSlot *ls = egui__list_find_slot(ctx, idx);
@@ -584,6 +590,7 @@ void egui_list_set_scroll_x(GuiCtx *ctx, GuiIdx idx, int32_t scroll_x)
     if (ls->scroll_x != prev) egui_invalidate_node(ctx, idx);
 }
 
+/** Return the current horizontal table scroll offset clamped to valid bounds. */
 int32_t egui_list_get_scroll_x(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiListSlot *ls = egui__list_find_slot_c(ctx, idx);

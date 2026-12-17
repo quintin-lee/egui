@@ -7,6 +7,7 @@
 
 #define EGUI_GAUGE_ANIM_TAG 0x4201u
 
+/** Format signed gauge reading `val` plus optional unit suffix into `buf[0..cap)`. */
 static void gauge_fmt_val_unit(int16_t val, const char *unit, char *buf, uint16_t cap)
 {
     if (!buf || cap == 0u) return;
@@ -35,6 +36,7 @@ static void gauge_fmt_val_unit(int16_t val, const char *unit, char *buf, uint16_
     buf[pos] = '\0';
 }
 
+/** Reset a `GuiGaugeSlot` to default 0..100 range spanning 135 deg + 270 deg sweep. */
 static void gauge_reset_slot(GuiGaugeSlot *s)
 {
     s->node = EGUI_NULL_IDX;
@@ -59,6 +61,7 @@ static void gauge_reset_slot(GuiGaugeSlot *s)
 
 EGUI_DECLARE_SLOT(gauge_slot, GuiGaugeSlot, gauges, TAG_GAUGE, EGUI_MAX_GAUGES, gauge_reset_slot)
 
+/** Clamp `v` into `[s->min_val, s->max_val]`. */
 static int16_t gauge_clamp_val(const GuiGaugeSlot *s, int32_t v)
 {
     if (v < s->min_val) v = s->min_val;
@@ -66,6 +69,7 @@ static int16_t gauge_clamp_val(const GuiGaugeSlot *s, int32_t v)
     return (int16_t)v;
 }
 
+/** Map value `v` linearly into dial angle `[start_deg, start_deg + sweep_deg]`. */
 static int32_t gauge_val_deg(const GuiGaugeSlot *s, int16_t v)
 {
     int32_t min_v = s ? s->min_val : 0;
@@ -80,11 +84,13 @@ static int32_t gauge_val_deg(const GuiGaugeSlot *s, int16_t v)
     return start_d + ((cv - min_v) * sweep_d) / rng;
 }
 
+/** Initialize all gauge slots during context setup. */
 void egui__gauge_init(GuiCtx *ctx)
 {
     for (uint16_t i = 0u; i < EGUI_MAX_GAUGES; i++) gauge_reset_slot(&ctx->gauges[i]);
 }
 
+/** Stop any active needle animation and release the gauge slot owned by node `idx`. */
 void egui__gauge_free(GuiCtx *ctx, GuiIdx idx)
 {
     egui_anim_stop(ctx, idx, EGUI_GAUGE_ANIM_TAG);
@@ -93,6 +99,7 @@ void egui__gauge_free(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/** Compute gauge dial center `(cx, cy)`, outer arc radius, and current needle tip coordinates. */
 bool egui_gauge_geometry(const GuiCtx *ctx, GuiIdx idx, int16_t *out_cx, int16_t *out_cy,
                          int16_t *out_radius, int16_t *out_tip_x, int16_t *out_tip_y)
 {
@@ -257,6 +264,7 @@ void egui__gauge_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
     }
 }
 
+/** Configure gauge `[min_val, max_val]` bounds and initial needle reading. */
 bool egui_gauge_configure(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_val,
                           int16_t value)
 {
@@ -270,6 +278,7 @@ bool egui_gauge_configure(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_
     return true;
 }
 
+/** Immediately set gauge reading (stopping any active animation) and repaint if changed. */
 void egui_gauge_set_value(GuiCtx *ctx, GuiIdx idx, int16_t value)
 {
     GuiGaugeSlot *s = ensure_gauge_slot(ctx, idx);
@@ -282,12 +291,14 @@ void egui_gauge_set_value(GuiCtx *ctx, GuiIdx idx, int16_t value)
     }
 }
 
+/** Read current gauge value (`0` if `idx` has no bound slot). */
 int16_t egui_gauge_get_value(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiGaugeSlot *s = find_gauge_slot_c(ctx, idx);
     return s ? s->value : 0;
 }
 
+/** Animation tick callback updating interpolated gauge needle value. */
 static void gauge_anim_step(GuiCtx *ctx, GuiIdx node, int32_t value, void *user)
 {
     (void)user;
@@ -300,6 +311,7 @@ static void gauge_anim_step(GuiCtx *ctx, GuiIdx node, int32_t value, void *user)
     }
 }
 
+/** Smoothly animate the gauge needle from current value to `target_value` over `duration_ms`. */
 bool egui_gauge_animate_to(GuiCtx *ctx, GuiIdx idx, int16_t target_value,
                            uint32_t duration_ms, GuiEase ease)
 {
@@ -314,6 +326,7 @@ bool egui_gauge_animate_to(GuiCtx *ctx, GuiIdx idx, int16_t target_value,
                            gauge_anim_step, (GuiAnimDoneFn)0);
 }
 
+/** Set dial arc origin angle `start_deg` and angular span `sweep_deg` in degrees. */
 void egui_gauge_set_angles(GuiCtx *ctx, GuiIdx idx, int16_t start_deg, int16_t sweep_deg)
 {
     GuiGaugeSlot *s = ensure_gauge_slot(ctx, idx);

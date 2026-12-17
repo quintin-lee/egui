@@ -45,6 +45,7 @@ static void cp_hsv_to_rgb8(uint16_t hue, uint8_t sat, uint8_t val,
     *out_b = (uint8_t)b;
 }
 
+/** Convert 8-bit sRGB channels `(r, g, b)` to integer HSV `(hue 0..359, sat 0..255, val 0..255)`. */
 static void cp_rgb8_to_hsv(uint8_t r, uint8_t g, uint8_t b,
                            uint16_t *out_h, uint8_t *out_s, uint8_t *out_v)
 {
@@ -66,11 +67,13 @@ static void cp_rgb8_to_hsv(uint8_t r, uint8_t g, uint8_t b,
     *out_h = (uint16_t)(hd % 360);
 }
 
+/** Encode 8-bit RGB channels into native `GuiColor` (ARGB8888 or RGB565). */
 static GuiColor cp_pack_rgb8(uint8_t r, uint8_t g, uint8_t b)
 {
     return EGUI_COL(r, g, b);
 }
 
+/** Unpack native `GuiColor` into 8-bit RGB channels (scaling 5/6-bit RGB565 channels to 0..255). */
 static void cp_unpack_rgb8(GuiColor c, uint8_t *r, uint8_t *g, uint8_t *b)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -87,6 +90,7 @@ static void cp_unpack_rgb8(GuiColor c, uint8_t *r, uint8_t *g, uint8_t *b)
 #endif
 }
 
+/** Return the built-in 8-color swatch palette used when caller sets no custom swatches. */
 static const GuiColor *cp_default_swatches(uint8_t *out_count)
 {
     static const GuiColor k_def[8] = {
@@ -99,6 +103,7 @@ static const GuiColor *cp_default_swatches(uint8_t *out_count)
     return k_def;
 }
 
+/** Reset a `GuiColorPickerSlot` to default blue HSV `(220, 220, 235)` and preview+swatches flags. */
 static void cp_reset_slot(GuiColorPickerSlot *s)
 {
     s->node = EGUI_NULL_IDX;
@@ -114,6 +119,7 @@ static void cp_reset_slot(GuiColorPickerSlot *s)
 
 EGUI_DECLARE_SLOT(cp_slot, GuiColorPickerSlot, colorpickers, TAG_COLORPICKER, EGUI_MAX_COLORPICKERS, cp_reset_slot)
 
+/** Convert slot HSV state to packed `GuiColor`. */
 static GuiColor cp_slot_color(const GuiColorPickerSlot *s)
 {
     uint8_t r = 0u, g = 0u, b = 0u;
@@ -121,6 +127,7 @@ static GuiColor cp_slot_color(const GuiColorPickerSlot *s)
     return cp_pack_rgb8(r, g, b);
 }
 
+/** Compute bounding strip rect and swatch count for the bottom preset swatch row, if enabled. */
 static bool cp_swatch_strip_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_strip, uint8_t *out_cnt)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_COLORPICKER) return false;
@@ -148,6 +155,7 @@ static bool cp_swatch_strip_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_str
     return true;
 }
 
+/** Compute screen rectangles for the SV gradient square, rainbow hue bar, and color preview row. */
 bool egui_colorpicker_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_sv,
                             GuiRect *out_hue, GuiRect *out_preview)
 {
@@ -191,6 +199,7 @@ bool egui_colorpicker_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_sv,
     return true;
 }
 
+/** Compute screen rectangle for preset color swatch button `swatch_idx`. */
 bool egui_colorpicker_swatch_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t swatch_idx,
                                   GuiRect *out_rect)
 {
@@ -205,6 +214,7 @@ bool egui_colorpicker_swatch_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t swatch_
     return true;
 }
 
+/** Map pointer `(x, y)` inside SV square `sv` to saturation/value `[0..255]` and notify `on_change`. */
 static void cp_update_sv(GuiCtx *ctx, GuiIdx idx, GuiColorPickerSlot *s, GuiRect sv,
                          int16_t x, int16_t y)
 {
@@ -227,6 +237,7 @@ static void cp_update_sv(GuiCtx *ctx, GuiIdx idx, GuiColorPickerSlot *s, GuiRect
     }
 }
 
+/** Map pointer X inside hue slider `hue_r` to `[0..359]` degrees and notify `on_change`. */
 static void cp_update_hue(GuiCtx *ctx, GuiIdx idx, GuiColorPickerSlot *s, GuiRect hue_r, int16_t x)
 {
     int32_t hw = (int32_t)hue_r.x2 - (int32_t)hue_r.x1;
@@ -242,6 +253,7 @@ static void cp_update_hue(GuiCtx *ctx, GuiIdx idx, GuiColorPickerSlot *s, GuiRec
     }
 }
 
+/** Initiate SV/hue drag or select a preset swatch on pointer-down inside `TAG_COLORPICKER`. */
 void egui__colorpicker_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiColorPickerSlot *s = ensure_cp_slot(ctx, idx);
@@ -279,6 +291,7 @@ void egui__colorpicker_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/** Update SV or hue coordinates while dragging inside `TAG_COLORPICKER`. */
 void egui__colorpicker_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiColorPickerSlot *s = find_cp_slot(ctx, idx);
@@ -289,12 +302,14 @@ void egui__colorpicker_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     else if (s->drag_part == 2u) cp_update_hue(ctx, idx, s, hue_r, x);
 }
 
+/** Clear active `drag_part` on pointer release. */
 void egui__colorpicker_touch_up(GuiCtx *ctx, GuiIdx idx)
 {
     GuiColorPickerSlot *s = find_cp_slot(ctx, idx);
     if (s) s->drag_part = 0u;
 }
 
+/** Adjust hue (Left/Right), value (Up/Down), and saturation (PageUp/PageDown) via keyboard. */
 void egui__colorpicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
     GuiColorPickerSlot *s = ensure_cp_slot(ctx, idx);
@@ -324,6 +339,7 @@ void egui__colorpicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     }
 }
 
+/** Format `(r, g, b)` as uppercase `"#RRGGBB"` into 8-byte `buf` without `snprintf`. */
 static void cp_fmt_hex(uint8_t r, uint8_t g, uint8_t b, char *buf)
 {
     static const char k_hex[] = "0123456789ABCDEF";
@@ -337,6 +353,7 @@ static void cp_fmt_hex(uint8_t r, uint8_t g, uint8_t b, char *buf)
     buf[7] = '\0';
 }
 
+/** Paint `TAG_COLORPICKER`: 2x2-blocked SV square, rainbow hue bar, preview `#RRGGBB`, and swatches. */
 void egui__colorpicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                              const GuiRect *tile, const GuiRect *clip,
                              const GuiNode *n, const CssComputed *st)
@@ -444,6 +461,7 @@ void egui__colorpicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16
     }
 }
 
+/** Configure initial selected color and `EGUI_COLORPICKER_*` visibility flags on node `idx`. */
 bool egui_colorpicker_configure(GuiCtx *ctx, GuiIdx idx, GuiColor color, uint8_t flags)
 {
     GuiColorPickerSlot *s = ensure_cp_slot(ctx, idx);
@@ -456,6 +474,7 @@ bool egui_colorpicker_configure(GuiCtx *ctx, GuiIdx idx, GuiColor color, uint8_t
     return true;
 }
 
+/** Update selected RGB color on `TAG_COLORPICKER` node `idx` and repaint. */
 void egui_colorpicker_set_color(GuiCtx *ctx, GuiIdx idx, GuiColor color)
 {
     GuiColorPickerSlot *s = ensure_cp_slot(ctx, idx);
@@ -466,12 +485,14 @@ void egui_colorpicker_set_color(GuiCtx *ctx, GuiIdx idx, GuiColor color)
     egui_invalidate_node(ctx, idx);
 }
 
+/** Return the currently selected color encoded as native `GuiColor`. */
 GuiColor egui_colorpicker_get_color(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiColorPickerSlot *s = find_cp_slot_c(ctx, idx);
     return cp_slot_color(s);
 }
 
+/** Set color directly in HSV space (`hue % 360`, `sat 0..255`, `val 0..255`) and repaint. */
 void egui_colorpicker_set_hsv(GuiCtx *ctx, GuiIdx idx, uint16_t hue, uint8_t sat, uint8_t val)
 {
     GuiColorPickerSlot *s = ensure_cp_slot(ctx, idx);
@@ -482,6 +503,7 @@ void egui_colorpicker_set_hsv(GuiCtx *ctx, GuiIdx idx, uint16_t hue, uint8_t sat
     egui_invalidate_node(ctx, idx);
 }
 
+/** Read current `(hue, sat, val)` state; returns false if node `idx` has no bound slot. */
 bool egui_colorpicker_get_hsv(const GuiCtx *ctx, GuiIdx idx, uint16_t *out_hue,
                               uint8_t *out_sat, uint8_t *out_val)
 {
@@ -493,6 +515,7 @@ bool egui_colorpicker_get_hsv(const GuiCtx *ctx, GuiIdx idx, uint16_t *out_hue,
     return true;
 }
 
+/** Bind a caller-owned preset swatch palette (`swatches[0..count)`), or NULL to restore defaults. */
 void egui_colorpicker_set_swatches(GuiCtx *ctx, GuiIdx idx, const GuiColor *swatches,
                                    uint8_t count)
 {
@@ -503,6 +526,7 @@ void egui_colorpicker_set_swatches(GuiCtx *ctx, GuiIdx idx, const GuiColor *swat
     egui_invalidate_node(ctx, idx);
 }
 
+/** Set `EGUI_COLORPICKER_*` display flags and invalidate if changed. */
 void egui_colorpicker_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
 {
     GuiColorPickerSlot *s = ensure_cp_slot(ctx, idx);
@@ -511,12 +535,14 @@ void egui_colorpicker_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
     egui_invalidate_node(ctx, idx);
 }
 
+/** Read active `EGUI_COLORPICKER_*` display flags on node `idx`. */
 uint8_t egui_colorpicker_get_flags(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiColorPickerSlot *s = find_cp_slot_c(ctx, idx);
     return s ? s->flags : 0u;
 }
 
+/** Register color-change callback invoked on SV/hue drag, keyboard nudge, or swatch click. */
 void egui_colorpicker_set_on_change(GuiCtx *ctx, GuiIdx idx,
                                     void (*on_change)(GuiIdx node, GuiColor color, void *user))
 {
@@ -524,11 +550,13 @@ void egui_colorpicker_set_on_change(GuiCtx *ctx, GuiIdx idx,
     if (s) s->on_change = on_change;
 }
 
+/** Initialize all color picker slots during context reset. */
 void egui__colorpicker_init(GuiCtx *ctx)
 {
     for (uint16_t i = 0u; i < EGUI_MAX_COLORPICKERS; i++) cp_reset_slot(&ctx->colorpickers[i]);
 }
 
+/** Release color picker slot bound to destroyed node `idx`. */
 void egui__colorpicker_free(GuiCtx *ctx, GuiIdx idx)
 {
     for (uint16_t i = 0u; i < EGUI_MAX_COLORPICKERS; i++) {

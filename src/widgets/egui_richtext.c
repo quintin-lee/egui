@@ -122,6 +122,7 @@ typedef enum {
 
 #define RT_CODE_PAD 3
 
+/** Return the translucent pill background color used behind inline code spans. */
 static GuiColor rt_code_bg(void)
 {
     return EGUI_COL(0x64, 0x74, 0x8B, 0x22);
@@ -567,6 +568,7 @@ bool egui_richtext_set_spans(GuiCtx *ctx, GuiIdx idx, const GuiRichSpan *spans, 
     return true;
 }
 
+/** Set rich-text behavior flags (e.g. EGUI_RICHTEXT_SELECTABLE); clearing clears selection. */
 void egui_richtext_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
 {
     GuiRichTextSlot *s = ensure_rt(ctx, idx);
@@ -579,12 +581,14 @@ void egui_richtext_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
     egui_invalidate_node(ctx, idx);
 }
 
+/** Return the active rich-text flag bitmask, or 0 if no slot is bound. */
 uint8_t egui_richtext_get_flags(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiRichTextSlot *s = find_rt_c(ctx, idx);
     return s ? s->flags : 0u;
 }
 
+/** Retrieve normalized UTF-8 byte offsets [start, end) when a non-empty selection exists. */
 bool egui_richtext_get_selection(const GuiCtx *ctx, GuiIdx idx,
                                  uint32_t *out_start, uint32_t *out_end)
 {
@@ -598,6 +602,7 @@ bool egui_richtext_get_selection(const GuiCtx *ctx, GuiIdx idx,
     return true;
 }
 
+/** Programmatically set selection anchor and caret byte offsets (clamped to total text). */
 void egui_richtext_set_selection(GuiCtx *ctx, GuiIdx idx, uint32_t start, uint32_t end)
 {
     GuiRichTextSlot *s = find_rt(ctx, idx);
@@ -612,6 +617,7 @@ void egui_richtext_set_selection(GuiCtx *ctx, GuiIdx idx, uint32_t start, uint32
     }
 }
 
+/** Collapse any active text selection on the rich-text widget. */
 void egui_richtext_clear_selection(GuiCtx *ctx, GuiIdx idx)
 {
     GuiRichTextSlot *s = find_rt(ctx, idx);
@@ -623,6 +629,7 @@ void egui_richtext_clear_selection(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
+/** Copy selected rich-text characters (including newlines) into @p out, returning byte count. */
 uint16_t egui_richtext_copy_selection(const GuiCtx *ctx, GuiIdx idx, char *out, uint16_t cap)
 {
     if (!out || cap == 0u) return 0u;
@@ -726,6 +733,7 @@ int32_t egui_richtext_hit_link(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t
     return hit_id;
 }
 
+/** Map a screen coordinate (@p x, @p y) to the closest UTF-8 byte offset in rich text. */
 static uint32_t rt_hit_offset(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_RICHTEXT) return 0u;
@@ -815,12 +823,14 @@ bool egui__richtext_has_hover_link(const GuiCtx *ctx, GuiIdx idx)
     return s && s->hover_link_id >= 0;
 }
 
+/** Return true when the rich-text node allows mouse/keyboard text selection. */
 bool egui__richtext_is_selectable(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiRichTextSlot *s = find_rt_c(ctx, idx);
     return s && (s->flags & EGUI_RICHTEXT_SELECTABLE) != 0u;
 }
 
+/** Internal pointer-down handler anchoring a new rich-text selection caret. */
 void egui__richtext_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiRichTextSlot *s = find_rt(ctx, idx);
@@ -833,6 +843,7 @@ void egui__richtext_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/** Internal pointer-drag handler extending the active rich-text selection caret. */
 bool egui__richtext_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiRichTextSlot *s = find_rt(ctx, idx);
@@ -845,6 +856,7 @@ bool egui__richtext_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     return true;
 }
 
+/** Internal key handler supporting select-all and Escape-to-clear on selectable rich text. */
 bool egui__richtext_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
     GuiRichTextSlot *s = find_rt(ctx, idx);

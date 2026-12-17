@@ -1,10 +1,16 @@
 /*
  * egui_custom.c - Zero-malloc TAG_CUSTOM widget registry and dispatch hooks.
+ *
+ * Applications register a `GuiCustomWidgetOps` vtable via `egui_custom_register()`
+ * and bind instances with `egui_add_custom_node()` or `egui_custom_bind()`. Slots are
+ * statically allocated in `ctx->custom_slots[]` (`EGUI_MAX_CUSTOM_NODES`) and preserve
+ * type registrations across `egui_clear()`.
  */
 #include "core/egui_internal.h"
 
 #if EGUI_USE_CUSTOM_WIDGETS
 
+/** Find mutable custom widget slot bound to `idx`, or NULL. */
 static GuiCustomSlot *find_custom_slot_mut(GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx || idx == EGUI_NULL_IDX) return (GuiCustomSlot *)0;
@@ -14,6 +20,7 @@ static GuiCustomSlot *find_custom_slot_mut(GuiCtx *ctx, GuiIdx idx)
     return (GuiCustomSlot *)0;
 }
 
+/** Find read-only custom widget slot bound to `idx`, or NULL. */
 static const GuiCustomSlot *find_custom_slot(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx || idx == EGUI_NULL_IDX) return (const GuiCustomSlot *)0;
@@ -23,6 +30,7 @@ static const GuiCustomSlot *find_custom_slot(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiCustomSlot *)0;
 }
 
+/** Resolve the `GuiCustomWidgetOps` vtable registered for `slot->type_id`, or NULL. */
 static const GuiCustomWidgetOps *slot_ops(const GuiCtx *ctx, const GuiCustomSlot *slot)
 {
     if (!ctx || !slot) return (const GuiCustomWidgetOps *)0;
@@ -30,6 +38,7 @@ static const GuiCustomWidgetOps *slot_ops(const GuiCtx *ctx, const GuiCustomSlot
     return ctx->custom_types[slot->type_id];
 }
 
+/** Reset custom widget type registry and all node slots during `egui_init`. */
 void egui__custom_init(GuiCtx *ctx)
 {
     if (!ctx) return;
@@ -45,6 +54,10 @@ void egui__custom_init(GuiCtx *ctx)
     }
 }
 
+/**
+ * Release the custom slot for destroyed node `idx` and queue its `ops->on_destroy` callback
+ * into `def` so user destructors execute safely outside tree unlink loops.
+ */
 void egui__custom_free(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
 {
     GuiCustomSlot *slot = find_custom_slot_mut(ctx, idx);
@@ -68,6 +81,10 @@ void egui__custom_free(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
     }
 }
 
+/**
+ * Register a custom widget ops vtable in `ctx` and return its type ID,
+ * or `EGUI_CUSTOM_TYPE_INVALID` if `EGUI_MAX_CUSTOM_TYPES` is exhausted.
+ */
 uint8_t egui_custom_register(GuiCtx *ctx, const GuiCustomWidgetOps *ops)
 {
     if (!ctx || !ops) return (uint8_t)EGUI_CUSTOM_TYPE_INVALID;
@@ -80,6 +97,10 @@ uint8_t egui_custom_register(GuiCtx *ctx, const GuiCustomWidgetOps *ops)
     return id;
 }
 
+/**
+ * Bind an existing live `TAG_CUSTOM` node `idx` to registered `type_id` and per-instance
+ * `widget_user` pointer, requesting relayout and invalidating the node.
+ */
 bool egui_custom_bind(GuiCtx *ctx, GuiIdx idx, uint8_t type_id, void *widget_user)
 {
     if (!ctx || !egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_CUSTOM) return false;
@@ -105,6 +126,10 @@ bool egui_custom_bind(GuiCtx *ctx, GuiIdx idx, uint8_t type_id, void *widget_use
     return true;
 }
 
+/**
+ * Allocate a `TAG_CUSTOM` node under `parent`, set optional initial `text`, and bind it to
+ * `type_id` and `widget_user`; cleans up the allocated node if slot binding fails.
+ */
 GuiIdx egui_add_custom_node(GuiCtx *ctx, GuiIdx parent, uint8_t type_id,
                             GuiClassMask cls, const char *text, void *widget_user)
 {
@@ -121,6 +146,7 @@ GuiIdx egui_add_custom_node(GuiCtx *ctx, GuiIdx parent, uint8_t type_id,
     return idx;
 }
 
+/** Return the opaque `widget_user` pointer bound to `TAG_CUSTOM` node `idx`, or NULL. */
 void *egui_custom_get_user(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx || !egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_CUSTOM) {
@@ -130,6 +156,7 @@ void *egui_custom_get_user(const GuiCtx *ctx, GuiIdx idx)
     return slot ? slot->widget_user : (void *)0;
 }
 
+/** Return the registered custom `type_id` bound to `idx`, or `EGUI_CUSTOM_TYPE_INVALID`. */
 uint8_t egui_custom_get_type(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx || !egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_CUSTOM) {
@@ -139,6 +166,7 @@ uint8_t egui_custom_get_type(const GuiCtx *ctx, GuiIdx idx)
     return slot ? slot->type_id : (uint8_t)EGUI_CUSTOM_TYPE_INVALID;
 }
 
+/** Measure content size of `TAG_CUSTOM` node `idx` via `ops->measure` or `ops->default_w/h`. */
 void egui__custom_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                           int16_t avail_w, int32_t *out_w, int32_t *out_h)
 {
@@ -154,6 +182,10 @@ void egui__custom_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
     if (*out_h < (int32_t)ops->default_h) *out_h = (int32_t)ops->default_h;
 }
 
+/**
+ * Paint CSS background/border for `TAG_CUSTOM` node `idx`, compute content rect clipped to
+ * `clip`, and invoke `ops->paint` if present.
+ */
 void egui__custom_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                         const GuiRect *tile, const GuiRect *clip,
                         const GuiNode *n, const CssComputed *st)
@@ -177,6 +209,7 @@ void egui__custom_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
     ops->paint(ctx, idx, buf, stride, tile, &inner_clip, cb, st, slot->widget_user);
 }
 
+/** Dispatch touch down/drag/up phase (`EGUI_TOUCH_*`) to `ops->on_touch`. */
 bool egui__custom_touch(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, uint8_t phase)
 {
     GuiCustomSlot *slot = find_custom_slot_mut(ctx, idx);
@@ -185,6 +218,7 @@ bool egui__custom_touch(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, uint8_t p
     return ops->on_touch(ctx, idx, x, y, phase, slot->widget_user);
 }
 
+/** Dispatch pointer hover motion to `ops->on_hover` and invalidate when it returns true. */
 void egui__custom_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiCustomSlot *slot = find_custom_slot_mut(ctx, idx);
@@ -195,6 +229,7 @@ void egui__custom_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
+/** Notify `ops->on_clear_hover` when pointer exits `TAG_CUSTOM` node `idx`. */
 void egui__custom_clear_hover(GuiCtx *ctx, GuiIdx idx)
 {
     GuiCustomSlot *slot = find_custom_slot_mut(ctx, idx);
@@ -203,6 +238,7 @@ void egui__custom_clear_hover(GuiCtx *ctx, GuiIdx idx)
     ops->on_clear_hover(ctx, idx, slot->widget_user);
 }
 
+/** Dispatch key event to `ops->on_key`; returns true if consumed. */
 bool egui__custom_key(GuiCtx *ctx, GuiIdx idx, GuiKey key, bool pressed)
 {
     GuiCustomSlot *slot = find_custom_slot_mut(ctx, idx);
@@ -211,6 +247,7 @@ bool egui__custom_key(GuiCtx *ctx, GuiIdx idx, GuiKey key, bool pressed)
     return ops->on_key(ctx, idx, key, pressed, slot->widget_user);
 }
 
+/** Query desired mouse cursor via `ops->cursor`, defaulting to pointer if interactive. */
 GuiCursor egui__custom_cursor(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiCustomSlot *slot = find_custom_slot(ctx, idx);
@@ -222,6 +259,7 @@ GuiCursor egui__custom_cursor(const GuiCtx *ctx, GuiIdx idx)
     return EGUI_CURSOR_DEFAULT;
 }
 
+/** Return true if bound `TAG_CUSTOM` vtable sets `interactive == true`. */
 bool egui__custom_is_interactive(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiCustomSlot *slot = find_custom_slot(ctx, idx);
@@ -229,6 +267,7 @@ bool egui__custom_is_interactive(const GuiCtx *ctx, GuiIdx idx)
     return ops ? ops->interactive : false;
 }
 
+/** Return true if bound `TAG_CUSTOM` vtable sets `focusable == true`. */
 bool egui__custom_is_focusable(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiCustomSlot *slot = find_custom_slot(ctx, idx);
