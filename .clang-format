@@ -1,21 +1,72 @@
 ---
+# eGUI C Coding Style
+# Verify:  clang-format --dry-run -Werror src/core/*.c
+# Format:  clang-format -i src/core/*.c
+
 Language: Cpp
 BasedOnStyle: LLVM
-Standard: c11
+Standard: Auto
+
+# --- Indentation -----------------------------------------------------------
 IndentWidth: 4
 TabWidth: 4
 UseTab: Never
+IndentCaseLabels: false         # case aligned with switch (matches codebase)
+ContinuationIndentWidth: 4
+
+# --- Column limit ----------------------------------------------------------
 ColumnLimit: 100
+
+# --- Braces: Allman for functions, K&R for control flow --------------------
 BreakBeforeBraces: Custom
 BraceWrapping:
-  AfterFunction: true
+  AfterFunction: true           # void f() \n {
   AfterStruct: false
   AfterEnum: false
-  AfterControlStatement: Never
-  BeforeElse: false
+  AfterControlStatement: Never  # if (x) { ... }
+  BeforeElse: false             # } else {
+
+# --- Pointers: star adjacent to variable (int *p, const char *s) -----------
+DerivePointerAlignment: false
 PointerAlignment: Right
-AlignOperands: true
+
+# --- Short statements -------------------------------------------------------
 AllowShortFunctionsOnASingleLine: Inline
 AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: false
+AllowShortLambdasOnASingleLine: All
+AllowShortCaseLabelsOnASingleLine: false
+
+# --- Spaces ------------------------------------------------------------------
+SpaceAfterLogicalNot: false
+SpaceAfterCStyleCast: false     # (int32_t)r.x not (int32_t) r.x — matches existing codebase
+SpaceBeforeParens: ControlStatements
+SpacesInParens: Never
+SpacesInSquareBrackets: false
+SpaceBeforeAssignmentOperators: true
+SpaceBeforeCtorInitializerColon: true
+
+# --- Alignment ---------------------------------------------------------------
+AlignAfterOpenBracket: Align
+AlignConsecutiveAssignments: false
+AlignConsecutiveDeclarations: false
+AlignConsecutiveMacros: false
+AlignEscapedNewlines: Left
+AlignOperands: true
+AlignTrailingComments: true
+
+# --- Includes ---------------------------------------------------------------
+# Preserve explicit include order (eGUI internal headers depend on include order).
 SortIncludes: false
----
+
+# --- Other -------------------------------------------------------------------
+NamespaceIndentation: None
+FixNamespaceComments: false
+AccessModifierOffset: -2
+ConstructorInitializerIndentWidth: 4
+PenaltyBreakString: 1
+PenaltyBreakComment: 300
+PenaltyExcessCharacter: 10000
+PenaltyReturnTypeOnItsOwnLine: 200
+...

@@ -15,23 +15,46 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check clang-format availability
-        run: |
-          if command -v clang-format >/dev/null 2>&1; then
-            echo "clang-format found: $(clang-format --version)"
-          else
-            echo "clang-format not installed; skipping format check"
-          fi
-
-      - name: Static analysis (cppcheck)
+      - name: Install clang-format, clang-tidy, cppcheck, and build deps
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
           sudo apt-get update
-          sudo apt-get install -y cppcheck
+          sudo apt-get install -y clang-format clang-tidy cppcheck cmake build-essential pkg-config python3 libfreetype-dev libfontconfig1-dev || \
+          sudo apt-get install -y clang-format clang-tidy cppcheck cmake build-essential pkg-config python3 libfreetype2-dev libfontconfig1-dev
+
+      - name: Verify .clang-format and .clang-tidy configs
+        run: |
+          clang-format --dump-config >/dev/null
+          tidy_out=$(clang-tidy --verify-config 2>&1)
+          echo "$tidy_out"
+          if echo "$tidy_out" | grep -qiE '(warning|error):'; then
+            exit 1
+          fi
+
+      # Advisory until a dedicated baseline formatting PR reformats existing sources.
+      - name: clang-format check (advisory)
+        continue-on-error: true
+        run: python3 scripts/check_format.py
+
+      - name: Static analysis (cppcheck)
+        run: |
           cppcheck --enable=warning,performance,portability --error-exitcode=1 --std=c11 \
             -Iinclude -Isrc -DEGUI_DESKTOP=0 src/core/
           cppcheck --enable=warning,performance,portability --error-exitcode=1 --std=c11 \
             -Iinclude -Isrc -DEGUI_DESKTOP=1 -DEGUI_COLOR_DEPTH=32 src/core/
+
+      - name: Generate compile_commands.json
+        run: |
+          cmake -S . -B build-tidy \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DEGUI_BUILD_TESTS=OFF -DEGUI_BUILD_SIM=OFF \
+            -DEGUI_BUILD_DESKTOP=ON -DEGUI_USE_FREETYPE=ON \
+            -DEGUI_BUILD_EXAMPLES=OFF -DEGUI_BUILD_BENCHMARKS=OFF \
+            -DEGUI_BUILD_WIDGET_DEMOS=OFF -DEGUI_CHECK_MCU_PORTS=ON
+          cmake --build build-tidy -j
+
+      - name: clang-tidy (compiled C sources)
+        run: python3 scripts/check_format.py --tidy --project build-tidy
 
   mcu-tests:
     runs-on: ubuntu-latest

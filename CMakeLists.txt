@@ -12,6 +12,10 @@ else()
   set(EGUI_IS_TOP_LEVEL OFF)
 endif()
 
+if(EGUI_IS_TOP_LEVEL AND "${CMAKE_EXPORT_COMPILE_COMMANDS}" STREQUAL "")
+  set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+endif()
+
 option(EGUI_BUILD_TESTS "build the correctness suite" ${EGUI_IS_TOP_LEVEL})
 option(EGUI_BUILD_SIM "build the SDL2 simulator" ${EGUI_IS_TOP_LEVEL})
 option(EGUI_BUILD_DESKTOP "build PC desktop library" ON)
