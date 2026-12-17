@@ -1,9 +1,16 @@
 /* tests/desktop/test_pc_worker.c - unit tests for examples/pc_workbench/pc_worker.c. */
+#if (defined(__linux__) || defined(__APPLE__)) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "pc_worker.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if defined(__linux__) || defined(__APPLE__)
+#include <unistd.h>
+#endif
 
 static int g_checks;
 static int g_fail;
@@ -189,6 +196,74 @@ int main(void)
     CHECK(drain_until(w, &cap, false));
     CHECK(cap.got_term && cap.term_kind == EGUI_WORKER_EV_DONE);
     CHECK(strstr(cap.text_out, "P=hello_worker M=TestModel") != NULL);
+
+    /* 6. Bidirectional --jsonl protocol + approval_response + JSONL/exit error paths */
+    char tmp_dir[] = "/tmp/egui_pw_XXXXXX";
+    char *dir = mkdtemp(tmp_dir);
+    CHECK(dir != NULL);
+    if (dir) {
+        char script_path[200];
+        snprintf(script_path, sizeof(script_path), "%s/mock.sh", dir);
+        FILE *sf = fopen(script_path, "w");
+        CHECK(sf != NULL);
+        if (sf) {
+            fputs("IFS= read -r _prompt\n", sf);
+            fputs("printf '%s\\n' '{\"type\":\"thinking\",\"text\":\"plan step\"}'\n", sf);
+            fputs("printf '%s\\n' '{\"type\":\"plan\",\"text\":\"[x] a\"}'\n", sf);
+            fputs("printf '%s\\n' '{\"type\":\"tool_start\",\"id\":9,\"title\":\"run\"}'\n", sf);
+            fputs("printf '%s\\n' '{\"type\":\"tool_output\",\"id\":9,\"status\":\"running\",\"text\":\"busy\"}'\n", sf);
+            fputs("printf '%s\\n' '{\"type\":\"tool_output\",\"id\":9,\"status\":\"ok\",\"text\":\"ok\"}'\n", sf);
+            fputs("printf '%s\\n' '{\"type\":\"diff\",\"text\":\"+line\"}'\n", sf);
+            fputs("printf '%s\\n' '{\"type\":\"status\",\"text\":\"almost\"}'\n", sf);
+            fputs("printf '%s\\n' '{\"type\":\"usage\",\"tokens\":512,\"context_pct\":120}'\n", sf);
+            fputs("printf '%s\\n' '{\"type\":\"approval_request\",\"id\":77,\"title\":\"confirm\"}'\n", sf);
+            fputs("IFS= read -r resp\n", sf);
+            fputs("printf '{\"type\":\"delta\",\"text\":\"RESP=%s\"}\\n' \"$(printf '%s' \"$resp\" | tr '\"\\\\' '__')\"\n", sf);
+            fclose(sf);
+        }
+
+        char cmd_buf[256];
+        snprintf(cmd_buf, sizeof(cmd_buf), "sh %s --jsonl", script_path);
+        pc_worker_set_backend_cmd(w, cmd_buf);
+        opts.prompt = "jsonl_test";
+        uint32_t j9 = pc_worker_submit_ex(w, &opts);
+        memset(&cap, 0, sizeof(cap));
+        cap.job_id = j9;
+        CHECK(drain_until(w, &cap, true));
+        CHECK(cap.got_approval && cap.appr_req_id == 77);
+        pc_worker_respond_approval(w, j9, 77, 1, "go \"ahead\"");
+        CHECK(drain_until(w, &cap, false));
+        CHECK(cap.got_term && cap.term_kind == EGUI_WORKER_EV_DONE);
+        CHECK((cap.ev_mask & (1u << EGUI_WORKER_EV_THINKING)) != 0u);
+        CHECK((cap.ev_mask & (1u << EGUI_WORKER_EV_PLAN)) != 0u);
+        CHECK((cap.ev_mask & (1u << EGUI_WORKER_EV_TOOL_START)) != 0u);
+        CHECK((cap.ev_mask & (1u << EGUI_WORKER_EV_TOOL_OUTPUT)) != 0u);
+        CHECK((cap.ev_mask & (1u << EGUI_WORKER_EV_DIFF)) != 0u);
+        CHECK((cap.ev_mask & (1u << EGUI_WORKER_EV_STATUS)) != 0u);
+        CHECK((cap.ev_mask & (1u << EGUI_WORKER_EV_USAGE)) != 0u);
+        CHECK((cap.ev_mask & (1u << EGUI_WORKER_EV_APPROVAL_REQ)) != 0u);
+        CHECK(strstr(cap.text_out, "approval_response") != NULL);
+        CHECK(strstr(cap.text_out, "approve") != NULL);
+        CHECK(strstr(cap.text_out, "go") != NULL);
+
+        /* JSONL error event + non-zero exit code */
+        pc_worker_set_backend_cmd(w, "printf '{\"type\":\"error\",\"text\":\"boom\"}\\n' --jsonl");
+        uint32_t j10 = pc_worker_submit_ex(w, &opts);
+        memset(&cap, 0, sizeof(cap));
+        cap.job_id = j10;
+        CHECK(drain_until(w, &cap, false));
+        CHECK((cap.ev_mask & (1u << EGUI_WORKER_EV_ERROR)) != 0u);
+
+        pc_worker_set_backend_cmd(w, "echo fail_out; exit 3");
+        uint32_t j11 = pc_worker_submit_ex(w, &opts);
+        memset(&cap, 0, sizeof(cap));
+        cap.job_id = j11;
+        CHECK(drain_until(w, &cap, false));
+        CHECK(cap.got_term && cap.term_kind == EGUI_WORKER_EV_ERROR);
+
+        (void)unlink(script_path);
+        (void)rmdir(dir);
+    }
     pc_worker_set_backend_cmd(w, "");
 #endif
 
