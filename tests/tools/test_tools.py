@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 TOOLS_DIR = pathlib.Path(__file__).resolve().parent.parent.parent / "tools"
@@ -300,6 +302,68 @@ class Css2cTests(unittest.TestCase):
         out = css2c.compile_css("docview { padding: 8px; }", prefix="g_dv")
         self.assertRegex(out, r"\{\s*\d+u,\s*42u,\s*0u,")
 
+    def test_pseudo_states_comments_and_multi_selectors(self) -> None:
+        css = """
+        /* leading comment */
+        btn.a:pressed, btn.b:focused:checked:disabled:hover {
+            color: #fff;
+            border-color: #1234;
+            background-color: rgb(10, 20, 30);
+        }
+        """
+        out = css2c.compile_css(css, prefix="g_st", color_format="argb8888")
+        self.assertRegex(out, r"\{\s*\d+u,\s*2u,\s*1u,\s*0x0001,")  # :pressed
+        self.assertRegex(out, r"\{\s*\d+u,\s*2u,\s*30u,\s*0x0002,")  # focused|checked|disabled|hover
+        self.assertIn("0xFFFFFFFFu", out)  # #fff
+        self.assertIn("0x44112233u", out)  # #1234
+        self.assertIn("0xFF0A141Eu", out)  # rgb(10,20,30)
+
+    def test_class_bits_overflow_and_invalid_colors(self) -> None:
+        too_many_16 = "\n".join(f"box.c{i} {{ padding: 1px; }}" for i in range(17))
+        with self.assertRaises(css2c.CssError):
+            css2c.compile_css(too_many_16, class_bits=16)
+
+        too_many_32 = "\n".join(f"box.d{i} {{ padding: 1px; }}" for i in range(33))
+        with self.assertRaises(css2c.CssError):
+            css2c.compile_css(too_many_32, class_bits=32)
+
+        with self.assertRaises(css2c.CssError):
+            css2c.compile_css("box { padding: 1px; }", class_bits=24)
+
+        for bad_css in (
+            "box { color: rgb(256, 0, 0); }",
+            "box { color: rgba(0, 0, 0, 1.5); }",
+            "btn:active { color: #000000; }",
+        ):
+            with self.subTest(bad_css=bad_css):
+                with self.assertRaises(css2c.CssError):
+                    css2c.compile_css(bad_css, color_format="argb8888")
+
+    def test_css2c_cli_with_classes_from(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tdp = pathlib.Path(td)
+            base = tdp / "base.css"
+            dark = tdp / "dark.css"
+            out = tdp / "dark.h"
+            base.write_text("box.one { padding: 2px; }\nbtn.two { color: #112233; }\n", encoding="utf-8")
+            dark.write_text("btn.two { color: #445566; }\n", encoding="utf-8")
+            subprocess.check_call(
+                [
+                    sys.executable,
+                    str(TOOLS_DIR / "css2c.py"),
+                    str(dark),
+                    str(out),
+                    "--classes-from",
+                    str(base),
+                    "--no-class-macros",
+                    "--prefix",
+                    "g_dk",
+                ]
+            )
+            txt = out.read_text(encoding="utf-8")
+            self.assertIn("g_dk_sheet", txt)
+            self.assertNotIn("#define CLS_", txt)
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:
@@ -323,6 +387,34 @@ class Img2cTests(unittest.TestCase):
         hdr = img2c.generate_header("g_ppm", "rgb565", w, h, rgba)
         self.assertIn("0xF800u, 0x07E0u", hdr)
 
+    def test_img2c_errors_resize_and_cli(self) -> None:
+        for bad_ppm in (
+            b"P5\n1 1\n255\n\x00",
+            b"P6\n1 1\n128\n\x00\x00\x00",
+            b"P6\n2 2\n255\n\x00\x00\x00",
+            b"P6\n0 2\n255\n",
+        ):
+            with self.subTest(bad_ppm=bad_ppm[:16]):
+                with self.assertRaises(ValueError):
+                    img2c.parse_ppm(bad_ppm)
+
+        with self.assertRaises(ValueError):
+            img2c.builtin_icon_rgba("unknown_icon", 16, 16)
+
+        with tempfile.TemporaryDirectory() as td:
+            tdp = pathlib.Path(td)
+            ppm_path = tdp / "tiny.ppm"
+            hdr_path = tdp / "tiny.h"
+            ppm_path.write_bytes(b"P6\n2 2\n255\n" + b"\xff\x00\x00" * 4)
+            w, h, rgba = img2c.load_image_rgba(ppm_path, (4, 4))
+            self.assertEqual((w, h), (4, 4))
+            self.assertEqual(len(rgba), 16)
+            rc = img2c.main(
+                ["--in", str(ppm_path), "--size", "4x4", "--format", "a8", "--name", "g_tiny", "--out", str(hdr_path)]
+            )
+            self.assertEqual(rc, 0)
+            self.assertIn("static const uint8_t g_tiny_pixels[16]", hdr_path.read_text(encoding="utf-8"))
+
 
 class Font2cTests(unittest.TestCase):
     def test_builtin_5x7_stdlib_only(self) -> None:
@@ -345,6 +437,30 @@ class Font2cTests(unittest.TestCase):
         vals = [int(x, 16) for x in re.findall(r"0x[0-9A-Fa-f]{2}", m.group(1))]  # type: ignore[union-attr]
         h_off = (ord("H") - 0x20) * 8
         self.assertEqual(vals[h_off : h_off + 7], [0x88, 0x88, 0x88, 0xF8, 0x88, 0x88, 0x88])
+
+    def test_custom_range_and_cli_fallback(self) -> None:
+        out = font2c.bake_builtin_5x7(0x41, 0x43, "g_abc")
+        self.assertIn("#define G_ABC_FIRST 0x41", out)
+        self.assertIn("#define G_ABC_LAST  0x43", out)
+        m = re.search(r"g_abc_rows\[\]\s*=\s*\{([^}]+)\}", out)
+        self.assertIsNotNone(m)
+        rows = [int(x) for x in re.findall(r"\b\d+\b", m.group(1))]  # type: ignore[union-attr]
+        self.assertEqual(len(rows), 4)  # 3 glyphs + sentinel
+
+        with tempfile.TemporaryDirectory() as td:
+            out_h = pathlib.Path(td) / "fb.h"
+            subprocess.check_call(
+                [
+                    sys.executable,
+                    str(TOOLS_DIR / "font2c.py"),
+                    "--fallback-mono",
+                    "--name",
+                    "g_cli_fb",
+                    "--out",
+                    str(out_h),
+                ]
+            )
+            self.assertIn("static const GuiFont g_cli_fb", out_h.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
