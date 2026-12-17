@@ -44,6 +44,7 @@ void run_mcu_core_tests(void);
 void run_mcu_widgets_tests(void);
 void run_mcu_hmi_tests(void);
 void run_mcu_ai_tests(void);
+void run_mcu_coverage_tests(void);
 
 extern int g_mcu_rt_links;
 extern uint16_t g_mcu_rt_link_id;

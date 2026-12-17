@@ -175,7 +175,8 @@ if(EGUI_BUILD_TESTS)
     tests/mcu/test_mcu_core.c
     tests/mcu/test_mcu_widgets.c
     tests/mcu/test_mcu_hmi.c
-    tests/mcu/test_mcu_ai.c)
+    tests/mcu/test_mcu_ai.c
+    tests/mcu/test_mcu_coverage.c)
   target_link_libraries(egui_tests PRIVATE egui_core)
   target_compile_options(egui_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   add_test(NAME egui_tests COMMAND egui_tests)

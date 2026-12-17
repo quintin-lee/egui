@@ -59,6 +59,7 @@ int main(void)
     run_mcu_widgets_tests();
     run_mcu_hmi_tests();
     run_mcu_ai_tests();
+    run_mcu_coverage_tests();
     printf("%s: %d checks, %d failures\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail != 0;
 }
