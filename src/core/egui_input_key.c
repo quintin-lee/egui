@@ -140,7 +140,7 @@ static void key_list(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
     }
     int32_t cur = ls->selected_row;
     int32_t last = (ls->row_count - 1u > 0x7FFFFFFFu) ? 0x7FFFFFFF : (int32_t)(ls->row_count - 1u);
-    int32_t next = cur;
+    int32_t next;
     if (key == EGUI_KEY_UP) next = (cur < 0) ? 0 : (cur > 0 ? cur - 1 : 0);
     else if (key == EGUI_KEY_DOWN) next = (cur < 0) ? 0 : (cur < last ? cur + 1 : last);
     else if (key == EGUI_KEY_PAGE_UP) next = (cur < 0) ? 0 : (cur > page ? cur - page : 0);

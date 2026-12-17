@@ -930,7 +930,6 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
         pen_x = (int16_t)(((int32_t)pen_x * ds + 128) >> 8);
         pen_y = (int16_t)(((int32_t)pen_y * ds + 128) >> 8);
         GuiRect pt = egui__dpi_phys_tile();
-        tile = &pt;
         stride = egui__dpi_phys_stride();
         if (stride <= 0 || pt.x1 > pt.x2 || pt.y1 > pt.y2) return;
         int32_t stride_max_x = (int32_t)pt.x1 + (int32_t)stride - 1;

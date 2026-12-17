@@ -363,7 +363,7 @@ static void layout_drawer_node(GuiCtx *ctx)
     if (off < 0) off = 0;
     if (off > sz) off = sz;
 
-    int16_t x = 0, y = 0, w = sw, h = sh;
+    int16_t x, y, w, h;
     if (edge == (uint8_t)EGUI_DRAWER_LEFT) {
         x = (int16_t)(-off);
         y = 0;

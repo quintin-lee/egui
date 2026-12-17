@@ -975,7 +975,6 @@ DvWalkRes egui__dv_code_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
         int32_t line_w = 0;
         uint32_t last_space_end = 0u;
         bool has_space = false;
-        int32_t w_at_space = 0;
         bool forced_nl = false;
 
         while (line_end < text_len) {
@@ -1000,7 +999,6 @@ DvWalkRes egui__dv_code_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
                     while (vis_end > line_start && text[vis_end - 1u] == ' ') vis_end--;
                     next_off = last_space_end;
                     line_end = vis_end;
-                    line_w = w_at_space;
                 } else {
                     next_off = line_end;
                 }
@@ -1010,7 +1008,6 @@ DvWalkRes egui__dv_code_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
             line_end += clen;
             if (ch == ' ') {
                 last_space_end = line_end;
-                w_at_space = line_w;
                 has_space = true;
             }
         }
@@ -1253,7 +1250,6 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
         int32_t line_w = 0;
         uint32_t last_space_end = 0u;
         bool has_space = false;
-        int32_t w_at_space = 0;
         bool forced_nl = false;
 
         while (line_end < text_len) {
@@ -1285,7 +1281,6 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                     while (vis_end > line_start && text[vis_end - 1u] == ' ') vis_end--;
                     next_off = last_space_end;
                     line_end = vis_end;
-                    line_w = w_at_space;
                 } else {
                     next_off = line_end;
                 }
@@ -1295,7 +1290,6 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
             line_end += clen;
             if (ch == ' ') {
                 last_space_end = line_end;
-                w_at_space = line_w;
                 has_space = true;
             }
         }

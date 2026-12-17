@@ -574,7 +574,7 @@ void egui__chart_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     uint16_t mc = chart_max_count(s);
     if (mc == 0u) return;
     int32_t cur = s->selected_idx;
-    int32_t nxt = cur;
+    int32_t nxt;
     if (key == EGUI_KEY_LEFT) {
         nxt = (cur <= 0) ? 0 : cur - 1;
     } else if (key == EGUI_KEY_RIGHT) {
