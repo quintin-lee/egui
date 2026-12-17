@@ -22,6 +22,7 @@ from typing import Iterable
 
 
 def _parse_size(spec: str) -> tuple[int, int]:
+    """Parse a 'WxH' dimension flag within valid 1..4096 bounds."""
     m = re.match(r"^\s*(\d+)\s*[xX]\s*(\d+)\s*$", spec)
     if not m:
         raise ValueError(f"bad --size '{spec}', expected WxH")
@@ -32,6 +33,7 @@ def _parse_size(spec: str) -> tuple[int, int]:
 
 
 def _clamp_u8(v: float) -> int:
+    """Clamp and round a floating-point pixel component to 0..255."""
     if v <= 0.0:
         return 0
     if v >= 255.0:
@@ -40,6 +42,7 @@ def _clamp_u8(v: float) -> int:
 
 
 def _dist_seg(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> float:
+    """Compute Euclidean distance from point (px, py) to segment [(ax, ay), (bx, by)]."""
     vx, vy = bx - ax, by - ay
     wx, wy = px - ax, py - ay
     denom = vx * vx + vy * vy
@@ -49,6 +52,7 @@ def _dist_seg(px: float, py: float, ax: float, ay: float, bx: float, by: float) 
 
 
 def _sd_round_rect(px: float, py: float, x0: float, y0: float, x1: float, y1: float, r: float) -> float:
+    """Evaluate signed distance to an axis-aligned rounded rectangle."""
     cx = (x0 + x1) * 0.5
     cy = (y0 + y1) * 0.5
     hx = (x1 - x0) * 0.5 - r
@@ -59,6 +63,7 @@ def _sd_round_rect(px: float, py: float, x0: float, y0: float, x1: float, y1: fl
 
 
 def _blend_over(dst: tuple[int, int, int, int], src: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    """Porter-Duff alpha-composite RGBA tuple src over dst."""
     sa = src[3] / 255.0
     da = dst[3] / 255.0
     oa = sa + da * (1.0 - sa)
@@ -211,6 +216,7 @@ def parse_ppm(data: bytes) -> tuple[int, int, list[tuple[int, int, int, int]]]:
 def _resize_nn(
     src: list[tuple[int, int, int, int]], sw: int, sh: int, dw: int, dh: int
 ) -> list[tuple[int, int, int, int]]:
+    """Nearest-neighbor resize for fallback RGBA buffers without Pillow."""
     if (sw, sh) == (dw, dh):
         return src
     out: list[tuple[int, int, int, int]] = []
@@ -224,6 +230,7 @@ def _resize_nn(
 
 
 def load_image_rgba(path: pathlib.Path, size: tuple[int, int] | None) -> tuple[int, int, list[tuple[int, int, int, int]]]:
+    """Load an image file (via Pillow or built-in P6 PPM decoder) as RGBA tuples."""
     try:
         from PIL import Image  # type: ignore
 
@@ -246,6 +253,7 @@ def load_image_rgba(path: pathlib.Path, size: tuple[int, int] | None) -> tuple[i
 
 
 def encode_pixels(rgba: list[tuple[int, int, int, int]], fmt: str) -> tuple[str, str, list[str]]:
+    """Encode RGBA tuples as formatted C literals for argb8888, rgb565, or a8."""
     if fmt == "argb8888":
         vals = [f"0x{(a << 24) | (r << 16) | (g << 8) | b:08X}u" for (r, g, b, a) in rgba]
         return "uint32_t", "EGUI_IMG_ARGB8888", vals
@@ -267,6 +275,7 @@ def encode_pixels(rgba: list[tuple[int, int, int, int]], fmt: str) -> tuple[str,
 
 
 def _chunked(items: Iterable[str], per_line: int) -> list[str]:
+    """Group serialized C initializer tokens into indented comma-separated lines."""
     buf: list[str] = []
     cur: list[str] = []
     for item in items:
@@ -286,6 +295,7 @@ def generate_header(
     h: int,
     rgba: list[tuple[int, int, int, int]],
 ) -> str:
+    """Emit a complete C header defining `<name>_pixels[]` and `GuiImage <name>`."""
     if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name):
         raise ValueError(f"invalid C identifier '{name}'")
     ctype, enum_fmt, encoded = encode_pixels(rgba, fmt)
@@ -313,6 +323,7 @@ def generate_header(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint converting an image file or built-in icon into a GuiImage C header."""
     ap = argparse.ArgumentParser(description="Compile image or built-in icon to C GuiImage header")
     ap.add_argument("--name", required=True, help="C identifier for generated GuiImage")
     ap.add_argument("--format", choices=["rgb565", "argb8888", "a8"], default="argb8888")

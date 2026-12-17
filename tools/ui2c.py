@@ -48,10 +48,13 @@ _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class UiError(Exception):
+    """Error raised when declarative XML widget attributes or structure are invalid."""
+
     pass
 
 
 def _c_ident(raw: str, what: str) -> str:
+    """Normalize hyphens to underscores and validate as a C identifier."""
     ident = raw.strip().replace("-", "_")
     if not _IDENT_RE.match(ident):
         raise UiError(f"{what}: '{raw}' is not a valid C identifier")
@@ -59,6 +62,7 @@ def _c_ident(raw: str, what: str) -> str:
 
 
 def _c_escape(text: str) -> str:
+    """Escape a Python string into a quoted C string literal."""
     out: list[str] = ['"']
     for ch in text:
         if ch == "\\":
@@ -80,6 +84,7 @@ def _c_escape(text: str) -> str:
 
 
 def _parse_bool(raw: str, what: str) -> bool:
+    """Parse boolean attribute literals ('true'/'1'/'yes' vs 'false'/'0'/'no')."""
     s = raw.strip().lower()
     if s in ("true", "1", "yes"):
         return True
@@ -89,6 +94,7 @@ def _parse_bool(raw: str, what: str) -> bool:
 
 
 def _parse_i16(raw: str, what: str, non_negative: bool = False) -> int:
+    """Parse an integer attribute (decimal or hex) constrained to signed 16-bit bounds."""
     try:
         val = int(raw.strip(), 0)
     except ValueError:
@@ -105,6 +111,7 @@ def compile_ui(
     classes: dict[str, int] | None = None,
     class_bits: int = 16,
 ) -> str:
+    """Compile a declarative `.ui` XML document into zero-malloc C node builders."""
     prefix_id = _c_ident(prefix, "--prefix")
     if class_bits not in (16, 32):
         raise UiError(f"unsupported class_bits '{class_bits}'")
@@ -332,6 +339,7 @@ def compile_ui(
 
 
 def _load_classes(css_paths: list[str], class_bits: int) -> dict[str, int]:
+    """Load class bit assignments across one or more CSS files via css2c.extract_classes."""
     classes: dict[str, int] = {}
     for path in css_paths:
         with open(path, "r", encoding="utf-8") as f:
@@ -344,6 +352,7 @@ def _load_classes(css_paths: list[str], class_bits: int) -> dict[str, int]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint compiling a `.ui` XML file into a static C builder header."""
     ap = argparse.ArgumentParser(
         description="compile declarative eGUI .ui XML into a zero-malloc C header"
     )

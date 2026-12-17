@@ -1,3 +1,9 @@
+//! Safe, `no_std` Rust bindings for the zero-allocation eGUI engine (`egui-sys`).
+//!
+//! Raw ABI declarations and `#[repr(C)]` structs live under [`sys`], while [`Context`]
+//! provides an opaque aligned stack wrapper with ABI fingerprint verification and
+//! deterministic cleanup on drop.
+
 #![no_std]
 #![allow(non_camel_case_types)]
 
@@ -8,27 +14,37 @@ use core::ffi::{c_char, c_void, CStr};
 use core::mem::{align_of, size_of};
 use core::ptr;
 
+/// Raw C FFI declarations and `#[repr(C)]` ABI types mirroring `<egui/egui.h>`.
 pub mod sys {
     use core::ffi::{c_char, c_void};
 
+    /// Node slot index (`EGUI_NULL_IDX` denotes no node).
     pub type GuiIdx = u16;
 
+    /// Pixel color word (`u32` ARGB8888 with `desktop` feature, `u16` RGB565 on MCU).
     #[cfg(feature = "desktop")]
     pub type GuiColor = u32;
+    /// Pixel color word (`u16` RGB565 on MCU profile).
     #[cfg(not(feature = "desktop"))]
     pub type GuiColor = u16;
 
+    /// CSS class bitmask width (`u32` on desktop, `u16` on MCU).
     #[cfg(feature = "desktop")]
     pub type GuiClassMask = u32;
+    /// CSS class bitmask width (`u16` on MCU profile).
     #[cfg(not(feature = "desktop"))]
     pub type GuiClassMask = u16;
 
+    /// Sentinel index indicating an unassigned or absent node handle.
     pub const EGUI_NULL_IDX: GuiIdx = 0xFFFF;
+    /// Tile scratch buffer height in scanlines (`64` desktop, `24` MCU).
     #[cfg(feature = "desktop")]
     pub const EGUI_TILE_H: usize = 64;
+    /// Tile scratch buffer height in scanlines (`24` on MCU profile).
     #[cfg(not(feature = "desktop"))]
     pub const EGUI_TILE_H: usize = 24;
 
+    /// Built-in widget tag IDs (`TAG_ANY`..`TAG_CUSTOM`).
     pub const TAG_ANY: u8 = 0;
     pub const TAG_BOX: u8 = 1;
     pub const TAG_BTN: u8 = 2;
@@ -55,6 +71,7 @@ pub mod sys {
     pub const PROP_WIDTH: u8 = 3;
     pub const PROP_HEIGHT: u8 = 4;
 
+    /// Axis-aligned inclusive pixel rectangle (`x1..=x2`, `y1..=y2`).
     #[repr(C)]
     #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
     pub struct GuiRect {
@@ -64,6 +81,7 @@ pub mod sys {
         pub y2: i16,
     }
 
+    /// Display hardware abstraction table passed into `Context::init_checked`.
     #[repr(C)]
     #[derive(Copy, Clone)]
     pub struct GuiHal {
@@ -74,6 +92,7 @@ pub mod sys {
             Option<unsafe extern "C" fn(buf: *mut GuiColor, stride: i16, r: *const GuiRect, c: GuiColor)>,
     }
 
+    /// Untyped value union stored inside a compiled [`CssProp`].
     #[repr(C)]
     #[derive(Copy, Clone)]
     pub union CssPropVal {
@@ -83,6 +102,7 @@ pub mod sys {
         pub u32_val: u32,
     }
 
+    /// Single compiled CSS property entry (`id`, `unit`, and typed payload).
     #[repr(C)]
     #[derive(Copy, Clone)]
     pub struct CssProp {
@@ -91,6 +111,7 @@ pub mod sys {
         pub v: CssPropVal,
     }
 
+    /// Compiled selector rule entry referencing a slice of [`CssProp`] entries.
     #[repr(C)]
     #[derive(Copy, Clone)]
     pub struct CssRule {
@@ -102,6 +123,7 @@ pub mod sys {
         pub prop_count: u8,
     }
 
+    /// Compiled stylesheet header consumed by eGUI initialization and theme switches.
     #[repr(C)]
     #[derive(Copy, Clone)]
     pub struct GuiStylesheet {
@@ -110,11 +132,13 @@ pub mod sys {
         pub props: *const CssProp,
     }
 
+    /// Zero-sized opaque marker representing `GuiCtx` behind FFI pointers.
     #[repr(C)]
     pub struct GuiCtx {
         _opaque: [u8; 0],
     }
 
+    /// C callback signature invoked when a clickable node is activated.
     pub type OnClickFn = unsafe extern "C" fn(node: GuiIdx, user: *mut c_void);
 
     extern "C" {
@@ -166,6 +190,7 @@ const CTX_U64_WORDS: usize = 20480; /* 163840 bytes (>= sizeof(GuiCtx) desktop) 
 #[cfg(not(feature = "desktop"))]
 const CTX_U64_WORDS: usize = 2048; /* 16384 bytes (>= sizeof(GuiCtx) MCU) */
 
+/// Aligned stack buffer owning an eGUI `GuiCtx` instance without heap allocation.
 #[repr(align(16))]
 pub struct Context {
     storage: [u64; CTX_U64_WORDS],
@@ -173,6 +198,7 @@ pub struct Context {
 }
 
 impl Context {
+    /// Creates an uninitialized, zeroed `Context` ready for [`Context::init_checked`].
     pub fn uninit() -> Self {
         Self {
             storage: [0u64; CTX_U64_WORDS],
@@ -195,20 +221,27 @@ impl Context {
         }
     }
 
+    /// Returns a shared raw pointer to the underlying C `GuiCtx`.
     #[inline]
     pub fn raw(&self) -> *const sys::GuiCtx {
         self.storage.as_ptr().cast()
     }
 
+    /// Returns a mutable raw pointer to the underlying C `GuiCtx`.
     #[inline]
     pub fn raw_mut(&mut self) -> *mut sys::GuiCtx {
         self.storage.as_mut_ptr().cast()
     }
 
+    /// Stores an opaque caller pointer forwarded to C widget callbacks.
+    ///
+    /// # Safety notes
+    /// The caller must ensure `user` outlives any registered C callbacks that dereference it.
     pub fn set_user_data(&mut self, user: *mut c_void) {
         unsafe { sys::egui_set_user_data(self.raw_mut(), user) }
     }
 
+    /// Allocates and attaches a child node under `parent` (`EGUI_NULL_IDX` for root).
     pub fn add_node(
         &mut self,
         parent: sys::GuiIdx,
@@ -223,18 +256,22 @@ impl Context {
         }
     }
 
+    /// Assigns the null-terminated text displayed by node `idx`.
     pub fn set_text(&mut self, idx: sys::GuiIdx, text: &CStr) {
         unsafe { sys::egui_set_text(self.raw_mut(), idx, text.as_ptr()) }
     }
 
+    /// Sets explicit widget dimensions `(w, h)` in pixels.
     pub fn set_size(&mut self, idx: sys::GuiIdx, w: i16, h: i16) {
         unsafe { sys::egui_set_size(self.raw_mut(), idx, w, h) }
     }
 
+    /// Toggles a visual/interactive state bit (`sys::ST_*`) on node `idx`.
     pub fn set_state(&mut self, idx: sys::GuiIdx, state_bit: u8, on: bool) {
         unsafe { sys::egui_set_state(self.raw_mut(), idx, state_bit, on) }
     }
 
+    /// Configures numeric range, current value, and step for range widgets (`TAG_SLIDER`, etc.).
     pub fn set_range(
         &mut self,
         idx: sys::GuiIdx,
@@ -246,37 +283,45 @@ impl Context {
         unsafe { sys::egui_set_range(self.raw_mut(), idx, min_val, max_val, value, step) }
     }
 
+    /// Reads the current numeric value stored on node `idx`.
     pub fn get_value(&self, idx: sys::GuiIdx) -> i16 {
         unsafe { sys::egui_get_value(self.raw(), idx) }
     }
 
+    /// Registers a click handler callback for node `idx`.
     pub fn set_on_click(&mut self, idx: sys::GuiIdx, cb: sys::OnClickFn) {
         unsafe { sys::egui_set_on_click(self.raw_mut(), idx, Some(cb)) }
     }
 
+    /// Recomputes flexbox geometry across the widget tree.
     pub fn layout(&mut self) {
         unsafe { sys::egui_layout(self.raw_mut()) }
     }
 
+    /// Rasterizes pending dirty rectangles into caller-supplied ping-pong tile buffers.
     pub fn render_frame(&mut self, tile0: &mut [sys::GuiColor], tile1: &mut [sys::GuiColor]) {
         let mut ptrs = [tile0.as_mut_ptr(), tile1.as_mut_ptr()];
         unsafe { sys::egui_render_frame(self.raw_mut(), ptrs.as_mut_ptr()) }
     }
 
+    /// Injects a pointer/touch press or release event at `(x, y)`.
     pub fn input_touch(&mut self, x: i16, y: i16, pressed: bool) {
         unsafe { sys::egui_input_touch(self.raw_mut(), x, y, pressed) }
     }
 
+    /// Advances CSS transitions and widget timers by `dt_ms` milliseconds.
     pub fn tick(&mut self, dt_ms: u32) -> bool {
         unsafe { sys::egui_tick(self.raw_mut(), dt_ms) }
     }
 
+    /// Returns the count of pending dirty rectangles queued for the next frame.
     pub fn dirty_rect_count(&self) -> u8 {
         unsafe { sys::egui_dirty_rect_count(self.raw()) }
     }
 }
 
 impl Drop for Context {
+    /// Clears widget nodes and resets context state on drop.
     fn drop(&mut self) {
         if self.initialized {
             unsafe { sys::egui_clear(self.raw_mut()) };
@@ -285,6 +330,7 @@ impl Drop for Context {
     }
 }
 
+/// Returns the eGUI C library semantic version string.
 pub fn version_str() -> &'static str {
     unsafe {
         let ptr: *const c_char = sys::egui_version_string();

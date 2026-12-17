@@ -86,6 +86,7 @@ def build(
     codepoints: list[int] | None = None,
     sparse: bool = False,
 ) -> str:
+    """Load a TrueType font via Pillow and bake it into a C GuiFont header."""
     from PIL import ImageFont
 
     font = ImageFont.truetype(tff_path, size)
@@ -115,6 +116,7 @@ def bake(
     codepoints: list[int] | None = None,
     sparse: bool = False,
 ) -> str:
+    """Rasterize glyphs from an opened Pillow ImageFont into 1bpp/4bpp C font tables."""
     if bpp not in (1, 4):
         raise ValueError(f"unsupported bpp '{bpp}' (expected 1 or 4)")
     codes = list(codepoints) if codepoints is not None else list(range(first, last + 1))
@@ -201,6 +203,7 @@ def _emit_font_header(
     bpp: int = 1,
     sparse: bool = False,
 ) -> str:
+    """Format glyph bitmaps, offsets, advance widths, and optional sparse tables as C."""
     first = 0 if sparse else codes[0]
     last = 0 if sparse else codes[-1]
     use_rows32 = len(glyphs) > 65535
@@ -368,6 +371,7 @@ BUILTIN_5X7: dict[int, tuple[int, int, int, int, int, int, int]] = {
 
 
 def _fallback_pattern(code: int) -> tuple[int, int, int, int, int, int, int]:
+    """Return a 5x7 bitmask pattern from BUILTIN_5X7 or a deterministic hash glyph."""
     if code in BUILTIN_5X7:
         return BUILTIN_5X7[code]
     # Deterministic framed 5x7 synthetic glyph for non-ASCII / CJK fallback-mono testing.
@@ -442,6 +446,7 @@ def bake_builtin_5x7(
 
 
 def _have_pil() -> bool:
+    """Return True when Pillow (PIL) can be imported for TTF rasterization."""
     try:
         import PIL  # noqa: F401
     except ImportError:
@@ -450,6 +455,7 @@ def _have_pil() -> bool:
 
 
 def main() -> int:
+    """CLI entrypoint generating dense or sparse 1bpp/4bpp C font headers."""
     ap = argparse.ArgumentParser(description="bake a TTF into an eGUI 1bpp/4bpp font")
     ap.add_argument("--ttf", default=None, help="a TrueType font to bake")
     ap.add_argument("--size", type=int, default=14)

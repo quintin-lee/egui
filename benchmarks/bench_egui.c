@@ -44,6 +44,7 @@ static GuiColor g_tile1[BENCH_W * EGUI_TILE_H];
 static GuiColor *g_tile_ptrs[2] = { g_tile0, g_tile1 };
 static volatile uint32_t g_bench_sink = 0u;
 
+/** Summary timings recorded for a single micro-benchmark phase. */
 typedef struct {
     const char *name;
     uint32_t iters;
@@ -52,12 +53,14 @@ typedef struct {
     double ops_per_sec;
 } BenchResult;
 
+/** Null HAL tile flush callback so benchmarks measure rasterization without display I/O. */
 static void noop_flush(const GuiRect *area, const GuiColor *pixels)
 {
     (void)area;
     (void)pixels;
 }
 
+/** Build the benchmark HAL targeting BENCH_W x BENCH_H with noop_flush. */
 static GuiHal bench_hal(void)
 {
     GuiHal h;
@@ -68,6 +71,7 @@ static GuiHal bench_hal(void)
     return h;
 }
 
+/** Return a monotonic microsecond timestamp for benchmark phase timing. */
 static uint64_t now_us(void)
 {
 #if defined(_WIN32)
@@ -83,6 +87,7 @@ static uint64_t now_us(void)
 #endif
 }
 
+/** Node handles retained by the synthetic dashboard benchmark tree. */
 typedef struct {
     GuiIdx nodes[64];
     uint16_t count;
@@ -91,6 +96,7 @@ typedef struct {
     GuiIdx dirty_btn;
 } BenchTree;
 
+/** Add a widget node with optional text and record its handle inside @p t. */
 static GuiIdx push_node(BenchTree *t, GuiCtx *ctx, GuiIdx parent,
                         uint8_t tag, GuiClassMask cls, const char *txt)
 {
@@ -102,6 +108,7 @@ static GuiIdx push_node(BenchTree *t, GuiCtx *ctx, GuiIdx parent,
     return id;
 }
 
+/** Populate a representative multi-card dashboard widget tree for benchmarking. */
 static void build_dashboard(GuiCtx *ctx, BenchTree *t)
 {
     memset(t, 0, sizeof(*t));
@@ -138,6 +145,7 @@ static void build_dashboard(GuiCtx *ctx, BenchTree *t)
     (void)push_node(t, ctx, root, TAG_LABEL, 0u, "Zero-malloc");
 }
 
+/** Compute throughput metrics from an iteration count and elapsed microseconds. */
 static BenchResult make_result(const char *name, uint32_t iters, uint64_t elapsed_us)
 {
     BenchResult r;
@@ -149,6 +157,7 @@ static BenchResult make_result(const char *name, uint32_t iters, uint64_t elapse
     return r;
 }
 
+/** Benchmark entrypoint supporting `--json`, `--smoke`, and `--iters N` CLI flags. */
 int main(int argc, char **argv)
 {
     uint32_t iters = 300u;

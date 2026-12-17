@@ -141,10 +141,13 @@ MAX_CLASS_BITS = 16
 
 
 class CssError(Exception):
+    """Error raised when CSS syntax, selectors, or values fail AOT compilation."""
+
     pass
 
 
 def hex_to_rgb565(h: str) -> int:
+    """Convert a 3-digit or 6-digit hex color string into packed 16-bit RGB565."""
     raw = h.strip().lstrip("#")
     if len(raw) == 3:
         raw = "".join(c * 2 for c in raw)
@@ -158,6 +161,7 @@ def hex_to_rgb565(h: str) -> int:
 
 
 def _parse_rgb_channel(s: str, raw_expr: str) -> int:
+    """Parse and validate a single 0..255 integer channel from an rgb/rgba expression."""
     try:
         v = int(s.strip())
     except ValueError:
@@ -168,6 +172,7 @@ def _parse_rgb_channel(s: str, raw_expr: str) -> int:
 
 
 def parse_color_argb8888(val: str) -> int:
+    """Parse transparent, #rgb/#rgba/#rrggbb/#rrggbbaa, rgb(), or rgba() to ARGB8888."""
     s = val.strip().lower()
     if s == "transparent":
         return 0x00000000
@@ -238,12 +243,14 @@ def expand_stashes(text: str, vars_map: dict[str, str]) -> str:
 
 
 def _i16(value: int, what: str) -> int:
+    """Validate that an integer property value fits inside signed 16-bit range."""
     if not -32768 <= value <= 32767:
         raise CssError(f"{what} = {value} out of int16_t range")
     return value
 
 
 def parse_length(v: str, what: str) -> tuple[int, int]:
+    """Parse a CSS length ('auto', '<n>%', or '<n>px') into (value, UNIT_* code)."""
     if v == "auto":
         return 0, 2  # UNIT_AUTO
     if v.endswith("%"):
@@ -259,6 +266,7 @@ def parse_length(v: str, what: str) -> tuple[int, int]:
 
 
 def parse_u8_px(v: str, what: str) -> int:
+    """Parse a fixed pixel/integer length constrained to 0..255."""
     val, unit = parse_length(v, what)
     if unit != 0:
         raise CssError(f"{what}: '{v}' must be a fixed pixel/integer value")
@@ -303,6 +311,7 @@ def parse_selector(
 
 
 def _strip_comments_and_roots(css_text: str) -> tuple[str, dict[str, str]]:
+    """Strip CSS block comments and extract :root custom property declarations."""
     css_text = re.sub(r"/\*.*?\*/", "", css_text, flags=re.S)
     vars_map: dict[str, str] = {}
     for m in re.finditer(r":root\s*\{([^}]*)\}", css_text):
@@ -323,6 +332,7 @@ def extract_classes(
     classes: dict[str, int] | None = None,
     max_class_bits: int = MAX_CLASS_BITS,
 ) -> dict[str, int]:
+    """Collect and index all `.class` selectors appearing in a stylesheet."""
     if classes is None:
         classes = {}
     body_text, _ = _strip_comments_and_roots(css_text)
@@ -343,6 +353,7 @@ def compile_css(
     color_format: str = "rgb565",
     class_bits: int = 16,
 ) -> str:
+    """Compile CSS source into specificity-sorted const C stylesheet tables."""
     if color_format not in ("rgb565", "argb8888"):
         raise CssError(f"unsupported color format '{color_format}'")
     if class_bits not in (16, 32):
@@ -544,6 +555,7 @@ def compile_css(
 
 
 def main() -> int:
+    """CLI entrypoint compiling a CSS input file to a C header or stdout."""
     ap = argparse.ArgumentParser(description="compile eGUI .css into const C tables")
     ap.add_argument("--hash-mode", choices=["strict", "relaxed"], default="strict",
                     help="strict: unknown property/selector is an error (default)")
