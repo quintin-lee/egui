@@ -197,7 +197,6 @@ static char g_msgbox_body[160];
 
 /* Live state. */
 static int      g_active_app = APP_NONE;
-static int      g_city_idx = 0;
 static int      g_track_idx = 0;
 static int      g_playing = 0;
 static uint32_t g_track_pos_ms = 52000u;
@@ -539,7 +538,6 @@ static void on_dock_messages(GuiIdx n, void *u) { (void)n; (void)u; open_inbox_d
 static void apply_weather_city(int idx, bool animate_gauge)
 {
     if (idx < 0 || idx >= 3) return;
-    g_city_idx = idx;
     const WeatherCity *c = &g_cities[idx];
     char buf[40];
     snprintf(buf, sizeof(buf), "%d C  %s", (int)c->temp_c, c->cond);

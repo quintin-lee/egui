@@ -68,10 +68,11 @@ int main(void)
         "> > > > > Deeply nested quote\n- - - - nested list\n1. a\n2. b\n",
         "|||||||\n| :--- | :---: | ---: | :--- | :--- |\n| a | b |\n| c | d | e | f | g | h |\n",
         "\r\n\r\n\r\n```\n```\n~~~\n~~~\n",
-        "unbroken_word_" "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-        "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-        "```diff\n--- a/very/long/path/name.c\n+++ b/very/long/path/name.c\n"
-        "@@ -10,5 +10,5 @@\n-old line\n+new line\n context\n```",
+        ("unbroken_word_"
+         "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"),
+        ("```diff\n--- a/very/long/path/name.c\n+++ b/very/long/path/name.c\n"
+         "@@ -10,5 +10,5 @@\n-old line\n+new line\n context\n```"),
     };
     size_t n_cases = sizeof(k_corpus) / sizeof(k_corpus[0]);
     for (size_t i = 0u; i < n_cases; i++) {

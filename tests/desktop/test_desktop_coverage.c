@@ -759,6 +759,7 @@ static void test_desktop_async_spsc_concurrency(void)
         "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     CHECK(egui_worker_queue_push_chunked(&q, 1u, EGUI_WORKER_EV_TEXT_DELTA, 0u, 0, NULL, 0u) == 0u);
     CHECK(egui_worker_queue_wake_count(&q) == 1u);
+    CHECK(g_desk_wake_cnt == 1u);
     uint32_t pushed = egui_worker_queue_push_chunked(&q, 2u, EGUI_WORKER_EV_TEXT_DELTA, 0u, 0,
                                                      k_utf8, (uint32_t)(sizeof(k_utf8) - 1u));
     CHECK(pushed == (uint32_t)(sizeof(k_utf8) - 1u));
