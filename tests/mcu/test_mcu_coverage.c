@@ -621,6 +621,442 @@ static void test_async_queue_regressions_mcu(void)
     CHECK(rpos == pos && memcmp(reassembled, msg, pos) == 0);
 }
 
+static void test_pointer_move_overlays_and_cursors_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+
+    static const GuiMenuItem sub_items[2] = {
+        { "SubA", 0u, NULL, NULL, 0u },
+        { "SubB", 0u, NULL, NULL, 0u }
+    };
+    static const GuiMenuItem file_items[2] = {
+        { "Recent", 0u, NULL, sub_items, 2u },
+        { "Save", 0u, "Ctrl+S", NULL, 0u }
+    };
+    static const GuiMenuItem edit_items[1] = {
+        { "Copy", 0u, NULL, NULL, 0u }
+    };
+    static const GuiMenubarMenu mb_menus[2] = {
+        { "File", file_items, 2u },
+        { "Edit", edit_items, 1u }
+    };
+    GuiIdx mb = egui_add_node(&ctx, root, TAG_MENUBAR, 0u);
+    egui_set_size(&ctx, mb, 280, 24);
+    egui_menubar_set_menus(&ctx, mb, mb_menus, 2u, NULL);
+
+    static const char *const col_hdrs[2] = { "Name", "Size" };
+    static const uint16_t col_ws[2] = { 80u, 80u };
+    GuiIdx lst = egui_add_node(&ctx, root, TAG_LIST, 0u);
+    egui_set_size(&ctx, lst, 200, 72);
+    egui_list_configure(&ctx, lst, 25u, 18, cov_list_cell);
+    egui_list_set_columns(&ctx, lst, 2u, col_hdrs, col_ws, 20);
+    egui_list_set_resizable(&ctx, lst, true);
+
+    GuiIdx sp_h = egui_add_node(&ctx, root, TAG_SPLITTER, 0u);
+    egui_set_size(&ctx, sp_h, 160, 40);
+    (void)egui_add_node(&ctx, sp_h, TAG_BOX, 0u);
+    (void)egui_add_node(&ctx, sp_h, TAG_BOX, 0u);
+    egui_splitter_configure(&ctx, sp_h, EGUI_SPLIT_HORIZONTAL, 500);
+
+    GuiIdx sp_v = egui_add_node(&ctx, root, TAG_SPLITTER, 0u);
+    egui_set_size(&ctx, sp_v, 160, 40);
+    (void)egui_add_node(&ctx, sp_v, TAG_BOX, 0u);
+    (void)egui_add_node(&ctx, sp_v, TAG_BOX, 0u);
+    egui_splitter_configure(&ctx, sp_v, EGUI_SPLIT_VERTICAL, 500);
+
+    char in_buf[16] = "abc";
+    GuiIdx inp = egui_add_node(&ctx, root, TAG_INPUT, 0u);
+    egui_set_size(&ctx, inp, 90, 22);
+    egui_input_bind(&ctx, inp, in_buf, (uint16_t)sizeof(in_buf), "ph");
+
+    GuiIdx dis_btn = egui_add_node(&ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_set_size(&ctx, dis_btn, 70, 22);
+    egui_set_state(&ctx, dis_btn, ST_DISABLED, true);
+
+    egui_layout(&ctx);
+
+    /* Cursor queries across node states */
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[inp].x + 8),
+                            (int16_t)(ctx.nodes[inp].y + 8));
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_TEXT);
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[dis_btn].x + 8),
+                            (int16_t)(ctx.nodes[dis_btn].y + 8));
+    GuiCursor dc = egui_get_cursor(&ctx);
+    CHECK(dc == EGUI_CURSOR_NOT_ALLOWED || dc == EGUI_CURSOR_DEFAULT);
+
+    /* Splitter hover + drag cursors (horizontal & vertical) */
+    GuiRect sash_r = { 0, 0, 0, 0 };
+    CHECK(egui_splitter_sash_rect(&ctx, sp_h, &sash_r));
+    int16_t sx = (int16_t)((sash_r.x1 + sash_r.x2) / 2);
+    int16_t sy = (int16_t)((sash_r.y1 + sash_r.y2) / 2);
+    egui_input_pointer_move(&ctx, sx, sy);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_RESIZE_H);
+    egui_input_touch(&ctx, sx, sy, true);
+    egui_input_pointer_move(&ctx, (int16_t)(sx + 16), sy);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_RESIZE_H);
+    egui_input_touch(&ctx, (int16_t)(sx + 16), sy, false);
+
+    CHECK(egui_splitter_sash_rect(&ctx, sp_v, &sash_r));
+    sx = (int16_t)((sash_r.x1 + sash_r.x2) / 2);
+    sy = (int16_t)((sash_r.y1 + sash_r.y2) / 2);
+    egui_input_pointer_move(&ctx, sx, sy);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_RESIZE_V);
+
+    /* List header column divider hover + resize drag + scrollbar thumb drag */
+    int16_t cx[EGUI_LIST_MAX_COLS] = { 0 };
+    int16_t cw[EGUI_LIST_MAX_COLS] = { 0 };
+    if (egui_list_col_rects(&ctx, lst, cx, cw) >= 1u) {
+        int16_t div_x = (int16_t)(cx[0] + cw[0]);
+        int16_t hdr_y = (int16_t)(ctx.nodes[lst].y + 8);
+        egui_input_pointer_move(&ctx, div_x, hdr_y);
+        CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_RESIZE_H);
+        egui_input_touch(&ctx, div_x, hdr_y, true);
+        egui_input_pointer_move(&ctx, (int16_t)(div_x + 15), hdr_y);
+        CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_RESIZE_H);
+        egui_input_touch(&ctx, (int16_t)(div_x + 15), hdr_y, false);
+    }
+
+    GuiRect sb_tr = { 0, 0, 0, 0 }, sb_th = { 0, 0, 0, 0 };
+    int32_t sb_max = 0;
+    if (egui_scrollbar_rects(&ctx, lst, &sb_tr, &sb_th, &sb_max) && sb_max > 0) {
+        int16_t tx = (int16_t)((sb_th.x1 + sb_th.x2) / 2);
+        int16_t ty = (int16_t)((sb_th.y1 + sb_th.y2) / 2);
+        egui_input_pointer_move(&ctx, tx, ty);
+        egui_input_touch(&ctx, tx, ty, true);
+        egui_input_pointer_move(&ctx, tx, (int16_t)(ty + 18));
+        egui_input_touch(&ctx, tx, (int16_t)(ty + 18), false);
+    }
+
+    /* Menubar + cascade submenu pointer moves */
+    GuiRect mb0 = { 0, 0, 0, 0 }, mb1 = { 0, 0, 0, 0 };
+    CHECK(egui_menubar_item_rect(&ctx, mb, 0u, &mb0));
+    CHECK(egui_menubar_item_rect(&ctx, mb, 1u, &mb1));
+    egui_input_touch(&ctx, (int16_t)((mb0.x1 + mb0.x2) / 2), (int16_t)((mb0.y1 + mb0.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((mb0.x1 + mb0.x2) / 2), (int16_t)((mb0.y1 + mb0.y2) / 2), false);
+    CHECK(egui_menu_is_open(&ctx));
+
+    GuiRect mr0 = { 0, 0, 0, 0 };
+    if (egui_menu_level_rect(&ctx, 0u, &mr0)) {
+        egui_input_pointer_move(&ctx, (int16_t)(mr0.x1 + 10), (int16_t)(mr0.y1 + 10));
+        egui_input_pointer_move(&ctx, (int16_t)(mr0.x1 + 10), (int16_t)(mr0.y2 - 6));
+        egui_input_pointer_move(&ctx, (int16_t)(mr0.x1 + 10), (int16_t)(mr0.y1 + 10));
+        egui_input_pointer_move(&ctx, (int16_t)((mb1.x1 + mb1.x2) / 2),
+                                (int16_t)((mb1.y1 + mb1.y2) / 2));
+        egui_input_pointer_move(&ctx, 315, 235);
+    }
+    egui_menu_close(&ctx);
+
+    /* Autocomplete pointer move & cursor */
+    static const GuiAutoItem ac_items[3] = {
+        { "/open", "Open", "/open", 1u },
+        { "/save", "Save", "/save", 2u },
+        { "/quit", "Quit", "/quit", 3u }
+    };
+    egui_autocomplete_open(&ctx, inp, (GuiRect){ 10, 40, 140, 62 }, "Actions",
+                           ac_items, 3u, "", NULL, NULL);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER || egui_get_cursor(&ctx) == EGUI_CURSOR_DEFAULT);
+    GuiRect ac_r = { 0, 0, 0, 0 };
+    if (egui_autocomplete_item_rect(&ctx, 1u, &ac_r)) {
+        egui_input_pointer_move(&ctx, (int16_t)((ac_r.x1 + ac_r.x2) / 2),
+                                (int16_t)((ac_r.y1 + ac_r.y2) / 2));
+    }
+    egui_autocomplete_close(&ctx);
+}
+
+static void test_style_all_props_and_datepicker_deep_mcu(void)
+{
+    static const CssProp all_props[] = {
+        { PROP_BG_COLOR,     UNIT_RAW, {.u16 = 0x1234u} },
+        { PROP_TEXT_COLOR,   UNIT_RAW, {.u16 = 0xFFFFu} },
+        { PROP_BORDER_COLOR, UNIT_RAW, {.u16 = 0x5678u} },
+        { PROP_WIDTH,        UNIT_PX,  {.i16 = 180} },
+        { PROP_HEIGHT,       UNIT_PX,  {.i16 = 150} },
+        { PROP_PAD,          UNIT_PX,  {.i16 = 4} },
+        { PROP_MARGIN,       UNIT_PX,  {.i16 = 2} },
+        { PROP_GAP,          UNIT_PX,  {.i16 = 3} },
+        { PROP_RADIUS,       UNIT_PX,  {.i16 = 5} },
+        { PROP_BORDER_W,     UNIT_PX,  {.i16 = 1} },
+        { PROP_FLEX_DIR,     UNIT_RAW, {.u16 = FLEX_ROW} },
+        { PROP_JUSTIFY,      UNIT_RAW, {.u16 = ALIGN_CENTER} },
+        { PROP_ALIGN,        UNIT_RAW, {.u16 = ALIGN_STRETCH} },
+        { PROP_DISPLAY,      UNIT_RAW, {.u16 = 0u} },
+        { PROP_POSITION,     UNIT_RAW, {.u16 = POS_ABSOLUTE} },
+        { PROP_LEFT,         UNIT_PX,  {.i16 = 12} },
+        { PROP_TOP,          UNIT_PX,  {.i16 = 8} },
+        { PROP_TEXT_ALIGN,   UNIT_RAW, {.u16 = TEXT_ALIGN_RIGHT} },
+        { PROP_FLEX_GROW,    UNIT_RAW, {.i16 = 2} },
+        { PROP_OVERFLOW,     UNIT_RAW, {.u16 = OVERFLOW_HIDDEN} },
+        { PROP_FONT_SIZE,    UNIT_PX,  {.i16 = 14} },
+        { PROP_FONT_WEIGHT,  UNIT_RAW, {.u16 = 1u} },
+        { PROP_CURSOR,       UNIT_RAW, {.u16 = EGUI_CURSOR_GRAB} },
+        { PROP_WHITE_SPACE,  UNIT_RAW, {.u16 = WHITE_SPACE_NORMAL} },
+        { PROP_FLEX_WRAP,    UNIT_RAW, {.u16 = FLEX_WRAP} },
+        { PROP_MAX_WIDTH,    UNIT_PX,  {.i16 = 240} },
+        { PROP_MIN_WIDTH,    UNIT_PX,  {.i16 = 60} },
+        { PROP_ELEVATION,    UNIT_RAW, {.i16 = 9} }, /* clamped to 3 */
+        { PROP_OPACITY,      UNIT_RAW, {.i16 = 128} },
+    };
+    static const CssProp neg_elev[] = {
+        { PROP_ELEVATION,    UNIT_RAW, {.i16 = -2} }, /* clamped to 0 */
+        { PROP_OPACITY,      UNIT_RAW, {.i16 = 300} },
+    };
+    static const CssRule all_rules[] = {
+        { 0x0010u, TAG_BOX, 0u, 0x0001u, 0, (uint8_t)(sizeof(all_props) / sizeof(all_props[0])) },
+        { 0x0011u, TAG_BOX, 0u, 0x0002u, (uint16_t)(sizeof(all_props) / sizeof(all_props[0])), 2u },
+    };
+    static const CssProp combined_props[] = {
+        { PROP_BG_COLOR,     UNIT_RAW, {.u16 = 0x1234u} },
+        { PROP_TEXT_COLOR,   UNIT_RAW, {.u16 = 0xFFFFu} },
+        { PROP_BORDER_COLOR, UNIT_RAW, {.u16 = 0x5678u} },
+        { PROP_WIDTH,        UNIT_PX,  {.i16 = 180} },
+        { PROP_HEIGHT,       UNIT_PX,  {.i16 = 150} },
+        { PROP_PAD,          UNIT_PX,  {.i16 = 4} },
+        { PROP_MARGIN,       UNIT_PX,  {.i16 = 2} },
+        { PROP_GAP,          UNIT_PX,  {.i16 = 3} },
+        { PROP_RADIUS,       UNIT_PX,  {.i16 = 5} },
+        { PROP_BORDER_W,     UNIT_PX,  {.i16 = 1} },
+        { PROP_FLEX_DIR,     UNIT_RAW, {.u16 = FLEX_ROW} },
+        { PROP_JUSTIFY,      UNIT_RAW, {.u16 = ALIGN_CENTER} },
+        { PROP_ALIGN,        UNIT_RAW, {.u16 = ALIGN_STRETCH} },
+        { PROP_DISPLAY,      UNIT_RAW, {.u16 = 0u} },
+        { PROP_POSITION,     UNIT_RAW, {.u16 = POS_ABSOLUTE} },
+        { PROP_LEFT,         UNIT_PX,  {.i16 = 12} },
+        { PROP_TOP,          UNIT_PX,  {.i16 = 8} },
+        { PROP_TEXT_ALIGN,   UNIT_RAW, {.u16 = TEXT_ALIGN_RIGHT} },
+        { PROP_FLEX_GROW,    UNIT_RAW, {.i16 = 2} },
+        { PROP_OVERFLOW,     UNIT_RAW, {.u16 = OVERFLOW_HIDDEN} },
+        { PROP_FONT_SIZE,    UNIT_PX,  {.i16 = 14} },
+        { PROP_FONT_WEIGHT,  UNIT_RAW, {.u16 = 1u} },
+        { PROP_CURSOR,       UNIT_RAW, {.u16 = EGUI_CURSOR_GRAB} },
+        { PROP_WHITE_SPACE,  UNIT_RAW, {.u16 = WHITE_SPACE_NORMAL} },
+        { PROP_FLEX_WRAP,    UNIT_RAW, {.u16 = FLEX_WRAP} },
+        { PROP_MAX_WIDTH,    UNIT_PX,  {.i16 = 240} },
+        { PROP_MIN_WIDTH,    UNIT_PX,  {.i16 = 60} },
+        { PROP_ELEVATION,    UNIT_RAW, {.i16 = 9} },
+        { PROP_OPACITY,      UNIT_RAW, {.i16 = 128} },
+        { PROP_ELEVATION,    UNIT_RAW, {.i16 = -2} },
+        { PROP_OPACITY,      UNIT_RAW, {.i16 = 300} },
+    };
+    (void)all_props;
+    (void)neg_elev;
+    static const GuiStylesheet full_sheet = { all_rules, 2u, combined_props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &full_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx b1 = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x0001u);
+    GuiIdx b2 = egui_add_node(&ctx, b1, TAG_BOX, 0x0002u);
+    CssComputed st;
+    egui_resolve_style(&ctx, &ctx.nodes[b1], &st);
+    CHECK(st.elevation == 3u && st.opacity_inv == 127u && st.cursor == EGUI_CURSOR_GRAB);
+    CHECK((st.font_size & EGUI_FONT_BOLD) != 0u && st.max_w == 240 && st.min_w == 60);
+    egui_resolve_style(&ctx, &ctx.nodes[b2], &st);
+    CHECK(st.elevation == 0u && st.opacity_inv == 0u);
+
+    /* DatePicker deep interaction: bounds, view nav, day clicks, Dec<->Jan rollover */
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx dp = egui_add_node(&ctx, root, TAG_DATEPICKER, 0u);
+    egui_set_size(&ctx, dp, 210, 170);
+    egui_datepicker_configure(&ctx, dp, 2024, 12, 31);
+    egui_datepicker_set_bounds(&ctx, dp, 2024, 11, 5, 2025, 2, 15);
+    egui_datepicker_set_view(&ctx, dp, 2024, 12);
+    int16_t vy = 0; uint8_t vm = 0;
+    CHECK(egui_datepicker_get_view(&ctx, dp, &vy, &vm) && vy == 2024 && vm == 12);
+    egui_layout(&ctx);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    GuiRect nav_prev = { 0, 0, 0, 0 }, nav_next = { 0, 0, 0, 0 }, day_r = { 0, 0, 0, 0 };
+    CHECK(egui_datepicker_nav_rect(&ctx, dp, false, &nav_prev));
+    CHECK(egui_datepicker_nav_rect(&ctx, dp, true, &nav_next));
+    /* Click next month: 2024-12 -> 2025-01 */
+    egui_input_pointer_move(&ctx, (int16_t)((nav_next.x1 + nav_next.x2) / 2),
+                            (int16_t)((nav_next.y1 + nav_next.y2) / 2));
+    egui_input_touch(&ctx, (int16_t)((nav_next.x1 + nav_next.x2) / 2),
+                     (int16_t)((nav_next.y1 + nav_next.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((nav_next.x1 + nav_next.x2) / 2),
+                     (int16_t)((nav_next.y1 + nav_next.y2) / 2), false);
+    CHECK(egui_datepicker_get_view(&ctx, dp, &vy, &vm) && vy == 2025 && vm == 1);
+
+    /* Click day 10 in 2025-01 */
+    CHECK(egui_datepicker_day_rect(&ctx, dp, 10u, &day_r));
+    egui_input_pointer_move(&ctx, (int16_t)((day_r.x1 + day_r.x2) / 2),
+                            (int16_t)((day_r.y1 + day_r.y2) / 2));
+    egui_input_touch(&ctx, (int16_t)((day_r.x1 + day_r.x2) / 2),
+                     (int16_t)((day_r.y1 + day_r.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((day_r.x1 + day_r.x2) / 2),
+                     (int16_t)((day_r.y1 + day_r.y2) / 2), false);
+    int16_t sy = 0; uint8_t sm = 0, sd = 0;
+    CHECK(egui_datepicker_get_date(&ctx, dp, &sy, &sm, &sd) && sy == 2025 && sm == 1 && sd == 10);
+
+    /* Navigate back twice to Nov 2024 and try out-of-bounds day 1 (< Nov 5) */
+    egui_input_touch(&ctx, (int16_t)((nav_prev.x1 + nav_prev.x2) / 2),
+                     (int16_t)((nav_prev.y1 + nav_prev.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((nav_prev.x1 + nav_prev.x2) / 2),
+                     (int16_t)((nav_prev.y1 + nav_prev.y2) / 2), false);
+    egui_input_touch(&ctx, (int16_t)((nav_prev.x1 + nav_prev.x2) / 2),
+                     (int16_t)((nav_prev.y1 + nav_prev.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((nav_prev.x1 + nav_prev.x2) / 2),
+                     (int16_t)((nav_prev.y1 + nav_prev.y2) / 2), false);
+    CHECK(egui_datepicker_day_rect(&ctx, dp, 1u, &day_r));
+    egui_input_touch(&ctx, (int16_t)((day_r.x1 + day_r.x2) / 2),
+                     (int16_t)((day_r.y1 + day_r.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((day_r.x1 + day_r.x2) / 2),
+                     (int16_t)((day_r.y1 + day_r.y2) / 2), false);
+    CHECK(egui_datepicker_get_date(&ctx, dp, &sy, &sm, &sd) && sy == 2025 && sm == 1 && sd == 10);
+
+    /* Keyboard bounds & month wrap */
+    ctx.focused_node = dp;
+    egui_set_state(&ctx, dp, ST_FOCUSED, true);
+    egui_input_key(&ctx, EGUI_KEY_PAGE_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_PAGE_UP, true);
+    egui_input_key(&ctx, EGUI_KEY_LEFT, true);
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    egui_input_key(&ctx, EGUI_KEY_UP, true);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+}
+
+static void test_palette_combobox_nav_deep_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+
+    static const char *const cb_items[10] = {
+        "Apple", "Apricot", "Banana", "Blueberry", "Cherry",
+        "Date", "Fig", "Grape", "Kiwi", "Mango"
+    };
+    char cb_buf[32] = "";
+    GuiIdx cb = egui_add_node(&ctx, root, TAG_COMBOBOX, 0u);
+    egui_set_size(&ctx, cb, 160, 26);
+    egui_combobox_bind(&ctx, cb, cb_buf, (uint16_t)sizeof(cb_buf), "Fruit");
+    egui_combobox_set_items(&ctx, cb, cb_items, 10u);
+    egui_combobox_set_flags(&ctx, cb, EGUI_COMBO_OPEN_ON_TYPE);
+
+    GuiIdx chip = egui_add_node(&ctx, root, TAG_CHIP, 0u);
+    egui_set_size(&ctx, chip, 90, 24);
+    egui_set_text(&ctx, chip, "Tag");
+    egui_chip_set_flags(&ctx, chip, EGUI_CHIP_CHECKABLE | EGUI_CHIP_CLOSABLE);
+
+    static const char *const bc_items[3] = { "Home", "Src", "Core" };
+    GuiIdx bc = egui_add_node(&ctx, root, TAG_BREADCRUMB, 0u);
+    egui_set_size(&ctx, bc, 200, 24);
+    egui_breadcrumb_set_items(&ctx, bc, bc_items, 3u);
+    egui_breadcrumb_set_separator(&ctx, bc, " / ");
+
+    GuiIdx pg = egui_add_node(&ctx, root, TAG_PAGINATION, 0u);
+    egui_set_size(&ctx, pg, 280, 28);
+    egui_pagination_set_total(&ctx, pg, 20u, 10u);
+
+    egui_layout(&ctx);
+
+    /* Combobox typing filter + popup scroll + pointer hover/click + strict revert */
+    ctx.focused_node = cb;
+    egui_set_state(&ctx, cb, ST_FOCUSED, true);
+    egui_input_text(&ctx, "Ap");
+    CHECK(egui_combobox_is_open(&ctx, cb));
+    CHECK(egui_combobox_filtered_count(&ctx, cb) == 3u); /* Apple, Apricot, Grape */
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
+    CHECK(egui_combobox_filtered_count(&ctx, cb) == 10u);
+    egui_input_key(&ctx, EGUI_KEY_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_PAGE_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_PAGE_UP, true);
+    GuiRect pop_r = { 0, 0, 0, 0 };
+    int16_t item_h = 0;
+    uint16_t vis_cnt = 0u;
+    if (egui_combobox_popup_rect(&ctx, cb, &pop_r, &item_h, &vis_cnt) && item_h > 0) {
+        int16_t px = (int16_t)(pop_r.x1 + 12);
+        int16_t py = (int16_t)(pop_r.y1 + item_h / 2 + 2);
+        egui_input_pointer_move(&ctx, px, py);
+        cap_clear(0u);
+        egui_render_frame(&ctx, g_tile_ptrs);
+        egui_input_touch(&ctx, px, py, true);
+        egui_input_touch(&ctx, px, py, false);
+    }
+    CHECK(!egui_combobox_is_open(&ctx, cb));
+    egui_combobox_set_flags(&ctx, cb, EGUI_COMBO_STRICT);
+    egui_combobox_set_text(&ctx, cb, "NotAnItem");
+    egui_input_key(&ctx, EGUI_KEY_ENTER, true);
+
+    /* Chip body toggle & close button click */
+    GuiRect c_close = { 0, 0, 0, 0 };
+    CHECK(egui_chip_close_rect(&ctx, chip, &c_close));
+    int16_t body_x = (int16_t)(ctx.nodes[chip].x + 10);
+    int16_t body_y = (int16_t)(ctx.nodes[chip].y + 10);
+    egui_input_touch(&ctx, body_x, body_y, true);
+    egui_input_touch(&ctx, body_x, body_y, false);
+    CHECK(egui_chip_is_checked(&ctx, chip));
+    egui_input_pointer_move(&ctx, (int16_t)((c_close.x1 + c_close.x2) / 2),
+                            (int16_t)((c_close.y1 + c_close.y2) / 2));
+
+    /* Breadcrumb item hover/click */
+    GuiRect bc_r = { 0, 0, 0, 0 };
+    if (egui_breadcrumb_item_rect(&ctx, bc, 1u, &bc_r)) {
+        egui_input_pointer_move(&ctx, (int16_t)((bc_r.x1 + bc_r.x2) / 2),
+                                (int16_t)((bc_r.y1 + bc_r.y2) / 2));
+        egui_input_touch(&ctx, (int16_t)((bc_r.x1 + bc_r.x2) / 2),
+                         (int16_t)((bc_r.y1 + bc_r.y2) / 2), true);
+        egui_input_touch(&ctx, (int16_t)((bc_r.x1 + bc_r.x2) / 2),
+                         (int16_t)((bc_r.y1 + bc_r.y2) / 2), false);
+    }
+
+    /* Pagination prev/next click & render with ellipses */
+    GuiRect pg_next = { 0, 0, 0, 0 };
+    if (egui_pagination_btn_rect(&ctx, pg, -2, &pg_next)) {
+        egui_input_touch(&ctx, (int16_t)((pg_next.x1 + pg_next.x2) / 2),
+                         (int16_t)((pg_next.y1 + pg_next.y2) / 2), true);
+        egui_input_touch(&ctx, (int16_t)((pg_next.x1 + pg_next.x2) / 2),
+                         (int16_t)((pg_next.y1 + pg_next.y2) / 2), false);
+        CHECK(egui_pagination_get_page(&ctx, pg) == 11u);
+    }
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    /* Command palette 12 items: filter, page scroll, pointer hover, no-match render */
+    static const GuiCmdItem cmds[12] = {
+        { "Open File", "Ctrl+O", "open", 1u },
+        { "Save File", "Ctrl+S", "save", 2u },
+        { "Save All", "Ctrl+Shift+S", "save", 3u },
+        { "Close Tab", "Ctrl+W", "close", 4u },
+        { "Find Symbol", "Ctrl+T", "find", 5u },
+        { "Format Doc", "Shift+Alt+F", "fmt", 6u },
+        { "Git Diff", "Alt+D", "git", 7u },
+        { "Git Status", "Alt+S", "git", 8u },
+        { "Run Build", "F7", "build", 9u },
+        { "Run Tests", "F8", "test", 10u },
+        { "Toggle Theme", "Alt+T", "theme", 11u },
+        { "Quit App", "Ctrl+Q", "quit", 12u },
+    };
+    egui_cmdpalette_open(&ctx, cmds, 12u, "Type command...", NULL, NULL);
+    egui_input_key(&ctx, EGUI_KEY_PAGE_DOWN, true);
+    egui_input_key(&ctx, EGUI_KEY_END, true);
+    egui_input_key(&ctx, EGUI_KEY_HOME, true);
+    egui_input_text(&ctx, "zzzz_nomatch");
+    CHECK(egui_cmdpalette_match_count(&ctx) == 0u);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    egui_cmdpalette_set_query(&ctx, "git");
+    CHECK(egui_cmdpalette_match_count(&ctx) == 2u);
+    GuiRect cmd_it = { 0, 0, 0, 0 };
+    if (egui_cmdpalette_item_rect(&ctx, 1u, &cmd_it)) {
+        egui_input_pointer_move(&ctx, (int16_t)((cmd_it.x1 + cmd_it.x2) / 2),
+                                (int16_t)((cmd_it.y1 + cmd_it.y2) / 2));
+        egui_input_touch(&ctx, (int16_t)((cmd_it.x1 + cmd_it.x2) / 2),
+                         (int16_t)((cmd_it.y1 + cmd_it.y2) / 2), true);
+        egui_input_touch(&ctx, (int16_t)((cmd_it.x1 + cmd_it.x2) / 2),
+                         (int16_t)((cmd_it.y1 + cmd_it.y2) / 2), false);
+    }
+    egui_cmdpalette_close(&ctx);
+}
+
 void run_mcu_coverage_tests(void)
 {
     test_init_poison_and_core_helpers_mcu();
@@ -628,4 +1064,7 @@ void run_mcu_coverage_tests(void)
     test_pointer_and_dnd_reentrancy_mcu();
     test_widget_api_gaps_and_regressions_mcu();
     test_async_queue_regressions_mcu();
+    test_pointer_move_overlays_and_cursors_mcu();
+    test_style_all_props_and_datepicker_deep_mcu();
+    test_palette_combobox_nav_deep_mcu();
 }
