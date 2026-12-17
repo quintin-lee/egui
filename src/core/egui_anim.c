@@ -590,6 +590,9 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
         }
     }
 #endif
+#if EGUI_USE_TRANSITIONS
+    bool has_trans = false;
+#endif
     bool has_toast = false;
     for (uint8_t ti = 0u; ti < ctx->toast_count; ti++) {
         if (ctx->toasts[ti].visible && ctx->toasts[ti].remaining_ms > 0u) {
@@ -597,6 +600,191 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
             break;
         }
     }
+#if EGUI_USE_TRANSITIONS
+    has_trans = egui__transition_tick(ctx, dt_ms);
+    return has_toast || pending_tip || has_spinner || has_anim || has_trans;
+#else
     return has_toast || pending_tip || has_spinner || has_anim;
+#endif
 }
+
+#if EGUI_USE_TRANSITIONS
+static void clear_trans_slot(GuiTransitionSlot *s)
+{
+    s->node = EGUI_NULL_IDX;
+    s->mask = 0u;
+    s->from_opinv = 0u;
+    s->from_bg = 0u;
+    s->from_fg = 0u;
+    s->from_border = 0u;
+    s->elapsed_ms = 0u;
+    s->duration_ms = 0u;
+}
+
+static void refresh_trans_count(GuiCtx *ctx)
+{
+    uint8_t cnt = 0u;
+    for (uint16_t i = 0u; i < (uint16_t)EGUI_MAX_TRANSITIONS; i++) {
+        if (ctx->transitions[i].node != EGUI_NULL_IDX) cnt++;
+    }
+    ctx->trans_active_count = cnt;
+}
+
+void egui__transition_init(GuiCtx *ctx)
+{
+    if (!ctx) return;
+    for (uint16_t i = 0u; i < (uint16_t)EGUI_MAX_TRANSITIONS; i++) {
+        clear_trans_slot(&ctx->transitions[i]);
+    }
+    ctx->trans_active_count = 0u;
+}
+
+void egui__transition_free(GuiCtx *ctx, GuiIdx idx)
+{
+    if (!ctx || idx == EGUI_NULL_IDX) return;
+    bool changed = false;
+    for (uint16_t i = 0u; i < (uint16_t)EGUI_MAX_TRANSITIONS; i++) {
+        if (ctx->transitions[i].node == idx) {
+            clear_trans_slot(&ctx->transitions[i]);
+            changed = true;
+        }
+    }
+    if (changed) refresh_trans_count(ctx);
+}
+
+void egui_transition_stop_node(GuiCtx *ctx, GuiIdx idx)
+{
+    egui__transition_free(ctx, idx);
+}
+
+bool egui_transition_is_running(const GuiCtx *ctx, GuiIdx idx)
+{
+    if (!ctx || !egui__node_alive(ctx, idx)) return false;
+    for (uint16_t i = 0u; i < (uint16_t)EGUI_MAX_TRANSITIONS; i++) {
+        if (ctx->transitions[i].node == idx) return true;
+    }
+    return false;
+}
+
+void egui__transition_begin(const GuiCtx *ctx, GuiIdx idx, EguiTransSnap *snap)
+{
+    if (!snap) return;
+    snap->valid = false;
+    if (!ctx || !ctx->sheet || !egui__node_alive(ctx, idx)) return;
+    egui_resolve_style(ctx, &ctx->nodes[idx], &snap->before);
+    snap->valid = true;
+}
+
+void egui__transition_commit(GuiCtx *ctx, GuiIdx idx, const EguiTransSnap *snap)
+{
+    if (!ctx || !snap || !snap->valid || !egui__node_alive(ctx, idx)) return;
+    CssComputed after;
+    egui__resolve_style_raw(ctx, &ctx->nodes[idx], &after);
+
+    uint8_t mask = after.transition_mask ? after.transition_mask : snap->before.transition_mask;
+    uint8_t cs = after.transition_cs ? after.transition_cs : snap->before.transition_cs;
+    if (mask == 0u || cs == 0u) return;
+
+    uint8_t active_mask = 0u;
+    if (mask & EGUI_TRANS_BG) {
+        bool bg_diff = (snap->before.has_bg && after.has_bg &&
+                        snap->before.bg_color != after.bg_color);
+        bool brd_diff = (snap->before.border_color != after.border_color) &&
+                        (snap->before.border_w > 0u || after.border_w > 0u);
+        if (bg_diff || brd_diff) active_mask |= (uint8_t)EGUI_TRANS_BG;
+    }
+    if ((mask & EGUI_TRANS_COLOR) && snap->before.text_color != after.text_color) {
+        active_mask |= (uint8_t)EGUI_TRANS_COLOR;
+    }
+    if ((mask & EGUI_TRANS_OPACITY) && snap->before.opacity_inv != after.opacity_inv) {
+        active_mask |= (uint8_t)EGUI_TRANS_OPACITY;
+    }
+    if (active_mask == 0u) return;
+
+    GuiTransitionSlot *slot = (GuiTransitionSlot *)0;
+    for (uint16_t i = 0u; i < (uint16_t)EGUI_MAX_TRANSITIONS; i++) {
+        if (ctx->transitions[i].node == idx) {
+            slot = &ctx->transitions[i];
+            break;
+        }
+        if (!slot && ctx->transitions[i].node == EGUI_NULL_IDX) {
+            slot = &ctx->transitions[i];
+        }
+    }
+    if (!slot) return;
+
+    slot->node = idx;
+    slot->mask = active_mask;
+    slot->from_opinv = snap->before.opacity_inv;
+    slot->from_bg = snap->before.bg_color;
+    slot->from_fg = snap->before.text_color;
+    slot->from_border = snap->before.border_color;
+    slot->elapsed_ms = 0u;
+    slot->duration_ms = (uint16_t)cs * 10u;
+    refresh_trans_count(ctx);
+    egui_invalidate_node(ctx, idx);
+}
+
+void egui__transition_apply(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
+{
+    if (!ctx || !n || !out || ctx->trans_active_count == 0u) return;
+    if (n < ctx->nodes || n >= &ctx->nodes[ctx->node_count]) return;
+    GuiIdx idx = (GuiIdx)(n - ctx->nodes);
+    const GuiTransitionSlot *slot = (const GuiTransitionSlot *)0;
+    for (uint16_t i = 0u; i < (uint16_t)EGUI_MAX_TRANSITIONS; i++) {
+        if (ctx->transitions[i].node == idx) {
+            slot = &ctx->transitions[i];
+            break;
+        }
+    }
+    if (!slot || slot->duration_ms == 0u) return;
+
+    int32_t t = egui_ease_eval(EGUI_EASE_OUT_QUAD, 0, 255, slot->elapsed_ms, slot->duration_ms);
+    if (t < 0) t = 0;
+    if (t > 255) t = 255;
+    uint8_t mix = (uint8_t)t;
+
+    if (slot->mask & EGUI_TRANS_BG) {
+        if (out->has_bg) out->bg_color = egui__color_lerp(slot->from_bg, out->bg_color, mix);
+        if (out->border_w > 0u) {
+            out->border_color = egui__color_lerp(slot->from_border, out->border_color, mix);
+        }
+    }
+    if (slot->mask & EGUI_TRANS_COLOR) {
+        out->text_color = egui__color_lerp(slot->from_fg, out->text_color, mix);
+    }
+    if (slot->mask & EGUI_TRANS_OPACITY) {
+        int32_t op = egui_ease_eval(EGUI_EASE_OUT_QUAD, (int32_t)slot->from_opinv,
+                                    (int32_t)out->opacity_inv,
+                                    slot->elapsed_ms, slot->duration_ms);
+        out->opacity_inv = (uint8_t)(op < 0 ? 0 : (op > 255 ? 255 : op));
+    }
+}
+
+bool egui__transition_tick(GuiCtx *ctx, uint32_t dt_ms)
+{
+    if (!ctx || ctx->trans_active_count == 0u) return false;
+    bool changed = false;
+    for (uint16_t i = 0u; i < (uint16_t)EGUI_MAX_TRANSITIONS; i++) {
+        GuiTransitionSlot *s = &ctx->transitions[i];
+        if (s->node == EGUI_NULL_IDX) continue;
+        if (!egui__node_alive(ctx, s->node)) {
+            clear_trans_slot(s);
+            changed = true;
+            continue;
+        }
+        if (dt_ms > 0u) {
+            uint32_t el = (uint32_t)s->elapsed_ms + dt_ms;
+            s->elapsed_ms = (el >= s->duration_ms) ? s->duration_ms : (uint16_t)el;
+            egui_invalidate_node(ctx, s->node);
+            if (s->elapsed_ms >= s->duration_ms) {
+                clear_trans_slot(s);
+                changed = true;
+            }
+        }
+    }
+    if (changed) refresh_trans_count(ctx);
+    return ctx->trans_active_count > 0u;
+}
+#endif
 

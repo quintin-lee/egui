@@ -34,12 +34,10 @@ static void key_default_activate(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed
     if (key != EGUI_KEY_ENTER && key != EGUI_KEY_SPACE) return;
     if (pressed) {
         if (!(ctx->nodes[f].state & ST_PRESSED)) {
-            ctx->nodes[f].state |= ST_PRESSED;
-            egui_invalidate_node(ctx, f);
+            egui__set_node_state_bit(ctx, f, ST_PRESSED, true);
         }
     } else if (ctx->nodes[f].state & ST_PRESSED) {
-        ctx->nodes[f].state &= (uint8_t)~ST_PRESSED;
-        egui_invalidate_node(ctx, f);
+        egui__set_node_state_bit(ctx, f, ST_PRESSED, false);
         egui__activate_toggle_or_radio(ctx, f);
         if (egui__node_alive(ctx, f) && ctx->nodes[f].on_click) {
             ctx->nodes[f].on_click(f, ctx->user_data);

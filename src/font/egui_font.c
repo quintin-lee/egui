@@ -206,9 +206,10 @@ static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const
 {
     if (!buf || !tile || !clip || !n || !st || !f || !n->text || !n->text[0]) return;
 
-    int16_t inset = (int16_t)(st->pad + st->border_w);
-    GuiRect cb = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
-                   (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
+    int16_t ins_x = (int16_t)(st->pad_x + st->border_w);
+    int16_t ins_y = (int16_t)(st->pad + st->border_w);
+    GuiRect cb = { (int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
+                   (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y) };
     GuiRect c = *clip;
     if (cb.x1 > c.x1) c.x1 = cb.x1;
     if (cb.y1 > c.y1) c.y1 = cb.y1;
@@ -596,9 +597,10 @@ void egui_paint_text_ex(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const 
 {
     if (!ctx || !n->text || !n->text[0]) return;
     if (st->white_space == WHITE_SPACE_NORMAL || has_newline_text(n->text)) {
-        int16_t inset = (int16_t)(st->pad + st->border_w);
-        GuiRect cb = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
-                       (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
+        int16_t ins_x = (int16_t)(st->pad_x + st->border_w);
+        int16_t ins_y = (int16_t)(st->pad + st->border_w);
+        GuiRect cb = { (int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
+                       (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y) };
         uint8_t ta = st->text_align;
         if (ta == TEXT_ALIGN_AUTO) ta = (n->tag == TAG_BTN) ? TEXT_ALIGN_CENTER : TEXT_ALIGN_LEFT;
         egui_paint_str_wrapped(ctx, buf, stride, tile, clip, cb, n->text, st->font_size,
@@ -607,9 +609,10 @@ void egui_paint_text_ex(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const 
     }
 #if EGUI_DESKTOP
     if (ctx && ctx->font_backend && ctx->font_backend->paint && n->text && n->text[0]) {
-        int16_t inset = (int16_t)(st->pad + st->border_w);
-        GuiRect cb = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
-                       (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
+        int16_t ins_x = (int16_t)(st->pad_x + st->border_w);
+        int16_t ins_y = (int16_t)(st->pad + st->border_w);
+        GuiRect cb = { (int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
+                       (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y) };
         GuiRect c = *clip;
         if (cb.x1 > c.x1) c.x1 = cb.x1;
         if (cb.y1 > c.y1) c.y1 = cb.y1;
@@ -1082,9 +1085,10 @@ void egui_paint_input(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const Gu
 #endif
     if (!slot || !slot->buf) return;
 
-    int16_t inset = (int16_t)(st->pad + st->border_w);
-    GuiRect cb = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
-                   (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
+    int16_t ins_x = (int16_t)(st->pad_x + st->border_w);
+    int16_t ins_y = (int16_t)(st->pad + st->border_w);
+    GuiRect cb = { (int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
+                   (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y) };
     GuiRect c = *clip;
     if (cb.x1 > c.x1) c.x1 = cb.x1;
     if (cb.y1 > c.y1) c.y1 = cb.y1;

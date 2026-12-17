@@ -26,13 +26,11 @@ void egui__set_focus(GuiCtx *ctx, GuiIdx idx)
     egui__ime_clear(ctx);
 #endif
     if (ctx->focused_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->focused_node)) {
-        ctx->nodes[ctx->focused_node].state &= (uint8_t)~ST_FOCUSED;
-        egui_invalidate_node(ctx, ctx->focused_node);
+        egui__set_node_state_bit(ctx, ctx->focused_node, ST_FOCUSED, false);
     }
     ctx->focused_node = idx;
     if (idx != EGUI_NULL_IDX && egui__node_alive(ctx, idx)) {
-        ctx->nodes[idx].state |= ST_FOCUSED;
-        egui_invalidate_node(ctx, idx);
+        egui__set_node_state_bit(ctx, idx, ST_FOCUSED, true);
     }
 }
 

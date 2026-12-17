@@ -547,6 +547,22 @@ bool egui__autocomplete_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy);
 GuiCursor egui__autocomplete_cursor(const GuiCtx *ctx);
 void egui__autocomplete_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 
+void egui__resolve_style_raw(const GuiCtx *ctx, const GuiNode *n, CssComputed *out);
+void egui__set_node_state_bit(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit, bool on);
+#if EGUI_USE_TRANSITIONS
+typedef struct {
+    bool valid;
+    CssComputed before;
+} EguiTransSnap;
+
+void egui__transition_init(GuiCtx *ctx);
+void egui__transition_free(GuiCtx *ctx, GuiIdx idx);
+void egui__transition_begin(const GuiCtx *ctx, GuiIdx idx, EguiTransSnap *snap);
+void egui__transition_commit(GuiCtx *ctx, GuiIdx idx, const EguiTransSnap *snap);
+void egui__transition_apply(const GuiCtx *ctx, const GuiNode *n, CssComputed *out);
+bool egui__transition_tick(GuiCtx *ctx, uint32_t dt_ms);
+#endif
+
 /* Tree & tooltip helpers shared across core modules */
 GuiIdx egui__node_overlay_ancestor(const GuiCtx *ctx, GuiIdx idx);
 void egui__hide_active_tooltip(GuiCtx *ctx);

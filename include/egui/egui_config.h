@@ -153,6 +153,9 @@
 #ifndef EGUI_USE_CUSTOM_WIDGETS
 #define EGUI_USE_CUSTOM_WIDGETS 1
 #endif
+#ifndef EGUI_USE_TRANSITIONS
+#define EGUI_USE_TRANSITIONS 1
+#endif
 
 /* Shared layout / row-height defaults (px). */
 #ifndef EGUI_LAYOUT_ROW_H
@@ -650,6 +653,14 @@
 #define EGUI_MAX_ANIMS 32
 #else
 #define EGUI_MAX_ANIMS 8
+#endif
+#endif
+
+#ifndef EGUI_MAX_TRANSITIONS
+#if EGUI_DESKTOP
+#define EGUI_MAX_TRANSITIONS 32
+#else
+#define EGUI_MAX_TRANSITIONS 8
 #endif
 #endif
 

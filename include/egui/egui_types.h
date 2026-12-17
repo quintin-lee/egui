@@ -188,8 +188,21 @@ typedef enum {
     PROP_ELEVATION,
     PROP_OPACITY,
     PROP_FONT_WEIGHT,
+    PROP_PAD_X,
+    PROP_PAD_Y,
+    PROP_MARGIN_X,
+    PROP_MARGIN_Y,
+    PROP_TRANSITION,
     PROP_ID_COUNT
 } CssPropId;
+
+/* Bitmask of CSS transition target property families (CssComputed.transition_mask). */
+enum {
+    EGUI_TRANS_BG = 1u << 0,      /* background-color & border-color */
+    EGUI_TRANS_COLOR = 1u << 1,   /* text color */
+    EGUI_TRANS_OPACITY = 1u << 2, /* opacity */
+    EGUI_TRANS_ALL = 7u
+};
 
 /* -------------------------------------------------- AOT style table (flash) */
 
@@ -243,9 +256,14 @@ typedef struct {
     int16_t w, h;
     int16_t max_w, min_w;
     int16_t left, top;
-    uint8_t pad, margin, gap, radius, border_w;
-    uint8_t justify, align, flex_grow, font_size;
-    uint8_t opacity_inv; /* 0 = opaque (1.0), 255 = transparent (0.0) */
+    uint8_t pad, pad_x, margin, margin_x;
+    uint8_t gap, radius, font_size, opacity_inv; /* opacity_inv: 0=opaque, 255=transparent */
+    uint8_t transition_cs;                       /* transition duration in 10ms units */
+    uint8_t justify : 3;
+    uint8_t align : 3;
+    uint8_t elevation : 2;
+    uint8_t flex_grow : 4;
+    uint8_t border_w : 4;
     uint8_t w_unit : 2;
     uint8_t h_unit : 2;
     uint8_t max_w_unit : 2;
@@ -259,8 +277,8 @@ typedef struct {
     uint8_t cursor : 3;
     uint8_t white_space : 1;
     uint8_t flex_wrap : 1;
-    uint8_t elevation : 2;
-} CssComputed; /* lives on the caller's stack only (<= 32 bytes on MCU) */
+    uint8_t transition_mask : 3;
+} CssComputed; /* lives on the caller's stack only (32 bytes on MCU) */
 
 /* Bitmap glyph metrics inside a GuiFont's glyph bitstream. */
 typedef struct {

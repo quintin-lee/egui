@@ -621,13 +621,11 @@ void egui__set_hover(GuiCtx *ctx, GuiIdx idx)
         if (old_ops && old_ops->on_clear_hover) {
             old_ops->on_clear_hover(ctx, ctx->hovered_node);
         }
-        ctx->nodes[ctx->hovered_node].state &= (uint8_t)~ST_HOVERED;
-        egui_invalidate_node(ctx, ctx->hovered_node);
+        egui__set_node_state_bit(ctx, ctx->hovered_node, ST_HOVERED, false);
     }
     ctx->hovered_node = idx;
     if (idx != EGUI_NULL_IDX && egui__node_alive(ctx, idx)) {
-        ctx->nodes[idx].state |= ST_HOVERED;
-        egui_invalidate_node(ctx, idx);
+        egui__set_node_state_bit(ctx, idx, ST_HOVERED, true);
     }
 }
 

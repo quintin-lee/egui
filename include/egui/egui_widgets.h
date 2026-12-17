@@ -912,6 +912,20 @@ typedef struct {
 } GuiCustomSlot;
 #endif
 
+#if EGUI_USE_TRANSITIONS
+/* Active CSS property transition slot (fixed pool, zero malloc). */
+typedef struct {
+    GuiIdx node;
+    uint8_t mask;
+    uint8_t from_opinv;
+    GuiColor from_bg;
+    GuiColor from_fg;
+    GuiColor from_border;
+    uint16_t elapsed_ms;
+    uint16_t duration_ms;
+} GuiTransitionSlot;
+#endif
+
 /* Shared fixed-capacity undo/redo ring for the actively edited TAG_INPUT. */
 typedef struct {
     GuiIdx node;
@@ -1031,6 +1045,10 @@ typedef struct GuiCtx {
     GuiFileDialogFn file_dialog_fn;   /* platform file-dialog handler */
     void *file_dialog_user;           /* its user pointer */
     GuiAnimSlot anims[EGUI_MAX_ANIMS]; /* running animations */
+#if EGUI_USE_TRANSITIONS
+    GuiTransitionSlot transitions[EGUI_MAX_TRANSITIONS];
+    uint8_t trans_active_count;
+#endif
     GuiIdx open_select;               /* open TAG_SELECT node (or EGUI_NULL_IDX) */
     int16_t select_hover_item;        /* hovered item of the open select */
     uint16_t select_scroll;           /* first visible item index of open select */

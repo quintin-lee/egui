@@ -482,18 +482,19 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
     CssComputed st;
     egui_resolve_style(ctx, n, &st);
 
-    /* frame = total padding + border on both sides of the content box */
-    int32_t frame = 2 * ((int32_t)st.pad + st.border_w);
+    /* frame_x / frame_y = total padding + border on both sides of content box */
+    int32_t frame_x = 2 * ((int32_t)st.pad_x + st.border_w);
+    int32_t frame_y = 2 * ((int32_t)st.pad + st.border_w);
     /* avail_w is the content width available to text/children, or -1.
      * known_w >= 0: parent gave us an explicit width.
      * UNIT_PX: the style pins the width.
      * Otherwise -1: no constraint, text measures naturally. */
     int16_t avail_w = -1;
     if (known_w >= 0) {
-        int32_t aw = (int32_t)known_w - frame;
+        int32_t aw = (int32_t)known_w - frame_x;
         avail_w = (aw > 0) ? clamp16(aw) : 0;
     } else if (st.w_unit == UNIT_PX) {
-        int32_t aw = (int32_t)st.w - frame;
+        int32_t aw = (int32_t)st.w - frame_x;
         avail_w = (aw > 0) ? clamp16(aw) : 0;
     }
 
@@ -519,8 +520,8 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
     if (n->tag <= TAG_CUSTOM) {
         const LayoutTagSpec *spec = &k_layout_specs[n->tag];
         if (spec->fn && spec->fn(ctx, idx, &st, avail_w, &cw, &ch)) {
-            *w = clamp16(cw + frame);
-            *h = clamp16(ch + frame);
+            *w = clamp16(cw + frame_x);
+            *h = clamp16(ch + frame_y);
             return;
         }
         if (cw < spec->min_w) cw = spec->min_w;
@@ -555,8 +556,8 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
             else if (cst.w_unit == UNIT_PCT && avail_w >= 0) c_known_w = pct_of(avail_w, cst.w);
             else if (cst.w_unit == UNIT_AUTO && !is_row && st.align == ALIGN_STRETCH && avail_w >= 0) {
                 /* stretch in a column: the child's width is the available
-                 * content width minus its margins */
-                int32_t sw_c = (int32_t)avail_w - cst.margin * 2;
+                 * content width minus its horizontal margins */
+                int32_t sw_c = (int32_t)avail_w - cst.margin_x * 2;
                 c_known_w = (sw_c > 0) ? clamp16(sw_c) : 0;
             }
             /* only recurse if the child's size is not fully pinned in px */
@@ -567,9 +568,9 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
             if (cst.w_unit == UNIT_PX) mw = cst.w; else if (cst.w_unit == UNIT_PCT) mw = 0;
             if (cst.h_unit == UNIT_PX) mh = cst.h; else if (cst.h_unit == UNIT_PCT) mh = 0;
         }
-        /* cm/cc: main/cross extent including the child's margins on both sides */
-        int32_t cm = (is_row ? mw : mh) + cst.margin * 2;
-        int32_t cc = (is_row ? mh : mw) + cst.margin * 2;
+        /* cm/cc: main/cross extent including the child's axis margins */
+        int32_t cm = is_row ? ((int32_t)mw + cst.margin_x * 2) : ((int32_t)mh + cst.margin * 2);
+        int32_t cc = is_row ? ((int32_t)mh + cst.margin * 2) : ((int32_t)mw + cst.margin_x * 2);
         if (do_wrap) {
             /* start a new line if this child would exceed the available width */
             if (line_cnt > 0 && line_main + st.gap + cm > avail_w) {
@@ -608,11 +609,11 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
     if (kids_h > ch) ch = kids_h;
 
     /* add the frame (padding + border on both sides) to get border-box size */
-    int16_t out_w = clamp16(cw + frame);
+    int16_t out_w = clamp16(cw + frame_x);
     if (st.max_w > 0 && st.max_w_unit == UNIT_PX && out_w > st.max_w) out_w = st.max_w;
     if (st.min_w > 0 && st.min_w_unit == UNIT_PX && out_w < st.min_w) out_w = st.min_w;
     *w = out_w;
-    *h = clamp16(ch + frame);
+    *h = clamp16(ch + frame_y);
 }
 
 /**
@@ -706,7 +707,7 @@ static void child_size(const GuiCtx *ctx, GuiIdx c, const CssComputed *cst, int1
     if (cst->w_unit == UNIT_PX) known_cw = cst->w;
     else if (cst->w_unit == UNIT_PCT) known_cw = pct_of(inner_w, cst->w);
     else if (!is_row && align == ALIGN_STRETCH) {
-        int32_t sw_c = (int32_t)inner_w - cst->margin * 2;
+        int32_t sw_c = (int32_t)inner_w - cst->margin_x * 2;
         known_cw = (sw_c > 0) ? clamp16(sw_c) : 0;
     }
     if (known_cw >= 0) {
@@ -724,7 +725,7 @@ static void child_size(const GuiCtx *ctx, GuiIdx c, const CssComputed *cst, int1
      * percentage of a small box) is clamped to 0 below */
     if (cst->w_unit == UNIT_PX) *cw = cst->w;
     else if (cst->w_unit == UNIT_PCT) *cw = pct_of(inner_w, cst->w);
-    else *cw = (!is_row && align == ALIGN_STRETCH) ? (int16_t)(inner_w - cst->margin * 2) : mw;
+    else *cw = (!is_row && align == ALIGN_STRETCH) ? (int16_t)(inner_w - cst->margin_x * 2) : mw;
     if (max_cw >= 0 && *cw > max_cw) *cw = max_cw;
     if (*cw < min_cw) *cw = min_cw;
     if (cst->h_unit == UNIT_PX) *ch = cst->h;
@@ -833,8 +834,8 @@ static GuiIdx scan_wrap_line(const GuiCtx *ctx, GuiIdx start, int16_t inner_w, i
         if (!in_flow(&cst)) continue;
         int16_t cw = 0, ch = 0;
         child_size(ctx, c, &cst, inner_w, inner_h, is_row, ALIGN_START, &cw, &ch);
-        int32_t cm = (is_row ? cw : ch) + cst.margin * 2;
-        int32_t cc = (is_row ? ch : cw) + cst.margin * 2;
+        int32_t cm = is_row ? ((int32_t)cw + cst.margin_x * 2) : ((int32_t)ch + cst.margin * 2);
+        int32_t cc = is_row ? ((int32_t)ch + cst.margin * 2) : ((int32_t)cw + cst.margin_x * 2);
         /* line break: the next child would not fit on this line */
         if (cnt > 0 && line_main + gap + cm > main_avail) break;
         if (cnt > 0) line_main += gap;
@@ -878,7 +879,7 @@ static GuiIdx scan_wrap_line(const GuiCtx *ctx, GuiIdx start, int16_t inner_w, i
  * and (desktop) updates n->content_w/h and n->scroll_x/y.
  */
 static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                                    int16_t inset, int16_t inner_w, int16_t inner_h)
+                                    int16_t inset_x, int16_t inset_y, int16_t inner_w, int16_t inner_h)
 {
     GuiNode *n = &ctx->nodes[idx];
     bool is_row = (st->flex_dir == FLEX_ROW);
@@ -934,7 +935,7 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
 
     /* pass 3: place each line. cross_cursor walks down the cross axis as
      * lines are laid out; lc is the current line's cross extent. */
-    int16_t cross_cursor = (int16_t)((is_row ? n->y : n->x) + inset);
+    int16_t cross_cursor = (int16_t)(is_row ? (n->y + inset_y) : (n->x + inset_x));
     GuiIdx line_start = n->first_child;
     while (line_start != EGUI_NULL_IDX) {
         int32_t lm = 0, lc = 0, total_grow = 0;
@@ -953,7 +954,7 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
             grow_space = free_space;
             free_space = 0;
         }
-        int16_t cursor = (int16_t)((is_row ? n->x : n->y) + inset);
+        int16_t cursor = (int16_t)(is_row ? (n->x + inset_x) : (n->y + inset_y));
         int16_t step_gap = st->gap;
         /* space-between spreads the free space evenly between children */
         if (st->justify == ALIGN_CENTER) cursor = (int16_t)(cursor + free_space / 2);
@@ -986,20 +987,22 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
                     int32_t sh = lc - cst.margin * 2;
                     ch = (sh > 0) ? clamp16(sh) : 0;
                 } else if (!is_row && cst.w_unit == UNIT_AUTO) {
-                    int32_t sw = lc - cst.margin * 2;
+                    int32_t sw = lc - cst.margin_x * 2;
                     cw = (sw > 0) ? clamp16(sw) : 0;
                 }
             }
             /* cross-axis alignment within the line: slack = lc - this
              * child's cross size; center/end shift down the cross axis */
-            int16_t cross_size = (int16_t)((is_row ? ch : cw) + cst.margin * 2);
+            int16_t m_main = is_row ? cst.margin_x : cst.margin;
+            int16_t m_cross = is_row ? cst.margin : cst.margin_x;
+            int16_t cross_size = (int16_t)((is_row ? ch : cw) + m_cross * 2);
             int16_t cross_pos = cross_cursor;
             int16_t slack = (int16_t)(lc - cross_size);
             if (st->align == ALIGN_CENTER && slack > 0) cross_pos = (int16_t)(cross_pos + slack / 2);
             else if (st->align == ALIGN_END && slack > 0) cross_pos = (int16_t)(cross_pos + slack);
-            cross_pos = (int16_t)(cross_pos + cst.margin);
+            cross_pos = (int16_t)(cross_pos + m_cross);
 
-            cursor = (int16_t)(cursor + cst.margin);
+            cursor = (int16_t)(cursor + m_main);
             int16_t cx = is_row ? cursor : cross_pos;
             int16_t cy = is_row ? cross_pos : cursor;
 #if EGUI_DESKTOP
@@ -1009,7 +1012,7 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
             cy = (int16_t)(cy - n->scroll_y);
 #endif
             layout_node(ctx, c, cx, cy, cw, ch);
-            cursor = (int16_t)(cursor + (is_row ? cw : ch) + cst.margin + step_gap);
+            cursor = (int16_t)(cursor + (is_row ? cw : ch) + m_main + step_gap);
         }
         /* advance to the next line below the current one */
         cross_cursor = (int16_t)(cross_cursor + (int16_t)lc + st->gap);
@@ -1060,9 +1063,10 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
 
     /* inset is the padding+border width on ONE side; the content box is
      * the border box minus the inset on all four sides */
-    int16_t inset = (int16_t)(st.pad + st.border_w);
-    int16_t inner_w = (int16_t)(n->w - inset * 2);
-    int16_t inner_h = (int16_t)(n->h - inset * 2);
+    int16_t inset_x = (int16_t)(st.pad_x + st.border_w);
+    int16_t inset_y = (int16_t)(st.pad + st.border_w);
+    int16_t inner_w = (int16_t)(n->w - inset_x * 2);
+    int16_t inner_h = (int16_t)(n->h - inset_y * 2);
     if (inner_w < 0) inner_w = 0;
     if (inner_h < 0) inner_h = 0;
     bool is_row = (st.flex_dir == FLEX_ROW);
@@ -1111,16 +1115,16 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
 #endif
 #if EGUI_USE_ACCORDION
     if (n->tag == TAG_ACCORDION) {
-        egui__accordion_layout(ctx, idx, &st, inset, inner_w, inner_h);
+        egui__accordion_layout(ctx, idx, &st, inset_y, inner_w, inner_h);
     } else
 #endif
 #if EGUI_USE_PAGEVIEW
     if (n->tag == TAG_PAGEVIEW) {
-        egui__pageview_layout(ctx, idx, &st, inset, inner_w, inner_h);
+        egui__pageview_layout(ctx, idx, &st, inset_y, inner_w, inner_h);
     } else
 #endif
     if (st.flex_wrap == FLEX_WRAP) {
-        layout_wrapped_children(ctx, idx, &st, inset, inner_w, inner_h);
+        layout_wrapped_children(ctx, idx, &st, inset_x, inset_y, inner_w, inner_h);
     } else {
 
     /* pass 1: size every in-flow child once, sum the main axis.
@@ -1142,8 +1146,8 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
         if (cst.position == POS_ABSOLUTE) continue;
         int16_t cw, ch;
         child_size(ctx, c, &cst, inner_w, inner_h, is_row, st.align, &cw, &ch);
-        total_main += (is_row ? cw : ch) + cst.margin * 2;
-        int32_t c_cross = (is_row ? ch : cw) + cst.margin * 2;
+        total_main += is_row ? ((int32_t)cw + cst.margin_x * 2) : ((int32_t)ch + cst.margin * 2);
+        int32_t c_cross = is_row ? ((int32_t)ch + cst.margin * 2) : ((int32_t)cw + cst.margin_x * 2);
         if (c_cross > max_cross) max_cross = c_cross;
         if (cst.flex_grow > 0 && !(ctx->nodes[c].reserved & EGUI_SIZE_PINNED)) {
             total_grow += cst.flex_grow;
@@ -1189,7 +1193,7 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
         /* cursor starts at the content origin, offset by the justify
          * rule; space-between instead folds the free space into the
          * effective gap between children */
-        int16_t cursor = (int16_t)((is_row ? n->x : n->y) + inset);
+        int16_t cursor = (int16_t)(is_row ? (n->x + inset_x) : (n->y + inset_y));
         int16_t step_gap = st.gap;
         if (st.justify == ALIGN_CENTER) cursor = (int16_t)(cursor + free_space / 2);
         else if (st.justify == ALIGN_END) cursor = (int16_t)(cursor + free_space);
@@ -1220,14 +1224,16 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
 
             /* cross-axis placement: slack is only positive when the child
              * is smaller than the cross axis; overflow goes forward */
-            int16_t cross_size = (int16_t)((is_row ? ch : cw) + cst.margin * 2);
-            int16_t cross_pos = (int16_t)((is_row ? n->y : n->x) + inset);
+            int16_t m_main = is_row ? cst.margin_x : cst.margin;
+            int16_t m_cross = is_row ? cst.margin : cst.margin_x;
+            int16_t cross_size = (int16_t)((is_row ? ch : cw) + m_cross * 2);
+            int16_t cross_pos = (int16_t)(is_row ? (n->y + inset_y) : (n->x + inset_x));
             int16_t slack = (int16_t)(cross_avail - cross_size);
             if (st.align == ALIGN_CENTER && slack > 0) cross_pos = (int16_t)(cross_pos + slack / 2);
             else if (st.align == ALIGN_END && slack > 0) cross_pos = (int16_t)(cross_pos + slack);
-            cross_pos = (int16_t)(cross_pos + cst.margin);
+            cross_pos = (int16_t)(cross_pos + m_cross);
 
-            cursor = (int16_t)(cursor + cst.margin);
+            cursor = (int16_t)(cursor + m_main);
             int16_t cx = is_row ? cursor : cross_pos;
             int16_t cy = is_row ? cross_pos : cursor;
 #if EGUI_DESKTOP
@@ -1236,7 +1242,7 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
             cy = (int16_t)(cy - n->scroll_y);
 #endif
             layout_node(ctx, c, cx, cy, cw, ch);
-            cursor = (int16_t)(cursor + (is_row ? cw : ch) + cst.margin + step_gap);
+            cursor = (int16_t)(cursor + (is_row ? cw : ch) + m_main + step_gap);
         }
     }
     } /* end FLEX_NOWRAP */

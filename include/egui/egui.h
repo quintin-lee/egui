@@ -302,6 +302,10 @@ EGUI_API bool egui_anim_start(GuiCtx *ctx, GuiIdx node, uint16_t tag,
 EGUI_API void egui_anim_stop(GuiCtx *ctx, GuiIdx node, uint16_t tag);
 EGUI_API void egui_anim_stop_node(GuiCtx *ctx, GuiIdx node);
 EGUI_API bool egui_anim_is_running(const GuiCtx *ctx, GuiIdx node, uint16_t tag);
+#if EGUI_USE_TRANSITIONS
+EGUI_API void egui_transition_stop_node(GuiCtx *ctx, GuiIdx idx);
+EGUI_API bool egui_transition_is_running(const GuiCtx *ctx, GuiIdx idx);
+#endif
 
 #if EGUI_USE_TABS
 /* Tabs widget (TAG_TABS). */

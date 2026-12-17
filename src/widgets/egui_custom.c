@@ -167,9 +167,10 @@ void egui__custom_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
     const GuiCustomWidgetOps *ops = slot_ops(ctx, slot);
     if (!ops || !ops->paint) return;
 
-    int16_t inset = (int16_t)(st->pad + st->border_w);
-    GuiRect cb = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
-                   (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
+    int16_t ins_x = (int16_t)(st->pad_x + st->border_w);
+    int16_t ins_y = (int16_t)(st->pad + st->border_w);
+    GuiRect cb = { (int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
+                   (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y) };
     if (cb.x1 > cb.x2 || cb.y1 > cb.y2) return;
     GuiRect inner_clip;
     if (!egui__rect_intersect(cb, *clip, &inner_clip)) return;

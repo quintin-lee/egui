@@ -1808,12 +1808,90 @@ static void test_font_4bpp_and_unicode_mcu(void)
     CHECK(px(lx + 11, ly) == 0xFFFFu);
 }
 
+static void test_box_model_and_transitions_mcu(void)
+{
+    /* Asymmetric pad_x / margin_x + transition specs.
+     * Color 0x0000 -> 0xF800 (red channel 0..31) + opacity 255 -> 127 over 100ms (cs=10). */
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PX, {.i16 = 200} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 120} },
+        { PROP_FLEX_DIR, UNIT_RAW, {.u16 = FLEX_ROW} },
+        { PROP_PAD, UNIT_PX, {.i16 = 4} },
+        { PROP_PAD_X, UNIT_PX, {.i16 = 16} },
+
+        { PROP_MARGIN, UNIT_PX, {.i16 = 2} },
+        { PROP_MARGIN_X, UNIT_PX, {.i16 = 10} },
+        { PROP_WIDTH, UNIT_PX, {.i16 = 40} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 20} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0x0000u} },
+        { PROP_TEXT_COLOR, UNIT_RAW, {.u16 = 0x0000u} },
+        { PROP_OPACITY, UNIT_PX, {.i16 = 255} },
+        { PROP_TRANSITION, UNIT_RAW, {.u16 = (uint16_t)(((EGUI_TRANS_BG | EGUI_TRANS_OPACITY) << 8) | 10u)} },
+
+        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0xF800u} },
+        { PROP_OPACITY, UNIT_PX, {.i16 = 127} },
+    };
+    static const CssRule rules[] = {
+        { (0u << 8) | 0u, TAG_BOX, 0u, 0u, 0u, 5u },
+        { (1u << 8) | 1u, TAG_BTN, 0u, 0u, 5u, 8u },
+        { (2u << 8) | 2u, TAG_BTN, ST_HOVERED, 0u, 13u, 2u },
+    };
+    static const GuiStylesheet sheet = { rules, 3u, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0u);
+    GuiIdx b1 = egui_add_node(&ctx, root, TAG_BTN, 0u);
+    GuiIdx b2 = egui_add_node(&ctx, root, TAG_BTN, 0u);
+    egui_layout(&ctx);
+
+    /* Root pad_x=16, pad=4; b1 margin_x=10, margin=2:
+     * b1.x = 16 + 10 = 26, b1.y = 4 + 2 = 6; b2.x = 26 + 40 + 10 + 10 = 86 */
+    CHECK(ctx.nodes[b1].x == 26 && ctx.nodes[b1].y == 6);
+    CHECK(ctx.nodes[b2].x == 86 && ctx.nodes[b2].y == 6);
+
+    /* Trigger hover transition */
+    egui_input_pointer_move(&ctx, 30, 12);
+    CHECK(egui_transition_is_running(&ctx, b1));
+
+    CssComputed st;
+    egui_resolve_style(&ctx, &ctx.nodes[b1], &st);
+    CHECK(st.bg_color == 0x0000u && st.opacity_inv == 0u);
+
+    /* Halfway through 100ms ease-out transition */
+    CHECK(egui_tick(&ctx, 50u));
+    CHECK(egui_transition_is_running(&ctx, b1));
+    egui_resolve_style(&ctx, &ctx.nodes[b1], &st);
+    CHECK(st.bg_color != 0x0000u && st.bg_color != 0xF800u);
+    CHECK(st.opacity_inv > 0u && st.opacity_inv < 128u);
+
+    /* Mid-flight retargeting: un-hover starts returning from current interpolated state */
+    uint16_t mid_bg = st.bg_color;
+    egui_input_pointer_leave(&ctx);
+    CHECK(egui_transition_is_running(&ctx, b1));
+    egui_resolve_style(&ctx, &ctx.nodes[b1], &st);
+    CHECK(st.bg_color == mid_bg);
+
+    /* Finish transition cleanly */
+    (void)egui_tick(&ctx, 100u);
+    CHECK(!egui_transition_is_running(&ctx, b1));
+    egui_resolve_style(&ctx, &ctx.nodes[b1], &st);
+    CHECK(st.bg_color == 0x0000u && st.opacity_inv == 0u);
+
+    /* Node removal cleans active transition slot */
+    egui_input_pointer_move(&ctx, 30, 12);
+    CHECK(egui_transition_is_running(&ctx, b1));
+    egui_remove_node(&ctx, b1);
+    CHECK(!egui_transition_is_running(&ctx, b1));
+}
+
 void run_mcu_core_tests(void)
 {
     test_no_float_deps();
     test_version_and_abi_mcu();
     test_multi_dirty_rects_mcu();
     test_font_4bpp_and_unicode_mcu();
+    test_box_model_and_transitions_mcu();
     test_cascade();
     test_theme_switch();
     test_layout();

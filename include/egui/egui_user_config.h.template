@@ -44,5 +44,6 @@
 /* #define EGUI_USE_ROLLER         1 */
 /* #define EGUI_USE_SPLITTER       1 */
 /* #define EGUI_USE_CUSTOM_WIDGETS 1 */
+/* #define EGUI_USE_TRANSITIONS    1 */
 
 #endif /* EGUI_USER_CONFIG_TEMPLATE_H */

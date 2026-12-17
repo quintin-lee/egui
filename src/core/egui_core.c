@@ -344,6 +344,9 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
 #if EGUI_USE_CUSTOM_WIDGETS
     egui__custom_init(ctx);
 #endif
+#if EGUI_USE_TRANSITIONS
+    egui__transition_init(ctx);
+#endif
     ctx->modal_depth = 0u;
     for (uint8_t m = 0u; m < (uint8_t)EGUI_MODAL_MAX_DEPTH; m++) {
         ctx->modal_stack[m].node = EGUI_NULL_IDX;
@@ -881,6 +884,9 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
 #if EGUI_USE_CUSTOM_WIDGETS
     egui__custom_free(ctx, idx, def);
 #endif
+#if EGUI_USE_TRANSITIONS
+    egui__transition_free(ctx, idx);
+#endif
 #if EGUI_USE_MENU
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
@@ -1113,64 +1119,70 @@ void egui_add_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
     if (!node_alive(ctx, idx)) return;
     GuiClassMask next = (GuiClassMask)(ctx->nodes[idx].class_mask | cls);
     if (next != ctx->nodes[idx].class_mask) {
+#if EGUI_USE_TRANSITIONS
+        EguiTransSnap snap;
+        egui__transition_begin(ctx, idx, &snap);
+#endif
         ctx->nodes[idx].class_mask = next;
+#if EGUI_USE_TRANSITIONS
+        egui__transition_commit(ctx, idx, &snap);
+#endif
         egui_request_relayout(ctx);
     }
 }
 
-/**
- * Remove one or more CSS class flags from a node.  If any bit
- * changed, a relayout is requested.
- *
- * @param ctx  Context.
- * @param idx  Target node.
- * @param cls  Class mask bits to clear.
- */
 void egui_remove_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
 {
     if (!node_alive(ctx, idx)) return;
     GuiClassMask next = (GuiClassMask)(ctx->nodes[idx].class_mask & (GuiClassMask)~cls);
     if (next != ctx->nodes[idx].class_mask) {
+#if EGUI_USE_TRANSITIONS
+        EguiTransSnap snap;
+        egui__transition_begin(ctx, idx, &snap);
+#endif
         ctx->nodes[idx].class_mask = next;
+#if EGUI_USE_TRANSITIONS
+        egui__transition_commit(ctx, idx, &snap);
+#endif
         egui_request_relayout(ctx);
     }
 }
 
-/**
- * Flip the CSS class bits in @p cls on the node.  A relayout is
- * always requested (the caller is responsible for only calling this
- * when the value actually changes, or when the cost is acceptable).
- *
- * @param ctx  Context.
- * @param idx  Target node.
- * @param cls  Class mask bits to toggle.
- */
 void egui_toggle_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
 {
     if (!node_alive(ctx, idx) || cls == 0) return;
+#if EGUI_USE_TRANSITIONS
+    EguiTransSnap snap;
+    egui__transition_begin(ctx, idx, &snap);
+#endif
     ctx->nodes[idx].class_mask ^= cls;
+#if EGUI_USE_TRANSITIONS
+    egui__transition_commit(ctx, idx, &snap);
+#endif
     egui_request_relayout(ctx);
 }
 
-/**
- * Set or clear a single state bit (ST_HOVERED, ST_PRESSED, ST_CHECKED,
- * ST_FOCUSED, ST_DISABLED) on a node.  Invalidates the node when the
- * bit changes.
- *
- * @param ctx       Context.
- * @param idx       Target node.
- * @param state_bit One of the ST_* bit constants.
- * @param on        true to set the bit, false to clear it.
- */
-void egui_set_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit, bool on)
+void egui__set_node_state_bit(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit, bool on)
 {
     if (!node_alive(ctx, idx)) return;
     uint8_t s = ctx->nodes[idx].state;
     if (on) s |= state_bit; else s &= (uint8_t)~state_bit;
     if (s != ctx->nodes[idx].state) {
+#if EGUI_USE_TRANSITIONS
+        EguiTransSnap snap;
+        egui__transition_begin(ctx, idx, &snap);
+#endif
         ctx->nodes[idx].state = s;
-        egui_invalidate_node(ctx, idx); /* state change only repaints the node */
+#if EGUI_USE_TRANSITIONS
+        egui__transition_commit(ctx, idx, &snap);
+#endif
+        egui_invalidate_node(ctx, idx);
     }
+}
+
+void egui_set_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit, bool on)
+{
+    egui__set_node_state_bit(ctx, idx, state_bit, on);
 }
 
 /**

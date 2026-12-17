@@ -103,8 +103,17 @@ PROPS = {
     "border-color": ("PROP_BORDER_COLOR", "color"),
     "width": ("PROP_WIDTH", "dim"),
     "height": ("PROP_HEIGHT", "dim"),
-    "padding": ("PROP_PAD", "u8"),
-    "margin": ("PROP_MARGIN", "u8"),
+    "padding": ("PROP_PAD", "box_pad"),
+    "padding-x": ("PROP_PAD_X", "u8"),
+    "padding-inline": ("PROP_PAD_X", "u8"),
+    "padding-y": ("PROP_PAD_Y", "u8"),
+    "padding-block": ("PROP_PAD_Y", "u8"),
+    "margin": ("PROP_MARGIN", "box_margin"),
+    "margin-x": ("PROP_MARGIN_X", "u8"),
+    "margin-inline": ("PROP_MARGIN_X", "u8"),
+    "margin-y": ("PROP_MARGIN_Y", "u8"),
+    "margin-block": ("PROP_MARGIN_Y", "u8"),
+    "transition": ("PROP_TRANSITION", "transition"),
     "gap": ("PROP_GAP", "u8"),
     "border-radius": ("PROP_RADIUS", "u8"),
     "border-width": ("PROP_BORDER_W", "u8"),
@@ -378,6 +387,62 @@ def compile_css(
                 if unit != 0:
                     raise CssError(f"{k}: '{v}' must be a px value")
                 decls.append((pid, 0, val, "i16"))
+            elif kind in ("box_pad", "box_margin"):
+                parts = v.split()
+                if len(parts) == 1:
+                    val = parse_u8_px(parts[0], k)
+                    decls.append((pid, 0, val, "i16"))
+                elif len(parts) == 2:
+                    vy = parse_u8_px(parts[0], k)
+                    vx = parse_u8_px(parts[1], k)
+                    x_pid = "PROP_PAD_X" if kind == "box_pad" else "PROP_MARGIN_X"
+                    decls.append((pid, 0, vy, "i16"))
+                    decls.append((x_pid, 0, vx, "i16"))
+                else:
+                    raise CssError(f"{k}: '{v}' supports 1 or 2 length values")
+            elif kind == "transition":
+                vs = v.strip().lower()
+                if vs == "none":
+                    decls.append((pid, 3, 0, "u16"))
+                else:
+                    trans_mask = 0
+                    trans_cs = 0
+                    prop_bits = {
+                        "all": 0x07,
+                        "background": 0x01,
+                        "background-color": 0x01,
+                        "border-color": 0x01,
+                        "color": 0x02,
+                        "opacity": 0x04,
+                    }
+                    valid_eases = {"ease", "ease-out", "ease-in", "ease-in-out", "linear"}
+                    clauses = [c.strip() for c in vs.split(",") if c.strip()]
+                    if not clauses:
+                        raise CssError(f"{k}: empty transition '{v}'")
+                    for clause in clauses:
+                        toks = clause.split()
+                        if len(toks) < 2 or len(toks) > 3:
+                            raise CssError(f"{k}: malformed clause '{clause}'")
+                        tprop, tdur = toks[0], toks[1]
+                        if tprop not in prop_bits:
+                            raise CssError(f"{k}: unsupported property '{tprop}'")
+                        if len(toks) == 3 and toks[2] not in valid_eases:
+                            raise CssError(f"{k}: unsupported easing '{toks[2]}'")
+                        if tdur.endswith("ms"):
+                            ms = float(tdur[:-2].strip())
+                        elif tdur.endswith("s"):
+                            ms = float(tdur[:-1].strip()) * 1000.0
+                        else:
+                            raise CssError(f"{k}: duration '{tdur}' must end with ms or s")
+                        if ms < 0.0:
+                            raise CssError(f"{k}: negative duration '{tdur}'")
+                        cs = 0 if ms == 0.0 else max(1, min(255, int(round(ms / 10.0))))
+                        trans_mask |= prop_bits[tprop]
+                        if cs > trans_cs:
+                            trans_cs = cs
+                    if trans_cs == 0:
+                        trans_mask = 0
+                    decls.append((pid, 3, (trans_mask << 8) | trans_cs, "u16"))
             elif kind == "u8":
                 val = parse_u8_px(v, k)
                 decls.append((pid, 0, val, "i16"))

@@ -7,7 +7,7 @@
  * specificity exceeds the best possible hit (no tag + fewer classes than the
  * node), no later rule can override.
  */
-#include "egui/egui.h"
+#include "core/egui_internal.h"
 
 /**
  * Upper bound on the specificity that can ever match node `n`.
@@ -53,28 +53,30 @@ static uint16_t upper_bound(const GuiNode *n)
  *
  * Side effects: none (pure read of ctx->sheet and n, writes only *out).
  */
-void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
+void egui__resolve_style_raw(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
 {
     *out = (CssComputed) {
         .bg_color = EGUI_COLOR_BLACK, .text_color = EGUI_COLOR_WHITE,
         .border_color = EGUI_COLOR_BLACK,
         .w = 0, .h = 0, .max_w = 0, .min_w = 0, .left = 0, .top = 0,
+        .pad = 0, .pad_x = 0, .margin = 0, .margin_x = 0,
+        .gap = 0, .radius = 0, .font_size = 0,
+        .opacity_inv = 0u, .transition_cs = 0u,
+        .justify = ALIGN_START, .align = ALIGN_START, .elevation = 0u,
+        .flex_grow = 0u, .border_w = 0u,
         .w_unit = UNIT_AUTO, .h_unit = UNIT_AUTO,
         .max_w_unit = UNIT_AUTO, .min_w_unit = UNIT_AUTO,
-        .pad = 0, .margin = 0, .gap = 0, .radius = 0, .border_w = 0,
-        .flex_dir = FLEX_COL, .justify = ALIGN_START, .align = ALIGN_START,
-        .display = 0, .position = POS_STATIC,
-        .text_align = TEXT_ALIGN_AUTO, .flex_grow = 0,
-        .overflow = OVERFLOW_VISIBLE, .font_size = 0, .cursor = EGUI_CURSOR_DEFAULT,
-        .white_space = WHITE_SPACE_NOWRAP,
-        .flex_wrap = FLEX_NOWRAP,
-        .elevation = 0u,
-        .opacity_inv = 0u,
-        .has_bg = 0u,
+        .flex_dir = FLEX_COL, .display = 0u, .position = POS_STATIC, .has_bg = 0u,
+        .text_align = TEXT_ALIGN_AUTO, .overflow = OVERFLOW_VISIBLE,
+        .cursor = EGUI_CURSOR_DEFAULT, .white_space = WHITE_SPACE_NOWRAP,
+        .flex_wrap = FLEX_NOWRAP, .transition_mask = 0u,
     };
 
     const GuiStylesheet *s = ctx->sheet;
-    if (!s) return;
+    if (!s) {
+        if (n->reserved & EGUI_NODE_HIDDEN) out->display = 1u;
+        return;
+    }
     const uint16_t limit = upper_bound(n);
 
     for (uint16_t i = 0; i < s->rule_count; i++) {
@@ -103,20 +105,30 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
 #endif
             case PROP_WIDTH:        out->w = p->v.i16; out->w_unit = (uint8_t)(p->unit & 3u); break;
             case PROP_HEIGHT:       out->h = p->v.i16; out->h_unit = (uint8_t)(p->unit & 3u); break;
-            case PROP_PAD:          out->pad = (uint8_t)p->v.i16; break;
-            case PROP_MARGIN:       out->margin = (uint8_t)p->v.i16; break;
+            case PROP_PAD:
+                out->pad = (uint8_t)p->v.i16;
+                out->pad_x = (uint8_t)p->v.i16;
+                break;
+            case PROP_PAD_X:        out->pad_x = (uint8_t)p->v.i16; break;
+            case PROP_PAD_Y:        out->pad = (uint8_t)p->v.i16; break;
+            case PROP_MARGIN:
+                out->margin = (uint8_t)p->v.i16;
+                out->margin_x = (uint8_t)p->v.i16;
+                break;
+            case PROP_MARGIN_X:     out->margin_x = (uint8_t)p->v.i16; break;
+            case PROP_MARGIN_Y:     out->margin = (uint8_t)p->v.i16; break;
             case PROP_GAP:          out->gap = (uint8_t)p->v.i16; break;
             case PROP_RADIUS:       out->radius = (uint8_t)p->v.i16; break;
-            case PROP_BORDER_W:     out->border_w = (uint8_t)p->v.i16; break;
+            case PROP_BORDER_W:     out->border_w = (uint8_t)(p->v.i16 > 15 ? 15 : (p->v.i16 < 0 ? 0 : p->v.i16)) & 0x0Fu; break;
             case PROP_FLEX_DIR:     out->flex_dir = (uint8_t)(p->v.u16 & 1u); break;
-            case PROP_JUSTIFY:      out->justify = (uint8_t)p->v.u16; break;
-            case PROP_ALIGN:        out->align = (uint8_t)p->v.u16; break;
+            case PROP_JUSTIFY:      out->justify = (uint8_t)(p->v.u16 & 7u); break;
+            case PROP_ALIGN:        out->align = (uint8_t)(p->v.u16 & 7u); break;
             case PROP_DISPLAY:      out->display = (uint8_t)(p->v.u16 & 1u); break;
             case PROP_POSITION:     out->position = (uint8_t)(p->v.u16 & 1u); break;
             case PROP_LEFT:         out->left = p->v.i16; break;
             case PROP_TOP:          out->top = p->v.i16; break;
             case PROP_TEXT_ALIGN:   out->text_align = (uint8_t)(p->v.u16 & 3u); break;
-            case PROP_FLEX_GROW:    out->flex_grow = (uint8_t)p->v.i16; break;
+            case PROP_FLEX_GROW:    out->flex_grow = (uint8_t)(p->v.i16 > 15 ? 15 : (p->v.i16 < 0 ? 0 : p->v.i16)) & 0x0Fu; break;
             case PROP_OVERFLOW:     out->overflow = (uint8_t)(p->v.u16 & 3u); break;
             case PROP_FONT_SIZE: {
                 uint8_t flags = (uint8_t)(out->font_size & (uint8_t)~EGUI_FONT_SIZE_MASK);
@@ -145,11 +157,25 @@ void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
                 out->opacity_inv = (uint8_t)(255 - ov);
                 break;
             }
+            case PROP_TRANSITION:
+                out->transition_cs = (uint8_t)(p->v.u16 & 0xFFu);
+                out->transition_mask = (uint8_t)((p->v.u16 >> 8) & 0x07u);
+                break;
             default: break; /* unknown ids are ignored, never crash */
             }
         }
     }
     if (n->reserved & EGUI_NODE_HIDDEN) out->display = 1u;
+}
+
+void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
+{
+    egui__resolve_style_raw(ctx, n, out);
+#if EGUI_USE_TRANSITIONS
+    if (ctx && ctx->trans_active_count > 0u) {
+        egui__transition_apply(ctx, n, out);
+    }
+#endif
 }
 
 /**

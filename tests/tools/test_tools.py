@@ -309,6 +309,47 @@ class Css2cTests(unittest.TestCase):
         out = css2c.compile_css("custom { padding: 4px; }", prefix="g_cu")
         self.assertRegex(out, r"\{\s*\d+u,\s*43u,\s*0u,")
 
+    def test_box_model_shorthand_and_transitions(self) -> None:
+        css = """
+        box.pad {
+            padding: 6px 14px;
+            margin: 4px 12px;
+        }
+        btn.tr {
+            padding-inline: 10px;
+            margin-block: 5px;
+            transition: background 150ms ease-out;
+        }
+        label.fade {
+            transition: opacity 0.2s, color 100ms ease-in;
+        }
+        btn.none {
+            transition: none;
+        }
+        """
+        out = css2c.compile_css(css, prefix="g_bm")
+        self.assertIn("{ PROP_PAD, 0, {.i16 = 6} }", out)
+        self.assertIn("{ PROP_PAD_X, 0, {.i16 = 14} }", out)
+        self.assertIn("{ PROP_MARGIN, 0, {.i16 = 4} }", out)
+        self.assertIn("{ PROP_MARGIN_X, 0, {.i16 = 12} }", out)
+        self.assertIn("{ PROP_PAD_X, 0, {.i16 = 10} }", out)
+        self.assertIn("{ PROP_MARGIN_Y, 0, {.i16 = 5} }", out)
+        # background=0x01 << 8 | 15 = 0x010F
+        self.assertIn("{ PROP_TRANSITION, 3, {.u16 = 0x010F} }", out)
+        # (opacity=0x04 | color=0x02) << 8 | 20 = 0x0614
+        self.assertIn("{ PROP_TRANSITION, 3, {.u16 = 0x0614} }", out)
+        self.assertIn("{ PROP_TRANSITION, 3, {.u16 = 0x0000} }", out)
+
+        for bad_tr in (
+            "btn { transition: width 100ms; }",
+            "btn { transition: opacity 100; }",
+            "btn { transition: background 100ms cubic-bezier; }",
+            "btn { transition: ; }",
+        ):
+            with self.subTest(bad_tr=bad_tr):
+                with self.assertRaises(css2c.CssError):
+                    css2c.compile_css(bad_tr)
+
     def test_pseudo_states_comments_and_multi_selectors(self) -> None:
         css = """
         /* leading comment */

@@ -1871,12 +1871,64 @@ static void test_font_4bpp_and_unicode_desktop(void)
     CHECK(px_at(lx + 11, ly) == 0xFFFFFFFFu);
 }
 
+static void test_box_model_and_transitions_desktop(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PX, {.i16 = 320} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 160} },
+        { PROP_PAD, UNIT_PX, {.i16 = 6} },
+        { PROP_PAD_X, UNIT_PX, {.i16 = 20} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFF102030u} },
+
+        { PROP_MARGIN, UNIT_PX, {.i16 = 4} },
+        { PROP_MARGIN_X, UNIT_PX, {.i16 = 12} },
+        { PROP_WIDTH, UNIT_PX, {.i16 = 60} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 24} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFF000000u} },
+        { PROP_TEXT_COLOR, UNIT_RAW, {.u32 = 0xFF204060u} },
+        { PROP_TRANSITION, UNIT_RAW, {.u16 = (uint16_t)((EGUI_TRANS_ALL << 8) | 12u)} },
+
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFFFFFFFu} },
+        { PROP_TEXT_COLOR, UNIT_RAW, {.u32 = 0xFFE0C0A0u} },
+    };
+    static const CssRule rules[] = {
+        { (0u << 8) | 0u, TAG_BOX, 0u, 0u, 0u, 5u },
+        { (1u << 8) | 1u, TAG_BTN, 0u, 0u, 5u, 7u },
+        { (2u << 8) | 2u, TAG_BTN, 0u, 0x01u, 12u, 2u },
+    };
+    static const GuiStylesheet sheet = { rules, 3u, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(320, 160), &sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0u);
+    GuiIdx btn = egui_add_node(&ctx, root, TAG_BTN, 0u);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[btn].x == 32 && ctx.nodes[btn].y == 10);
+
+    egui_add_class(&ctx, btn, 0x01u);
+    CHECK(egui_transition_is_running(&ctx, btn));
+    CHECK(egui_tick(&ctx, 60u));
+
+    CssComputed st;
+    egui_resolve_style(&ctx, &ctx.nodes[btn], &st);
+    uint8_t bg_r = (uint8_t)((st.bg_color >> 16) & 0xFFu);
+    uint8_t fg_r = (uint8_t)((st.text_color >> 16) & 0xFFu);
+    CHECK(bg_r > 0u && bg_r < 255u);
+    CHECK(fg_r > 0x20u && fg_r < 0xE0u);
+
+    egui_tick(&ctx, 60u);
+    CHECK(!egui_transition_is_running(&ctx, btn));
+    egui_resolve_style(&ctx, &ctx.nodes[btn], &st);
+    CHECK(st.bg_color == 0xFFFFFFFFu && st.text_color == 0xFFE0C0A0u);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
     test_version_and_abi_desktop();
     test_multi_dirty_rects_desktop();
     test_font_4bpp_and_unicode_desktop();
+    test_box_model_and_transitions_desktop();
     test_alpha_blend_and_aa_rounded();
     test_resize_hover_and_cursor();
     test_scroll_container_and_wheel();

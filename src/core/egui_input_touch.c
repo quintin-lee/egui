@@ -21,8 +21,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 ctx->dnd.active = true;
                 ctx->dnd.pending = false;
                 if (ctx->pressed_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->pressed_node)) {
-                    ctx->nodes[ctx->pressed_node].state &= (uint8_t)~ST_PRESSED;
-                    egui_invalidate_node(ctx, ctx->pressed_node);
+                    egui__set_node_state_bit(ctx, ctx->pressed_node, ST_PRESSED, false);
                 }
                 ctx->pressed_node = EGUI_NULL_IDX;
                 ctx->touch_node = EGUI_NULL_IDX;
@@ -364,13 +363,11 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             }
             if (ctx->pressed_node != hit) {
                 if (ctx->pressed_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->pressed_node)) {
-                    ctx->nodes[ctx->pressed_node].state &= (uint8_t)~ST_PRESSED;
-                    egui_invalidate_node(ctx, ctx->pressed_node);
+                    egui__set_node_state_bit(ctx, ctx->pressed_node, ST_PRESSED, false);
                 }
                 ctx->pressed_node = hit;
                 if (hit != EGUI_NULL_IDX) {
-                    ctx->nodes[hit].state |= ST_PRESSED;
-                    egui_invalidate_node(ctx, hit);
+                    egui__set_node_state_bit(ctx, hit, ST_PRESSED, true);
                 }
             }
             /* focus follows the finger on touch devices (virtual keyboard preserves target focus) */
@@ -475,8 +472,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 if (egui__pageview_drag_move(ctx, ctx->pv_drag_node, x, y)) {
                     ctx->touch_node = EGUI_NULL_IDX;
                     if (ctx->pressed_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->pressed_node)) {
-                        ctx->nodes[ctx->pressed_node].state &= (uint8_t)~ST_PRESSED;
-                        egui_invalidate_node(ctx, ctx->pressed_node);
+                        egui__set_node_state_bit(ctx, ctx->pressed_node, ST_PRESSED, false);
                     }
                     ctx->pressed_node = EGUI_NULL_IDX;
                     return;
@@ -595,13 +591,11 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                               : EGUI_NULL_IDX;
             if (ctx->pressed_node != want) {
                 if (ctx->pressed_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->pressed_node)) {
-                    ctx->nodes[ctx->pressed_node].state &= (uint8_t)~ST_PRESSED;
-                    egui_invalidate_node(ctx, ctx->pressed_node);
+                    egui__set_node_state_bit(ctx, ctx->pressed_node, ST_PRESSED, false);
                 }
                 ctx->pressed_node = want;
                 if (want != EGUI_NULL_IDX) {
-                    ctx->nodes[want].state |= ST_PRESSED;
-                    egui_invalidate_node(ctx, want);
+                    egui__set_node_state_bit(ctx, want, ST_PRESSED, true);
                 }
             }
         }
@@ -647,8 +641,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             ctx->touch_node = EGUI_NULL_IDX;
             ctx->touch_active = false;
             if (ctx->pressed_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->pressed_node)) {
-                ctx->nodes[ctx->pressed_node].state &= (uint8_t)~ST_PRESSED;
-                egui_invalidate_node(ctx, ctx->pressed_node);
+                egui__set_node_state_bit(ctx, ctx->pressed_node, ST_PRESSED, false);
             }
             ctx->pressed_node = EGUI_NULL_IDX;
             return;
@@ -663,8 +656,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         GuiIdx p = ctx->pressed_node;
         ctx->pressed_node = EGUI_NULL_IDX;
         if (egui__node_alive(ctx, p)) {
-            ctx->nodes[p].state &= (uint8_t)~ST_PRESSED;
-            egui_invalidate_node(ctx, p);
+            egui__set_node_state_bit(ctx, p, ST_PRESSED, false);
         }
     }
     if (target != EGUI_NULL_IDX && egui__node_alive(ctx, target) &&

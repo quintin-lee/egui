@@ -290,14 +290,15 @@ static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bou
             } else {
 #if EGUI_DESKTOP
                 if (n->icon != EGUI_ICON_NONE) {
-                    int16_t ins = (int16_t)(st.pad + st.border_w);
-                    int16_t cw = (int16_t)(n->w - ins * 2);
-                    int16_t ch = (int16_t)(n->h - ins * 2);
+                    int16_t ins_x = (int16_t)(st.pad_x + st.border_w);
+                    int16_t ins_y = (int16_t)(st.pad + st.border_w);
+                    int16_t cw = (int16_t)(n->w - ins_x * 2);
+                    int16_t ch = (int16_t)(n->h - ins_y * 2);
                     if (n->text && n->text[0]) {
-                        GuiRect ibox = { (int16_t)(n->x + ins + 1),
-                                         (int16_t)(n->y + ins + (ch - 14) / 2),
-                                         (int16_t)(n->x + ins + 14),
-                                         (int16_t)(n->y + ins + (ch - 14) / 2 + 13) };
+                        GuiRect ibox = { (int16_t)(n->x + ins_x + 1),
+                                         (int16_t)(n->y + ins_y + (ch - 14) / 2),
+                                         (int16_t)(n->x + ins_x + 14),
+                                         (int16_t)(n->y + ins_y + (ch - 14) / 2 + 13) };
                         egui_paint_icon(buf, stride, &tile, &clip, ibox,
                                         (GuiIconId)n->icon, st.text_color);
                         GuiNode tn = *n;
@@ -305,9 +306,9 @@ static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bou
                         tn.w = (int16_t)(n->w > 16 ? n->w - 16 : 0);
                         if (tn.w > 0) egui_paint_text_ex(ctx, buf, stride, &tile, &clip, &tn, &st);
                     } else if (cw >= 8 && ch >= 8) {
-                        GuiRect ibox = { (int16_t)(n->x + ins), (int16_t)(n->y + ins),
-                                         (int16_t)(n->x + n->w - 1 - ins),
-                                         (int16_t)(n->y + n->h - 1 - ins) };
+                        GuiRect ibox = { (int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
+                                         (int16_t)(n->x + n->w - 1 - ins_x),
+                                         (int16_t)(n->y + n->h - 1 - ins_y) };
                         egui_paint_icon(buf, stride, &tile, &clip, ibox,
                                         (GuiIconId)n->icon, st.text_color);
                     }
