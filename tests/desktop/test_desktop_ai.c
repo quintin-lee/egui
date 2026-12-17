@@ -2,8 +2,6 @@
 #include "font_ui.h"
 #include "pc_style_light.h"
 #include "pc_style_dark.h"
-#include <pthread.h>
-#include <time.h>
 
 static void test_richtext_code_selection_desktop(void)
 {
@@ -808,10 +806,7 @@ static void test_palette_and_autocomplete_desktop(void)
 
 static void dt_sleep_us(long usec)
 {
-    struct timespec ts;
-    ts.tv_sec = 0;
-    ts.tv_nsec = usec * 1000L;
-    nanosleep(&ts, NULL);
+    egui_test_sleep_us(usec);
 }
 
 typedef struct {
@@ -1053,8 +1048,8 @@ static void test_async_worker_stream_desktop(void)
     pa.job_id = 1u;
     pa.pushed_events = 0u;
 
-    pthread_t prod_thr;
-    CHECK(pthread_create(&prod_thr, NULL, dt_stream_producer_thread, &pa) == 0);
+    egui_test_thread_t prod_thr;
+    CHECK(egui_test_thread_create(&prod_thr, dt_stream_producer_thread, &pa) == 0);
 
     for (int iter = 0; iter < 4000 && !st.done; iter++) {
         st.changed = false;
@@ -1086,7 +1081,7 @@ static void test_async_worker_stream_desktop(void)
             dt_sleep_us(500L);
         }
     }
-    CHECK(pthread_join(prod_thr, NULL) == 0);
+    CHECK(egui_test_thread_join(&prod_thr) == 0);
 
     CHECK(st.done);
     CHECK(egui_worker_queue_dropped(&q) == 0u);
@@ -1152,8 +1147,8 @@ static void test_async_worker_stream_desktop(void)
     ca.job_id = 2u;
     ca.sent_chunks = 0u;
 
-    pthread_t cthr;
-    CHECK(pthread_create(&cthr, NULL, dt_cancel_producer_thread, &ca) == 0);
+    egui_test_thread_t cthr;
+    CHECK(egui_test_thread_create(&cthr, dt_cancel_producer_thread, &ca) == 0);
     for (int iter = 0; iter < 4000 && !cst.cancelled && !cst.done; iter++) {
         (void)egui_worker_queue_poll(&q, 16u, dt_stream_consume_cb, &cst);
         if (cst.delta_events >= 3u && !egui_cancel_is_requested(&cancel)) {
@@ -1161,7 +1156,7 @@ static void test_async_worker_stream_desktop(void)
         }
         dt_sleep_us(500L);
     }
-    CHECK(pthread_join(cthr, NULL) == 0);
+    CHECK(egui_test_thread_join(&cthr) == 0);
     CHECK(cst.ignored_stale == 1u);
     CHECK(cst.cancelled);
     CHECK(!cst.done);
@@ -1176,8 +1171,8 @@ static void test_async_worker_stream_desktop(void)
     DtStressProdArgs sa;
     sa.q = &sq;
     sa.total = 10000u;
-    pthread_t sthr;
-    CHECK(pthread_create(&sthr, NULL, dt_stress_producer_thread, &sa) == 0);
+    egui_test_thread_t sthr;
+    CHECK(egui_test_thread_create(&sthr, dt_stress_producer_thread, &sa) == 0);
 
     uint32_t recvd = 0u;
     int32_t expected_code = 0;
@@ -1192,7 +1187,7 @@ static void test_async_worker_stream_desktop(void)
             dt_sleep_us(5L);
         }
     }
-    CHECK(pthread_join(sthr, NULL) == 0);
+    CHECK(egui_test_thread_join(&sthr) == 0);
     CHECK(recvd == 10000u);
     CHECK(seq_ok);
     CHECK(egui_worker_queue_dropped(&sq) == 0u);

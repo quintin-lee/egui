@@ -3,7 +3,14 @@
 #include <assert.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
+
+#if defined(__GNUC__) || defined(__clang__)
+#define EGUI_FUZZ_TRAP() __builtin_trap()
+#else
+#define EGUI_FUZZ_TRAP() abort()
+#endif
 
 #define UTF8_FUZZ_CAP 1024u
 
@@ -24,18 +31,18 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         uint32_t cp = 0u;
         uint16_t step_len = egui__utf8_decode_cp(buf, len, pos, &cp);
         uint16_t nxt = egui__utf8_next(buf, len, pos);
-        if (step_len == 0u || nxt <= pos || nxt > len) __builtin_trap();
+        if (step_len == 0u || nxt <= pos || nxt > len) EGUI_FUZZ_TRAP();
         pos = nxt;
-        if (++steps > (uint32_t)len + 1u) __builtin_trap();
+        if (++steps > (uint32_t)len + 1u) EGUI_FUZZ_TRAP();
     }
 
     pos = len;
     steps = 0u;
     while (pos > 0u) {
         uint16_t prev = egui__utf8_prev(buf, pos);
-        if (prev >= pos) __builtin_trap();
+        if (prev >= pos) EGUI_FUZZ_TRAP();
         pos = prev;
-        if (++steps > (uint32_t)len + 1u) __builtin_trap();
+        if (++steps > (uint32_t)len + 1u) EGUI_FUZZ_TRAP();
     }
 
     static GuiCtx ctx;

@@ -33,8 +33,19 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-set(EGUI_WARN -Wall -Wextra -Wshadow -Wpointer-arith -Wcast-align -Wconversion
-               -Wstrict-prototypes -Wmissing-prototypes -Werror)
+if(MSVC)
+  include(CheckCCompilerFlag)
+  set(EGUI_WARN /W4 /utf-8 /D_CRT_SECURE_NO_WARNINGS /wd4100 /wd4244 /wd4267)
+  set(EGUI_SIM_WARN /W3 /utf-8 /D_CRT_SECURE_NO_WARNINGS /wd4100 /wd4244 /wd4267)
+  check_c_compiler_flag("/experimental:c11atomics" EGUI_MSVC_HAS_C11_ATOMICS)
+  if(EGUI_MSVC_HAS_C11_ATOMICS)
+    add_compile_options(/experimental:c11atomics)
+  endif()
+else()
+  set(EGUI_WARN -Wall -Wextra -Wshadow -Wpointer-arith -Wcast-align -Wconversion
+                 -Wstrict-prototypes -Wmissing-prototypes -Werror)
+  set(EGUI_SIM_WARN -Wall -Wextra -Wno-unused-parameter)
+endif()
 
 set(EGUI_SAN_FLAGS "")
 if(EGUI_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -306,7 +317,7 @@ if(EGUI_BUILD_SIM)
       $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/port/sim>
       $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/egui/port/sim>)
   target_link_libraries(egui_port_sim PUBLIC egui_core PRIVATE SDL2::SDL2)
-  target_compile_options(egui_port_sim PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
+  target_compile_options(egui_port_sim PRIVATE ${EGUI_SIM_WARN} ${EGUI_SAN_FLAGS})
   target_link_options(egui_port_sim PUBLIC ${EGUI_SAN_FLAGS})
   if(EGUI_BUILD_SHARED)
     set_target_properties(egui_port_sim PROPERTIES
@@ -320,7 +331,7 @@ if(EGUI_BUILD_SIM)
   add_executable(egui_sim examples/mcu_demo/main.c)
   target_include_directories(egui_sim PRIVATE ${GEN_DIR})
   target_link_libraries(egui_sim PRIVATE egui::port_sim)
-  target_compile_options(egui_sim PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
+  target_compile_options(egui_sim PRIVATE ${EGUI_SIM_WARN} ${EGUI_SAN_FLAGS})
   add_dependencies(egui_sim egui_gen)
 
   # Phone demo: home screen + 6 apps
@@ -336,7 +347,7 @@ if(EGUI_BUILD_SIM)
   add_executable(egui_phone examples/mcu_phone/phone_demo.c)
   target_include_directories(egui_phone PRIVATE ${GEN_DIR})
   target_link_libraries(egui_phone PRIVATE egui::port_sim)
-  target_compile_options(egui_phone PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
+  target_compile_options(egui_phone PRIVATE ${EGUI_SIM_WARN} ${EGUI_SAN_FLAGS})
   add_dependencies(egui_phone phone_gen egui_gen)
   if(EGUI_BUILD_TESTS)
     add_test(NAME egui_sim_headless
@@ -370,7 +381,7 @@ if(EGUI_BUILD_SIM)
       add_executable(${DEMO_TGT} ${DEMO_SRC})
       target_include_directories(${DEMO_TGT} PRIVATE ${GEN_DIR} examples/widgets)
       target_link_libraries(${DEMO_TGT} PRIVATE egui::port_sim)
-      target_compile_options(${DEMO_TGT} PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
+      target_compile_options(${DEMO_TGT} PRIVATE ${EGUI_SIM_WARN} ${EGUI_SAN_FLAGS})
       add_dependencies(${DEMO_TGT} egui_widgets_gen egui_gen)
       list(APPEND EGUI_WIDGET_DEMO_BINS $<TARGET_FILE:${DEMO_TGT}>)
     endforeach()
@@ -433,17 +444,19 @@ if(EGUI_BUILD_DESKTOP)
     add_dependencies(egui_desktop_tests egui_pc_gen egui_gen)
     add_test(NAME egui_desktop_tests COMMAND egui_desktop_tests)
 
-    add_executable(egui_agent_tests
-      tests/desktop/test_agent_store.c
-      examples/agent/agent_store.c
-      examples/agent/agent_git.c)
-    target_include_directories(egui_agent_tests PRIVATE include examples/agent)
-    target_compile_options(egui_agent_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
-    target_link_options(egui_agent_tests PRIVATE ${EGUI_SAN_FLAGS})
-    add_test(NAME egui_agent_tests COMMAND egui_agent_tests)
+    if(NOT WIN32)
+      add_executable(egui_agent_tests
+        tests/desktop/test_agent_store.c
+        examples/agent/agent_store.c
+        examples/agent/agent_git.c)
+      target_include_directories(egui_agent_tests PRIVATE include examples/agent)
+      target_compile_options(egui_agent_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+      target_link_options(egui_agent_tests PRIVATE ${EGUI_SAN_FLAGS})
+      add_test(NAME egui_agent_tests COMMAND egui_agent_tests)
+    endif()
   endif()
 
-  if(TARGET egui_port_desktop AND EGUI_BUILD_EXAMPLES)
+  if(TARGET egui_port_desktop AND EGUI_BUILD_EXAMPLES AND NOT WIN32)
     add_executable(egui_pc_demo
       examples/pc_workbench/pc_main.c
       examples/pc_workbench/pc_worker.c)
@@ -483,7 +496,7 @@ if(EGUI_BUILD_DESKTOP)
                ${CMAKE_CURRENT_BINARY_DIR}/agent_headless_smoke.ppm)
     endif()
   endif()
-  if(TARGET SDL2::SDL2 AND EGUI_BUILD_TESTS)
+  if(TARGET SDL2::SDL2 AND EGUI_BUILD_TESTS AND NOT WIN32)
     add_executable(egui_worker_tests
       tests/desktop/test_pc_worker.c
       examples/pc_workbench/pc_worker.c)

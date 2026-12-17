@@ -197,3 +197,21 @@ jobs:
         run: |
           python3 scripts/check_footprint.py --size-tool arm-none-eabi-size --max-text 420000 --max-bss 4096 build-arm-full/libegui_core.a
           python3 scripts/check_footprint.py --size-tool arm-none-eabi-size --max-text 110000 --max-bss 4096 build-arm-min/libegui_core.a
+
+  windows-msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure and build (MSVC static + tests)
+        run: |
+          cmake -S . -B build-win -DCMAKE_BUILD_TYPE=Release -DEGUI_BUILD_TESTS=ON -DEGUI_BUILD_SIM=OFF -DEGUI_BUILD_DESKTOP=ON -DEGUI_BUILD_EXAMPLES=OFF -DEGUI_USE_FREETYPE=OFF -DEGUI_CHECK_MCU_PORTS=ON
+          cmake --build build-win --config Release -j
+
+      - name: Run tests
+        run: ctest --test-dir build-win -C Release --output-on-failure
+
+      - name: Configure and build (MSVC shared DLLs)
+        run: |
+          cmake -S . -B build-win-shared -DCMAKE_BUILD_TYPE=Release -DEGUI_BUILD_SHARED=ON -DEGUI_BUILD_TESTS=OFF -DEGUI_BUILD_SIM=OFF -DEGUI_BUILD_DESKTOP=ON -DEGUI_BUILD_EXAMPLES=OFF -DEGUI_USE_FREETYPE=OFF
+          cmake --build build-win-shared --config Release -j

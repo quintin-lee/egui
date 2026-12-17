@@ -3,7 +3,6 @@
 #include "font_ui.h"
 #include "pc_style_light.h"
 
-#include <pthread.h>
 #include <stdlib.h>
 
 static int g_desk_cov_shortcut_hits;
@@ -536,7 +535,7 @@ static void *desk_producer_thread(void *arg)
             ev.len = (uint16_t)step;
             memcpy(ev.text, buf + off, step);
             while (!egui_worker_queue_push(pa->q, &ev)) {
-                sched_yield();
+                egui_test_yield();
             }
             off += step;
         }
@@ -785,8 +784,8 @@ static void test_desktop_async_spsc_concurrency(void)
     DeskProducerArg pa = { &q, &cancel, 0u, 0u };
     DeskConsumerState cs = { 2166136261u, 0u, false, true };
 
-    pthread_t th;
-    int rc = pthread_create(&th, NULL, desk_producer_thread, &pa);
+    egui_test_thread_t th;
+    int rc = egui_test_thread_create(&th, desk_producer_thread, &pa);
     CHECK(rc == 0);
     if (rc == 0) {
         while (!cs.done) {
@@ -794,7 +793,7 @@ static void test_desktop_async_spsc_concurrency(void)
             CHECK(cnt <= 16u);
             (void)egui_worker_queue_poll(&q, 4u, desk_consumer_on_ev, &cs);
         }
-        pthread_join(th, NULL);
+        egui_test_thread_join(&th);
         CHECK(egui_cancel_is_requested(&cancel));
         egui_cancel_reset(&cancel);
         CHECK(!egui_cancel_is_requested(&cancel));
