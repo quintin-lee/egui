@@ -87,6 +87,7 @@ endif()
 
 # ---- core library (MCU profile) -------------------------------------------
 add_library(egui_core STATIC ${EGUI_COMMON_SRCS})
+add_library(egui::core ALIAS egui_core)
 target_include_directories(egui_core
   PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -96,6 +97,7 @@ target_link_options(egui_core PUBLIC ${EGUI_SAN_FLAGS})
 # ---- desktop library (PC profile) -----------------------------------------
 if(EGUI_BUILD_DESKTOP)
   add_library(egui_desktop STATIC ${EGUI_COMMON_SRCS})
+  add_library(egui::desktop ALIAS egui_desktop)
   target_include_directories(egui_desktop
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -254,7 +256,7 @@ if(EGUI_BUILD_TESTS)
   add_test(NAME egui_port_esp32_tests COMMAND egui_port_esp32_tests)
 endif()
 
-if(EGUI_BUILD_SIM OR (EGUI_BUILD_DESKTOP AND (EGUI_BUILD_EXAMPLES OR EGUI_BUILD_TESTS)))
+if(EGUI_BUILD_SIM OR EGUI_BUILD_DESKTOP)
   egui_find_sdl2()
 endif()
 
@@ -263,9 +265,17 @@ if(EGUI_BUILD_SIM)
   if(NOT TARGET SDL2::SDL2)
     message(FATAL_ERROR "SDL2 not found: required for simulator")
   endif()
-  add_executable(egui_sim port/sim/port_sdl2.c examples/mcu_demo/main.c)
-  target_include_directories(egui_sim PRIVATE ${GEN_DIR} port/sim)
-  target_link_libraries(egui_sim PRIVATE egui_core SDL2::SDL2)
+  add_library(egui_port_sim STATIC port/sim/port_sdl2.c)
+  add_library(egui::port_sim ALIAS egui_port_sim)
+  target_include_directories(egui_port_sim
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/port/sim>)
+  target_link_libraries(egui_port_sim PUBLIC egui_core PRIVATE SDL2::SDL2)
+  target_compile_options(egui_port_sim PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
+  target_link_options(egui_port_sim PUBLIC ${EGUI_SAN_FLAGS})
+
+  add_executable(egui_sim examples/mcu_demo/main.c)
+  target_include_directories(egui_sim PRIVATE ${GEN_DIR})
+  target_link_libraries(egui_sim PRIVATE egui::port_sim)
   target_compile_options(egui_sim PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
   add_dependencies(egui_sim egui_gen)
 
@@ -283,9 +293,9 @@ if(EGUI_BUILD_SIM)
   )
   add_custom_target(phone_gen DEPENDS ${PHONE_STYLE_H})
 
-  add_executable(egui_phone port/sim/port_sdl2.c examples/mcu_phone/phone_demo.c)
-  target_include_directories(egui_phone PRIVATE ${GEN_DIR} port/sim)
-  target_link_libraries(egui_phone PRIVATE egui_core SDL2::SDL2)
+  add_executable(egui_phone examples/mcu_phone/phone_demo.c)
+  target_include_directories(egui_phone PRIVATE ${GEN_DIR})
+  target_link_libraries(egui_phone PRIVATE egui::port_sim)
   target_compile_options(egui_phone PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
   add_dependencies(egui_phone phone_gen egui_gen)
   if(EGUI_BUILD_TESTS)
@@ -314,20 +324,15 @@ if(EGUI_BUILD_SIM)
     )
     add_custom_target(egui_widgets_gen DEPENDS ${WIDGETS_STYLE_H})
 
-    add_library(egui_sim_port OBJECT port/sim/port_sdl2.c)
-    target_include_directories(egui_sim_port PRIVATE ${GEN_DIR} include port/sim)
-    target_link_libraries(egui_sim_port PRIVATE SDL2::SDL2)
-    target_compile_options(egui_sim_port PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
-
     file(GLOB EGUI_WIDGET_DEMO_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/examples/widgets/demo_*.c")
     list(SORT EGUI_WIDGET_DEMO_SRCS)
     set(EGUI_WIDGET_DEMO_BINS "")
     foreach(DEMO_SRC IN LISTS EGUI_WIDGET_DEMO_SRCS)
       get_filename_component(DEMO_STEM ${DEMO_SRC} NAME_WE)
       set(DEMO_TGT "egui_${DEMO_STEM}")
-      add_executable(${DEMO_TGT} $<TARGET_OBJECTS:egui_sim_port> ${DEMO_SRC})
-      target_include_directories(${DEMO_TGT} PRIVATE ${GEN_DIR} port/sim examples/widgets)
-      target_link_libraries(${DEMO_TGT} PRIVATE egui_core SDL2::SDL2)
+      add_executable(${DEMO_TGT} ${DEMO_SRC})
+      target_include_directories(${DEMO_TGT} PRIVATE ${GEN_DIR} examples/widgets)
+      target_link_libraries(${DEMO_TGT} PRIVATE egui::port_sim)
       target_compile_options(${DEMO_TGT} PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
       add_dependencies(${DEMO_TGT} egui_widgets_gen egui_gen)
       list(APPEND EGUI_WIDGET_DEMO_BINS $<TARGET_FILE:${DEMO_TGT}>)
@@ -345,6 +350,26 @@ endif()
 
 # ---- PC desktop tests & native demo ---------------------------------------
 if(EGUI_BUILD_DESKTOP)
+  if(TARGET SDL2::SDL2)
+    find_package(OpenGL QUIET)
+    add_library(egui_port_desktop STATIC
+      port/desktop/port_pc_sdl2.c
+      port/desktop/port_pc_gpu.c)
+    add_library(egui::port_desktop ALIAS egui_port_desktop)
+    target_include_directories(egui_port_desktop
+      PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/port/desktop>)
+    target_link_libraries(egui_port_desktop PUBLIC egui_desktop PRIVATE SDL2::SDL2)
+    if(TARGET OpenGL::GL)
+      target_link_libraries(egui_port_desktop PRIVATE OpenGL::GL)
+      if(UNIX)
+        target_link_libraries(egui_port_desktop PRIVATE m)
+      endif()
+      target_compile_definitions(egui_port_desktop PRIVATE EGUI_HAVE_GL=1)
+    endif()
+    target_compile_options(egui_port_desktop PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+    target_link_options(egui_port_desktop PUBLIC ${EGUI_SAN_FLAGS})
+  endif()
+
   if(EGUI_BUILD_TESTS)
     find_package(Threads REQUIRED)
     add_executable(egui_desktop_tests
@@ -370,19 +395,12 @@ if(EGUI_BUILD_DESKTOP)
     add_test(NAME egui_agent_tests COMMAND egui_agent_tests)
   endif()
 
-  if(TARGET SDL2::SDL2 AND EGUI_BUILD_EXAMPLES)
-    find_package(OpenGL QUIET)
+  if(TARGET egui_port_desktop AND EGUI_BUILD_EXAMPLES)
     add_executable(egui_pc_demo
-      port/desktop/port_pc_sdl2.c
-      port/desktop/port_pc_gpu.c
       examples/pc_workbench/pc_main.c
       examples/pc_workbench/pc_worker.c)
-    target_include_directories(egui_pc_demo PRIVATE ${GEN_DIR} port/desktop)
-    target_link_libraries(egui_pc_demo PRIVATE egui_desktop SDL2::SDL2)
-    if(TARGET OpenGL::GL)
-      target_link_libraries(egui_pc_demo PRIVATE OpenGL::GL m)
-      target_compile_definitions(egui_pc_demo PRIVATE EGUI_HAVE_GL=1)
-    endif()
+    target_include_directories(egui_pc_demo PRIVATE ${GEN_DIR})
+    target_link_libraries(egui_pc_demo PRIVATE egui::port_desktop SDL2::SDL2)
     target_compile_options(egui_pc_demo PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
     add_dependencies(egui_pc_demo egui_pc_gen egui_gen)
 
@@ -400,18 +418,12 @@ if(EGUI_BUILD_DESKTOP)
     endif()
 
     add_executable(egui_agent
-      port/desktop/port_pc_sdl2.c
-      port/desktop/port_pc_gpu.c
       examples/agent/agent_main.c
       examples/agent/agent_store.c
       examples/agent/agent_git.c
       examples/pc_workbench/pc_worker.c)
-    target_include_directories(egui_agent PRIVATE ${GEN_DIR} port/desktop examples/pc_workbench)
-    target_link_libraries(egui_agent PRIVATE egui_desktop SDL2::SDL2)
-    if(TARGET OpenGL::GL)
-      target_link_libraries(egui_agent PRIVATE OpenGL::GL m)
-      target_compile_definitions(egui_agent PRIVATE EGUI_HAVE_GL=1)
-    endif()
+    target_include_directories(egui_agent PRIVATE ${GEN_DIR} examples/pc_workbench)
+    target_link_libraries(egui_agent PRIVATE egui::port_desktop SDL2::SDL2)
     target_compile_options(egui_agent PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
     add_dependencies(egui_agent egui_agent_gen egui_gen)
 

@@ -131,11 +131,17 @@ static void build_ui(void)
     egui_invalidate(&g_ctx, (GuiRect){0, 0, 319, 239});
 }
 
-/* overrides the port's weak stub so the D key switches the live sheet */
-void egui_demo_toggle_theme(void)
+/* registered via sim_set_theme_toggle_cb so the D key switches the live sheet */
+static void egui_demo_toggle_theme(void)
 {
     g_dark = !g_dark;
     egui_set_theme(&g_ctx, g_dark ? &g_dark_sheet : &g_ui_sheet);
+}
+
+static void demo_toggle_theme_cb(void *user)
+{
+    (void)user;
+    egui_demo_toggle_theme();
 }
 
 static int sim_run(GuiCtx *ctx, int frames)
@@ -164,6 +170,7 @@ int main(int argc, char **argv)
     }
     if (headless && !dump) dump = "egui_frame.ppm";
     if (sim_init(headless, frames) != 0) return 1;
+    sim_set_theme_toggle_cb(demo_toggle_theme_cb, NULL);
     build_ui();
 
     if (headless) {

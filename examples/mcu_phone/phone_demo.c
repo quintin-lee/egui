@@ -1423,11 +1423,17 @@ static void build_ui(void)
 }
 
 /* ============================================================= main */
-void egui_demo_toggle_theme(void)
+static void egui_demo_toggle_theme(void)
 {
     int next = (g_active_app == APP_NONE) ? 0 : (g_active_app + 1);
     if (next >= APP_COUNT) go_home(false);
     else show_app(next, false);
+}
+
+static void demo_toggle_theme_cb(void *user)
+{
+    (void)user;
+    egui_demo_toggle_theme();
 }
 
 static int parse_app_name(const char *s)
@@ -1527,6 +1533,7 @@ int main(int argc, char **argv)
     if (headless && !dump) dump = "phone_frame.ppm";
 
     if (sim_init(headless, frames) != 0) return 1;
+    sim_set_theme_toggle_cb(demo_toggle_theme_cb, NULL);
     build_ui();
 
     if (headless) {

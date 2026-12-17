@@ -513,6 +513,8 @@ static void on_multi_toggle(GuiIdx node, void *user)
                     EGUI_TOAST_INFO, 1500u);
 }
 
+static void egui_pc_toggle_theme(void);
+
 static void on_theme_click(GuiIdx node, void *user)
 {
     (void)node;
@@ -1768,13 +1770,19 @@ static void on_pc_drop_file(const char *path, void *user)
     pc_wake();
 }
 
-void egui_pc_toggle_theme(void)
+static void egui_pc_toggle_theme(void)
 {
     g_dark = !g_dark;
     egui_set_state(&g_ctx, g_theme_switch, ST_CHECKED, g_dark);
     egui_set_theme(&g_ctx, g_dark ? &g_pc_dark_sheet : &g_pc_light_sheet);
     egui_toast_show(&g_ctx, g_dark ? "Dark Theme · 暗色主题" : "Light Theme · 亮色主题",
                     EGUI_TOAST_INFO, 2000u);
+}
+
+static void pc_toggle_theme_cb(void *user)
+{
+    (void)user;
+    egui_pc_toggle_theme();
 }
 
 static void build_desktop_ui(void)
@@ -2488,6 +2496,7 @@ int main(int argc, char **argv)
         .min_width = 600,
         .min_height = 440,
         .headless = 0,
+        .on_toggle_theme = pc_toggle_theme_cb,
     };
     const char *dump = NULL;
     for (int i = 1; i < argc; i++) {

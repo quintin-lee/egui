@@ -28,10 +28,14 @@ typedef struct {
 } Sim;
 
 static Sim g_sim;
+static SimThemeToggleFn g_sim_theme_cb = NULL;
+static void *g_sim_theme_user = NULL;
 
-/* demo hooks: the application overrides egui_demo_toggle_theme() */
-__attribute__((weak)) void egui_demo_toggle_theme(void);
-void egui_demo_toggle_theme(void) { }
+void sim_set_theme_toggle_cb(SimThemeToggleFn cb, void *user)
+{
+    g_sim_theme_cb = cb;
+    g_sim_theme_user = user;
+}
 
 static void rgb565_to_rgb(uint16_t c, uint8_t *r, uint8_t *g, uint8_t *b)
 {
@@ -219,7 +223,7 @@ int sim_poll(GuiCtx *ctx, int *redraw)
                 egui_input_key(ctx, EGUI_KEY_DOWN, true);
                 *redraw = 1;
             } else if (e.key.keysym.sym == SDLK_d && !e.key.repeat) {
-                egui_demo_toggle_theme();
+                if (g_sim_theme_cb) g_sim_theme_cb(g_sim_theme_user);
                 *redraw = 1;
             } else if (e.key.keysym.sym == SDLK_ESCAPE) {
                 if (egui_msgbox_is_open(ctx) || egui_menu_is_open(ctx) ||

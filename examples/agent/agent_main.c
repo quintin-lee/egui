@@ -1779,6 +1779,12 @@ static void toggle_theme(void)
     egui_toast_show(&g_ctx, g_dark ? "Dark theme" : "Light theme", EGUI_TOAST_INFO, 1600u);
 }
 
+static void agent_toggle_theme_cb(void *user)
+{
+    (void)user;
+    toggle_theme();
+}
+
 static void on_theme_btn(GuiIdx node, void *user)
 {
     (void)node;
@@ -2631,6 +2637,7 @@ int main(int argc, char **argv)
         .min_width = 560,
         .min_height = 420,
         .headless = 0,
+        .on_toggle_theme = agent_toggle_theme_cb,
     };
     const char *dump = NULL;
     const char *ai_prompt = NULL;

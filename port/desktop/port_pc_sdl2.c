@@ -58,14 +58,13 @@ struct PcPort {
     SDL_atomic_t wake_pending;
     PcDropFileFn on_drop_file;
     void *drop_file_user;
+    PcThemeToggleFn on_toggle_theme;
+    void *theme_toggle_user;
 };
 
 static PcPort g_default_port;
 static PcPort *g_active_port = NULL;
 static int g_sdl_video_refs = 0;
-
-__attribute__((weak)) void egui_pc_toggle_theme(void);
-void egui_pc_toggle_theme(void) { }
 
 static void port_cleanup_in_place(PcPort *p)
 {
@@ -193,6 +192,8 @@ static int port_init_in_place(PcPort *p, const PcPortConfig *cfg)
     p->win_w = w;
     p->win_h = h;
     p->dpi_scale_q8 = 256u;
+    p->on_toggle_theme = cfg ? cfg->on_toggle_theme : NULL;
+    p->theme_toggle_user = cfg ? cfg->theme_toggle_user : NULL;
     g_active_port = p;
 
     if (p->headless) {
@@ -758,6 +759,18 @@ void pc_set_drop_file_cb(PcDropFileFn cb, void *user)
     pc_port_set_drop_file_cb(&g_default_port, cb, user);
 }
 
+void pc_port_set_theme_toggle_cb(PcPort *p, PcThemeToggleFn cb, void *user)
+{
+    if (!p) return;
+    p->on_toggle_theme = cb;
+    p->theme_toggle_user = user;
+}
+
+void pc_set_theme_toggle_cb(PcThemeToggleFn cb, void *user)
+{
+    pc_port_set_theme_toggle_cb(&g_default_port, cb, user);
+}
+
 void pc_port_set_clipboard_text(const PcPort *p, const char *utf8)
 {
     if (p && !p->headless && utf8) SDL_SetClipboardText(utf8);
@@ -922,7 +935,7 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
             break;
         }
         if (sym == SDLK_F2 || (ctrl && sym == SDLK_d)) {
-            egui_pc_toggle_theme();
+            if (p->on_toggle_theme) p->on_toggle_theme(p->theme_toggle_user);
             *redraw = 1;
             break;
         }

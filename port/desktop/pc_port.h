@@ -15,6 +15,9 @@ extern "C" {
 
 typedef struct PcPort PcPort;
 
+typedef void (*PcDropFileFn)(const char *path, void *user);
+typedef void (*PcThemeToggleFn)(void *user);
+
 typedef struct {
     const char *title;
     int width;
@@ -24,9 +27,9 @@ typedef struct {
     int headless;
     int borderless;
     int use_gpu;
+    PcThemeToggleFn on_toggle_theme;
+    void *theme_toggle_user;
 } PcPortConfig;
-
-typedef void (*PcDropFileFn)(const char *path, void *user);
 
 /* Multi-instance / handle-based API. */
 PcPort *pc_port_create(const PcPortConfig *cfg);
@@ -39,6 +42,7 @@ void pc_port_present(PcPort *port);
 void pc_port_dump_ppm(const PcPort *port, const char *path);
 void pc_port_wake(PcPort *port);
 void pc_port_set_drop_file_cb(PcPort *port, PcDropFileFn cb, void *user);
+void pc_port_set_theme_toggle_cb(PcPort *port, PcThemeToggleFn cb, void *user);
 void pc_port_set_clipboard_text(const PcPort *port, const char *utf8);
 uint16_t pc_port_dpi_scale_q8(const PcPort *port);
 void pc_port_sync_dpi(PcPort *port, GuiCtx *ctx, EguiFtEngine *ft);
@@ -58,15 +62,13 @@ void pc_shutdown(void);
 
 void pc_wake(void);
 void pc_set_drop_file_cb(PcDropFileFn cb, void *user);
+void pc_set_theme_toggle_cb(PcThemeToggleFn cb, void *user);
 void pc_set_clipboard_text(const char *utf8);
 uint16_t pc_dpi_scale_q8(void);
 void pc_sync_dpi(GuiCtx *ctx, EguiFtEngine *ft);
 bool pc_open_file_dialog(const char *title, char *out_path, size_t cap);
 void pc_window_minimize(void);
 void pc_window_toggle_max(void);
-
-/* application hook toggled on F2 / Ctrl+D */
-void egui_pc_toggle_theme(void);
 
 #ifdef __cplusplus
 }

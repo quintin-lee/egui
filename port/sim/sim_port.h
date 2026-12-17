@@ -4,6 +4,8 @@
 #include "egui/egui.h"
 #include <stdint.h>
 
+typedef void (*SimThemeToggleFn)(void *user);
+
 int sim_init(int headless, int frames);
 void sim_present(void);
 void sim_shutdown(void);
@@ -12,6 +14,6 @@ GuiHal sim_hal(void);
 int sim_poll(GuiCtx *ctx, int *redraw);
 void sim_delay(uint32_t ms);
 
-void egui_demo_toggle_theme(void);
+void sim_set_theme_toggle_cb(SimThemeToggleFn cb, void *user);
 
 #endif /* EGUI_SIM_PORT_H */
