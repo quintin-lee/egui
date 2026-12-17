@@ -25,9 +25,10 @@ jobs:
       - name: Verify .clang-format and .clang-tidy configs
         run: |
           clang-format --dump-config >/dev/null
-          tidy_out=$(clang-tidy --verify-config 2>&1)
+          tidy_rc=0
+          tidy_out=$(clang-tidy --verify-config 2>&1) || tidy_rc=$?
           echo "$tidy_out"
-          if echo "$tidy_out" | grep -qiE '(warning|error):'; then
+          if [ "$tidy_rc" -ne 0 ] || echo "$tidy_out" | grep -qiE '(warning|error):'; then
             exit 1
           fi
 

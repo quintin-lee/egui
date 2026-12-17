@@ -12,33 +12,37 @@
 #
 # Check reference: https://clang.llvm.org/extra/clang-tidy/checks/list.html
 
-Checks: >
-  -*,
-  clang-analyzer-*,
-  clang-diagnostic-*,
-  bugprone-*,
-  cert-*,
-  performance-*,
-  portability-*,
-  misc-*,
-  concurrency-*,
-  -bugprone-narrowing-conversions,
-  -bugprone-signed-bitwise,
-  -bugprone-easily-swappable-parameters,
-  -bugprone-implicit-widening-of-multiplication-result,
-  -cert-err33-c,
-  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
-  -misc-include-cleaner,
-  -misc-no-recursion,
-  -misc-non-private-*,
-  -misc-use-internal-linkage,
-  readability-const-return-type,
-  readability-else-after-return,
-  readability-inconsistent-declaration-parameter-name,
-  readability-named-parameter,
-  readability-non-const-parameter,
-  readability-redundant-control-flow,
-  readability-simplify-boolean-expr
+# Use native YAML sequence; disable bugprone-signed-* and re-enable
+# bugprone-signed-char-misuse so LLVM 21 (--verify-config) accepts this without
+# failing on LLVM 22+'s bugprone-signed-bitwise check name.
+Checks:
+  - '-*'
+  - 'clang-analyzer-*'
+  - 'clang-diagnostic-*'
+  - 'bugprone-*'
+  - 'cert-*'
+  - 'performance-*'
+  - 'portability-*'
+  - 'misc-*'
+  - 'concurrency-*'
+  - '-bugprone-narrowing-conversions'
+  - '-bugprone-signed-*'
+  - 'bugprone-signed-char-misuse'
+  - '-bugprone-easily-swappable-parameters'
+  - '-bugprone-implicit-widening-of-multiplication-result'
+  - '-cert-err33-c'
+  - '-clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling'
+  - '-misc-include-cleaner'
+  - '-misc-no-recursion'
+  - '-misc-non-private-*'
+  - '-misc-use-internal-linkage'
+  - 'readability-const-return-type'
+  - 'readability-else-after-return'
+  - 'readability-inconsistent-declaration-parameter-name'
+  - 'readability-named-parameter'
+  - 'readability-non-const-parameter'
+  - 'readability-redundant-control-flow'
+  - 'readability-simplify-boolean-expr'
 
 HeaderFilterRegex: '^(src|include)/'
 FormatStyle: file

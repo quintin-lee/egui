@@ -231,6 +231,7 @@ void egui__accordion_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *s
 void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                             int16_t inset, int16_t inner_w, int16_t inner_h)
 {
+    if (!ctx || idx >= EGUI_MAX_NODES) return;
     GuiNode *n = &ctx->nodes[idx];
     GuiAccordionSlot *as = find_acc_slot(ctx, idx);
     int16_t ix = (int16_t)(n->x + inset);
@@ -284,7 +285,7 @@ void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
 
     /* Hide any direct child that is neither an expanded panel nor an open
      * modal; POS_ABSOLUTE children manage their own visibility. */
-    for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+    for (GuiIdx c = n->first_child; c < EGUI_MAX_NODES; c = ctx->nodes[c].next_sibling) {
         if (ctx->nodes[c].tag == TAG_MODAL) {
             if (!egui__modal_contains(ctx, c)) egui__hide_subtree(ctx, c);
             continue;
