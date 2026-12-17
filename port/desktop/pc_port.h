@@ -49,6 +49,12 @@ EGUI_PORT_API void pc_port_sync_dpi(PcPort *port, GuiCtx *ctx, EguiFtEngine *ft)
 EGUI_PORT_API bool pc_port_open_file_dialog(const PcPort *port, const char *title, char *out_path, size_t cap);
 EGUI_PORT_API void pc_port_window_minimize(const PcPort *port);
 EGUI_PORT_API void pc_port_window_toggle_max(PcPort *port);
+EGUI_PORT_API void pc_port_make_active(PcPort *port);
+EGUI_PORT_API void pc_port_render(PcPort *port, GuiCtx *ctx);
+EGUI_PORT_API uint32_t pc_port_window_id(const PcPort *port);
+EGUI_PORT_API bool pc_port_is_closed(const PcPort *port);
+EGUI_PORT_API int pc_port_poll_multi(PcPort * const *ports, GuiCtx * const *ctxs,
+                                     int *redraws, int count, int wait_ms);
 
 /* Legacy single-instance wrappers operating on the default port. */
 EGUI_PORT_API int pc_init(const PcPortConfig *cfg);

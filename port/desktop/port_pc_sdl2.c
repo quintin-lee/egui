@@ -55,6 +55,8 @@ struct PcPort {
     int use_gpu;
     uint32_t last_tick_ms;
     Uint32 wake_event;
+    Uint32 win_id;
+    bool closed;
     SDL_atomic_t wake_pending;
     PcDropFileFn on_drop_file;
     void *drop_file_user;
@@ -300,6 +302,8 @@ static int port_init_in_place(PcPort *p, const PcPortConfig *cfg)
     if (create_backing(p, out_w, out_h) != 0) return -1;
 
 init_cursors:
+    p->win_id = p->win ? SDL_GetWindowID(p->win) : 0u;
+    p->closed = false;
     p->cur_default = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
     p->cur_pointer = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
     p->cur_text = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_IBEAM);
@@ -841,6 +845,9 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
         } else if (e->window.event == SDL_WINDOWEVENT_LEAVE) {
             egui_input_pointer_leave(ctx);
             *redraw = 1;
+        } else if (e->window.event == SDL_WINDOWEVENT_CLOSE) {
+            p->closed = true;
+            return 0;
         }
         break;
     case SDL_MOUSEMOTION:
@@ -1051,40 +1058,163 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
     return 1;
 }
 
-int pc_port_poll(PcPort *p, GuiCtx *ctx, int *redraw, int wait_ms)
+static Uint32 event_window_id(const SDL_Event *e)
 {
-    if (!p) return 0;
-    g_active_port = p;
-    uint32_t now = SDL_GetTicks();
+    switch (e->type) {
+    case SDL_WINDOWEVENT:
+        return e->window.windowID;
+    case SDL_MOUSEMOTION:
+        return e->motion.windowID;
+    case SDL_MOUSEBUTTONDOWN:
+    case SDL_MOUSEBUTTONUP:
+        return e->button.windowID;
+    case SDL_MOUSEWHEEL:
+        return e->wheel.windowID;
+    case SDL_KEYDOWN:
+    case SDL_KEYUP:
+        return e->key.windowID;
+    case SDL_TEXTINPUT:
+        return e->text.windowID;
+    case SDL_TEXTEDITING:
+        return e->edit.windowID;
+    case SDL_DROPFILE:
+        return e->drop.windowID;
+    default:
+        return 0u;
+    }
+}
+
+static void port_poll_prepare(PcPort *p, GuiCtx *ctx, int *redraw,
+                              uint32_t now, int *wait_ms)
+{
     if (p->last_tick_ms == 0u) p->last_tick_ms = now;
     uint32_t dt = now - p->last_tick_ms;
     p->last_tick_ms = now;
-    bool timer_active = egui_tick(ctx, dt);
-    if ((timer_active || ctx->sb_active_node != EGUI_NULL_IDX) &&
-        (wait_ms <= 0 || wait_ms > 30)) {
-        wait_ms = 30;
+    bool timer_active = ctx ? egui_tick(ctx, dt) : false;
+    if ((timer_active || (ctx && ctx->sb_active_node != EGUI_NULL_IDX)) &&
+        (*wait_ms <= 0 || *wait_ms > 30)) {
+        *wait_ms = 30;
     }
-
     if (SDL_AtomicSet(&p->wake_pending, 0) != 0) *redraw = 1;
-    if (ctx->has_dirty) *redraw = 1;
+    if (ctx && ctx->has_dirty) *redraw = 1;
+}
+
+void pc_port_make_active(PcPort *p)
+{
+    g_active_port = p;
+}
+
+void pc_port_render(PcPort *p, GuiCtx *ctx)
+{
+    if (!p || !ctx || p->closed) return;
+    g_active_port = p;
+    if (p->gpu) egui_set_render_backend(ctx, pc_gpu_backend(p->gpu));
+    egui_render_frame(ctx, p->tiles);
+    pc_port_present(p);
+}
+
+uint32_t pc_port_window_id(const PcPort *p)
+{
+    return p ? p->win_id : 0u;
+}
+
+bool pc_port_is_closed(const PcPort *p)
+{
+    return !p || p->closed;
+}
+
+int pc_port_poll(PcPort *p, GuiCtx *ctx, int *redraw, int wait_ms)
+{
+    if (!p || p->closed) return 0;
+    g_active_port = p;
+    uint32_t now = SDL_GetTicks();
+    port_poll_prepare(p, ctx, redraw, now, &wait_ms);
     if (p->headless) return 1;
 
     SDL_Event e;
-    int have = 0;
-    if (*redraw || wait_ms <= 0) {
-        have = SDL_PollEvent(&e);
-    } else {
-        have = SDL_WaitEventTimeout(&e, wait_ms);
-    }
+    int have = (*redraw || wait_ms <= 0) ? SDL_PollEvent(&e)
+                                         : SDL_WaitEventTimeout(&e, wait_ms);
     while (have) {
         if (!handle_event(p, ctx, &e, redraw)) return 0;
         have = SDL_PollEvent(&e);
     }
     if (SDL_AtomicSet(&p->wake_pending, 0) != 0) *redraw = 1;
-    if (ctx->has_dirty) *redraw = 1;
+    if (ctx && ctx->has_dirty) *redraw = 1;
     sync_cursor(p, ctx);
     sync_ime(p, ctx);
     return 1;
+}
+
+int pc_port_poll_multi(PcPort * const *ports, GuiCtx * const *ctxs,
+                       int *redraws, int count, int wait_ms)
+{
+    if (!ports || !ctxs || !redraws || count <= 0) return 0;
+
+    uint32_t now = SDL_GetTicks();
+    int eff_wait = wait_ms;
+    int open_cnt = 0;
+    int any_redraw = 0;
+    bool all_headless = true;
+
+    for (int i = 0; i < count; i++) {
+        PcPort *p = ports[i];
+        if (!p || p->closed) continue;
+        open_cnt++;
+        port_poll_prepare(p, ctxs[i], &redraws[i], now, &eff_wait);
+        if (redraws[i]) any_redraw = 1;
+        if (!p->headless) all_headless = false;
+    }
+    if (open_cnt == 0) return 0;
+    if (all_headless) return open_cnt;
+
+    SDL_Event e;
+    int have = (any_redraw || eff_wait <= 0) ? SDL_PollEvent(&e)
+                                             : SDL_WaitEventTimeout(&e, eff_wait);
+    while (have) {
+        if (e.type == SDL_QUIT) {
+            for (int i = 0; i < count; i++) {
+                if (ports[i]) ports[i]->closed = true;
+            }
+            return 0;
+        }
+        Uint32 wid = event_window_id(&e);
+        if (wid != 0u) {
+            for (int i = 0; i < count; i++) {
+                PcPort *p = ports[i];
+                if (p && !p->closed && p->win_id == wid) {
+                    g_active_port = p;
+                    if (!handle_event(p, ctxs[i], &e, &redraws[i])) {
+                        p->closed = true;
+                    }
+                    break;
+                }
+            }
+        } else {
+            for (int i = 0; i < count; i++) {
+                PcPort *p = ports[i];
+                if (!p || p->closed) continue;
+                if (p->wake_event != 0u && p->wake_event != (Uint32)-1 &&
+                    e.type == p->wake_event) {
+                    redraws[i] = 1;
+                }
+            }
+        }
+        have = SDL_PollEvent(&e);
+    }
+
+    open_cnt = 0;
+    for (int i = 0; i < count; i++) {
+        PcPort *p = ports[i];
+        if (!p || p->closed) continue;
+        open_cnt++;
+        if (SDL_AtomicSet(&p->wake_pending, 0) != 0) redraws[i] = 1;
+        if (ctxs[i] && ctxs[i]->has_dirty) redraws[i] = 1;
+        sync_cursor(p, ctxs[i]);
+        if (p->win && (SDL_GetWindowFlags(p->win) & SDL_WINDOW_INPUT_FOCUS)) {
+            sync_ime(p, ctxs[i]);
+        }
+    }
+    return open_cnt;
 }
 
 int pc_poll(GuiCtx *ctx, int *redraw, int wait_ms)

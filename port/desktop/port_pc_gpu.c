@@ -258,20 +258,30 @@ static void unpack_color(GuiColor c, float out[4])
 static void gpu_flush(PcGpuCtx *g)
 {
     if (g->vert_count == 0u) return;
+
+    int x1 = (int)g->cur_clip.x1;
+    int y1 = (int)g->cur_clip.y1;
+    int x2 = (int)g->cur_clip.x2;
+    int y2 = (int)g->cur_clip.y2;
+    if (x1 < 0) x1 = 0;
+    if (y1 < 0) y1 = 0;
+    if (x2 >= g->phys_w) x2 = g->phys_w - 1;
+    if (y2 >= g->phys_h) y2 = g->phys_h - 1;
+    if (x2 < x1 || y2 < y1) {
+        g->vert_count = 0u;
+        return;
+    }
+    int sw = x2 - x1 + 1;
+    int sh = y2 - y1 + 1;
+    int sy = g->phys_h - (y1 + sh);
+
     g->glUseProgram(g->prog);
     g->glUniform2f(g->u_screen, (float)g->phys_w, (float)g->phys_h);
     g->glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, g->cur_tex ? g->cur_tex : g->atlas_tex);
     g->glUniform1i(g->u_tex, 0);
 
-    int sx = (int)g->cur_clip.x1;
-    int sy_top = (int)g->cur_clip.y1;
-    int sw = (int)(g->cur_clip.x2 - g->cur_clip.x1 + 1);
-    int sh = (int)(g->cur_clip.y2 - g->cur_clip.y1 + 1);
-    if (sw < 0) sw = 0;
-    if (sh < 0) sh = 0;
-    int sy = g->phys_h - (sy_top + sh);
-    glScissor(sx, sy, sw, sh);
+    glScissor(x1, sy, sw, sh);
 
     g->glBindVertexArray(g->vao);
     g->glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
@@ -344,6 +354,9 @@ static void gpu_begin_frame(void *user, int16_t log_w, int16_t log_h, uint16_t s
     PcGpuCtx *g = (PcGpuCtx *)user;
     (void)log_w;
     (void)log_h;
+    if (g->gl && g->win) {
+        SDL_GL_MakeCurrent(g->win, g->gl);
+    }
     g->scale_q8 = (scale_q8 > 256u) ? scale_q8 : 256u;
     SDL_GL_GetDrawableSize(g->win, &g->phys_w, &g->phys_h);
     if (g->phys_w < 1) g->phys_w = 1;
