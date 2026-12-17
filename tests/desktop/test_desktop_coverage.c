@@ -578,12 +578,206 @@ static void desk_consumer_on_ev(const GuiWorkerEvent *ev, void *user)
     }
 }
 
+static uint32_t g_desk_wake_cnt;
+static void desk_wake_cb(void *user)
+{
+    (void)user;
+    g_desk_wake_cnt++;
+}
+
+static void test_desktop_overlays_palette_combobox_nav_deep(void)
+{
+    GuiCtx *ctx = (GuiCtx *)calloc(1u, sizeof(GuiCtx));
+    CHECK(ctx != NULL);
+    if (!ctx) return;
+
+    egui_init(ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+
+    GuiIdx anchor = egui_add_node(ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_set_size(ctx, anchor, 80, 28);
+
+    GuiIdx pop = egui_add_node(ctx, root, TAG_POPOVER, 0u);
+    egui_set_size(ctx, pop, 140, 80);
+
+    GuiIdx drw = egui_add_node(ctx, root, TAG_DRAWER, 0u);
+
+    static const char *const cb_items[10] = {
+        "Alpha", "Apricot", "Beta", "Blue", "Cyan",
+        "Delta", "Echo", "Foxtrot", "Gamma", "Omega"
+    };
+    char cb_buf[32] = "";
+    GuiIdx cb = egui_add_node(ctx, root, TAG_COMBOBOX, 0u);
+    egui_set_size(ctx, cb, 180, 28);
+    egui_combobox_bind(ctx, cb, cb_buf, (uint16_t)sizeof(cb_buf), "Pick");
+    egui_combobox_set_items(ctx, cb, cb_items, 10u);
+    egui_combobox_set_flags(ctx, cb, EGUI_COMBO_OPEN_ON_TYPE);
+
+    GuiIdx chip = egui_add_node(ctx, root, TAG_CHIP, 0u);
+    egui_set_size(ctx, chip, 100, 26);
+    egui_set_text(ctx, chip, "Filter");
+    egui_chip_set_flags(ctx, chip, EGUI_CHIP_CHECKABLE | EGUI_CHIP_CLOSABLE);
+
+    static const char *const bc_items[3] = { "Root", "Lib", "Core" };
+    GuiIdx bc = egui_add_node(ctx, root, TAG_BREADCRUMB, 0u);
+    egui_set_size(ctx, bc, 220, 26);
+    egui_breadcrumb_set_items(ctx, bc, bc_items, 3u);
+    egui_breadcrumb_set_separator(ctx, bc, " > ");
+
+    GuiIdx pg = egui_add_node(ctx, root, TAG_PAGINATION, 0u);
+    egui_set_size(ctx, pg, 300, 30);
+    egui_pagination_set_total(ctx, pg, 20u, 10u);
+
+    egui_layout(ctx);
+
+    /* Drawer animated open/close across all 4 edges + backdrop + node removal */
+    static const GuiDrawerEdge edges[4] = {
+        EGUI_DRAWER_LEFT, EGUI_DRAWER_RIGHT, EGUI_DRAWER_TOP, EGUI_DRAWER_BOTTOM
+    };
+    for (int ei = 0; ei < 4; ei++) {
+        egui_drawer_open_animated(ctx, drw, edges[ei], (ei == 0) ? 0 : 120, (ei % 2) == 0, 100u, NULL);
+        CHECK(egui_drawer_is_open(ctx));
+        egui_tick(ctx, 50u);
+        CHECK(egui_drawer_get_offset(ctx) >= 0);
+        GuiRect dr_r = { 0, 0, 0, 0 };
+        CHECK(egui_drawer_rect(ctx, &dr_r));
+        cap_clear(0u);
+        egui_render_frame(ctx, g_tile_ptrs);
+        egui_tick(ctx, 100u);
+        egui_drawer_close_animated(ctx, 80u);
+        egui_tick(ctx, 120u);
+        CHECK(!egui_drawer_is_open(ctx));
+    }
+
+    /* Backdrop click dismisses drawer */
+    egui_drawer_open(ctx, drw, EGUI_DRAWER_LEFT, 120, true, NULL);
+    egui_input_touch(ctx, 600, 240, true);
+    egui_input_touch(ctx, 600, 240, false);
+    CHECK(!egui_drawer_is_open(ctx));
+
+    /* Popover all 4 placements + arrow toggle + backdrop dismiss */
+    static const GuiPopoverPlacement places[4] = {
+        EGUI_POPOVER_TOP, EGUI_POPOVER_BOTTOM, EGUI_POPOVER_LEFT, EGUI_POPOVER_RIGHT
+    };
+    for (int pi = 0; pi < 4; pi++) {
+        egui_popover_open(ctx, pop, anchor, places[pi], NULL);
+        egui_popover_set_arrow(ctx, (pi % 2) == 0);
+        GuiRect pr = { 0, 0, 0, 0 };
+        CHECK(egui_popover_rect(ctx, &pr));
+        cap_clear(0u);
+        egui_render_frame(ctx, g_tile_ptrs);
+        egui_popover_close(ctx);
+    }
+    egui_popover_open(ctx, pop, anchor, EGUI_POPOVER_BOTTOM, NULL);
+    egui_input_touch(ctx, 630, 470, true);
+    egui_input_touch(ctx, 630, 470, false);
+    CHECK(!egui_popover_is_open(ctx));
+
+    /* Combobox open/filter/hover/click + readonly mode */
+    ctx->focused_node = cb;
+    egui_set_state(ctx, cb, ST_FOCUSED, true);
+    egui_input_text(ctx, "a");
+    CHECK(egui_combobox_is_open(ctx, cb));
+    GuiRect cpop = { 0, 0, 0, 0 };
+    int16_t item_h = 0;
+    uint16_t vis = 0u;
+    if (egui_combobox_popup_rect(ctx, cb, &cpop, &item_h, &vis) && item_h > 0) {
+        egui_input_pointer_move(ctx, (int16_t)(cpop.x1 + 10), (int16_t)(cpop.y1 + item_h / 2 + 2));
+        cap_clear(0u);
+        egui_render_frame(ctx, g_tile_ptrs);
+        egui_input_touch(ctx, (int16_t)(cpop.x1 + 10), (int16_t)(cpop.y1 + item_h / 2 + 2), true);
+        egui_input_touch(ctx, (int16_t)(cpop.x1 + 10), (int16_t)(cpop.y1 + item_h / 2 + 2), false);
+    }
+    egui_combobox_set_flags(ctx, cb, EGUI_COMBO_READONLY);
+    egui_input_text(ctx, "x");
+    egui_combobox_close(ctx);
+
+    /* Nav mouse interactions + Command Palette & Autocomplete */
+    GuiRect cr = { 0, 0, 0, 0 };
+    if (egui_chip_close_rect(ctx, chip, &cr)) {
+        egui_input_pointer_move(ctx, (int16_t)((cr.x1 + cr.x2) / 2), (int16_t)((cr.y1 + cr.y2) / 2));
+    }
+    GuiRect bcr = { 0, 0, 0, 0 };
+    if (egui_breadcrumb_item_rect(ctx, bc, 2u, &bcr)) {
+        egui_input_pointer_move(ctx, (int16_t)((bcr.x1 + bcr.x2) / 2), (int16_t)((bcr.y1 + bcr.y2) / 2));
+        egui_input_touch(ctx, (int16_t)((bcr.x1 + bcr.x2) / 2), (int16_t)((bcr.y1 + bcr.y2) / 2), true);
+        egui_input_touch(ctx, (int16_t)((bcr.x1 + bcr.x2) / 2), (int16_t)((bcr.y1 + bcr.y2) / 2), false);
+    }
+    GuiRect pgr = { 0, 0, 0, 0 };
+    if (egui_pagination_btn_rect(ctx, pg, -1, &pgr)) {
+        egui_input_touch(ctx, (int16_t)((pgr.x1 + pgr.x2) / 2), (int16_t)((pgr.y1 + pgr.y2) / 2), true);
+        egui_input_touch(ctx, (int16_t)((pgr.x1 + pgr.x2) / 2), (int16_t)((pgr.y1 + pgr.y2) / 2), false);
+    }
+
+    static const GuiCmdItem cmds[10] = {
+        { "Open", "Ctrl+O", "open", 1u }, { "Save", "Ctrl+S", "save", 2u },
+        { "Close", "Ctrl+W", "close", 3u }, { "Diff", "Alt+D", "diff", 4u },
+        { "Find", "Ctrl+F", "find", 5u }, { "Run", "F5", "run", 6u },
+        { "Test", "F8", "test", 7u }, { "Theme", "Alt+T", "theme", 8u },
+        { "Format", "Alt+F", "fmt", 9u }, { "Help", "F1", "help", 10u }
+    };
+    egui_cmdpalette_open(ctx, cmds, 10u, "Search...", NULL, NULL);
+    egui_input_text(ctx, "th");
+    GuiRect cmr = { 0, 0, 0, 0 };
+    if (egui_cmdpalette_item_rect(ctx, 0u, &cmr)) {
+        egui_input_pointer_move(ctx, (int16_t)((cmr.x1 + cmr.x2) / 2), (int16_t)((cmr.y1 + cmr.y2) / 2));
+        cap_clear(0u);
+        egui_render_frame(ctx, g_tile_ptrs);
+        egui_input_touch(ctx, (int16_t)((cmr.x1 + cmr.x2) / 2), (int16_t)((cmr.y1 + cmr.y2) / 2), true);
+        egui_input_touch(ctx, (int16_t)((cmr.x1 + cmr.x2) / 2), (int16_t)((cmr.y1 + cmr.y2) / 2), false);
+    }
+    egui_cmdpalette_close(ctx);
+
+    /* Removing open drawer/popover cleans up overlay pointers safely */
+    egui_drawer_open(ctx, drw, EGUI_DRAWER_RIGHT, 100, true, NULL);
+    egui_remove_node(ctx, drw);
+    CHECK(!egui_drawer_is_open(ctx));
+    egui_popover_open(ctx, pop, anchor, EGUI_POPOVER_BOTTOM, NULL);
+    egui_remove_node(ctx, pop);
+    CHECK(!egui_popover_is_open(ctx));
+
+    free(ctx);
+}
+
 static void test_desktop_async_spsc_concurrency(void)
 {
     GuiWorkerEvent slots[16];
     GuiWorkerQueue q;
     GuiCancelToken cancel;
+
+    /* Init guards & chunked API coverage on Desktop */
+    CHECK(!egui_worker_queue_init(NULL, slots, 16u, NULL, NULL));
+    CHECK(!egui_worker_queue_init(&q, slots, 3u, NULL, NULL));
+    g_desk_wake_cnt = 0u;
+    CHECK(egui_worker_queue_init(&q, slots, 16u, desk_wake_cb, NULL));
+    CHECK(egui_worker_queue_is_empty(&q));
+    CHECK(egui_worker_queue_free(&q) == 16u);
+
+    static const char k_utf8[] =
+        "Desktop async \xE4\xB8\xAD\xE6\x96\x87 \xF0\x9F\x9A\x80 chunked push verification payload "
+        "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    CHECK(egui_worker_queue_push_chunked(&q, 1u, EGUI_WORKER_EV_TEXT_DELTA, 0u, 0, NULL, 0u) == 0u);
+    CHECK(egui_worker_queue_wake_count(&q) == 1u);
+    uint32_t pushed = egui_worker_queue_push_chunked(&q, 2u, EGUI_WORKER_EV_TEXT_DELTA, 0u, 0,
+                                                     k_utf8, (uint32_t)(sizeof(k_utf8) - 1u));
+    CHECK(pushed == (uint32_t)(sizeof(k_utf8) - 1u));
+    CHECK(!egui_worker_queue_is_empty(&q));
+    CHECK(egui_worker_queue_free(&q) < 16u);
+
+    /* Fill remaining slots to test is_full + dropped */
+    GuiWorkerEvent fill_ev;
+    memset(&fill_ev, 0, sizeof(fill_ev));
+    fill_ev.kind = EGUI_WORKER_EV_STATUS;
+    while (!egui_worker_queue_is_full(&q)) {
+        CHECK(egui_worker_queue_push(&q, &fill_ev));
+    }
+    CHECK(!egui_worker_queue_push(&q, &fill_ev));
+    CHECK(egui_worker_queue_dropped(&q) == 1u);
+    egui_worker_queue_reset(&q);
+    CHECK(egui_worker_queue_is_empty(&q));
     CHECK(egui_worker_queue_init(&q, slots, 16u, NULL, NULL));
+
     egui_cancel_init(&cancel);
     CHECK(!egui_cancel_is_requested(&cancel));
 
@@ -613,5 +807,6 @@ void run_desktop_coverage_tests(void)
     test_desktop_keyboard_dispatch_coverage();
     test_desktop_vector_font_and_ft_dpi();
     test_desktop_datepicker_nav_overlays_and_reentrancy();
+    test_desktop_overlays_palette_combobox_nav_deep();
     test_desktop_async_spsc_concurrency();
 }
