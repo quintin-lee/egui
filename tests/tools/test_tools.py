@@ -737,5 +737,36 @@ class AbiAuditTests(unittest.TestCase):
         self.assertEqual(len(errs), 2)
 
 
+class BindingsTests(unittest.TestCase):
+    def test_rust_and_zig_versions_and_sources_in_sync(self) -> None:
+        root = TOOLS_DIR.parent
+        ver_h = (root / "include" / "egui" / "egui_version.h").read_text(encoding="utf-8")
+        m_ver = re.search(r'#define\s+EGUI_VERSION_STR\s+"([^"]+)"', ver_h)
+        self.assertIsNotNone(m_ver)
+        version = m_ver.group(1)  # type: ignore[union-attr]
+
+        sources_cmake = (root / "cmake" / "egui_sources.cmake").read_text(encoding="utf-8")
+        expected_mcu = sorted(
+            p for p in re.findall(r"src/[^\s\)]+\.c", sources_cmake)
+            if p != "src/font/egui_font_ft.c"
+        )
+
+        cargo_toml = (root / "bindings" / "rust" / "Cargo.toml").read_text(encoding="utf-8")
+        self.assertIn(f'version = "{version}"', cargo_toml)
+        rust_build = (root / "bindings" / "rust" / "build.rs").read_text(encoding="utf-8")
+        rust_srcs = sorted(re.findall(r'"(src/[^"]+\.c)"', rust_build))
+        self.assertEqual(rust_srcs, expected_mcu)
+
+        zig_zon = (root / "bindings" / "zig" / "build.zig.zon").read_text(encoding="utf-8")
+        self.assertIn(f'.version = "{version}"', zig_zon)
+        zig_build = (root / "bindings" / "zig" / "build.zig").read_text(encoding="utf-8")
+        zig_srcs = sorted(re.findall(r'"\.\./\.\./(src/[^"]+\.c)"', zig_build))
+        self.assertEqual(zig_srcs, expected_mcu)
+
+        zig_src = (root / "bindings" / "zig" / "src" / "egui.zig").read_text(encoding="utf-8")
+        self.assertIn('@cInclude("egui/egui.h")', zig_src)
+        self.assertIn("egui_abi_fingerprint", zig_src)
+
+
 if __name__ == "__main__":
     unittest.main()

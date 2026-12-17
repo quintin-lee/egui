@@ -1,0 +1,11 @@
+[package]
+name = "egui-sys"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "Official zero-malloc FFI bindings for eGUI (MCU & Desktop)"
+build = "build.rs"
+
+[features]
+default = []
+desktop = []

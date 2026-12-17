@@ -33,3 +33,9 @@ dist/
 
 # Local screenshots
 shots/*.png
+
+# FFI bindings build artifacts
+bindings/rust/target/
+bindings/rust/Cargo.lock
+bindings/zig/.zig-cache/
+bindings/zig/zig-out/
