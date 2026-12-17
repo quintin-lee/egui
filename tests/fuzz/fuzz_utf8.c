@@ -57,10 +57,14 @@ int main(void)
     static const uint8_t c3[] = { 0x80u, 0xBFu, 0xC0u, 0xC1u, 0xF5u, 0xFFu, 0xE2u, 0x82u };
     static const uint8_t c4[] = { 0xF0u, 0x9Fu, 0x98u }; /* truncated 4-byte sequence */
     static const uint8_t c5[] = { 0xEFu, 0xBBu, 0xBFu, 'A', 0xEDu, 0xA0u, 0x80u };
+    static const uint8_t c6[] = { 0xC0u, 0xAFu, 0xE0u, 0x80u, 0xAFu, 0xF0u, 0x80u, 0x80u, 0xAFu }; /* overlong */
+    static const uint8_t c7[] = { 0xEDu, 0xBFu, 0xBFu, 0xF4u, 0x90u, 0x80u, 0x80u }; /* surrogate & >U+10FFFF */
+    static const uint8_t c8[] = { 'a', 0x00u, 'b', 0xC2u, 0x80u, 0xE2u, 0x82u, 0xACu };
 
-    const uint8_t *cases[] = { c0, c1, c2, c3, c4, c5 };
+    const uint8_t *cases[] = { c0, c1, c2, c3, c4, c5, c6, c7, c8 };
     const size_t lens[] = { 0u, sizeof(c1) - 1u, sizeof(c2) - 1u,
-                            sizeof(c3), sizeof(c4), sizeof(c5) };
+                            sizeof(c3), sizeof(c4), sizeof(c5),
+                            sizeof(c6), sizeof(c7), sizeof(c8) };
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); i++) {
         (void)LLVMFuzzerTestOneInput(cases[i], lens[i]);
     }

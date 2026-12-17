@@ -65,6 +65,13 @@ int main(void)
         "> Quoted text\n> > Nested quote\n\n- item 1\n  - nested\n1. ordered\n",
         "``````\nunterminated fence with `backticks` and **unclosed emphasis [link](incomplete",
         "\xFF\xFE\x80\xC0\xE0\xF0\xF4\x90\x00#### ### ## # \r\n\r\n---\n***\n___\n",
+        "> > > > > Deeply nested quote\n- - - - nested list\n1. a\n2. b\n",
+        "|||||||\n| :--- | :---: | ---: | :--- | :--- |\n| a | b |\n| c | d | e | f | g | h |\n",
+        "\r\n\r\n\r\n```\n```\n~~~\n~~~\n",
+        "unbroken_word_" "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "```diff\n--- a/very/long/path/name.c\n+++ b/very/long/path/name.c\n"
+        "@@ -10,5 +10,5 @@\n-old line\n+new line\n context\n```",
     };
     size_t n_cases = sizeof(k_corpus) / sizeof(k_corpus[0]);
     for (size_t i = 0u; i < n_cases; i++) {

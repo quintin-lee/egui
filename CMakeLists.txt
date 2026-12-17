@@ -404,6 +404,12 @@ if(EGUI_BUILD_TESTS)
   target_compile_options(egui_fuzz_utf8_smoke PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
   add_test(NAME egui_fuzz_utf8_smoke COMMAND egui_fuzz_utf8_smoke)
 
+  add_executable(egui_fuzz_richtext_smoke tests/fuzz/fuzz_richtext.c)
+  target_link_libraries(egui_fuzz_richtext_smoke PRIVATE egui_core)
+  target_compile_definitions(egui_fuzz_richtext_smoke PRIVATE EGUI_FUZZ_SMOKE)
+  target_compile_options(egui_fuzz_richtext_smoke PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+  add_test(NAME egui_fuzz_richtext_smoke COMMAND egui_fuzz_richtext_smoke)
+
   if(TARGET egui_sim OR TARGET egui_pc_demo OR TARGET egui_agent)
     set(EGUI_VIS_ARGS)
     if(TARGET egui_sim)
