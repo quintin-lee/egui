@@ -802,11 +802,258 @@ static void test_desktop_async_spsc_concurrency(void)
     }
 }
 
+#ifdef EGUI_USE_FREETYPE
+static void test_desktop_freetype_deep(void)
+{
+    EguiFtEngine *bad_ft = egui_ft_create("/nonexistent/primary.ttf", "/nonexistent/cjk.ttf");
+    if (bad_ft) egui_ft_destroy(bad_ft);
+
+    EguiFtEngine *ft = egui_ft_create_ex(NULL, NULL, NULL);
+    if (!ft) return;
+
+    const GuiFontBackend *fb = egui_ft_backend(ft);
+    CHECK(fb != NULL && fb->caret_x != NULL && fb->hit_byte != NULL && fb->paint != NULL);
+    if (!fb) {
+        egui_ft_destroy(ft);
+        return;
+    }
+
+    /* Kerning, caret_x, hit_byte across ASCII, CJK, emoji, bold, mono, and edge target_x */
+    const uint8_t sizes[3] = {
+        14u, (uint8_t)(16u | EGUI_FONT_BOLD), (uint8_t)(14u | EGUI_FONT_MONO)
+    };
+    static const char *const samples[4] = {
+        "",
+        "AVATAR To We",
+        "\xE4\xB8\xAD\xE6\x96\x87\xE6\xB5\x8B\xE8\xAF\x95",
+        "\xF0\x9F\x9A\x80\xEE\x80\x80?"
+    };
+    for (size_t si = 0u; si < 3u; si++) {
+        for (size_t ti = 0u; ti < 4u; ti++) {
+            const char *s = samples[ti];
+            uint16_t len = (uint16_t)strlen(s);
+            int16_t cx0 = fb->caret_x(fb->user, s, 0u, sizes[si]);
+            int16_t cx_end = fb->caret_x(fb->user, s, len, sizes[si]);
+            CHECK(cx0 == 0 && cx_end >= 0);
+            uint16_t hb_neg = fb->hit_byte(fb->user, s, -10, sizes[si]);
+            uint16_t hb_mid = fb->hit_byte(fb->user, s, (int16_t)(cx_end / 2), sizes[si]);
+            uint16_t hb_far = fb->hit_byte(fb->user, s, 10000, sizes[si]);
+            CHECK(hb_neg == 0u && hb_mid <= len && hb_far == len);
+        }
+    }
+
+    /* Paint clipping edges, semi-transparent alpha, synthetic bold CJK, missing glyph, and 2-way LRU eviction */
+    const int16_t tw = 48;
+    const int16_t th = 28;
+    GuiColor *tbuf = (GuiColor *)calloc((size_t)tw * (size_t)th, sizeof(GuiColor));
+    CHECK(tbuf != NULL);
+    if (tbuf) {
+        GuiRect tile = { 0, 0, (int16_t)(tw - 1), (int16_t)(th - 1) };
+        GuiRect clip = { 2, 2, (int16_t)(tw - 3), (int16_t)(th - 3) };
+        fb->paint(fb->user, tbuf, tw, &tile, &clip, -20, 18, "ClipLeftRight", 14u, 0x802563EBu);
+        fb->paint(fb->user, tbuf, tw, &tile, &clip, 4, -8, "ClipTop", 14u, 0xFFFFFFFFu);
+        fb->paint(fb->user, tbuf, tw, &tile, &clip, 4, 40, "ClipBot", 14u, 0xFFFFFFFFu);
+        fb->paint(fb->user, tbuf, tw, &tile, &clip, 4, 18, "ZeroAlpha", 14u, 0x00FFFFFFu);
+        fb->paint(fb->user, tbuf, tw, &tile, &clip, 4, 18, "\xE4\xB8\xAD\xEE\x80\x80",
+                  (uint8_t)(16u | EGUI_FONT_BOLD), 0xFFFFFFFFu);
+        fb->paint(fb->user, tbuf, tw, &tile, &clip, 4, 18, "\xEE\x80\x80",
+                  (uint8_t)(14u | EGUI_FONT_MONO), 0xFFFFFFFFu);
+
+        const uint8_t lru_px[4] = { 11u, 13u, 17u, 19u };
+        for (size_t pi = 0u; pi < 4u; pi++) {
+            fb->paint(fb->user, tbuf, tw, &tile, &clip, 2, 20,
+                      "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+                      lru_px[pi], 0xFFFFFFFFu);
+        }
+        free(tbuf);
+    }
+
+    egui_ft_destroy(ft);
+}
+#endif
+
+static void test_desktop_layout_and_docview_md_deep(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH,      UNIT_PX,  {.i16 = 320} }, /* 0..4: screen */
+        { PROP_HEIGHT,     UNIT_PX,  {.i16 = 240} },
+        { PROP_PAD,        UNIT_PX,  {.i16 = 8} },
+        { PROP_GAP,        UNIT_PX,  {.i16 = 6} },
+        { PROP_OVERFLOW,   UNIT_RAW, {.u16 = OVERFLOW_SCROLL} },
+
+        { PROP_WIDTH,      UNIT_PCT, {.i16 = 100} }, /* 5..11: wrap row */
+        { PROP_FLEX_DIR,   UNIT_RAW, {.u16 = FLEX_ROW} },
+        { PROP_FLEX_WRAP,  UNIT_RAW, {.u16 = FLEX_WRAP} },
+        { PROP_JUSTIFY,    UNIT_RAW, {.u16 = ALIGN_BETWEEN} },
+        { PROP_ALIGN,      UNIT_RAW, {.u16 = ALIGN_STRETCH} },
+        { PROP_GAP,        UNIT_PX,  {.i16 = 6} },
+        { PROP_MIN_WIDTH,  UNIT_PCT, {.i16 = 50} },
+
+        { PROP_WIDTH,      UNIT_PCT, {.i16 = 40} }, /* 12..16: child with pct max/min */
+        { PROP_HEIGHT,     UNIT_PX,  {.i16 = 24} },
+        { PROP_MAX_WIDTH,  UNIT_PCT, {.i16 = 45} },
+        { PROP_MIN_WIDTH,  UNIT_PX,  {.i16 = 60} },
+        { PROP_FLEX_GROW,  UNIT_RAW, {.i16 = 1} },
+
+        { PROP_POSITION,   UNIT_RAW, {.u16 = POS_ABSOLUTE} }, /* 17..21: abs */
+        { PROP_LEFT,       UNIT_PX,  {.i16 = 14} },
+        { PROP_TOP,        UNIT_PX,  {.i16 = 12} },
+        { PROP_WIDTH,      UNIT_PX,  {.i16 = 80} },
+        { PROP_HEIGHT,     UNIT_PX,  {.i16 = 24} },
+    };
+    static const CssRule rules[] = {
+        { 0x0010u, TAG_BOX, 0u, 0x0001u, 0, 5u },
+        { 0x0011u, TAG_BOX, 0u, 0x0002u, 5, 7u },
+        { 0x0012u, TAG_BTN, 0u, 0x0004u, 12, 5u },
+        { 0x0013u, TAG_LABEL, 0u, 0x0008u, 17, 5u },
+    };
+    static const GuiStylesheet sheet = { rules, 4u, props };
+
+    GuiCtx *ctx = (GuiCtx *)calloc(1u, sizeof(GuiCtx));
+    CHECK(ctx != NULL);
+    if (!ctx) return;
+
+    egui_init(ctx, make_hal(640, 480), &sheet);
+    egui_set_font(ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(ctx, EGUI_NULL_IDX, TAG_BOX, 0x0001u);
+    GuiIdx row = egui_add_node(ctx, root, TAG_BOX, 0x0002u);
+    for (int i = 0; i < 5; i++) {
+        GuiIdx b = egui_add_node(ctx, row, TAG_BTN, 0x0004u);
+        egui_set_text(ctx, b, "Item");
+    }
+    GuiIdx abs_lbl = egui_add_node(ctx, root, TAG_LABEL, 0x0008u);
+    egui_set_text(ctx, abs_lbl, "Abs");
+
+    int16_t mw = 0, mh = 0;
+    egui_measure(ctx, row, &mw, &mh);
+    CHECK(mw > 0 && mh > 0);
+    egui_layout(ctx);
+    CHECK(ctx->nodes[abs_lbl].x == 14 && ctx->nodes[abs_lbl].y == 12);
+    egui_layout_subtree(ctx, row);
+
+    /* Full Markdown document + selection copy on Desktop */
+    egui_init(ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(ctx, &g_font_ui);
+    root = egui_add_node(ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx dv = egui_add_node(ctx, root, TAG_DOCVIEW, CLS_BODY);
+    egui_set_size(ctx, dv, 520, 360);
+
+    static const char k_md[] =
+        "# Heading 1\n## Heading 2\n### Heading 3\n#### Heading 4\n\n"
+        "---\n\n"
+        "> Outer quote\n> > Inner quote\n\n"
+        "- bullet one\n  - nested bullet\n1. ordered one\n2. ordered two\n\n"
+        "Paragraph with **bold**, *italic*, `inline`, ~~strike~~, and [link](https://example.com).\n\n"
+        "```c\nint add(int a, int b) { return a + b; }\n```\n\n"
+        "```diff\n--- a/f.c\n+++ b/f.c\n@@ -1 +1 @@\n-old\n+new\n```\n\n"
+        "| Left | Center | Right |\n| :--- | :---: | ---: |\n| a | b | c |\n| 1 | 2 | 3 |\n";
+    static GuiDocBlock blocks[32];
+    uint32_t bc = egui_md_parse_blocks(k_md, (uint32_t)(sizeof(k_md) - 1u), blocks, 32u);
+    CHECK(bc >= 8u);
+    CHECK(egui_docview_set_blocks(ctx, dv, blocks, bc));
+    egui_layout(ctx);
+    egui_docview_set_selection(ctx, dv, 0u, 0u, 4u, 8u);
+    char copy_buf[256] = "";
+    uint32_t copied = egui_docview_copy_selection(ctx, dv, copy_buf, (uint32_t)sizeof(copy_buf));
+    CHECK(copied > 0u);
+    egui_docview_clear_selection(ctx, dv);
+    cap_clear(0u);
+    egui_render_frame(ctx, g_tile_ptrs);
+
+    free(ctx);
+}
+
+static void test_desktop_range_and_keyboard_deep(void)
+{
+    GuiCtx *ctx = (GuiCtx *)calloc(1u, sizeof(GuiCtx));
+    CHECK(ctx != NULL);
+    if (!ctx) return;
+
+    egui_init(ctx, make_hal(640, 480), &g_pc_light_sheet);
+    egui_set_font(ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+
+    GuiIdx sl = egui_add_node(ctx, root, TAG_SLIDER, 0u);
+    egui_set_size(ctx, sl, 220, 28);
+    egui_set_range(ctx, sl, 0, 100, 20, 5);
+    CHECK(egui_slider_set_dual(ctx, sl, 20, 80));
+    egui_slider_set_values(ctx, sl, 25, 75);
+    int16_t lo = 0, hi = 0;
+    CHECK(egui_slider_get_values(ctx, sl, &lo, &hi) && lo == 25 && hi == 75);
+
+    GuiIdx sb = egui_add_node(ctx, root, TAG_SPINBOX, 0u);
+    egui_set_size(ctx, sb, 140, 30);
+    egui_set_range(ctx, sb, 0, 10, 5, 2);
+
+    char in_buf[32] = "";
+    GuiIdx inp = egui_add_node(ctx, root, TAG_INPUT, 0u);
+    egui_set_size(ctx, inp, 180, 28);
+    egui_input_bind(ctx, inp, in_buf, (uint16_t)sizeof(in_buf), "kb");
+
+    GuiIdx kb = egui_add_node(ctx, root, TAG_KEYBOARD, 0u);
+    egui_set_size(ctx, kb, 320, 160);
+    egui_keyboard_configure(ctx, kb, EGUI_KB_UPPER, inp);
+
+    egui_layout(ctx);
+
+    /* Dual slider drag both thumbs */
+    int16_t sl_y = (int16_t)(ctx->nodes[sl].y + ctx->nodes[sl].h / 2);
+    int16_t lo_x = (int16_t)(ctx->nodes[sl].x + ctx->nodes[sl].w / 4);
+    int16_t hi_x = (int16_t)(ctx->nodes[sl].x + (ctx->nodes[sl].w * 3) / 4);
+    egui_input_touch(ctx, lo_x, sl_y, true);
+    egui_input_pointer_move(ctx, (int16_t)(lo_x + 30), sl_y);
+    egui_input_touch(ctx, (int16_t)(lo_x + 30), sl_y, false);
+    egui_input_touch(ctx, hi_x, sl_y, true);
+    egui_input_pointer_move(ctx, (int16_t)(hi_x - 30), sl_y);
+    egui_input_touch(ctx, (int16_t)(hi_x - 30), sl_y, false);
+    CHECK(egui_slider_get_values(ctx, sl, &lo, &hi) && lo <= hi);
+
+    /* Spinbox hover & +/- button clicks */
+    int16_t sb_y = (int16_t)(ctx->nodes[sb].y + ctx->nodes[sb].h / 2);
+    int16_t minus_x = (int16_t)(ctx->nodes[sb].x + 12);
+    int16_t plus_x = (int16_t)(ctx->nodes[sb].x + ctx->nodes[sb].w - 12);
+    egui_input_pointer_move(ctx, plus_x, sb_y);
+    egui_input_touch(ctx, plus_x, sb_y, true);
+    egui_input_touch(ctx, plus_x, sb_y, false);
+    CHECK(egui_get_value(ctx, sb) == 7);
+    egui_input_pointer_move(ctx, minus_x, sb_y);
+    egui_input_touch(ctx, minus_x, sb_y, true);
+    egui_input_touch(ctx, minus_x, sb_y, false);
+    CHECK(egui_get_value(ctx, sb) == 5);
+
+    /* Keyboard all 4 modes + auto-lower touch press */
+    GuiRect kr = { 0, 0, 0, 0 };
+    if (egui_keyboard_key_rect(ctx, kb, 0u, 0u, &kr)) {
+        int16_t kx = (int16_t)((kr.x1 + kr.x2) / 2);
+        int16_t ky = (int16_t)((kr.y1 + kr.y2) / 2);
+        egui_input_pointer_move(ctx, kx, ky);
+        egui_input_touch(ctx, kx, ky, true);
+        egui_input_touch(ctx, kx, ky, false);
+        CHECK(egui_keyboard_get_mode(ctx, kb) == EGUI_KB_LOWER);
+        CHECK(in_buf[0] != '\0');
+    }
+    static const GuiKeyboardMode modes[4] = {
+        EGUI_KB_LOWER, EGUI_KB_UPPER, EGUI_KB_SYMBOLS, EGUI_KB_NUMPAD
+    };
+    for (int mi = 0; mi < 4; mi++) {
+        egui_keyboard_set_mode(ctx, kb, modes[mi]);
+        cap_clear(0u);
+        egui_render_frame(ctx, g_tile_ptrs);
+    }
+
+    free(ctx);
+}
+
 void run_desktop_coverage_tests(void)
 {
     test_desktop_keyboard_dispatch_coverage();
     test_desktop_vector_font_and_ft_dpi();
+#ifdef EGUI_USE_FREETYPE
+    test_desktop_freetype_deep();
+#endif
     test_desktop_datepicker_nav_overlays_and_reentrancy();
     test_desktop_overlays_palette_combobox_nav_deep();
+    test_desktop_layout_and_docview_md_deep();
+    test_desktop_range_and_keyboard_deep();
     test_desktop_async_spsc_concurrency();
 }
