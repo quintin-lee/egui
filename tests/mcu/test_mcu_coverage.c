@@ -1057,6 +1057,89 @@ static void test_palette_combobox_nav_deep_mcu(void)
     egui_cmdpalette_close(&ctx);
 }
 
+static void test_richtext_and_docview_blocks_deep_mcu(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+
+    /* RichText covering all EGUI_RICH_* flags + selection APIs + hit-link */
+    static const GuiRichSpan spans[] = {
+        { "Bold ", EGUI_COL(255u, 0u, 0u), (uint8_t)(EGUI_RICH_BOLD | EGUI_RICH_HAS_COLOR), 0u },
+        { "Under ", 0u, EGUI_RICH_UNDERLINE, 0u },
+        { "Strike ", 0u, EGUI_RICH_STRIKE, 0u },
+        { "Mono ", 0u, EGUI_RICH_MONO, 0u },
+        { "code()", 0u, EGUI_RICH_CODE, 0u },
+        { "Click", 0u, (uint8_t)(EGUI_RICH_LINK | EGUI_RICH_NEWLINE), 42u },
+    };
+    GuiIdx rt = egui_add_node(&ctx, root, TAG_RICHTEXT, 0u);
+    egui_set_size(&ctx, rt, 220, 64);
+    egui_richtext_set_flags(&ctx, rt, EGUI_RICHTEXT_SELECTABLE);
+    CHECK(egui_richtext_get_flags(&ctx, rt) == EGUI_RICHTEXT_SELECTABLE);
+    CHECK(egui_richtext_set_spans(&ctx, rt, spans, (uint16_t)(sizeof(spans) / sizeof(spans[0]))));
+
+    /* DocView covering every GuiDocBlockKind + actions + roles + status badges */
+    static const GuiDocAction acts[2] = {
+        { "Approve", 1u, EGUI_DOC_ACT_PRIMARY, 0u },
+        { "Skip",    2u, EGUI_DOC_ACT_DANGER,  1u },
+    };
+    static const char k_md[] =
+        "# Title\n## Sub\n\n---\n\n> Nested quote\n\n- item 1\n1. step 1\n\n"
+        "Paragraph **bold** `code` [ref](https://x.io)\n\n"
+        "```c\nint f(void) { return 1; }\n```\n\n"
+        "```diff\n@@ -1 +1 @@\n-a\n+b\n```\n\n"
+        "| A | B |\n| :--- | ---: |\n| 1 | 2 |\n";
+    static GuiDocBlock blocks[16];
+    uint32_t bc = egui_md_parse_blocks(k_md, (uint32_t)(sizeof(k_md) - 1u), blocks, 13u);
+    blocks[bc].kind = EGUI_DOC_TOOL_CALL;
+    blocks[bc].id = 100u;
+    blocks[bc].flags = EGUI_DOC_STATUS_OK;
+    blocks[bc].title = "shell";
+    blocks[bc].title_len = 5u;
+    blocks[bc].text = "done";
+    blocks[bc].text_len = 4u;
+    blocks[bc].actions = acts;
+    blocks[bc].action_count = 2u;
+    bc++;
+
+    blocks[bc].kind = EGUI_DOC_TOOL_CALL;
+    blocks[bc].id = 101u;
+    blocks[bc].flags = EGUI_DOC_STATUS_ERR;
+    blocks[bc].title = "lint";
+    blocks[bc].title_len = 4u;
+    blocks[bc].text = "err";
+    blocks[bc].text_len = 3u;
+    bc++;
+
+    blocks[bc].kind = EGUI_DOC_PARAGRAPH;
+    blocks[bc].id = 102u;
+    blocks[bc].flags = EGUI_DOC_ROLE_USER;
+    blocks[bc].text = "User prompt bubble";
+    blocks[bc].text_len = 18u;
+    bc++;
+
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, 0u);
+    egui_set_size(&ctx, dv, 280, 150);
+    CHECK(egui_docview_set_blocks(&ctx, dv, blocks, bc));
+
+    egui_layout(&ctx);
+
+    egui_richtext_set_selection(&ctx, rt, 0u, 10u);
+    uint32_t rs = 0u, re = 0u;
+    CHECK(egui_richtext_get_selection(&ctx, rt, &rs, &re) && re == 10u);
+    char rt_copy[64] = "";
+    CHECK(egui_richtext_copy_selection(&ctx, rt, rt_copy, (uint16_t)sizeof(rt_copy)) > 0u);
+    egui_richtext_clear_selection(&ctx, rt);
+
+    /* Render full RichText & scroll through DocView blocks */
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    egui_docview_scroll_to_bottom(&ctx, dv);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+}
+
 void run_mcu_coverage_tests(void)
 {
     test_init_poison_and_core_helpers_mcu();
@@ -1067,4 +1150,5 @@ void run_mcu_coverage_tests(void)
     test_pointer_move_overlays_and_cursors_mcu();
     test_style_all_props_and_datepicker_deep_mcu();
     test_palette_combobox_nav_deep_mcu();
+    test_richtext_and_docview_blocks_deep_mcu();
 }
