@@ -34,13 +34,13 @@ endif()
 
 include(cmake/egui_sources.cmake)
 include(cmake/egui_deps.cmake)
+include(cmake/egui_assets.cmake)
 
 set(GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 # ---- AOT assets (only for tests, simulator, and examples) ----------------
 if(EGUI_BUILD_TESTS OR EGUI_BUILD_SIM OR EGUI_BUILD_EXAMPLES)
   egui_find_python()
-  file(MAKE_DIRECTORY ${GEN_DIR})
 
   set(UI_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/mcu_demo/ui.css)
   set(STYLE_OUT ${GEN_DIR}/ui_style.h)
@@ -49,38 +49,24 @@ if(EGUI_BUILD_TESTS OR EGUI_BUILD_SIM OR EGUI_BUILD_EXAMPLES)
   set(FONT_TTF /usr/share/fonts/liberation/LiberationSans-Regular.ttf)
   set(FONT_OUT ${GEN_DIR}/font_ui.h)
 
-  add_custom_command(
+  egui_add_css(
     OUTPUT ${STYLE_OUT}
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-            ${UI_CSS} --prefix g_ui > ${STYLE_OUT}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${UI_CSS}
-    COMMENT "css2c: compiling ${UI_CSS}"
-    VERBATIM)
+    INPUT ${UI_CSS}
+    PREFIX g_ui)
 
-  add_custom_command(
+  egui_add_css(
     OUTPUT ${DARK_OUT}
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-            ${DARK_CSS} --classes-from ${UI_CSS} --no-class-macros --prefix g_dark > ${DARK_OUT}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${DARK_CSS} ${UI_CSS}
-    COMMENT "css2c: compiling ${DARK_CSS} (dark theme)"
-    VERBATIM)
+    INPUT ${DARK_CSS}
+    CLASSES_FROM ${UI_CSS}
+    NO_CLASS_MACROS
+    PREFIX g_dark
+    COMMENT "css2c: compiling ${DARK_CSS} (dark theme)")
 
-  if(EXISTS ${FONT_TTF})
-    add_custom_command(
-      OUTPUT ${FONT_OUT}
-      COMMAND ${EGUI_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py
-              --ttf ${FONT_TTF} --size 14 --name g_font_ui --out ${FONT_OUT}
-      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py ${FONT_TTF}
-      COMMENT "font2c: baking LiberationSans 14px")
-  else()
-    # No system font: ship a tiny built-in fallback so the build never breaks.
-    add_custom_command(
-      OUTPUT ${FONT_OUT}
-      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py
-              --fallback-mono --name g_font_ui --out ${FONT_OUT}
-      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/font2c.py
-      COMMENT "font2c: using built-in fallback font")
-  endif()
+  egui_add_font(
+    OUTPUT ${FONT_OUT}
+    NAME g_font_ui
+    TTF ${FONT_TTF}
+    SIZE 14)
 
   add_custom_target(egui_gen DEPENDS ${STYLE_OUT} ${DARK_OUT} ${FONT_OUT})
 endif()
@@ -115,31 +101,29 @@ if(EGUI_BUILD_DESKTOP)
     set(PC_DARK_OUT ${GEN_DIR}/pc_style_dark.h)
     set(PC_LOGO_OUT ${GEN_DIR}/pc_logo.h)
 
-    add_custom_command(
+    egui_add_css(
       OUTPUT ${PC_LIGHT_OUT}
-      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-              ${PC_LIGHT_CSS} --color-format argb8888 --class-bits 32 --prefix g_pc_light > ${PC_LIGHT_OUT}
-      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${PC_LIGHT_CSS}
-      COMMENT "css2c: compiling ${PC_LIGHT_CSS} (PC light theme)"
-      VERBATIM)
+      INPUT ${PC_LIGHT_CSS}
+      DESKTOP
+      PREFIX g_pc_light
+      COMMENT "css2c: compiling ${PC_LIGHT_CSS} (PC light theme)")
 
-    add_custom_command(
+    egui_add_css(
       OUTPUT ${PC_DARK_OUT}
-      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-              ${PC_DARK_CSS} --classes-from ${PC_LIGHT_CSS} --no-class-macros
-              --color-format argb8888 --class-bits 32 --prefix g_pc_dark > ${PC_DARK_OUT}
-      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${PC_DARK_CSS} ${PC_LIGHT_CSS}
-      COMMENT "css2c: compiling ${PC_DARK_CSS} (PC dark theme)"
-      VERBATIM)
+      INPUT ${PC_DARK_CSS}
+      CLASSES_FROM ${PC_LIGHT_CSS}
+      NO_CLASS_MACROS
+      DESKTOP
+      PREFIX g_pc_dark
+      COMMENT "css2c: compiling ${PC_DARK_CSS} (PC dark theme)")
 
-    add_custom_command(
+    egui_add_image(
       OUTPUT ${PC_LOGO_OUT}
-      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/img2c.py
-              --builtin-icon logo --format argb8888 --size 28x28
-              --name g_pc_logo --out ${PC_LOGO_OUT}
-      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/img2c.py
-      COMMENT "img2c: generating PC workbench logo"
-      VERBATIM)
+      NAME g_pc_logo
+      BUILTIN_ICON logo
+      FORMAT argb8888
+      SIZE 28x28
+      COMMENT "img2c: generating PC workbench logo")
 
     add_custom_target(egui_pc_gen DEPENDS ${PC_LIGHT_OUT} ${PC_DARK_OUT} ${PC_LOGO_OUT})
 
@@ -148,22 +132,21 @@ if(EGUI_BUILD_DESKTOP)
     set(AGENT_DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/agent/agent_dark.css)
     set(AGENT_DARK_OUT ${GEN_DIR}/agent_style_dark.h)
 
-    add_custom_command(
+    egui_add_css(
       OUTPUT ${AGENT_LIGHT_OUT}
-      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-              ${AGENT_LIGHT_CSS} --color-format argb8888 --class-bits 32 --prefix g_agent_light > ${AGENT_LIGHT_OUT}
-      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${AGENT_LIGHT_CSS}
-      COMMENT "css2c: compiling ${AGENT_LIGHT_CSS} (Agent light theme)"
-      VERBATIM)
+      INPUT ${AGENT_LIGHT_CSS}
+      DESKTOP
+      PREFIX g_agent_light
+      COMMENT "css2c: compiling ${AGENT_LIGHT_CSS} (Agent light theme)")
 
-    add_custom_command(
+    egui_add_css(
       OUTPUT ${AGENT_DARK_OUT}
-      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-              ${AGENT_DARK_CSS} --classes-from ${AGENT_LIGHT_CSS} --no-class-macros
-              --color-format argb8888 --class-bits 32 --prefix g_agent_dark > ${AGENT_DARK_OUT}
-      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py ${AGENT_DARK_CSS} ${AGENT_LIGHT_CSS}
-      COMMENT "css2c: compiling ${AGENT_DARK_CSS} (Agent dark theme)"
-      VERBATIM)
+      INPUT ${AGENT_DARK_CSS}
+      CLASSES_FROM ${AGENT_LIGHT_CSS}
+      NO_CLASS_MACROS
+      DESKTOP
+      PREFIX g_agent_dark
+      COMMENT "css2c: compiling ${AGENT_DARK_CSS} (Agent dark theme)")
 
     add_custom_target(egui_agent_gen DEPENDS ${AGENT_LIGHT_OUT} ${AGENT_DARK_OUT})
   endif()
@@ -280,17 +263,13 @@ if(EGUI_BUILD_SIM)
   add_dependencies(egui_sim egui_gen)
 
   # Phone demo: home screen + 6 apps
-  file(MAKE_DIRECTORY ${GEN_DIR})
   set(PHONE_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/mcu_phone/phone.css)
   set(PHONE_STYLE_H ${GEN_DIR}/phone_style.h)
-  add_custom_command(
-    OUTPUT  ${PHONE_STYLE_H}
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-            ${PHONE_CSS} ${PHONE_STYLE_H}
-            --prefix g_phone --class-bits 16 --color-format rgb565
-    DEPENDS ${PHONE_CSS} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-    COMMENT "css2c: phone.css -> phone_style.h (MCU 16-class)"
-  )
+  egui_add_css(
+    OUTPUT ${PHONE_STYLE_H}
+    INPUT ${PHONE_CSS}
+    PREFIX g_phone
+    COMMENT "css2c: phone.css -> phone_style.h (MCU 16-class)")
   add_custom_target(phone_gen DEPENDS ${PHONE_STYLE_H})
 
   add_executable(egui_phone examples/mcu_phone/phone_demo.c)
@@ -314,14 +293,11 @@ if(EGUI_BUILD_SIM)
   if(EGUI_BUILD_WIDGET_DEMOS)
     set(WIDGETS_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/widgets/widgets.css)
     set(WIDGETS_STYLE_H ${GEN_DIR}/widgets_style.h)
-    add_custom_command(
-      OUTPUT  ${WIDGETS_STYLE_H}
-      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-              ${WIDGETS_CSS} ${WIDGETS_STYLE_H}
-              --prefix g_wstyle --class-bits 16 --color-format rgb565
-      DEPENDS ${WIDGETS_CSS} ${CMAKE_CURRENT_SOURCE_DIR}/tools/css2c.py
-      COMMENT "css2c: widgets.css -> widgets_style.h (MCU 16-class)"
-    )
+    egui_add_css(
+      OUTPUT ${WIDGETS_STYLE_H}
+      INPUT ${WIDGETS_CSS}
+      PREFIX g_wstyle
+      COMMENT "css2c: widgets.css -> widgets_style.h (MCU 16-class)")
     add_custom_target(egui_widgets_gen DEPENDS ${WIDGETS_STYLE_H})
 
     file(GLOB EGUI_WIDGET_DEMO_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/examples/widgets/demo_*.c")
