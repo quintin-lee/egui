@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>eGUI WebAssembly Demo</title>
+  <style>
+    body { margin: 0; background: #111827; display: grid; place-items: center; min-height: 100vh; }
+    canvas { border: 1px solid #334155; outline: none; }
+  </style>
+</head>
+<body>
+  <canvas id="egui-canvas" width="800" height="600" tabindex="0"></canvas>
+  <script>
+    var Module = {
+      onRuntimeInitialized: function () {
+        const canvas = document.getElementById("egui-canvas");
+        const toMods = (e) =>
+          (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+        const pos = (e) => {
+          const r = canvas.getBoundingClientRect();
+          return [Math.round(e.clientX - r.left), Math.round(e.clientY - r.top)];
+        };
+        canvas.addEventListener("mousemove", (e) => {
+          const [x, y] = pos(e);
+          Module.ccall("demo_pointer", null, ["number", "number", "number"], [x, y, 0]);
+        });
+        canvas.addEventListener("mousedown", (e) => {
+          canvas.focus();
+          const [x, y] = pos(e);
+          Module.ccall("demo_pointer", null, ["number", "number", "number"], [x, y, 1]);
+        });
+        canvas.addEventListener("mouseup", (e) => {
+          const [x, y] = pos(e);
+          Module.ccall("demo_pointer", null, ["number", "number", "number"], [x, y, 2]);
+        });
+        canvas.addEventListener("mouseleave", () => {
+          Module.ccall("demo_pointer", null, ["number", "number", "number"], [0, 0, 3]);
+        });
+        canvas.addEventListener("wheel", (e) => {
+          e.preventDefault();
+          const [x, y] = pos(e);
+          Module.ccall("demo_wheel", null, ["number", "number", "number"], [x, y, Math.round(e.deltaY)]);
+        }, { passive: false });
+        canvas.addEventListener("keydown", (e) => {
+          Module.ccall("demo_key", null, ["number", "number", "number"], [e.keyCode, toMods(e), 1]);
+          if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+            Module.ccall("demo_text", null, ["string"], [e.key]);
+          }
+        });
+        canvas.addEventListener("keyup", (e) => {
+          Module.ccall("demo_key", null, ["number", "number", "number"], [e.keyCode, toMods(e), 0]);
+        });
+        let last = performance.now();
+        function frame(now) {
+          const dt = Math.max(0, Math.min(100, Math.round(now - last)));
+          last = now;
+          Module.ccall("demo_frame", null, ["number"], [dt]);
+          requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+      }
+    };
+  </script>
+  <script async src="egui_wasm_demo.js"></script>
+</body>
+</html>

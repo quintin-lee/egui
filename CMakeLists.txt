@@ -21,6 +21,7 @@ option(EGUI_ENABLE_SANITIZERS "enable ASan and UBSan" OFF)
 option(EGUI_CHECK_MCU_PORTS "compile STM32/ESP32 port stubs" ${EGUI_IS_TOP_LEVEL})
 option(EGUI_BUILD_WIDGET_DEMOS "build per-widget standalone demos" ${EGUI_IS_TOP_LEVEL})
 option(EGUI_BUILD_SHARED "build eGUI libraries as shared libraries" OFF)
+option(EGUI_BUILD_WASM_DEMO "build WebAssembly Canvas demo" OFF)
 option(EGUI_INSTALL "generate CMake install targets" ${EGUI_IS_TOP_LEVEL})
 
 if(EGUI_BUILD_SHARED)
@@ -431,7 +432,47 @@ if(EGUI_BUILD_DESKTOP)
     endif()
   endif()
 
+  add_library(egui_port_wasm ${EGUI_LIB_TYPE}
+    port/wasm/port_wasm.c)
+  add_library(egui::port_wasm ALIAS egui_port_wasm)
+  set_target_properties(egui_port_wasm PROPERTIES EXPORT_NAME port_wasm)
+  target_include_directories(egui_port_wasm
+    PUBLIC
+      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/port/wasm>
+      $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/egui/port/wasm>)
+  target_link_libraries(egui_port_wasm PUBLIC egui_desktop)
+  target_compile_options(egui_port_wasm PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+  target_link_options(egui_port_wasm PUBLIC ${EGUI_SAN_FLAGS})
+  if(EGUI_BUILD_SHARED)
+    set_target_properties(egui_port_wasm PROPERTIES
+      C_VISIBILITY_PRESET hidden
+      VISIBILITY_INLINES_HIDDEN ON
+      VERSION ${PROJECT_VERSION}
+      SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_definitions(egui_port_wasm PRIVATE EGUI_PORT_BUILDING_DLL)
+  endif()
+
+  if(EMSCRIPTEN OR EGUI_BUILD_WASM_DEMO)
+    egui_find_python()
+    add_executable(egui_wasm_demo examples/wasm_demo/main.c)
+    target_include_directories(egui_wasm_demo PRIVATE ${GEN_DIR})
+    target_link_libraries(egui_wasm_demo PRIVATE egui::port_wasm)
+    target_compile_options(egui_wasm_demo PRIVATE ${EGUI_WARN})
+    add_dependencies(egui_wasm_demo egui_gen)
+    if(EMSCRIPTEN)
+      target_link_options(egui_wasm_demo PRIVATE
+        "-sEXPORTED_RUNTIME_METHODS=ccall"
+        "-sEXPORTED_FUNCTIONS=_main,_demo_init,_demo_frame,_demo_pointer,_demo_wheel,_demo_key,_demo_text,_demo_resize")
+    endif()
+  endif()
+
   if(EGUI_BUILD_TESTS)
+    add_executable(egui_port_wasm_tests tests/desktop/test_port_wasm.c)
+    target_link_libraries(egui_port_wasm_tests PRIVATE egui::port_wasm)
+    target_compile_options(egui_port_wasm_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+    target_link_options(egui_port_wasm_tests PRIVATE ${EGUI_SAN_FLAGS})
+    add_test(NAME egui_port_wasm_tests COMMAND egui_port_wasm_tests)
+
     find_package(Threads REQUIRED)
     add_executable(egui_desktop_tests
       tests/desktop/test_desktop.c
@@ -571,6 +612,11 @@ if(EGUI_INSTALL)
     if(EGUI_FOUND_FONTCONFIG)
       set(EGUI_HAS_FONTCONFIG ON)
     endif()
+  endif()
+  if(TARGET egui_port_wasm)
+    list(APPEND _egui_install_targets egui_port_wasm)
+    install(FILES port/wasm/wasm_port.h
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/egui/port/wasm)
   endif()
   if(TARGET egui_port_desktop)
     list(APPEND _egui_install_targets egui_port_desktop)
