@@ -402,8 +402,17 @@ static bool measure_richtext(const GuiCtx *ctx, GuiIdx idx, const CssComputed *s
 }
 #endif
 
+#if EGUI_USE_CUSTOM_WIDGETS
+static bool measure_custom(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                           int16_t avail_w, int32_t *cw, int32_t *ch)
+{
+    egui__custom_measure(ctx, idx, st, avail_w, cw, ch);
+    return false;
+}
+#endif
+
 /* O(1) intrinsic-size spec table indexed by GuiTag. */
-static const LayoutTagSpec k_layout_specs[TAG_DOCVIEW + 1u] = {
+static const LayoutTagSpec k_layout_specs[TAG_CUSTOM + 1u] = {
     [TAG_INPUT]       = {   0,   0, measure_input       },
     [TAG_CHECKBOX]    = {   0,   0, measure_check_radio },
     [TAG_RADIO]       = {   0,   0, measure_check_radio },
@@ -456,10 +465,13 @@ static const LayoutTagSpec k_layout_specs[TAG_DOCVIEW + 1u] = {
     [TAG_RICHTEXT]    = {   0,   0, measure_richtext    },
 #endif
     [TAG_DOCVIEW]     = { EGUI_DESKTOP ? 320 : 180, EGUI_DESKTOP ? 200 : 120, (LayoutMeasureFn)0 },
+#if EGUI_USE_CUSTOM_WIDGETS
+    [TAG_CUSTOM]      = {   0,   0, measure_custom      },
+#endif
 };
 
-EGUI_STATIC_ASSERT(TAG_DOCVIEW + 1u == TAG_COUNT,
-                   "TAG_DOCVIEW must remain the last tag or update k_layout_specs");
+EGUI_STATIC_ASSERT(TAG_CUSTOM + 1u == TAG_COUNT,
+                   "TAG_CUSTOM must remain the last tag or update k_layout_specs");
 EGUI_STATIC_ASSERT(sizeof(k_layout_specs) / sizeof(k_layout_specs[0]) == TAG_COUNT,
                    "k_layout_specs size must match TAG_COUNT");
 
@@ -504,7 +516,7 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
     }
 #endif
     /* Per-tag minimums and intrinsic measurement via O(1) spec table. */
-    if (n->tag <= TAG_DOCVIEW) {
+    if (n->tag <= TAG_CUSTOM) {
         const LayoutTagSpec *spec = &k_layout_specs[n->tag];
         if (spec->fn && spec->fn(ctx, idx, &st, avail_w, &cw, &ch)) {
             *w = clamp16(cw + frame);

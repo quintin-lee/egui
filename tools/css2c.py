@@ -65,6 +65,7 @@ TAGS = {
     "gridview": 40,
     "richtext": 41,
     "docview": 42,
+    "custom": 43,
 }
 TAG_ANY = 0
 STATES = {

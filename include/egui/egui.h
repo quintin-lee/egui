@@ -862,6 +862,17 @@ EGUI_API void egui_measure(const GuiCtx *ctx, GuiIdx idx, int16_t *w, int16_t *h
 EGUI_API void egui_hal_fill_rect(GuiColor *buf, int16_t stride, GuiRect r, GuiColor c);
 EGUI_API void egui_hal_draw_hline(GuiColor *buf, int16_t stride, int16_t x1, int16_t x2, int16_t y, GuiColor c);
 
+#if EGUI_USE_CUSTOM_WIDGETS
+/* Zero-malloc custom widget registry (TAG_CUSTOM).
+ * `ops` passed to egui_custom_register must outlive `ctx` (typically static const). */
+EGUI_API uint8_t egui_custom_register(GuiCtx *ctx, const GuiCustomWidgetOps *ops);
+EGUI_API GuiIdx egui_add_custom_node(GuiCtx *ctx, GuiIdx parent, uint8_t type_id,
+                                     GuiClassMask cls, const char *text, void *widget_user);
+EGUI_API bool egui_custom_bind(GuiCtx *ctx, GuiIdx idx, uint8_t type_id, void *widget_user);
+EGUI_API void *egui_custom_get_user(const GuiCtx *ctx, GuiIdx idx);
+EGUI_API uint8_t egui_custom_get_type(const GuiCtx *ctx, GuiIdx idx);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

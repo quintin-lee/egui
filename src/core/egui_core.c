@@ -341,6 +341,9 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
 #if EGUI_USE_DOCVIEW
     egui__docview_init(ctx);
 #endif
+#if EGUI_USE_CUSTOM_WIDGETS
+    egui__custom_init(ctx);
+#endif
     ctx->modal_depth = 0u;
     for (uint8_t m = 0u; m < (uint8_t)EGUI_MODAL_MAX_DEPTH; m++) {
         ctx->modal_stack[m].node = EGUI_NULL_IDX;
@@ -476,6 +479,14 @@ void egui_clear(GuiCtx *ctx)
     const GuiRenderBackend *rb = ctx->render_backend;
     uint16_t dpi = ctx->dpi_scale_q8;
 #endif
+#if EGUI_USE_CUSTOM_WIDGETS
+    const GuiCustomWidgetOps *ctypes[EGUI_MAX_CUSTOM_TYPES];
+    uint8_t ctype_count = ctx->custom_type_count;
+    if (ctype_count > (uint8_t)EGUI_MAX_CUSTOM_TYPES) {
+        ctype_count = (uint8_t)EGUI_MAX_CUSTOM_TYPES;
+    }
+    for (uint8_t ci = 0u; ci < ctype_count; ci++) ctypes[ci] = ctx->custom_types[ci];
+#endif
     void *user = ctx->user_data;
     egui_init(ctx, hal, sheet);
     ctx->font = font;
@@ -483,6 +494,10 @@ void egui_clear(GuiCtx *ctx)
     ctx->font_backend = fb;
     ctx->render_backend = rb;
     ctx->dpi_scale_q8 = dpi;
+#endif
+#if EGUI_USE_CUSTOM_WIDGETS
+    ctx->custom_type_count = ctype_count;
+    for (uint8_t ci = 0u; ci < ctype_count; ci++) ctx->custom_types[ci] = ctypes[ci];
 #endif
     ctx->user_data = user;
 }
@@ -863,6 +878,9 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
 #if EGUI_USE_DOCVIEW
     egui__docview_free(ctx, idx);
 #endif
+#if EGUI_USE_CUSTOM_WIDGETS
+    egui__custom_free(ctx, idx, def);
+#endif
 #if EGUI_USE_MENU
     if (ctx->menu.owner_menubar == idx) egui_menu_close(ctx);
     for (uint16_t i = 0; i < EGUI_MAX_MENUBARS; i++) {
@@ -983,6 +1001,15 @@ void egui_remove_node(GuiCtx *ctx, GuiIdx idx)
         (void)def.dnd_cb(def.dnd_src, def.dnd_tgt, EGUI_DND_CANCEL,
                          def.dnd_x, def.dnd_y, def.dnd_pid, def.dnd_pptr, ctx->user_data);
     }
+#if EGUI_USE_CUSTOM_WIDGETS
+    for (uint16_t ci = 0u; ci < def.custom_destroy_count; ci++) {
+        if (def.custom_destroy[ci].on_destroy) {
+            def.custom_destroy[ci].on_destroy(def.custom_destroy[ci].node,
+                                              def.custom_destroy[ci].widget_user,
+                                              ctx->user_data);
+        }
+    }
+#endif
 }
 
 

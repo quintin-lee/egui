@@ -89,6 +89,7 @@ enum {
     TAG_GRIDVIEW = 40,
     TAG_RICHTEXT = 41,
     TAG_DOCVIEW = 42,
+    TAG_CUSTOM = 43,
     TAG_COUNT
 };
 /* Node state bits (GuiNode.state). */

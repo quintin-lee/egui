@@ -482,6 +482,28 @@ void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                          const GuiRect *tile, const GuiRect *clip,
                          const GuiNode *n, const CssComputed *st);
 
+#if EGUI_USE_CUSTOM_WIDGETS
+void egui__custom_init(GuiCtx *ctx);
+void egui__custom_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
+                          int16_t avail_w, int32_t *out_w, int32_t *out_h);
+void egui__custom_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
+                        const GuiRect *tile, const GuiRect *clip,
+                        const GuiNode *n, const CssComputed *st);
+bool egui__custom_touch(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, uint8_t phase);
+void egui__custom_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
+void egui__custom_clear_hover(GuiCtx *ctx, GuiIdx idx);
+bool egui__custom_key(GuiCtx *ctx, GuiIdx idx, GuiKey key, bool pressed);
+GuiCursor egui__custom_cursor(const GuiCtx *ctx, GuiIdx idx);
+bool egui__custom_is_interactive(const GuiCtx *ctx, GuiIdx idx);
+bool egui__custom_is_focusable(const GuiCtx *ctx, GuiIdx idx);
+
+typedef struct {
+    GuiIdx node;
+    void *widget_user;
+    void (*on_destroy)(GuiIdx node, void *widget_user, void *ctx_user);
+} EguiCustomDeferred;
+#endif
+
 /* Deferred user callbacks collected while tearing down a subtree so
  * callbacks only run after every freed node is unlinked and returned to
  * ctx->free_head. */
@@ -495,7 +517,15 @@ typedef struct {
     void *dnd_pptr;
     GuiDndFn dnd_cb;
     void (*ac_on_close)(void *user);
+#if EGUI_USE_CUSTOM_WIDGETS
+    EguiCustomDeferred custom_destroy[EGUI_MAX_CUSTOM_NODES];
+    uint16_t custom_destroy_count;
+#endif
 } EguiFreeDeferred;
+
+#if EGUI_USE_CUSTOM_WIDGETS
+void egui__custom_free(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def);
+#endif
 
 /* Stage 8: Command Palette (Ctrl+K) & Prompt Autocomplete internal hooks. */
 void egui__palette_init(GuiCtx *ctx);

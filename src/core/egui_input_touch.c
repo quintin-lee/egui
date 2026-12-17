@@ -375,7 +375,11 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             }
             /* focus follows the finger on touch devices (virtual keyboard preserves target focus) */
             if (hit != EGUI_NULL_IDX && egui__is_interactive_tag(ctx->nodes[hit].tag) &&
-                ctx->nodes[hit].tag != TAG_KEYBOARD) {
+                ctx->nodes[hit].tag != TAG_KEYBOARD
+#if EGUI_USE_CUSTOM_WIDGETS
+                && (ctx->nodes[hit].tag != TAG_CUSTOM || egui__custom_is_focusable(ctx, hit))
+#endif
+                ) {
                 egui__set_focus(ctx, hit);
             }
             if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_SLIDER) {
@@ -442,6 +446,10 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 #if EGUI_USE_DOCVIEW
             } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_DOCVIEW) {
                 egui__docview_touch_down(ctx, hit, x, y);
+#endif
+#if EGUI_USE_CUSTOM_WIDGETS
+            } else if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_CUSTOM) {
+                (void)egui__custom_touch(ctx, hit, x, y, EGUI_TOUCH_DOWN);
 #endif
             }
         } else {
@@ -551,6 +559,15 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_DOCVIEW) {
                 if (egui__docview_touch_drag(ctx, ctx->touch_node, x, y)) {
+                    return;
+                }
+            }
+#endif
+#if EGUI_USE_CUSTOM_WIDGETS
+            if (ctx->touch_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->touch_node) &&
+                !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
+                ctx->nodes[ctx->touch_node].tag == TAG_CUSTOM) {
+                if (egui__custom_touch(ctx, ctx->touch_node, x, y, EGUI_TOUCH_DRAG)) {
                     return;
                 }
             }
@@ -677,6 +694,16 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         if (hit == target && egui__node_alive(ctx, target) && ctx->nodes[target].on_click) {
             ctx->nodes[target].on_click(target, ctx->user_data);
         }
+#if EGUI_USE_CUSTOM_WIDGETS
+    } else if (target != EGUI_NULL_IDX && egui__node_alive(ctx, target) &&
+        !(ctx->nodes[target].state & ST_DISABLED) &&
+        ctx->nodes[target].tag == TAG_CUSTOM) {
+        bool consumed = egui__custom_touch(ctx, target, x, y, EGUI_TOUCH_UP);
+        if (!consumed && hit == target && egui__node_alive(ctx, target) &&
+            ctx->nodes[target].on_click) {
+            ctx->nodes[target].on_click(target, ctx->user_data);
+        }
+#endif
     } else if (target != EGUI_NULL_IDX && egui__node_alive(ctx, target) &&
         !(ctx->nodes[target].state & ST_DISABLED) && hit == target) {
         const EguiWidgetOps *ops = egui__widget_ops(ctx->nodes[target].tag);

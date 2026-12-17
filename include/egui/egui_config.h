@@ -150,6 +150,9 @@
 #ifndef EGUI_USE_SPLITTER
 #define EGUI_USE_SPLITTER 1
 #endif
+#ifndef EGUI_USE_CUSTOM_WIDGETS
+#define EGUI_USE_CUSTOM_WIDGETS 1
+#endif
 
 /* Shared layout / row-height defaults (px). */
 #ifndef EGUI_LAYOUT_ROW_H
@@ -305,6 +308,22 @@
 #define EGUI_MAX_CANVASES 32
 #else
 #define EGUI_MAX_CANVASES 8
+#endif
+#endif
+
+#ifndef EGUI_MAX_CUSTOM_TYPES
+#if EGUI_DESKTOP
+#define EGUI_MAX_CUSTOM_TYPES 16
+#else
+#define EGUI_MAX_CUSTOM_TYPES 4
+#endif
+#endif
+
+#ifndef EGUI_MAX_CUSTOM_NODES
+#if EGUI_DESKTOP
+#define EGUI_MAX_CUSTOM_NODES 64
+#else
+#define EGUI_MAX_CUSTOM_NODES 8
 #endif
 #endif
 

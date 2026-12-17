@@ -448,7 +448,7 @@ static GuiCursor ops_docview_cursor(const GuiCtx *ctx, GuiIdx idx)
 }
 #endif
 
-static const EguiWidgetOps k_widget_ops[TAG_DOCVIEW + 1u] = {
+static const EguiWidgetOps k_widget_ops[TAG_CUSTOM + 1u] = {
     [TAG_BTN]        = { true, NULL, NULL, NULL, NULL },
     [TAG_INPUT]      = { true, NULL, NULL, NULL, ops_input_cursor },
     [TAG_CHECKBOX]   = { true, NULL, NULL, NULL, NULL },
@@ -541,16 +541,21 @@ static const EguiWidgetOps k_widget_ops[TAG_DOCVIEW + 1u] = {
 #else
     [TAG_DOCVIEW]    = { true, NULL, NULL, NULL, NULL },
 #endif
+#if EGUI_USE_CUSTOM_WIDGETS
+    [TAG_CUSTOM]     = { true, egui__custom_hover, egui__custom_clear_hover, NULL, egui__custom_cursor },
+#else
+    [TAG_CUSTOM]     = { false, NULL, NULL, NULL, NULL },
+#endif
 };
 
-EGUI_STATIC_ASSERT(TAG_DOCVIEW + 1u == TAG_COUNT,
-                   "TAG_DOCVIEW must remain the last tag or update k_widget_ops");
+EGUI_STATIC_ASSERT(TAG_CUSTOM + 1u == TAG_COUNT,
+                   "TAG_CUSTOM must remain the last tag or update k_widget_ops");
 EGUI_STATIC_ASSERT(sizeof(k_widget_ops) / sizeof(k_widget_ops[0]) == TAG_COUNT,
                    "k_widget_ops size must match TAG_COUNT");
 
 const EguiWidgetOps *egui__widget_ops(uint8_t tag)
 {
-    return (tag <= TAG_DOCVIEW) ? &k_widget_ops[tag] : (const EguiWidgetOps *)0;
+    return (tag <= TAG_CUSTOM) ? &k_widget_ops[tag] : (const EguiWidgetOps *)0;
 }
 
 bool egui__is_interactive_tag(uint8_t tag)
@@ -577,7 +582,11 @@ GuiIdx egui__pressable_from(const GuiCtx *ctx, GuiIdx idx)
 {
     while (idx != EGUI_NULL_IDX && egui__node_alive(ctx, idx)) {
         const GuiNode *n = &ctx->nodes[idx];
-        if (egui__is_interactive_tag(n->tag) || n->on_click) {
+        bool hit_interactive = egui__is_interactive_tag(n->tag);
+#if EGUI_USE_CUSTOM_WIDGETS
+        if (n->tag == TAG_CUSTOM) hit_interactive = egui__custom_is_interactive(ctx, idx);
+#endif
+        if (hit_interactive || n->on_click) {
             return (n->state & ST_DISABLED) ? EGUI_NULL_IDX : idx;
         }
         idx = n->parent;

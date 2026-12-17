@@ -163,7 +163,7 @@ static bool has_bound_input(const GuiCtx *ctx, GuiIdx idx, const GuiNode *n)
  * when its resolved style says display == 1 (hidden).
  */
 /* O(1) widget paint dispatch table indexed by GuiTag. */
-static const EguiWidgetPaintFn k_widget_paint_ops[TAG_DOCVIEW + 1u] = {
+static const EguiWidgetPaintFn k_widget_paint_ops[TAG_CUSTOM + 1u] = {
     [TAG_DIVIDER]     = egui__divider_paint,
     [TAG_CHECKBOX]    = egui__checkbox_paint,
     [TAG_RADIO]       = egui__radio_paint,
@@ -237,10 +237,13 @@ static const EguiWidgetPaintFn k_widget_paint_ops[TAG_DOCVIEW + 1u] = {
 #if EGUI_USE_DOCVIEW
     [TAG_DOCVIEW]     = egui__docview_paint,
 #endif
+#if EGUI_USE_CUSTOM_WIDGETS
+    [TAG_CUSTOM]      = egui__custom_paint,
+#endif
 };
 
-EGUI_STATIC_ASSERT(TAG_DOCVIEW + 1u == TAG_COUNT,
-                   "TAG_DOCVIEW must remain the last tag or update k_widget_paint_ops");
+EGUI_STATIC_ASSERT(TAG_CUSTOM + 1u == TAG_COUNT,
+                   "TAG_CUSTOM must remain the last tag or update k_widget_paint_ops");
 EGUI_STATIC_ASSERT(sizeof(k_widget_paint_ops) / sizeof(k_widget_paint_ops[0]) == TAG_COUNT,
                    "k_widget_paint_ops size must match TAG_COUNT");
 
@@ -274,7 +277,7 @@ static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bou
     }
 
     if (visible) {
-        EguiWidgetPaintFn pfn = (n->tag <= TAG_DOCVIEW)
+        EguiWidgetPaintFn pfn = (n->tag <= TAG_CUSTOM)
                                     ? k_widget_paint_ops[n->tag]
                                     : (EguiWidgetPaintFn)0;
         if (pfn) {

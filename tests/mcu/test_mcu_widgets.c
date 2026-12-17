@@ -1020,6 +1020,344 @@ static void test_list_tree_scroll_x_and_badges_mcu(void)
     egui_render_frame(&ctx, g_tile_ptrs);
 }
 
+typedef struct {
+    int32_t value;
+    int paints;
+    int hovers;
+    int clear_hovers;
+    int downs;
+    int drags;
+    int ups;
+    int clicks;
+    int keys;
+    int destroys;
+    GuiCtx *destroy_ctx;
+    uint8_t rebind_tid;
+    GuiIdx destroy_reused_node;
+    bool consume_up;
+} McuCustomState;
+
+static void mcu_cw_measure(const GuiCtx *ctx, GuiIdx node, const CssComputed *st,
+                           int16_t avail_w, int32_t *out_w, int32_t *out_h, void *wuser)
+{
+    (void)ctx;
+    (void)node;
+    (void)st;
+    (void)avail_w;
+    (void)wuser;
+    if (*out_w < 72) *out_w = 72;
+    if (*out_h < 32) *out_h = 32;
+}
+
+static void mcu_cw_paint(const GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t stride,
+                         const GuiRect *tile, const GuiRect *clip, GuiRect bounds,
+                         const CssComputed *st, void *wuser)
+{
+    (void)ctx;
+    (void)node;
+    (void)st;
+    McuCustomState *cs = (McuCustomState *)wuser;
+    cs->paints++;
+    GuiRect r = bounds;
+    if (clip->x1 > r.x1) r.x1 = clip->x1;
+    if (clip->y1 > r.y1) r.y1 = clip->y1;
+    if (clip->x2 < r.x2) r.x2 = clip->x2;
+    if (clip->y2 < r.y2) r.y2 = clip->y2;
+    if (tile->x1 > r.x1) r.x1 = tile->x1;
+    if (tile->y1 > r.y1) r.y1 = tile->y1;
+    if (tile->x2 < r.x2) r.x2 = tile->x2;
+    if (tile->y2 < r.y2) r.y2 = tile->y2;
+    if (r.x1 <= r.x2 && r.y1 <= r.y2) {
+        GuiRect lr = { (int16_t)(r.x1 - tile->x1), (int16_t)(r.y1 - tile->y1),
+                       (int16_t)(r.x2 - tile->x1), (int16_t)(r.y2 - tile->y1) };
+        egui_hal_fill_rect(buf, stride, lr, (GuiColor)0xF800u);
+    }
+}
+
+static bool mcu_cw_touch(GuiCtx *ctx, GuiIdx node, int16_t x, int16_t y, uint8_t phase,
+                         void *wuser)
+{
+    (void)ctx;
+    (void)node;
+    (void)x;
+    (void)y;
+    McuCustomState *cs = (McuCustomState *)wuser;
+    if (phase == EGUI_TOUCH_DOWN) {
+        cs->downs++;
+        return true;
+    }
+    if (phase == EGUI_TOUCH_DRAG) {
+        cs->drags++;
+        return true;
+    }
+    if (phase == EGUI_TOUCH_UP) {
+        cs->ups++;
+        return cs->consume_up;
+    }
+    return false;
+}
+
+static bool mcu_cw_hover(GuiCtx *ctx, GuiIdx node, int16_t x, int16_t y, void *wuser)
+{
+    (void)ctx;
+    (void)node;
+    (void)x;
+    (void)y;
+    McuCustomState *cs = (McuCustomState *)wuser;
+    cs->hovers++;
+    return true;
+}
+
+static void mcu_cw_clear_hover(GuiCtx *ctx, GuiIdx node, void *wuser)
+{
+    (void)ctx;
+    (void)node;
+    McuCustomState *cs = (McuCustomState *)wuser;
+    cs->clear_hovers++;
+}
+
+static bool mcu_cw_key(GuiCtx *ctx, GuiIdx node, GuiKey key, bool pressed, void *wuser)
+{
+    McuCustomState *cs = (McuCustomState *)wuser;
+    if (!pressed) return false;
+    if (key == EGUI_KEY_RIGHT) {
+        cs->value += 5;
+        cs->keys++;
+        egui_invalidate_node(ctx, node);
+        return true;
+    }
+    return false;
+}
+
+static GuiCursor mcu_cw_cursor(const GuiCtx *ctx, GuiIdx node, void *wuser)
+{
+    (void)ctx;
+    (void)node;
+    (void)wuser;
+    return EGUI_CURSOR_GRAB;
+}
+
+static void mcu_cw_on_destroy(GuiIdx node, void *wuser, void *ctx_user)
+{
+    (void)node;
+    McuCustomState *cs = (McuCustomState *)wuser;
+    int *dcount = (int *)ctx_user;
+    if (dcount) (*dcount)++;
+    cs->destroys++;
+    if (cs->destroy_ctx && cs->destroy_ctx->root != EGUI_NULL_IDX &&
+        cs->rebind_tid != EGUI_CUSTOM_TYPE_INVALID) {
+        cs->destroy_reused_node = egui_add_custom_node(cs->destroy_ctx,
+                                                       cs->destroy_ctx->root,
+                                                       cs->rebind_tid, 0u,
+                                                       "reborn", cs);
+    }
+}
+
+static void mcu_cw_click(GuiIdx node, void *user)
+{
+    (void)node;
+    McuCustomState *cs = (McuCustomState *)user;
+    if (cs) cs->clicks++;
+}
+
+static void mcu_disp_paint(const GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t stride,
+                           const GuiRect *tile, const GuiRect *clip, GuiRect bounds,
+                           const CssComputed *st, void *wuser)
+{
+    (void)ctx;
+    (void)node;
+    (void)st;
+    (void)wuser;
+    GuiRect r = bounds;
+    if (clip->x1 > r.x1) r.x1 = clip->x1;
+    if (clip->y1 > r.y1) r.y1 = clip->y1;
+    if (clip->x2 < r.x2) r.x2 = clip->x2;
+    if (clip->y2 < r.y2) r.y2 = clip->y2;
+    if (tile->x1 > r.x1) r.x1 = tile->x1;
+    if (tile->y1 > r.y1) r.y1 = tile->y1;
+    if (tile->x2 < r.x2) r.x2 = tile->x2;
+    if (tile->y2 < r.y2) r.y2 = tile->y2;
+    if (r.x1 <= r.x2 && r.y1 <= r.y2) {
+        GuiRect lr = { (int16_t)(r.x1 - tile->x1), (int16_t)(r.y1 - tile->y1),
+                       (int16_t)(r.x2 - tile->x1), (int16_t)(r.y2 - tile->y1) };
+        egui_hal_fill_rect(buf, stride, lr, (GuiColor)0x07E0u);
+    }
+}
+
+static void mcu_parent_click(GuiIdx node, void *user)
+{
+    (void)node;
+    int *pclicks = (int *)user;
+    if (pclicks) (*pclicks)++;
+}
+
+static void test_custom_widget_mcu(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0xFFFFu} },
+        { PROP_PAD, UNIT_PX, {.i16 = 6} },
+        { PROP_GAP, UNIT_PX, {.i16 = 4} },
+
+        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0x001Fu} },
+        { PROP_PAD, UNIT_PX, {.i16 = 2} },
+        { PROP_BORDER_W, UNIT_PX, {.i16 = 1} },
+        { PROP_BORDER_COLOR, UNIT_RAW, {.u16 = 0x0000u} },
+    };
+    static const CssRule rules[] = {
+        { (0u << 8) | 0u, TAG_BOX,    0u, 0u, 0u, 5u },
+        { (1u << 8) | 1u, TAG_CUSTOM, 0u, 0u, 5u, 4u },
+    };
+    static const GuiStylesheet sheet = { rules, 2u, props };
+
+    static const GuiCustomWidgetOps k_interactive_ops = {
+        .name = "knob",
+        .default_w = 50,
+        .default_h = 24,
+        .interactive = true,
+        .focusable = true,
+        .measure = mcu_cw_measure,
+        .paint = mcu_cw_paint,
+        .on_touch = mcu_cw_touch,
+        .on_hover = mcu_cw_hover,
+        .on_clear_hover = mcu_cw_clear_hover,
+        .on_key = mcu_cw_key,
+        .cursor = mcu_cw_cursor,
+        .on_destroy = mcu_cw_on_destroy,
+    };
+    static const GuiCustomWidgetOps k_display_ops = {
+        .name = "badge",
+        .default_w = 40,
+        .default_h = 18,
+        .interactive = false,
+        .focusable = false,
+        .measure = (void (*)(const struct GuiCtx *, GuiIdx, const CssComputed *,
+                             int16_t, int32_t *, int32_t *, void *))0,
+        .paint = mcu_disp_paint,
+    };
+
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &sheet);
+    int destroy_total = 0;
+    egui_set_user_data(&ctx, &destroy_total);
+
+    CHECK(egui_custom_register(&ctx, (const GuiCustomWidgetOps *)0) == EGUI_CUSTOM_TYPE_INVALID);
+    uint8_t tid = egui_custom_register(&ctx, &k_interactive_ops);
+    CHECK(tid != EGUI_CUSTOM_TYPE_INVALID);
+    uint8_t disp_tid = egui_custom_register(&ctx, &k_display_ops);
+    CHECK(disp_tid != EGUI_CUSTOM_TYPE_INVALID);
+    /* Fill remaining type slots and verify exhaustion. */
+    for (uint8_t i = 2u; i < (uint8_t)EGUI_MAX_CUSTOM_TYPES; i++) {
+        CHECK(egui_custom_register(&ctx, &k_display_ops) == i);
+    }
+    CHECK(egui_custom_register(&ctx, &k_display_ops) == EGUI_CUSTOM_TYPE_INVALID);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0u);
+    McuCustomState cs;
+    memset(&cs, 0, sizeof(cs));
+    cs.rebind_tid = (uint8_t)EGUI_CUSTOM_TYPE_INVALID;
+    cs.destroy_reused_node = EGUI_NULL_IDX;
+
+    GuiIdx cw = egui_add_custom_node(&ctx, root, tid, 0u, "K1", &cs);
+    CHECK(cw != EGUI_NULL_IDX);
+    CHECK(ctx.nodes[cw].tag == TAG_CUSTOM);
+    CHECK(egui_custom_get_type(&ctx, cw) == tid);
+    CHECK(egui_custom_get_user(&ctx, cw) == &cs);
+
+    GuiIdx disp_parent = egui_add_node(&ctx, root, TAG_BOX, 0u);
+    int pclicks = 0;
+    GuiIdx disp = egui_add_custom_node(&ctx, disp_parent, disp_tid, 0u, "D1", &cs);
+    CHECK(disp != EGUI_NULL_IDX);
+
+    egui_layout(&ctx);
+    /* 72x32 inner + 2*(pad 2 + border 1) = 78x38 */
+    CHECK(ctx.nodes[cw].w == 78 && ctx.nodes[cw].h == 38);
+    /* default_w=40, default_h=18 + frame 6 = 46x24 */
+    CHECK(ctx.nodes[disp].w == 46 && ctx.nodes[disp].h == 24);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(cs.paints > 0);
+    CHECK(px((int)(ctx.nodes[cw].x + 10), (int)(ctx.nodes[cw].y + 10)) == (GuiColor)0xF800u);
+    CHECK(px((int)(ctx.nodes[disp].x + 10), (int)(ctx.nodes[disp].y + 10)) == (GuiColor)0x07E0u);
+
+    /* Hover enter + cursor + hover leave on interactive custom widget */
+    int16_t cx = (int16_t)(ctx.nodes[cw].x + 12);
+    int16_t cy = (int16_t)(ctx.nodes[cw].y + 12);
+    egui_input_pointer_move(&ctx, cx, cy);
+    CHECK(ctx.hovered_node == cw);
+    CHECK(cs.hovers == 1);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_GRAB);
+    egui_input_pointer_leave(&ctx);
+    CHECK(cs.clear_hovers == 1);
+
+    /* Non-interactive display widget returns default cursor when parent has no handler,
+     * and bubbles clicks once parent has an on_click handler. */
+    int16_t dx = (int16_t)(ctx.nodes[disp].x + 10);
+    int16_t dy = (int16_t)(ctx.nodes[disp].y + 10);
+    egui_input_pointer_move(&ctx, dx, dy);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_DEFAULT);
+    egui_set_user_data(&ctx, &pclicks);
+    egui_set_on_click(&ctx, disp_parent, mcu_parent_click);
+    egui_input_touch(&ctx, dx, dy, true);
+    egui_input_touch(&ctx, dx, dy, false);
+    CHECK(pclicks == 1);
+    CHECK(ctx.focused_node != disp);
+
+    /* Restore user_data to &cs for on_click check */
+    egui_set_user_data(&ctx, &cs);
+    egui_set_on_click(&ctx, cw, mcu_cw_click);
+
+    /* Touch down -> drag -> up (not consumed -> fires on_click too) */
+    cs.consume_up = false;
+    egui_input_touch(&ctx, cx, cy, true);
+    egui_input_touch(&ctx, (int16_t)(cx + 2), cy, true);
+    egui_input_touch(&ctx, (int16_t)(cx + 2), cy, false);
+    CHECK(cs.downs == 1 && cs.drags == 1 && cs.ups == 1 && cs.clicks == 1);
+    CHECK(ctx.focused_node == cw);
+
+    /* Touch up consumed -> does NOT duplicate on_click */
+    cs.consume_up = true;
+    egui_input_touch(&ctx, cx, cy, true);
+    egui_input_touch(&ctx, cx, cy, false);
+    CHECK(cs.ups == 2 && cs.clicks == 1);
+
+    /* Key dispatch on focused custom node */
+    egui_input_key(&ctx, EGUI_KEY_RIGHT, true);
+    CHECK(cs.value == 5 && cs.keys == 1);
+
+    /* Pool exhaustion cleanly returns EGUI_NULL_IDX without leaving dead nodes behind */
+    GuiIdx pool_nodes[EGUI_MAX_CUSTOM_NODES];
+    uint16_t n_extra = 0u;
+    for (uint16_t i = 0u; i < (uint16_t)EGUI_MAX_CUSTOM_NODES; i++) {
+        GuiIdx extra = egui_add_custom_node(&ctx, root, disp_tid, 0u, (const char *)0, (void *)0);
+        if (extra == EGUI_NULL_IDX) break;
+        pool_nodes[n_extra++] = extra;
+    }
+    CHECK(n_extra == (uint16_t)(EGUI_MAX_CUSTOM_NODES - 2u));
+    CHECK(egui_add_custom_node(&ctx, root, disp_tid, 0u, (const char *)0, (void *)0) == EGUI_NULL_IDX);
+    for (uint16_t i = 0u; i < n_extra; i++) egui_remove_node(&ctx, pool_nodes[i]);
+
+    /* Deferred on_destroy runs after slot release so on_destroy can allocate immediately */
+    destroy_total = 0;
+    egui_set_user_data(&ctx, &destroy_total);
+    cs.destroy_ctx = &ctx;
+    cs.rebind_tid = tid;
+    cs.destroy_reused_node = EGUI_NULL_IDX;
+    egui_remove_node(&ctx, cw);
+    CHECK(cs.destroys == 1 && destroy_total == 1);
+    CHECK(cs.destroy_reused_node != EGUI_NULL_IDX);
+    CHECK(egui_custom_get_type(&ctx, cs.destroy_reused_node) == tid);
+
+    /* egui_clear preserves registered types */
+    egui_clear(&ctx);
+    root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0u);
+    GuiIdx after_clear = egui_add_custom_node(&ctx, root, disp_tid, 0u, "after", &cs);
+    CHECK(after_clear != EGUI_NULL_IDX);
+    CHECK(egui_custom_get_type(&ctx, after_clear) == disp_tid);
+}
+
 void run_mcu_widgets_tests(void)
 {
     test_input_mcu();
@@ -1033,4 +1371,5 @@ void run_mcu_widgets_tests(void)
     test_multi_click_mcu();
     test_text_editing_baseline_mcu();
     test_list_tree_scroll_x_and_badges_mcu();
+    test_custom_widget_mcu();
 }

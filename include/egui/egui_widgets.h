@@ -871,6 +871,47 @@ typedef struct {
 typedef bool (*GuiFileDialogFn)(const GuiFileDialogOpts *opts, char *out_path, uint16_t out_cap,
                                 void *user);
 
+#if EGUI_USE_CUSTOM_WIDGETS
+/* Touch event phases passed to GuiCustomWidgetOps.on_touch. */
+enum {
+    EGUI_TOUCH_DOWN = 0,
+    EGUI_TOUCH_DRAG = 1,
+    EGUI_TOUCH_UP = 2
+};
+
+/* Sentinel returned by egui_custom_register / egui_custom_get_type on error. */
+#define EGUI_CUSTOM_TYPE_INVALID 0xFFu
+
+/* Zero-malloc custom widget vtable (typically static const in Flash/rodata). */
+typedef struct {
+    const char *name;
+    int16_t default_w;
+    int16_t default_h;
+    bool interactive;
+    bool focusable;
+    void (*measure)(const struct GuiCtx *ctx, GuiIdx node, const CssComputed *st,
+                    int16_t avail_w, int32_t *out_w, int32_t *out_h, void *widget_user);
+    void (*paint)(const struct GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t stride,
+                  const GuiRect *tile, const GuiRect *clip, GuiRect bounds,
+                  const CssComputed *st, void *widget_user);
+    bool (*on_touch)(struct GuiCtx *ctx, GuiIdx node, int16_t x, int16_t y, uint8_t phase,
+                     void *widget_user);
+    bool (*on_hover)(struct GuiCtx *ctx, GuiIdx node, int16_t x, int16_t y, void *widget_user);
+    void (*on_clear_hover)(struct GuiCtx *ctx, GuiIdx node, void *widget_user);
+    bool (*on_key)(struct GuiCtx *ctx, GuiIdx node, GuiKey key, bool pressed, void *widget_user);
+    GuiCursor (*cursor)(const struct GuiCtx *ctx, GuiIdx node, void *widget_user);
+    void (*on_destroy)(GuiIdx node, void *widget_user, void *ctx_user);
+} GuiCustomWidgetOps;
+
+/* Per-instance binding slot for a TAG_CUSTOM node inside GuiCtx. */
+typedef struct {
+    GuiIdx node;
+    uint8_t type_id;
+    uint8_t reserved;
+    void *widget_user;
+} GuiCustomSlot;
+#endif
+
 /* Shared fixed-capacity undo/redo ring for the actively edited TAG_INPUT. */
 typedef struct {
     GuiIdx node;
@@ -975,6 +1016,11 @@ typedef struct GuiCtx {
 #endif
 #if EGUI_USE_DOCVIEW
     GuiDocViewSlot docviews[EGUI_MAX_DOCVIEWS];
+#endif
+#if EGUI_USE_CUSTOM_WIDGETS
+    const GuiCustomWidgetOps *custom_types[EGUI_MAX_CUSTOM_TYPES];
+    uint8_t custom_type_count;
+    GuiCustomSlot custom_slots[EGUI_MAX_CUSTOM_NODES];
 #endif
     GuiMsgBoxState msgbox;            /* message-box overlay state */
 #if EGUI_USE_OVERLAYS

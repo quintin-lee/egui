@@ -37,6 +37,7 @@ set(EGUI_WIDGET_SRCS
   src/widgets/egui_chart.c
   src/widgets/egui_combobox.c
   src/widgets/egui_colorpicker.c
+  src/widgets/egui_custom.c
   src/widgets/egui_datepicker.c
   src/widgets/egui_docview.c
   src/widgets/egui_docview_blocks.c

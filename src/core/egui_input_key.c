@@ -367,6 +367,14 @@ static void key_docview(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 }
 #endif
 
+#if EGUI_USE_CUSTOM_WIDGETS
+static void key_custom(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
+{
+    if (egui__custom_key(ctx, f, key, pressed)) return;
+    key_default_activate(ctx, f, key, pressed);
+}
+#endif
+
 #define EGUI_WRAP_KEY(name, fn) \
     static void key_##name(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed) \
     { if (pressed) fn(ctx, f, key); }
@@ -406,7 +414,7 @@ EGUI_WRAP_KEY(pagination,  egui__pagination_key)
 EGUI_WRAP_KEY(gridview,    egui__gridview_key)
 #endif
 
-static const WidgetKeyFn k_widget_key_handlers[TAG_DOCVIEW + 1u] = {
+static const WidgetKeyFn k_widget_key_handlers[TAG_CUSTOM + 1u] = {
     [TAG_SLIDER]      = key_range,
     [TAG_SPINBOX]     = key_range,
 #if EGUI_USE_TABS
@@ -460,16 +468,19 @@ static const WidgetKeyFn k_widget_key_handlers[TAG_DOCVIEW + 1u] = {
 #if EGUI_USE_DOCVIEW
     [TAG_DOCVIEW]     = key_docview,
 #endif
+#if EGUI_USE_CUSTOM_WIDGETS
+    [TAG_CUSTOM]      = key_custom,
+#endif
 };
 
-EGUI_STATIC_ASSERT(TAG_DOCVIEW + 1u == TAG_COUNT,
-                   "TAG_DOCVIEW must remain the last tag or update k_widget_key_handlers");
+EGUI_STATIC_ASSERT(TAG_CUSTOM + 1u == TAG_COUNT,
+                   "TAG_CUSTOM must remain the last tag or update k_widget_key_handlers");
 EGUI_STATIC_ASSERT(sizeof(k_widget_key_handlers) / sizeof(k_widget_key_handlers[0]) == TAG_COUNT,
                    "k_widget_key_handlers size must match TAG_COUNT");
 
 static WidgetKeyFn find_widget_key_handler(uint8_t tag)
 {
-    return (tag <= TAG_DOCVIEW) ? k_widget_key_handlers[tag] : (WidgetKeyFn)0;
+    return (tag <= TAG_CUSTOM) ? k_widget_key_handlers[tag] : (WidgetKeyFn)0;
 }
 
 #if EGUI_USE_MENU

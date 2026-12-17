@@ -1089,6 +1089,157 @@ static void test_list_tree_scroll_x_and_badges_desktop(void)
     CHECK(egui_tree_is_item_selected(&ctx, tree, 4u));
 }
 
+typedef struct {
+    int paints;
+    int clicks;
+    int keys;
+    int destroys;
+    int32_t value;
+} DeskCustomState;
+
+static void desk_cw_measure(const GuiCtx *ctx, GuiIdx node, const CssComputed *st,
+                            int16_t avail_w, int32_t *out_w, int32_t *out_h, void *wuser)
+{
+    (void)ctx;
+    (void)node;
+    (void)st;
+    (void)avail_w;
+    (void)wuser;
+    if (*out_w < 120) *out_w = 120;
+    if (*out_h < 48) *out_h = 48;
+}
+
+static void desk_cw_paint(const GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t stride,
+                          const GuiRect *tile, const GuiRect *clip, GuiRect bounds,
+                          const CssComputed *st, void *wuser)
+{
+    (void)ctx;
+    (void)node;
+    (void)st;
+    DeskCustomState *cs = (DeskCustomState *)wuser;
+    cs->paints++;
+    GuiRect r = bounds;
+    if (clip->x1 > r.x1) r.x1 = clip->x1;
+    if (clip->y1 > r.y1) r.y1 = clip->y1;
+    if (clip->x2 < r.x2) r.x2 = clip->x2;
+    if (clip->y2 < r.y2) r.y2 = clip->y2;
+    if (tile->x1 > r.x1) r.x1 = tile->x1;
+    if (tile->y1 > r.y1) r.y1 = tile->y1;
+    if (tile->x2 < r.x2) r.x2 = tile->x2;
+    if (tile->y2 < r.y2) r.y2 = tile->y2;
+    if (r.x1 <= r.x2 && r.y1 <= r.y2) {
+        GuiRect lr = { (int16_t)(r.x1 - tile->x1), (int16_t)(r.y1 - tile->y1),
+                       (int16_t)(r.x2 - tile->x1), (int16_t)(r.y2 - tile->y1) };
+        egui_hal_fill_rect(buf, stride, lr, (GuiColor)0xFF10B981u);
+    }
+}
+
+static bool desk_cw_touch(GuiCtx *ctx, GuiIdx node, int16_t x, int16_t y, uint8_t phase,
+                          void *wuser)
+{
+    (void)ctx;
+    (void)node;
+    (void)x;
+    (void)y;
+    (void)wuser;
+    return phase == EGUI_TOUCH_DOWN;
+}
+
+static bool desk_cw_key(GuiCtx *ctx, GuiIdx node, GuiKey key, bool pressed, void *wuser)
+{
+    (void)ctx;
+    (void)node;
+    DeskCustomState *cs = (DeskCustomState *)wuser;
+    if (!pressed) return false;
+    if (key == EGUI_KEY_UP) {
+        cs->value += 10;
+        cs->keys++;
+        return true;
+    }
+    return false;
+}
+
+static GuiCursor desk_cw_cursor(const GuiCtx *ctx, GuiIdx node, void *wuser)
+{
+    (void)ctx;
+    (void)node;
+    (void)wuser;
+    return EGUI_CURSOR_GRAB;
+}
+
+static void desk_cw_destroy(GuiIdx node, void *wuser, void *ctx_user)
+{
+    (void)node;
+    (void)ctx_user;
+    DeskCustomState *cs = (DeskCustomState *)wuser;
+    cs->destroys++;
+}
+
+static void desk_cw_click(GuiIdx node, void *user)
+{
+    (void)node;
+    DeskCustomState *cs = (DeskCustomState *)user;
+    if (cs) cs->clicks++;
+}
+
+static void test_custom_widget_desktop(void)
+{
+    static const GuiCustomWidgetOps k_ops = {
+        .name = "sparkline",
+        .default_w = 100,
+        .default_h = 40,
+        .interactive = true,
+        .focusable = true,
+        .measure = desk_cw_measure,
+        .paint = desk_cw_paint,
+        .on_touch = desk_cw_touch,
+        .on_key = desk_cw_key,
+        .cursor = desk_cw_cursor,
+        .on_destroy = desk_cw_destroy,
+    };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 200), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    DeskCustomState cs;
+    memset(&cs, 0, sizeof(cs));
+    egui_set_user_data(&ctx, &cs);
+
+    uint8_t tid = egui_custom_register(&ctx, &k_ops);
+    CHECK(tid != EGUI_CUSTOM_TYPE_INVALID);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx cw = egui_add_custom_node(&ctx, root, tid, 0u, "custom", &cs);
+    CHECK(cw != EGUI_NULL_IDX);
+    egui_set_on_click(&ctx, cw, desk_cw_click);
+
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[cw].w >= 120 && ctx.nodes[cw].h >= 48);
+
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(cs.paints > 0);
+    CHECK(px_at((int16_t)(ctx.nodes[cw].x + 8), (int16_t)(ctx.nodes[cw].y + 8)) == (GuiColor)0xFF10B981u);
+
+    int16_t hx = (int16_t)(ctx.nodes[cw].x + 12);
+    int16_t hy = (int16_t)(ctx.nodes[cw].y + 12);
+    egui_input_pointer_move(&ctx, hx, hy);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_GRAB);
+
+    egui_input_touch(&ctx, hx, hy, true);
+    egui_input_touch(&ctx, hx, hy, false);
+    CHECK(cs.clicks == 1);
+    CHECK(ctx.focused_node == cw);
+
+    egui_input_key(&ctx, EGUI_KEY_UP, true);
+    CHECK(cs.value == 10 && cs.keys == 1);
+
+    egui_remove_node(&ctx, cw);
+    CHECK(cs.destroys == 1);
+    CHECK(egui_custom_get_user(&ctx, cw) == (void *)0);
+}
+
 void run_desktop_widgets_tests(void)
 {
     test_input_password_readonly_filter_desktop();
@@ -1104,4 +1255,5 @@ void run_desktop_widgets_tests(void)
     test_multi_click_desktop();
     test_text_editing_baseline_desktop();
     test_list_tree_scroll_x_and_badges_desktop();
+    test_custom_widget_desktop();
 }

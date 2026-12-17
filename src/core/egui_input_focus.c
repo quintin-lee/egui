@@ -45,6 +45,9 @@ static bool is_focusable(const GuiCtx *ctx, GuiIdx idx)
 #if EGUI_USE_ARC_LED
     if (n->tag == TAG_ARC && egui__arc_is_readonly(ctx, idx)) return false;
 #endif
+#if EGUI_USE_CUSTOM_WIDGETS
+    if (n->tag == TAG_CUSTOM && !egui__custom_is_focusable(ctx, idx)) return false;
+#endif
     if (idx != ctx->root && n->parent == EGUI_NULL_IDX) return false;
     if (n->w <= 0 || n->h <= 0) return false;
     if (n->state & ST_DISABLED) return false;

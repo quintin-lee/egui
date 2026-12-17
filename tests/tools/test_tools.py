@@ -305,6 +305,10 @@ class Css2cTests(unittest.TestCase):
         out = css2c.compile_css("docview { padding: 8px; }", prefix="g_dv")
         self.assertRegex(out, r"\{\s*\d+u,\s*42u,\s*0u,")
 
+    def test_custom_tag(self) -> None:
+        out = css2c.compile_css("custom { padding: 4px; }", prefix="g_cu")
+        self.assertRegex(out, r"\{\s*\d+u,\s*43u,\s*0u,")
+
     def test_pseudo_states_comments_and_multi_selectors(self) -> None:
         css = """
         /* leading comment */

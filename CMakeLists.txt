@@ -246,7 +246,8 @@ if(EGUI_BUILD_TESTS)
     EGUI_USE_ACCORDION=0
     EGUI_USE_PAGEVIEW=0
     EGUI_USE_ROLLER=0
-    EGUI_USE_SPLITTER=0)
+    EGUI_USE_SPLITTER=0
+    EGUI_USE_CUSTOM_WIDGETS=0)
   add_library(egui_core_min STATIC ${EGUI_COMMON_SRCS})
   target_include_directories(egui_core_min
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
