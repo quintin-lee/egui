@@ -601,6 +601,7 @@ void egui__combobox_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x)
 
 void egui__combobox_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
+    if (idx >= EGUI_MAX_NODES) return;
     GuiComboboxSlot *s = find_combo_slot(ctx, idx);
     if (!s) return;
     bool ro = (s->flags & EGUI_COMBO_READONLY) != 0u;
@@ -737,6 +738,7 @@ void egui__combobox_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 
 void egui__combobox_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
 {
+    if (idx >= EGUI_MAX_NODES) return;
     GuiComboboxSlot *s = find_combo_slot(ctx, idx);
     if (!s || !s->buf || !utf8 || !utf8[0] || (s->flags & EGUI_COMBO_READONLY) != 0u) return;
 

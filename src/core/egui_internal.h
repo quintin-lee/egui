@@ -24,7 +24,8 @@
 /* True if `idx` refers to a live (non-free) node in the pool. */
 static inline bool egui__node_alive(const GuiCtx *ctx, GuiIdx idx)
 {
-    return ctx && idx < ctx->node_count && !(ctx->nodes[idx].reserved & EGUI_NODE_FREE);
+    return ctx && idx < ctx->node_count && idx < EGUI_MAX_NODES &&
+           !(ctx->nodes[idx].reserved & EGUI_NODE_FREE);
 }
 
 /* True if point (x, y) is inside rect `r` (inclusive of both edges). */

@@ -554,7 +554,7 @@ uint32_t egui_docview_copy_selection(const GuiCtx *ctx, GuiIdx idx, char *out, u
                    ((b->flags & EGUI_DOC_ANSI) != 0u ||
                     (b->text && tlen > 0u && memchr(b->text, '\x1b', tlen) != NULL))) {
             written += egui__dv_ansi_copy_clean(b->text, a, z, out + written, avail - written);
-        } else {
+        } else if (b->text) {
             uint32_t pos = a;
             while (pos < z && written < avail) {
                 uint8_t clen = dv_utf8_char_len((uint8_t)b->text[pos]);

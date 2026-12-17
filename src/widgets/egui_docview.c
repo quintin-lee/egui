@@ -71,7 +71,10 @@ void egui__dv_paint_slice(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
             if (chunk + clen >= (uint32_t)sizeof(tmp)) {
                 if (chunk == 0u) {
                     /* Single oversized sequence: copy up to buffer cap. */
-                    clen = (uint16_t)(sizeof(tmp) - 1u);
+                    uint32_t rem = len - off;
+                    clen = (uint16_t)(rem < (uint32_t)(sizeof(tmp) - 1u)
+                                          ? rem
+                                          : (uint32_t)(sizeof(tmp) - 1u));
                     for (uint32_t i = 0u; i < clen; i++) tmp[i] = text[off + i];
                     chunk = clen;
                     chunk_w += cw;

@@ -1269,7 +1269,7 @@ void egui__msgbox_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t 
     egui__paint_backdrop(tile, buf, stride);
 
     GuiRect box, title_r, msg_r;
-    GuiRect btns[4];
+    GuiRect btns[4] = { { 0, 0, 0, 0 } };
     if (!mb_geom(ctx, &box, &title_r, &msg_r, btns)) return;
     GuiRect bclip;
     if (!egui__rect_intersect(box, tile, &bclip)) return;
@@ -1300,7 +1300,8 @@ void egui__msgbox_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t 
                                fs, sub_fg, TEXT_ALIGN_LEFT);
     }
 
-    for (uint8_t i = 0u; i < ctx->msgbox.btn_count; i++) {
+    uint8_t btn_cnt = ctx->msgbox.btn_count > 4u ? 4u : ctx->msgbox.btn_count;
+    for (uint8_t i = 0u; i < btn_cnt; i++) {
         uint8_t bid = ctx->msgbox.btn_ids[i];
         bool is_pri = (bid == EGUI_MSGBOX_OK || bid == EGUI_MSGBOX_YES);
         bool is_foc = (ctx->msgbox.focus_btn == i);

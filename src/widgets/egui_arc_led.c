@@ -107,6 +107,7 @@ static int32_t arc_atan2_deg(int32_t dy, int32_t dx)
     /* small/large in [0,1]; scale to Q8 fixed point for table lookup */
     int32_t small = (ax < ay) ? ax : ay;
     int32_t large = (ax > ay) ? ax : ay;
+    if (large <= 0) return 0;
     int32_t scaled = (small * 32 * 256) / large;
     int32_t idx = scaled >> 8;
     int32_t frac = scaled & 255;
