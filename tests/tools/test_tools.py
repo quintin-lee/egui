@@ -15,6 +15,7 @@ for _d in (TOOLS_DIR, SCRIPTS_DIR):
     if str(_d) not in sys.path:
         sys.path.insert(0, str(_d))
 
+import check_abi  # noqa: E402
 import check_footprint  # noqa: E402
 import css2c  # noqa: E402
 import font2c  # noqa: E402
@@ -711,6 +712,29 @@ class Ui2cTests(unittest.TestCase):
         for xml in bad_cases:
             with self.assertRaises(ui2c.UiError):
                 ui2c.compile_ui(xml, classes=classes)
+
+
+class AbiAuditTests(unittest.TestCase):
+    def test_public_headers_pass_audit(self) -> None:
+        self.assertEqual(check_abi.audit_headers(TOOLS_DIR.parent), [])
+
+    def test_nm_symbol_parser_and_audit(self) -> None:
+        sample = "\n".join(
+            [
+                "0000000000001000 T egui_init",
+                "0000000000001020 T egui_render_frame",
+                "0000000000000100 T _fini",
+            ]
+        )
+        syms = check_abi.parse_nm_symbols(sample)
+        self.assertEqual(syms, ["egui_init", "egui_render_frame"])
+        self.assertEqual(check_abi.audit_nm_symbols(syms), [])
+
+        bad_syms = check_abi.parse_nm_symbols(
+            "0001 T egui__leak\n0002 T raw_helper\n"
+        )
+        errs = check_abi.audit_nm_symbols(bad_syms)
+        self.assertEqual(len(errs), 2)
 
 
 if __name__ == "__main__":

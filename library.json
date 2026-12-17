@@ -1,6 +1,6 @@
 {
   "name": "eGUI",
-  "version": "0.3.0",
+  "version": "1.0.0",
   "description": "Cross-platform, zero-malloc, CSS-styled C11 GUI core for embedded MCUs and native desktops.",
   "keywords": ["gui", "ui", "css", "embedded", "mcu", "hmi", "stm32", "esp32", "riscv", "c11"],
   "license": "MIT",

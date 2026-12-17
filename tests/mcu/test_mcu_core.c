@@ -1691,8 +1691,13 @@ static void test_memory_safety_mcu(void)
 static void test_version_and_abi_mcu(void)
 {
     CHECK(strcmp(egui_version_string(), EGUI_VERSION_STR) == 0);
+    CHECK(EGUI_VERSION_MAJOR == 1u && EGUI_VERSION_MINOR == 0u && EGUI_VERSION_PATCH == 0u);
     CHECK(egui_version_number() == EGUI_VERSION_HEX);
     CHECK(egui_abi_fingerprint() == egui_caller_abi_fingerprint());
+    CHECK(sizeof(CssProp) == 4u && sizeof(CssRule) == 10u);
+    CHECK(sizeof(CssComputed) == 32u);
+    CHECK(sizeof(GuiNode) <= 40u);
+    CHECK(sizeof(GuiCtx) <= 16384u);
 
     GuiCtx ctx;
     CHECK(!egui_init_checked(&ctx, cap_hal(), &g_ui_sheet, egui_abi_fingerprint() ^ 1u));
