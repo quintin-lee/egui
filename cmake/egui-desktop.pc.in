@@ -1,0 +1,11 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+exec_prefix=${prefix}
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: eGUI Desktop
+Description: Cross-platform zero-malloc CSS-styled C11 GUI core (PC desktop profile)
+Version: @PROJECT_VERSION@
+Requires.private: @EGUI_PC_DESKTOP_REQUIRES@
+Cflags: -I${includedir} -DEGUI_DESKTOP=1 @EGUI_PC_DESKTOP_CFLAGS@
+Libs: -L${libdir} -legui_desktop

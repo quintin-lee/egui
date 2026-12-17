@@ -4,6 +4,8 @@ project(egui VERSION 0.3.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
+include(GNUInstallDirs)
+
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(EGUI_IS_TOP_LEVEL ON)
 else()
@@ -74,18 +76,26 @@ endif()
 # ---- core library (MCU profile) -------------------------------------------
 add_library(egui_core STATIC ${EGUI_COMMON_SRCS})
 add_library(egui::core ALIAS egui_core)
+set_target_properties(egui_core PROPERTIES EXPORT_NAME core)
 target_include_directories(egui_core
-  PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(egui_core PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
 target_link_options(egui_core PUBLIC ${EGUI_SAN_FLAGS})
 
 # ---- desktop library (PC profile) -----------------------------------------
+set(EGUI_FOUND_FREETYPE FALSE)
+set(EGUI_FOUND_FONTCONFIG FALSE)
 if(EGUI_BUILD_DESKTOP)
   add_library(egui_desktop STATIC ${EGUI_COMMON_SRCS})
   add_library(egui::desktop ALIAS egui_desktop)
+  set_target_properties(egui_desktop PROPERTIES EXPORT_NAME desktop)
   target_include_directories(egui_desktop
-    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PUBLIC
+      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+      $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_compile_definitions(egui_desktop PUBLIC EGUI_DESKTOP=1)
   if(EGUI_USE_FREETYPE)
@@ -250,8 +260,11 @@ if(EGUI_BUILD_SIM)
   endif()
   add_library(egui_port_sim STATIC port/sim/port_sdl2.c)
   add_library(egui::port_sim ALIAS egui_port_sim)
+  set_target_properties(egui_port_sim PROPERTIES EXPORT_NAME port_sim)
   target_include_directories(egui_port_sim
-    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/port/sim>)
+    PUBLIC
+      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/port/sim>
+      $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/egui/port/sim>)
   target_link_libraries(egui_port_sim PUBLIC egui_core PRIVATE SDL2::SDL2)
   target_compile_options(egui_port_sim PRIVATE -Wall -Wextra -Wno-unused-parameter ${EGUI_SAN_FLAGS})
   target_link_options(egui_port_sim PUBLIC ${EGUI_SAN_FLAGS})
@@ -332,8 +345,11 @@ if(EGUI_BUILD_DESKTOP)
       port/desktop/port_pc_sdl2.c
       port/desktop/port_pc_gpu.c)
     add_library(egui::port_desktop ALIAS egui_port_desktop)
+    set_target_properties(egui_port_desktop PROPERTIES EXPORT_NAME port_desktop)
     target_include_directories(egui_port_desktop
-      PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/port/desktop>)
+      PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/port/desktop>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/egui/port/desktop>)
     target_link_libraries(egui_port_desktop PUBLIC egui_desktop PRIVATE SDL2::SDL2)
     if(TARGET OpenGL::GL)
       target_link_libraries(egui_port_desktop PRIVATE OpenGL::GL)
@@ -460,5 +476,107 @@ if(EGUI_BUILD_TESTS)
              COMMAND ${Python3_EXECUTABLE}
                      ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_visual_regression.py
                      ${EGUI_VIS_ARGS})
+  endif()
+endif()
+
+# ---- install & package config ---------------------------------------------
+if(EGUI_INSTALL)
+  include(CMakePackageConfigHelpers)
+
+  set(_egui_install_targets egui_core)
+  set(EGUI_HAS_DESKTOP OFF)
+  set(EGUI_HAS_FREETYPE OFF)
+  set(EGUI_HAS_FONTCONFIG OFF)
+  set(EGUI_HAS_PORT_DESKTOP OFF)
+  set(EGUI_HAS_PORT_SIM OFF)
+  set(EGUI_HAS_OPENGL OFF)
+
+  if(TARGET egui_desktop)
+    list(APPEND _egui_install_targets egui_desktop)
+    set(EGUI_HAS_DESKTOP ON)
+    if(EGUI_FOUND_FREETYPE)
+      set(EGUI_HAS_FREETYPE ON)
+    endif()
+    if(EGUI_FOUND_FONTCONFIG)
+      set(EGUI_HAS_FONTCONFIG ON)
+    endif()
+  endif()
+  if(TARGET egui_port_desktop)
+    list(APPEND _egui_install_targets egui_port_desktop)
+    set(EGUI_HAS_PORT_DESKTOP ON)
+    if(TARGET OpenGL::GL)
+      set(EGUI_HAS_OPENGL ON)
+    endif()
+    install(FILES port/desktop/pc_port.h
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/egui/port/desktop)
+  endif()
+  if(TARGET egui_port_sim)
+    list(APPEND _egui_install_targets egui_port_sim)
+    set(EGUI_HAS_PORT_SIM ON)
+    install(FILES port/sim/sim_port.h
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/egui/port/sim)
+  endif()
+
+  install(TARGETS ${_egui_install_targets}
+          EXPORT eguiTargets
+          ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+          LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+          RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+  install(DIRECTORY include/
+          DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+  set(EGUI_TOOLS_INSTALL_DIR ${CMAKE_INSTALL_DATADIR}/egui/tools)
+  install(FILES tools/css2c.py tools/font2c.py tools/img2c.py
+          DESTINATION ${EGUI_TOOLS_INSTALL_DIR})
+
+  set(EGUI_CMAKE_INSTALL_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/egui)
+  install(FILES cmake/egui_assets.cmake cmake/egui_deps.cmake
+          DESTINATION ${EGUI_CMAKE_INSTALL_DIR})
+
+  install(EXPORT eguiTargets
+          FILE eguiTargets.cmake
+          NAMESPACE egui::
+          DESTINATION ${EGUI_CMAKE_INSTALL_DIR})
+
+  configure_package_config_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/eguiConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/eguiConfig.cmake
+    INSTALL_DESTINATION ${EGUI_CMAKE_INSTALL_DIR}
+    PATH_VARS EGUI_TOOLS_INSTALL_DIR)
+
+  write_basic_package_version_file(
+    ${CMAKE_CURRENT_BINARY_DIR}/eguiConfigVersion.cmake
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion)
+
+  install(FILES
+          ${CMAKE_CURRENT_BINARY_DIR}/eguiConfig.cmake
+          ${CMAKE_CURRENT_BINARY_DIR}/eguiConfigVersion.cmake
+          DESTINATION ${EGUI_CMAKE_INSTALL_DIR})
+
+  configure_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/egui.pc.in
+    ${CMAKE_CURRENT_BINARY_DIR}/egui.pc
+    @ONLY)
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/egui.pc
+          DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+
+  if(TARGET egui_desktop)
+    set(EGUI_PC_DESKTOP_CFLAGS "")
+    set(EGUI_PC_DESKTOP_REQUIRES "")
+    if(EGUI_HAS_FREETYPE)
+      set(EGUI_PC_DESKTOP_CFLAGS "-DEGUI_USE_FREETYPE=1")
+      set(EGUI_PC_DESKTOP_REQUIRES "freetype2")
+      if(EGUI_HAS_FONTCONFIG)
+        set(EGUI_PC_DESKTOP_REQUIRES "freetype2 fontconfig")
+      endif()
+    endif()
+    configure_file(
+      ${CMAKE_CURRENT_SOURCE_DIR}/cmake/egui-desktop.pc.in
+      ${CMAKE_CURRENT_BINARY_DIR}/egui-desktop.pc
+      @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/egui-desktop.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
   endif()
 endif()

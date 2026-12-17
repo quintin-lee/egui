@@ -143,7 +143,7 @@ rm -rf "$STAGE_DIR"
 mkdir -p "${STAGE_DIR}/include" "${STAGE_DIR}/lib" "${STAGE_DIR}/bin"
 
 cp -R "${ROOT_DIR}/include/egui" "${STAGE_DIR}/include/"
-for lib in libegui_core.a libegui_desktop.a; do
+for lib in libegui_core.a libegui_desktop.a libegui_port_desktop.a libegui_port_sim.a; do
     if [[ -f "${REL_BUILD}/${lib}" ]]; then
         cp "${REL_BUILD}/${lib}" "${STAGE_DIR}/lib/"
     fi
