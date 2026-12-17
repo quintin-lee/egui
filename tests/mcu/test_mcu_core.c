@@ -1687,9 +1687,23 @@ static void test_memory_safety_mcu(void)
     CHECK(out_ev.len == 2u && out_ev.text[0] == 'o' && out_ev.text[1] == 'k');
 }
 
+static void test_version_and_abi_mcu(void)
+{
+    CHECK(strcmp(egui_version_string(), EGUI_VERSION_STR) == 0);
+    CHECK(egui_version_number() == EGUI_VERSION_HEX);
+    CHECK(egui_abi_fingerprint() == egui_caller_abi_fingerprint());
+
+    GuiCtx ctx;
+    CHECK(!egui_init_checked(&ctx, cap_hal(), &g_ui_sheet, egui_abi_fingerprint() ^ 1u));
+    CHECK(!egui_init_checked(NULL, cap_hal(), &g_ui_sheet, egui_abi_fingerprint()));
+    CHECK(EGUI_INIT_CHECKED(&ctx, cap_hal(), &g_ui_sheet));
+    CHECK(ctx.hal.screen_w == 320 && ctx.hal.screen_h == 240);
+}
+
 void run_mcu_core_tests(void)
 {
     test_no_float_deps();
+    test_version_and_abi_mcu();
     test_cascade();
     test_theme_switch();
     test_layout();

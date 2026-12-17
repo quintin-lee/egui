@@ -24,6 +24,7 @@
 
 #include "egui/egui_config.h"
 #include "egui/egui_types.h"
+#include "egui/egui_version.h"
 #include "egui/egui_widgets.h"
 
 #ifdef __cplusplus
@@ -68,6 +69,40 @@ extern "C" {
  *
  * egui_request_relayout forces a full layout pass on the next frame;
  * returns true if a relayout was actually needed (and requested). */
+/* Version and ABI self-check helpers. */
+const char *egui_version_string(void);
+uint32_t egui_version_number(void);
+uint32_t egui_abi_fingerprint(void);
+
+static inline uint32_t egui_caller_abi_fingerprint(void)
+{
+    const uint32_t words[7] = {
+        (uint32_t)EGUI_VERSION_HEX,
+        (uint32_t)EGUI_DESKTOP,
+        (uint32_t)EGUI_COLOR_DEPTH,
+        (uint32_t)EGUI_CLASS_BITS,
+        (uint32_t)TAG_COUNT,
+        (uint32_t)sizeof(GuiNode),
+        (uint32_t)sizeof(GuiCtx),
+    };
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0u; i < 7u; i++) {
+        uint32_t w = words[i];
+        for (uint32_t b = 0u; b < 4u; b++) {
+            h ^= (w & 0xFFu);
+            h *= 16777619u;
+            w >>= 8u;
+        }
+    }
+    return h;
+}
+
+bool egui_init_checked(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet,
+                       uint32_t expected_abi);
+
+#define EGUI_INIT_CHECKED(ctx, hal, sheet) \
+    egui_init_checked((ctx), (hal), (sheet), egui_caller_abi_fingerprint())
+
 void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet);
 void egui_clear(GuiCtx *ctx);
 void egui_resize(GuiCtx *ctx, int16_t w, int16_t h);

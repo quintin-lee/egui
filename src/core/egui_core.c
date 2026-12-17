@@ -384,6 +384,29 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
 #endif
 }
 
+const char *egui_version_string(void)
+{
+    return EGUI_VERSION_STR;
+}
+
+uint32_t egui_version_number(void)
+{
+    return EGUI_VERSION_HEX;
+}
+
+uint32_t egui_abi_fingerprint(void)
+{
+    return egui_caller_abi_fingerprint();
+}
+
+bool egui_init_checked(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet,
+                       uint32_t expected_abi)
+{
+    if (!ctx || expected_abi != egui_abi_fingerprint()) return false;
+    egui_init(ctx, hal, sheet);
+    return true;
+}
+
 /**
  * Reset the GUI tree to an empty state while preserving the bound
  * font, font backend, and user_data pointer.  Equivalent to calling

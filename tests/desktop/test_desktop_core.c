@@ -1785,9 +1785,24 @@ static void test_memory_safety_regressions(void)
     egui_layout(&rctx);
 }
 
+static void test_version_and_abi_desktop(void)
+{
+    CHECK(strcmp(egui_version_string(), EGUI_VERSION_STR) == 0);
+    CHECK(egui_version_number() == EGUI_VERSION_HEX);
+    CHECK(egui_abi_fingerprint() == egui_caller_abi_fingerprint());
+
+    GuiCtx ctx;
+    GuiHal hal = make_hal(320, 240);
+    CHECK(!egui_init_checked(&ctx, hal, &g_pc_light_sheet, egui_abi_fingerprint() ^ 1u));
+    CHECK(!egui_init_checked(NULL, hal, &g_pc_light_sheet, egui_abi_fingerprint()));
+    CHECK(EGUI_INIT_CHECKED(&ctx, hal, &g_pc_light_sheet));
+    CHECK(ctx.hal.screen_w == 320 && ctx.hal.screen_h == 240);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
+    test_version_and_abi_desktop();
     test_alpha_blend_and_aa_rounded();
     test_resize_hover_and_cursor();
     test_scroll_container_and_wheel();
