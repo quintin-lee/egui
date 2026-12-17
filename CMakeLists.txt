@@ -352,6 +352,15 @@ if(EGUI_BUILD_DESKTOP)
   endif()
 
   if(TARGET SDL2::SDL2)
+    if(EGUI_BUILD_TESTS)
+      add_executable(egui_worker_tests
+        tests/desktop/test_pc_worker.c
+        examples/pc_workbench/pc_worker.c)
+      target_include_directories(egui_worker_tests PRIVATE include examples/pc_workbench)
+      target_link_libraries(egui_worker_tests PRIVATE egui_desktop SDL2::SDL2)
+      target_compile_options(egui_worker_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+      add_test(NAME egui_worker_tests COMMAND egui_worker_tests)
+    endif()
     find_package(OpenGL QUIET)
     add_executable(egui_pc_demo
       port/desktop/port_pc_sdl2.c
