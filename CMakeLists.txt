@@ -251,6 +251,23 @@ if(EGUI_BUILD_TESTS)
   add_dependencies(egui_mcu_minimal egui_gen)
   add_test(NAME egui_mcu_minimal COMMAND egui_mcu_minimal)
 
+  add_library(egui_core_usercfg STATIC ${EGUI_COMMON_SRCS})
+  target_include_directories(egui_core_usercfg
+    PUBLIC
+      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/tests/mcu>
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_definitions(egui_core_usercfg PUBLIC EGUI_USER_CONFIG="test_user_config.h")
+  target_compile_options(egui_core_usercfg PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+  target_link_options(egui_core_usercfg PUBLIC ${EGUI_SAN_FLAGS})
+
+  add_executable(egui_user_config_tests tests/mcu/test_mcu_user_config.c)
+  target_include_directories(egui_user_config_tests PRIVATE ${GEN_DIR})
+  target_link_libraries(egui_user_config_tests PRIVATE egui_core_usercfg)
+  target_compile_options(egui_user_config_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+  add_dependencies(egui_user_config_tests egui_gen)
+  add_test(NAME egui_user_config_tests COMMAND egui_user_config_tests)
+
   add_test(NAME egui_tools_tests
            COMMAND ${Python3_EXECUTABLE} -m unittest discover
                    -s ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools -p "test_*.py" -v)

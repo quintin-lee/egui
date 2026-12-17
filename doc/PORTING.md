@@ -183,3 +183,15 @@ it `NULL`. Verify the port with the same
       `GuiWorkerQueue`.
 - [ ] `cmake -DEGUI_CHECK_MCU_PORTS=ON` (or your equivalent syntax check)
       passes with no warnings.
+
+---
+
+## 8. Centralized configuration & ABI self-check
+
+To customize pool limits (`EGUI_MAX_NODES`, `EGUI_TILE_H`) or disable unused widgets (`EGUI_USE_*`) without passing dozens of `-D` flags, copy [`include/egui/egui_user_config.h.template`](../include/egui/egui_user_config.h.template) into your project as `egui_user_config.h` and compile both eGUI and your application with:
+
+```text
+-DEGUI_USER_CONFIG="egui_user_config.h"
+```
+
+When linking against a prebuilt `libegui_core` / `libegui_desktop` library, use `EGUI_INIT_CHECKED(&ctx, hal, &sheet)` instead of `egui_init()` to verify at startup that the caller's header profile, `EGUI_USE_*` layout, and `EGUI_VERSION` match the compiled library ABI.

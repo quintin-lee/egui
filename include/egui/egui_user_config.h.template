@@ -1,0 +1,47 @@
+/*
+ * egui_user_config.h.template - Centralized compile-time configuration template.
+ *
+ * Copy this file into your project as `egui_user_config.h`, uncomment the
+ * overrides you need, and compile both eGUI and your application with:
+ *   -DEGUI_USER_CONFIG=\"egui_user_config.h\"
+ */
+#ifndef EGUI_USER_CONFIG_TEMPLATE_H
+#define EGUI_USER_CONFIG_TEMPLATE_H
+
+/* Profile selection (0 = MCU 16-bit RGB565, 1 = Desktop 32-bit ARGB8888). */
+/* #define EGUI_DESKTOP     0 */
+/* #define EGUI_COLOR_DEPTH 16 */
+/* #define EGUI_CLASS_BITS  16 */
+
+/* Core static pool limits. */
+/* #define EGUI_MAX_NODES   128 */
+/* #define EGUI_TILE_H      24 */
+/* #define EGUI_MAX_INPUTS  8 */
+/* #define EGUI_MAX_RANGES  16 */
+/* #define EGUI_MAX_SELECTS 8 */
+/* #define EGUI_MAX_IMAGES  16 */
+
+/* Optional widget/overlay trim switches (set to 0 to strip code & RAM). */
+/* #define EGUI_USE_DOCVIEW        1 */
+/* #define EGUI_USE_RICHTEXT       1 */
+/* #define EGUI_USE_TEXTAREA       1 */
+/* #define EGUI_USE_CHART          1 */
+/* #define EGUI_USE_GAUGE          1 */
+/* #define EGUI_USE_KEYBOARD       1 */
+/* #define EGUI_USE_PICKERS        1 */
+/* #define EGUI_USE_GRIDVIEW       1 */
+/* #define EGUI_USE_TREE           1 */
+/* #define EGUI_USE_OVERLAYS       1 */
+/* #define EGUI_USE_NAV            1 */
+/* #define EGUI_USE_COMBOBOX       1 */
+/* #define EGUI_USE_LIST           1 */
+/* #define EGUI_USE_MENU           1 */
+/* #define EGUI_USE_TABS           1 */
+/* #define EGUI_USE_ARC_LED        1 */
+/* #define EGUI_USE_POPOVER_DRAWER 1 */
+/* #define EGUI_USE_ACCORDION      1 */
+/* #define EGUI_USE_PAGEVIEW       1 */
+/* #define EGUI_USE_ROLLER         1 */
+/* #define EGUI_USE_SPLITTER       1 */
+
+#endif /* EGUI_USER_CONFIG_TEMPLATE_H */

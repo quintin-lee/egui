@@ -5,6 +5,13 @@
 #ifndef EGUI_CONFIG_H
 #define EGUI_CONFIG_H
 
+/* Optional user configuration override header.
+ * Pass -DEGUI_USER_CONFIG=\"my_egui_config.h\" to centralize EGUI_DESKTOP,
+ * EGUI_COLOR_DEPTH, EGUI_CLASS_BITS, EGUI_USE_*, and EGUI_MAX_* settings. */
+#ifdef EGUI_USER_CONFIG
+#include EGUI_USER_CONFIG
+#endif
+
 #ifndef EGUI_STATIC_ASSERT
 #ifdef __cplusplus
 #define EGUI_STATIC_ASSERT(cond, msg) static_assert((cond), msg)
