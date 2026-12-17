@@ -10,9 +10,12 @@ import tempfile
 import unittest
 
 TOOLS_DIR = pathlib.Path(__file__).resolve().parent.parent.parent / "tools"
-if str(TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(TOOLS_DIR))
+SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent.parent.parent / "scripts"
+for _d in (TOOLS_DIR, SCRIPTS_DIR):
+    if str(_d) not in sys.path:
+        sys.path.insert(0, str(_d))
 
+import check_footprint  # noqa: E402
 import css2c  # noqa: E402
 import font2c  # noqa: E402
 import img2c  # noqa: E402
@@ -461,6 +464,30 @@ class Font2cTests(unittest.TestCase):
                 ]
             )
             self.assertIn("static const GuiFont g_cli_fb", out_h.read_text(encoding="utf-8"))
+
+
+class FootprintTests(unittest.TestCase):
+    def test_parse_size_output_and_budgets(self) -> None:
+        sample = (
+            "   text\t   data\t    bss\t    dec\t    hex\tfilename\n"
+            "   1200\t     16\t      4\t   1220\t    4c4\tegui_core.c.o (ex libegui_core.a)\n"
+            "    800\t      4\t      0\t    804\t    324\tegui_draw.c.o (ex libegui_core.a)\n"
+        )
+        parsed = check_footprint.parse_size_output("libegui_core.a", sample)
+        self.assertEqual(parsed.text, 2000)
+        self.assertEqual(parsed.data, 20)
+        self.assertEqual(parsed.bss, 4)
+        self.assertEqual(parsed.total, 2024)
+        self.assertEqual(parsed.members, 2)
+        self.assertEqual(
+            check_footprint.check_budgets([parsed], max_text=2000, max_bss=4), []
+        )
+        violations = check_footprint.check_budgets([parsed], max_text=1999, max_bss=2)
+        self.assertEqual(len(violations), 2)
+
+    def test_parse_empty_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            check_footprint.parse_size_output("empty.a", "   text data bss dec hex filename\n")
 
 
 if __name__ == "__main__":

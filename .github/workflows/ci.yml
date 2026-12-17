@@ -156,3 +156,44 @@ jobs:
 
       - name: Run tests
         run: ctest --test-dir build-macos --output-on-failure
+
+  arm-mcu-footprint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ARM Cortex-M toolchain
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo apt-get update
+          sudo apt-get install -y cmake gcc-arm-none-eabi binutils-arm-none-eabi python3
+
+      - name: Cross-compile MCU full & minimal libraries (Cortex-M4)
+        run: |
+          cmake -S . -B build-arm-full \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/arm-none-eabi.cmake \
+            -DCMAKE_BUILD_TYPE=MinSizeRel \
+            -DEGUI_BUILD_TESTS=OFF -DEGUI_BUILD_SIM=OFF \
+            -DEGUI_BUILD_DESKTOP=OFF -DEGUI_BUILD_EXAMPLES=OFF \
+            -DEGUI_CHECK_MCU_PORTS=ON
+          cmake --build build-arm-full -j
+
+          MIN_FLAGS="-DEGUI_USE_DOCVIEW=0 -DEGUI_USE_RICHTEXT=0 -DEGUI_USE_TEXTAREA=0 \
+            -DEGUI_USE_CHART=0 -DEGUI_USE_GAUGE=0 -DEGUI_USE_KEYBOARD=0 -DEGUI_USE_PICKERS=0 \
+            -DEGUI_USE_GRIDVIEW=0 -DEGUI_USE_TREE=0 -DEGUI_USE_OVERLAYS=0 -DEGUI_USE_NAV=0 \
+            -DEGUI_USE_COMBOBOX=0 -DEGUI_USE_LIST=0 -DEGUI_USE_MENU=0 -DEGUI_USE_TABS=0 \
+            -DEGUI_USE_ARC_LED=0 -DEGUI_USE_POPOVER_DRAWER=0 -DEGUI_USE_ACCORDION=0 \
+            -DEGUI_USE_PAGEVIEW=0 -DEGUI_USE_ROLLER=0 -DEGUI_USE_SPLITTER=0"
+          cmake -S . -B build-arm-min \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/arm-none-eabi.cmake \
+            -DCMAKE_BUILD_TYPE=MinSizeRel \
+            -DCMAKE_C_FLAGS="$MIN_FLAGS" \
+            -DEGUI_BUILD_TESTS=OFF -DEGUI_BUILD_SIM=OFF \
+            -DEGUI_BUILD_DESKTOP=OFF -DEGUI_BUILD_EXAMPLES=OFF \
+            -DEGUI_CHECK_MCU_PORTS=OFF
+          cmake --build build-arm-min -j
+
+      - name: Enforce ARM Cortex-M footprint gates
+        run: |
+          python3 scripts/check_footprint.py --size-tool arm-none-eabi-size --max-text 420000 --max-bss 4096 build-arm-full/libegui_core.a
+          python3 scripts/check_footprint.py --size-tool arm-none-eabi-size --max-text 110000 --max-bss 4096 build-arm-min/libegui_core.a
