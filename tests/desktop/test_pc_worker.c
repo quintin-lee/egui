@@ -1,6 +1,9 @@
 /* tests/desktop/test_pc_worker.c - unit tests for examples/pc_workbench/pc_worker.c. */
-#if (defined(__linux__) || defined(__APPLE__)) && !defined(_POSIX_C_SOURCE)
+#if defined(__linux__) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
+#endif
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE
 #endif
 #include "pc_worker.h"
 
