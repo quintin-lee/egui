@@ -1089,8 +1089,10 @@ static int32_t shadow_isqrt32(uint32_t n)
  * @param radius     Corner radius of the caster box.
  * @param elevation  Shadow tier (`0` = none, `1..3` = increasing spread/offset/opacity).
  */
-void egui_draw_shadow_rrect(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
-                            GuiRect r, uint8_t radius, uint8_t elevation)
+void egui_draw_shadow_rrect(
+    GuiColor *buf, /* NOLINT(readability-non-const-parameter) */
+    int16_t stride, const GuiRect *tile, const GuiRect *clip,
+    GuiRect r, uint8_t radius, uint8_t elevation)
 {
 #if EGUI_COLOR_DEPTH == 32
     if (!buf || !tile || !clip || elevation == 0u || r.x1 > r.x2 || r.y1 > r.y2) return;

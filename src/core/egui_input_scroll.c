@@ -611,7 +611,8 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
  * @return              true if a horizontal scrollbar is shown.
  */
 bool egui_scrollbar_h_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
-                            GuiRect *out_thumb, int32_t *out_max_scroll)
+                            GuiRect *out_thumb,
+                            int32_t *out_max_scroll) /* NOLINT(readability-non-const-parameter) */
 {
 #if EGUI_DESKTOP
     if (!ctx || !egui__node_alive(ctx, idx)) return false;

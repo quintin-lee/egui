@@ -715,7 +715,7 @@ void egui__input_history_store_new(GuiCtx *ctx, const GuiInputSlot *slot,
 GuiIdx egui__hit_scrollbar(GuiCtx *ctx, int16_t x, int16_t y, GuiRect *out_track,
                            GuiRect *out_thumb, int32_t *out_max_s, uint8_t *out_axis);
 void egui__scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, uint8_t axis, int16_t pos,
-                               int16_t max_scroll);
+                               int16_t drag_offset);
 void egui__set_sb_hover(GuiCtx *ctx, GuiIdx idx, uint8_t axis);
 void egui__set_split_hover(GuiCtx *ctx, GuiIdx idx);
 bool egui__scroll_node_by(GuiCtx *ctx, GuiIdx idx, int16_t dx, int16_t dy);
