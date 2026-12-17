@@ -656,7 +656,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 #if EGUI_USE_KEYBOARD
         egui__keyboard_touch_up(ctx, target, x, y, hit == target);
 #endif
-        if (hit == target && ctx->nodes[target].on_click) {
+        if (hit == target && egui__node_alive(ctx, target) && ctx->nodes[target].on_click) {
             ctx->nodes[target].on_click(target, ctx->user_data);
         }
 #if EGUI_USE_ROLLER
@@ -664,7 +664,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         !(ctx->nodes[target].state & ST_DISABLED) &&
         ctx->nodes[target].tag == TAG_ROLLER) {
         egui__roller_touch_up(ctx, target, x, y, hit == target);
-        if (hit == target && ctx->nodes[target].on_click) {
+        if (hit == target && egui__node_alive(ctx, target) && ctx->nodes[target].on_click) {
             ctx->nodes[target].on_click(target, ctx->user_data);
         }
 #endif
@@ -674,7 +674,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 #if EGUI_USE_PICKERS
         egui__colorpicker_touch_up(ctx, target);
 #endif
-        if (hit == target && ctx->nodes[target].on_click) {
+        if (hit == target && egui__node_alive(ctx, target) && ctx->nodes[target].on_click) {
             ctx->nodes[target].on_click(target, ctx->user_data);
         }
     } else if (target != EGUI_NULL_IDX && egui__node_alive(ctx, target) &&

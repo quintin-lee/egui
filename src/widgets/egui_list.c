@@ -618,7 +618,7 @@ void egui_list_scroll_to_row(GuiCtx *ctx, GuiIdx idx, uint32_t row)
     if (cur > max_s) cur = max_s;
     int32_t want = cur;
     if (r_top < cur) want = (r_top > 0x7FFFFFFF) ? max_s : (int32_t)r_top;
-    else if (r_bot > cur + body_h) {
+    else if (r_bot > (int64_t)cur + body_h) {
         int64_t w = r_bot - body_h;
         want = (w > max_s) ? max_s : (int32_t)w;
     }

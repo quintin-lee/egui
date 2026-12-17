@@ -679,7 +679,7 @@ void egui__dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t
         if (b->image && b->image->pixels && b->image->w > 0 && b->image->h > 0) {
             if ((int32_t)b->image->w <= (int32_t)iw) {
                 disp_w = (int16_t)b->image->w;
-                disp_h = (int16_t)b->image->h;
+                disp_h = dv_clamp_i16(b->image->h);
             } else {
                 disp_w = iw;
                 disp_h = dv_clamp_i16(((int32_t)b->image->h * (int32_t)iw) / (int32_t)b->image->w);

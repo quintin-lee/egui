@@ -76,11 +76,13 @@ bool egui_dnd_begin(GuiCtx *ctx, GuiIdx source, uint32_t payload_id, void *paylo
             (void)ctx->dnd.on_dnd(source, EGUI_NULL_IDX, EGUI_DND_START,
                                   ctx->dnd.cur_x, ctx->dnd.cur_y,
                                   payload_id, payload_ptr, ctx->user_data);
-            GuiIdx tgt = egui_hit_test(ctx, ctx->dnd.cur_x, ctx->dnd.cur_y);
-            ctx->dnd.target = tgt;
-            ctx->dnd.accepted = ctx->dnd.on_dnd(source, tgt, EGUI_DND_MOVE,
-                                                ctx->dnd.cur_x, ctx->dnd.cur_y,
-                                                payload_id, payload_ptr, ctx->user_data);
+            if (ctx->dnd.active && ctx->dnd.on_dnd) {
+                GuiIdx tgt = egui_hit_test(ctx, ctx->dnd.cur_x, ctx->dnd.cur_y);
+                ctx->dnd.target = tgt;
+                ctx->dnd.accepted = ctx->dnd.on_dnd(source, tgt, EGUI_DND_MOVE,
+                                                    ctx->dnd.cur_x, ctx->dnd.cur_y,
+                                                    payload_id, payload_ptr, ctx->user_data);
+            }
         }
         dnd_invalidate_all(ctx);
     } else {
