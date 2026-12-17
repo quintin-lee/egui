@@ -317,7 +317,8 @@ if(EGUI_BUILD_DESKTOP)
       tests/desktop/test_desktop_core.c
       tests/desktop/test_desktop_widgets.c
       tests/desktop/test_desktop_hmi.c
-      tests/desktop/test_desktop_ai.c)
+      tests/desktop/test_desktop_ai.c
+      tests/desktop/test_desktop_coverage.c)
     target_include_directories(egui_desktop_tests PRIVATE ${GEN_DIR})
     target_link_libraries(egui_desktop_tests PRIVATE egui_desktop Threads::Threads)
     target_compile_options(egui_desktop_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})

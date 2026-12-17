@@ -37,6 +37,7 @@ void run_desktop_core_tests(void);
 void run_desktop_widgets_tests(void);
 void run_desktop_hmi_tests(void);
 void run_desktop_ai_tests(void);
+void run_desktop_coverage_tests(void);
 
 void desk_list_cell(GuiIdx node, uint32_t row, uint8_t col,
                     char *buf, uint16_t cap, void *user);

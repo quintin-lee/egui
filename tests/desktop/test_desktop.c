@@ -54,6 +54,7 @@ int main(void)
     run_desktop_widgets_tests();
     run_desktop_hmi_tests();
     run_desktop_ai_tests();
+    run_desktop_coverage_tests();
 
     if (g_fail == 0) {
         printf("PASSED: %d desktop checks, 0 failures\n", g_checks);
