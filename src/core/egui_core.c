@@ -75,24 +75,50 @@ static void rect_merge(GuiRect *dst, GuiRect src)
     if (src.y2 > dst->y2) dst->y2 = src.y2;
 }
 
+/**
+ * Return true if `outer` completely encloses `inner` (inclusive edges).
+ * @param outer  Enclosing rectangle.
+ * @param inner  Candidate sub-rectangle.
+ * @return       true when every pixel of `inner` lies inside `outer`.
+ */
 static bool rect_contains(GuiRect outer, GuiRect inner)
 {
     return outer.x1 <= inner.x1 && outer.y1 <= inner.y1 &&
            outer.x2 >= inner.x2 && outer.y2 >= inner.y2;
 }
 
+/**
+ * Return true if rectangles `a` and `b` overlap or share a 1-pixel border.
+ * Adjacent dirty rects are merged because splitting adjacent draws saves zero fill work.
+ * @param a  First rectangle.
+ * @param b  Second rectangle.
+ * @return   true if `a` and `b` intersect or touch with 0-pixel gap.
+ */
 static bool rect_touches_or_overlaps(GuiRect a, GuiRect b)
 {
     return (int32_t)a.x1 <= (int32_t)b.x2 + 1 && (int32_t)b.x1 <= (int32_t)a.x2 + 1 &&
            (int32_t)a.y1 <= (int32_t)b.y2 + 1 && (int32_t)b.y1 <= (int32_t)a.y2 + 1;
 }
 
+/**
+ * Compute pixel area of an inclusive rectangle using signed 32-bit arithmetic.
+ * @param r  Input rectangle.
+ * @return   Pixel count `(w * h)`, or 0 if degenerate (`x2 < x1` or `y2 < y1`).
+ */
 static int32_t rect_area_i32(GuiRect r)
 {
     if (r.x2 < r.x1 || r.y2 < r.y1) return 0;
     return ((int32_t)r.x2 - (int32_t)r.x1 + 1) * ((int32_t)r.y2 - (int32_t)r.y1 + 1);
 }
 
+/**
+ * Estimate extra ("wasted") pixels repainted if `a` and `b` are merged into one bounding box.
+ * Used by `egui_invalidate` to decide whether keeping separate dirty rects or coalescing
+ * them yields smaller total overdraw.
+ * @param a  First rectangle.
+ * @param b  Second rectangle.
+ * @return   `area(union(a, b)) - (area(a) + area(b))`, clamped to `>= 0`.
+ */
 static int32_t rect_merge_waste(GuiRect a, GuiRect b)
 {
     GuiRect u = a;
@@ -101,6 +127,11 @@ static int32_t rect_merge_waste(GuiRect a, GuiRect b)
     return wasted > 0 ? wasted : 0;
 }
 
+/**
+ * Repeatedly coalesce any touching/overlapping pairs in `ctx->dirty_rects[]`
+ * after a rect expansion so the dirty-rect list remains pairwise disjoint.
+ * @param ctx  Context owning the dirty-rect array.
+ */
 static void dirty_collapse_overlaps(GuiCtx *ctx)
 {
     bool merged = true;
@@ -439,21 +470,44 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
 #endif
 }
 
+/**
+ * Return the human-readable semantic version string of the compiled eGUI library.
+ * @return Null-terminated static version string (`EGUI_VERSION_STR`).
+ */
 const char *egui_version_string(void)
 {
     return EGUI_VERSION_STR;
 }
 
+/**
+ * Return the packed 24-bit library version integer (`(major<<16)|(minor<<8)|patch`).
+ * @return Packed `EGUI_VERSION_HEX`.
+ */
 uint32_t egui_version_number(void)
 {
     return EGUI_VERSION_HEX;
 }
 
+/**
+ * Return the FNV-1a ABI fingerprint compiled into the library (`egui_caller_abi_fingerprint()`).
+ * Bindings and C++ wrappers compare their header fingerprint against this value.
+ * @return 32-bit ABI fingerprint hash.
+ */
 uint32_t egui_abi_fingerprint(void)
 {
     return egui_caller_abi_fingerprint();
 }
 
+/**
+ * Verify caller header ABI compatibility against the linked library and initialize `ctx`.
+ * Prefer the `EGUI_INIT_CHECKED(ctx, hal, sheet)` macro so `expected_abi` is
+ * computed from the caller's translation-unit headers.
+ * @param ctx           Context to initialize.
+ * @param hal           Hardware abstraction callbacks and screen geometry.
+ * @param sheet         Active stylesheet (may be NULL).
+ * @param expected_abi  Caller ABI fingerprint (`egui_caller_abi_fingerprint()`).
+ * @return              true if ABI matches and initialization ran; false otherwise.
+ */
 bool egui_init_checked(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet,
                        uint32_t expected_abi)
 {
@@ -557,6 +611,12 @@ void egui_set_font_backend(GuiCtx *ctx, const GuiFontBackend *backend)
     egui_request_relayout(ctx);
 }
 
+/**
+ * [Desktop only] Attach or clear an accelerated GPU rendering backend.
+ * Invalidates the entire viewport so the next frame renders via the new backend.
+ * @param ctx      Context (no-op if NULL).
+ * @param backend  GPU render vtable, or NULL to revert to software tile rasterization.
+ */
 void egui_set_render_backend(GuiCtx *ctx, const GuiRenderBackend *backend)
 {
     if (!ctx) return;
@@ -567,6 +627,12 @@ void egui_set_render_backend(GuiCtx *ctx, const GuiRenderBackend *backend)
     }
 }
 
+/**
+ * [Desktop only] Set HiDPI scale factor in Q8 fixed point (`256 == 1.0x`), clamped to `[1.0x, 3.0x]`.
+ * Invalidates the viewport when the scale factor actually changes.
+ * @param ctx       Context (no-op if NULL).
+ * @param scale_q8  Scale multiplier in Q8 (`256` to `768`).
+ */
 void egui_set_dpi_scale(GuiCtx *ctx, uint16_t scale_q8)
 {
     if (!ctx) return;
@@ -580,6 +646,13 @@ void egui_set_dpi_scale(GuiCtx *ctx, uint16_t scale_q8)
     }
 }
 
+/**
+ * [Desktop only] Bind a built-in vector icon (`GuiIconId`) to a node.
+ * Triggers relayout and node invalidation if the icon ID changed.
+ * @param ctx   Context.
+ * @param idx   Live target node index.
+ * @param icon  Icon identifier (`EGUI_ICON_NONE` to clear).
+ */
 void egui_set_icon(GuiCtx *ctx, GuiIdx idx, GuiIconId icon)
 {
     if (!ctx || !egui__node_alive(ctx, idx)) return;
@@ -1131,6 +1204,13 @@ void egui_add_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
     }
 }
 
+/**
+ * Clear one or more CSS class bits from a node's `class_mask`.
+ * Captures pre/post style snapshots when CSS transitions are enabled and requests relayout.
+ * @param ctx  Context.
+ * @param idx  Target node index.
+ * @param cls  Bitmask of class bits to remove.
+ */
 void egui_remove_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
 {
     if (!node_alive(ctx, idx)) return;
@@ -1148,6 +1228,12 @@ void egui_remove_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
     }
 }
 
+/**
+ * XOR-toggle CSS class bit(s) on a node, triggering transitions (if configured) and relayout.
+ * @param ctx  Context.
+ * @param idx  Target node index.
+ * @param cls  Non-zero bitmask of class bits to flip.
+ */
 void egui_toggle_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
 {
     if (!node_alive(ctx, idx) || cls == 0) return;
@@ -1162,6 +1248,14 @@ void egui_toggle_class(GuiCtx *ctx, GuiIdx idx, GuiClassMask cls)
     egui_request_relayout(ctx);
 }
 
+/**
+ * Internal helper to set or clear interactive state flag bit(s) (`ST_*`) on a node,
+ * driving CSS state transitions and invalidating the node when the state changes.
+ * @param ctx        Context.
+ * @param idx        Target node index.
+ * @param state_bit  Bitmask of `ST_*` state bits.
+ * @param on         true to set bits, false to clear bits.
+ */
 void egui__set_node_state_bit(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit, bool on)
 {
     if (!node_alive(ctx, idx)) return;
@@ -1180,6 +1274,14 @@ void egui__set_node_state_bit(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit, bool o
     }
 }
 
+/**
+ * Set or clear a node state bit (`ST_PRESSED`, `ST_FOCUSED`, `ST_CHECKED`, `ST_DISABLED`,
+ * `ST_HOVERED`) and schedule a repaint/transition if modified.
+ * @param ctx        Context.
+ * @param idx        Target node index.
+ * @param state_bit  One or more `ST_*` flags.
+ * @param on         true to assert the bit(s), false to clear.
+ */
 void egui_set_state(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit, bool on)
 {
     egui__set_node_state_bit(ctx, idx, state_bit, on);
@@ -1305,12 +1407,24 @@ void egui_invalidate(GuiCtx *ctx, GuiRect r)
     dirty_collapse_overlaps(ctx);
 }
 
+/**
+ * Return the number of disjoint dirty rectangles pending for the next frame.
+ * @param ctx  Context (NULL or clean context returns 0).
+ * @return     Dirty rectangle count in `[0, EGUI_MAX_DIRTY_RECTS]`.
+ */
 uint8_t egui_dirty_rect_count(const GuiCtx *ctx)
 {
     if (!ctx || !ctx->has_dirty) return 0u;
     return (ctx->dirty_count > 0u) ? ctx->dirty_count : 1u;
 }
 
+/**
+ * Retrieve the pending dirty rectangle at `index`.
+ * @param ctx       Context.
+ * @param index     Zero-based index `< egui_dirty_rect_count(ctx)`.
+ * @param out_rect  Output dirty rectangle in screen coordinates.
+ * @return          true on success; false if clean or `index` is out of range.
+ */
 bool egui_dirty_rect_at(const GuiCtx *ctx, uint8_t index, GuiRect *out_rect)
 {
     if (!ctx || !ctx->has_dirty || !out_rect) return false;
@@ -1339,6 +1453,12 @@ void egui_invalidate_node(GuiCtx *ctx, GuiIdx idx)
     egui_invalidate(ctx, (GuiRect) { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) });
 }
 
+/**
+ * Enable or disable runtime debug overlays (`EGUI_DEBUG_BOUNDS`, `EGUI_DEBUG_DIRTY`,
+ * `EGUI_DEBUG_HUD`) and invalidate the screen when the bitmask changes.
+ * @param ctx    Context.
+ * @param flags  Bitmask of `EGUI_DEBUG_*` flags.
+ */
 void egui_set_debug_flags(GuiCtx *ctx, uint8_t flags)
 {
     if (!ctx) return;
@@ -1349,6 +1469,11 @@ void egui_set_debug_flags(GuiCtx *ctx, uint8_t flags)
     }
 }
 
+/**
+ * Read the active `EGUI_DEBUG_*` debug overlay flags on `ctx`.
+ * @param ctx  Context.
+ * @return     Current debug bitmask (0 if `ctx` is NULL).
+ */
 uint8_t egui_get_debug_flags(const GuiCtx *ctx)
 {
     return ctx ? ctx->debug_flags : 0u;

@@ -10,6 +10,12 @@ static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bou
                          GuiColor *buf, int16_t stride, uint8_t parent_alpha);
 
 #if EGUI_COLOR_DEPTH == 32
+/**
+ * Multiply the alpha channel of 32-bit ARGB color `c` by opacity factor `alpha` `[0..255]`.
+ * @param c      Source ARGB8888 color.
+ * @param alpha  Inherited opacity multiplier `[0..255]`.
+ * @return       Color with scaled alpha channel and unchanged RGB bytes.
+ */
 static GuiColor scale_color_alpha(GuiColor c, uint8_t alpha)
 {
     uint8_t a = (uint8_t)((c >> 24) & 0xFFu);
@@ -19,6 +25,13 @@ static GuiColor scale_color_alpha(GuiColor c, uint8_t alpha)
 #endif
 
 #if EGUI_DESKTOP
+/**
+ * Paint a 1px rectangular debug wireframe around `nb` clipped to `clip`.
+ * Draws top/bottom horizontal bars plus non-overlapping left/right vertical segments.
+ * @param buf, stride, tile, clip  Target tile surface and clip rect.
+ * @param nb                       Rectangle to outline.
+ * @param c                        ARGB wireframe color.
+ */
 static void debug_draw_outline(GuiColor *buf, int16_t stride, const GuiRect *tile,
                                const GuiRect *clip, GuiRect nb, GuiColor c)
 {
@@ -37,6 +50,15 @@ static void debug_draw_outline(GuiColor *buf, int16_t stride, const GuiRect *til
     }
 }
 
+/**
+ * Paint post-pass debug overlays (`EGUI_DEBUG_DIRTY` rect outline and `EGUI_DEBUG_HUD`
+ * top-right telemetry badge showing live nodes, hover/focus IDs, dirty size, GPU/SW mode).
+ * @param ctx      Context with active `debug_flags`.
+ * @param buf      Target tile buffer.
+ * @param stride   Tile row stride.
+ * @param tile     Tile bounds in screen space.
+ * @param dirty_r  Dirty rectangle currently being rasterized.
+ */
 static void debug_draw_overlay(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
                                const GuiRect *tile, GuiRect dirty_r)
 {
@@ -87,6 +109,10 @@ static void debug_draw_overlay(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
 }
 #endif
 
+/**
+ * Convenience wrapper painting a subtree starting at opaque root alpha (`255`).
+ * @param ctx, idx, tile, clip_bounds, buf, stride  Forwarded to `paint_node_a`.
+ */
 static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
                        GuiColor *buf, int16_t stride)
 {
@@ -247,6 +273,19 @@ EGUI_STATIC_ASSERT(TAG_CUSTOM + 1u == TAG_COUNT,
 EGUI_STATIC_ASSERT(sizeof(k_widget_paint_ops) / sizeof(k_widget_paint_ops[0]) == TAG_COUNT,
                    "k_widget_paint_ops size must match TAG_COUNT");
 
+/**
+ * Recursively paint node `idx` and its children with cascaded inherited opacity `parent_alpha`.
+ * Resolves `CssComputed`, skips `display:none` / zero-size subtrees, draws background/border,
+ * dispatches widget-specific paint via `k_widget_paint_ops[n->tag]`, then recurses into
+ * in-flow children before `POS_ABS` children while deferring overlay tags to the overlay pass.
+ * @param ctx           Context owning nodes and stylesheets.
+ * @param idx           Node index to paint.
+ * @param tile          Current tile buffer rectangle.
+ * @param clip_bounds   Effective clip rect inherited from ancestor viewports.
+ * @param buf           Tile pixel buffer.
+ * @param stride        Tile row stride in pixels.
+ * @param parent_alpha  Accumulated ancestor opacity `[0..255]` (`255` = fully opaque).
+ */
 static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
                          GuiColor *buf, int16_t stride, uint8_t parent_alpha)
 {

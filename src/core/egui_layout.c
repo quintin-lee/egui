@@ -141,6 +141,10 @@ typedef struct {
     LayoutMeasureFn fn;
 } LayoutTagSpec;
 
+/**
+ * Intrinsic size callback for single-line text input controls.
+ * Enforces minimum editable width (`120` desktop / `96` MCU) and font line height.
+ */
 static bool measure_input(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                           int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -152,6 +156,10 @@ static bool measure_input(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
     return false;
 }
 
+/**
+ * Intrinsic size callback for checkbox and radio buttons.
+ * Prepends square/circle indicator width plus 8px label gap to measured label text.
+ */
 static bool measure_check_radio(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                                 int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -163,6 +171,9 @@ static bool measure_check_radio(const GuiCtx *ctx, GuiIdx idx, const CssComputed
     return false;
 }
 
+/**
+ * Intrinsic size callback for toggle switches (`38x20` desktop / `28x16` MCU track + label).
+ */
 static bool measure_switch(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                            int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -175,6 +186,11 @@ static bool measure_switch(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
     return false;
 }
 
+/**
+ * Intrinsic size callback for select dropdowns (`TAG_SELECT`).
+ * Measures the selected option label, reserves 24px for the chevron indicator, and clamps
+ * to a minimum width of 72px before chevron.
+ */
 static bool measure_select(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                            int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -197,6 +213,9 @@ static bool measure_select(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
     return false;
 }
 
+/**
+ * Intrinsic size callback for bitmap images (`TAG_IMAGE`), reporting native image dimensions.
+ */
 static bool measure_image(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                           int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -210,6 +229,10 @@ static bool measure_image(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
 }
 
 #if EGUI_USE_TABS
+/**
+ * Intrinsic size callback for horizontal or vertical tab bars (`TAG_TABS`),
+ * summing tab labels plus per-tab padding and optional close-button widths.
+ */
 static bool measure_tabs(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                          int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -256,6 +279,9 @@ static bool measure_tabs(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
 }
 #endif
 
+/**
+ * Intrinsic size callback for numeric spinboxes (`TAG_SPINBOX`).
+ */
 static bool measure_spinbox(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                             int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -270,6 +296,9 @@ static bool measure_spinbox(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st
 }
 
 #if EGUI_USE_MENU
+/**
+ * Intrinsic size callback for horizontal menu bars (`TAG_MENUBAR`), totaling top-level menu labels.
+ */
 static bool measure_menubar(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                             int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -301,6 +330,10 @@ static bool measure_menubar(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st
 #endif
 
 #if EGUI_USE_ACCORDION
+/**
+ * Intrinsic size callback for `TAG_ACCORDION`; delegates to widget measure and returns true
+ * so flex children are not re-measured via the generic container pass.
+ */
 static bool measure_accordion(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                               int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -310,6 +343,10 @@ static bool measure_accordion(const GuiCtx *ctx, GuiIdx idx, const CssComputed *
 #endif
 
 #if EGUI_USE_TEXTAREA
+/**
+ * Intrinsic size callback for multi-line `TAG_TEXTAREA`, enforcing default minimum dimensions
+ * when content is smaller or unbound.
+ */
 static bool measure_textarea(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                              int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -323,6 +360,9 @@ static bool measure_textarea(const GuiCtx *ctx, GuiIdx idx, const CssComputed *s
 #endif
 
 #if EGUI_USE_PAGEVIEW
+/**
+ * Intrinsic size callback for `TAG_PAGEVIEW` carousel container (handled widget-internally).
+ */
 static bool measure_pageview(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                              int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -332,6 +372,9 @@ static bool measure_pageview(const GuiCtx *ctx, GuiIdx idx, const CssComputed *s
 #endif
 
 #if EGUI_USE_ROLLER
+/**
+ * Intrinsic size callback for wheel-style `TAG_ROLLER` picker.
+ */
 static bool measure_roller(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                            int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -345,6 +388,7 @@ static bool measure_roller(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
 #endif
 
 #if EGUI_USE_NAV
+/** Intrinsic size callback for `TAG_SEGMENTED` pill control. */
 static bool measure_segmented(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                               int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -356,6 +400,7 @@ static bool measure_segmented(const GuiCtx *ctx, GuiIdx idx, const CssComputed *
     return false;
 }
 
+/** Intrinsic size callback for `TAG_CHIP` tag/pill badge. */
 static bool measure_chip(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                          int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -367,6 +412,7 @@ static bool measure_chip(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
     return false;
 }
 
+/** Intrinsic size callback for `TAG_BREADCRUMB` path trail. */
 static bool measure_breadcrumb(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                                int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -378,6 +424,7 @@ static bool measure_breadcrumb(const GuiCtx *ctx, GuiIdx idx, const CssComputed 
     return false;
 }
 
+/** Intrinsic size callback for `TAG_PAGINATION` bar. */
 static bool measure_pagination(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                                int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -391,6 +438,7 @@ static bool measure_pagination(const GuiCtx *ctx, GuiIdx idx, const CssComputed 
 #endif
 
 #if EGUI_USE_RICHTEXT
+/** Intrinsic size callback for styled `TAG_RICHTEXT` wrapping within `avail_w`. */
 static bool measure_richtext(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                              int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -403,6 +451,7 @@ static bool measure_richtext(const GuiCtx *ctx, GuiIdx idx, const CssComputed *s
 #endif
 
 #if EGUI_USE_CUSTOM_WIDGETS
+/** Intrinsic size callback delegating `TAG_CUSTOM` measurement to user ops->measure. */
 static bool measure_custom(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                            int16_t avail_w, int32_t *cw, int32_t *ch)
 {
@@ -475,6 +524,16 @@ EGUI_STATIC_ASSERT(TAG_CUSTOM + 1u == TAG_COUNT,
 EGUI_STATIC_ASSERT(sizeof(k_layout_specs) / sizeof(k_layout_specs[0]) == TAG_COUNT,
                    "k_layout_specs size must match TAG_COUNT");
 
+/**
+ * Measure total border-box `(w, h)` of node `idx` under an optional `known_w` width constraint.
+ * Combines text/icon measurement, tag-specific `k_layout_specs` intrinsic sizing, and recursive
+ * flex container child measurement (in-flow row/column/wrap), then applies CSS `UNIT_PX` /
+ * `min-width` / `max-width` bounds.
+ * @param ctx      Context owning nodes and fonts.
+ * @param idx      Target node index.
+ * @param known_w  Known outer box width in pixels if constrained by parent, or `-1` if free.
+ * @param w, h     Outputs receiving computed pixel width and height.
+ */
 static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
                                int16_t *w, int16_t *h)
 {

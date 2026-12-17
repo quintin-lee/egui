@@ -21,6 +21,15 @@
 #if EGUI_COLOR_DEPTH == 32 && EGUI_DESKTOP
 #include "core/egui_gamma_lut.h"
 
+/**
+ * Linear-light sRGB gamma-corrected alpha blend (`src` over `dst` weighted by coverage `cov`).
+ * Converts both RGB colors via `egui__srgb_to_lin`, interpolates in 12-bit linear intensity,
+ * and maps back to opaque 8-bit sRGB via `egui__lin_to_srgb`.
+ * @param dst  Destination ARGB8888 pixel.
+ * @param src  Source ARGB8888 color (alpha channel supplies base opacity).
+ * @param cov  Coverage factor `[0..255]` multiplied against `src` alpha.
+ * @return     Opaque ARGB8888 blended pixel.
+ */
 static GuiColor blend_a8_gamma(GuiColor dst, GuiColor src, uint8_t cov)
 {
     uint32_t src_a = (src >> 24) & 0xFFu;
@@ -53,23 +62,36 @@ static struct {
     uint16_t scale_q8;
 } g_gpu;
 
+/**
+ * [Desktop only] Latch an active GPU render backend for the current frame pass.
+ * @param backend   GPU backend vtable (or NULL for software rendering).
+ * @param scale_q8  Viewport HiDPI scale in Q8 (`>= 256`).
+ */
 void egui__gpu_begin_frame(const GuiRenderBackend *backend, uint16_t scale_q8)
 {
     g_gpu.backend = backend;
     g_gpu.scale_q8 = (scale_q8 > 256u) ? scale_q8 : 256u;
 }
 
+/** [Desktop only] Clear per-frame GPU backend state after tile rendering finishes. */
 void egui__gpu_end_frame(void)
 {
     g_gpu.backend = (const GuiRenderBackend *)0;
     g_gpu.scale_q8 = 0u;
 }
 
+/** [Desktop only] Return the currently latched GPU render backend, or NULL in SW mode. */
 const GuiRenderBackend *egui__gpu_backend(void)
 {
     return g_gpu.backend;
 }
 
+/**
+ * [Desktop only] Record HiDPI physical tile bounds and stride for the active tile raster pass.
+ * @param scale_q8     Scale factor in Q8 fixed-point (`256 == 1.0x`).
+ * @param phys_tile    Tile bounding box in physical framebuffer pixels.
+ * @param phys_stride  Row stride of the physical tile buffer in pixels.
+ */
 void egui__dpi_begin_tile(uint16_t scale_q8, const GuiRect *phys_tile, int16_t phys_stride)
 {
     g_dpi.scale_q8 = scale_q8;
@@ -77,31 +99,37 @@ void egui__dpi_begin_tile(uint16_t scale_q8, const GuiRect *phys_tile, int16_t p
     g_dpi.phys_stride = phys_stride;
 }
 
+/** [Desktop only] Reset per-tile HiDPI scaling state at end of tile pass. */
 void egui__dpi_end_tile(void)
 {
     g_dpi.scale_q8 = 0u;
 }
 
+/** [Desktop only] Return active tile HiDPI scale in Q8 (`>= 256`). */
 uint16_t egui__dpi_scale_q8(void)
 {
     return (g_dpi.scale_q8 > 256u) ? g_dpi.scale_q8 : 256u;
 }
 
+/** [Desktop only] Return the active physical tile rectangle set by `egui__dpi_begin_tile`. */
 GuiRect egui__dpi_phys_tile(void)
 {
     return g_dpi.phys_tile;
 }
 
+/** [Desktop only] Return the active physical tile buffer stride in pixels. */
 int16_t egui__dpi_phys_stride(void)
 {
     return g_dpi.phys_stride;
 }
 
+/** [Desktop only] Return true when non-1x HiDPI physical pixel scaling is active. */
 static inline bool dpi_active(void)
 {
     return g_dpi.scale_q8 > 256u;
 }
 
+/** [Desktop only] Convert inclusive logical `GuiRect` to inclusive physical pixels via Q8 scale. */
 static inline GuiRect dpi_rect(GuiRect r)
 {
     int32_t s = (int32_t)g_dpi.scale_q8;
@@ -113,6 +141,7 @@ static inline GuiRect dpi_rect(GuiRect r)
     };
 }
 
+/** [Desktop only] Scale a positive pixel dimension (radius/border width) by active Q8 DPI. */
 static inline int16_t dpi_dim(int16_t v)
 {
     if (v <= 0) return 0;
@@ -772,6 +801,13 @@ void egui__draw_box_with_border(GuiColor *buf, int16_t stride, const GuiRect *ti
     }
 }
 
+/**
+ * Blend `src` over `dst` weighted by coverage `cov` `[0..255]` using the target color depth.
+ * @param dst  Destination pixel.
+ * @param src  Source color.
+ * @param cov  Coverage factor `[0..255]`.
+ * @return     Blended pixel in native `GuiColor` format.
+ */
 GuiColor egui__color_blend(GuiColor dst, GuiColor src, uint8_t cov)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -781,6 +817,13 @@ GuiColor egui__color_blend(GuiColor dst, GuiColor src, uint8_t cov)
 #endif
 }
 
+/**
+ * Linearly interpolate all color channels (including alpha at 32bpp) between `a` and `b`.
+ * @param a  Start color (`t == 0`).
+ * @param b  End color (`t == 255`).
+ * @param t  Interpolation factor `[0..255]`.
+ * @return   Interpolated `GuiColor`.
+ */
 GuiColor egui__color_lerp(GuiColor a, GuiColor b, uint8_t t)
 {
     if (t == 0u) return a;
@@ -801,6 +844,16 @@ GuiColor egui__color_lerp(GuiColor a, GuiColor b, uint8_t t)
 #endif
 }
 
+/**
+ * Write a single pixel in already-scaled target buffer coordinates without GPU/DPI re-mapping.
+ * Clips strictly against `clip`, `tile`, and `stride` before blending (32bpp) or writing (16bpp).
+ * @param buf     Destination tile buffer.
+ * @param stride  Row pitch in pixels.
+ * @param tile    Tile rectangle in target pixels.
+ * @param clip    Clip rectangle in target pixels.
+ * @param x, y    Pixel coordinates in target space.
+ * @param c       Encoded color value.
+ */
 void egui__put_px_raw(GuiColor *buf, int16_t stride, const GuiRect *tile,
                       const GuiRect *clip, int16_t x, int16_t y, GuiColor c)
 {
@@ -1008,6 +1061,11 @@ void egui_draw_rrect_border(GuiColor *buf, int16_t stride, const GuiRect *tile, 
 }
 
 #if EGUI_COLOR_DEPTH == 32
+/**
+ * Integer Newton-Raphson floor square root for signed-distance drop-shadow falloff.
+ * @param n  Unsigned 32-bit squared distance.
+ * @return   `floor(sqrt(n))`.
+ */
 static int32_t shadow_isqrt32(uint32_t n)
 {
     uint32_t x = n, y = (x + 1u) >> 1;
@@ -1019,6 +1077,18 @@ static int32_t shadow_isqrt32(uint32_t n)
 }
 #endif
 
+/**
+ * Render an elevation drop shadow beneath rounded rectangle `r` (32-bit profile only).
+ * Delegates to GPU `draw_shadow` if active; otherwise rasterizes outer pixels around `r`
+ * using quadratic signed-distance attenuation parameterized by `elevation` (`1..3`).
+ * @param buf        Destination tile buffer.
+ * @param stride     Row pitch in pixels.
+ * @param tile       Tile bounding rect.
+ * @param clip       Clip bounding rect.
+ * @param r          Caster rounded rectangle.
+ * @param radius     Corner radius of the caster box.
+ * @param elevation  Shadow tier (`0` = none, `1..3` = increasing spread/offset/opacity).
+ */
 void egui_draw_shadow_rrect(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                             GuiRect r, uint8_t radius, uint8_t elevation)
 {
@@ -1283,6 +1353,19 @@ void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
     }
 }
 
+/**
+ * Paint a desktop scrollbar track and rounded thumb for node `idx` (`axis`: 0 = Y, 1 = X).
+ * Applies hover/drag highlight or fade-out alpha (`ctx->sb_alpha`); no-op on MCU builds.
+ * @param ctx     Context holding scrollbar hover/drag/fade state.
+ * @param idx     Scrollable container node index.
+ * @param buf     Destination tile buffer.
+ * @param stride  Row pitch in pixels.
+ * @param tile    Tile bounding rect.
+ * @param clip    Clip bounding rect.
+ * @param track   Scrollbar track rectangle in screen pixels.
+ * @param thumb   Scrollbar thumb rectangle in screen pixels.
+ * @param axis    Scroll axis (`0` vertical, `1` horizontal).
+ */
 void egui__paint_scrollbar_box(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                                const GuiRect *tile, const GuiRect *clip,
                                GuiRect track, GuiRect thumb, uint8_t axis)

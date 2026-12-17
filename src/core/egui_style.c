@@ -168,6 +168,13 @@ void egui__resolve_style_raw(const GuiCtx *ctx, const GuiNode *n, CssComputed *o
     if (n->reserved & EGUI_NODE_HIDDEN) out->display = 1u;
 }
 
+/**
+ * Resolve final computed CSS properties for `n`, overlaying any active time-based
+ * transition values on top of `egui__resolve_style_raw()`.
+ * @param ctx  Context holding stylesheet and active transitions (must not be NULL).
+ * @param n    Node whose style is resolved (must not be NULL).
+ * @param out  Output `CssComputed` struct, completely overwritten.
+ */
 void egui_resolve_style(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
 {
     egui__resolve_style_raw(ctx, n, out);

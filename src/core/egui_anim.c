@@ -57,6 +57,12 @@ bool egui_set_tooltip(GuiCtx *ctx, GuiIdx idx, const char *text)
     return true;
 }
 
+/**
+ * Retrieve the tooltip text bound to node `idx`, or NULL if none is registered.
+ * @param ctx  Context.
+ * @param idx  Live node index.
+ * @return     Tooltip string pointer owned by caller, or NULL.
+ */
 const char *egui_get_tooltip(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx || !egui__node_alive(ctx, idx)) return (const char *)0;
@@ -128,6 +134,13 @@ static void toast_invalidate_all(GuiCtx *ctx)
     }
 }
 
+/**
+ * Compute desired pixel dimensions `(out_w, out_h)` for a toast banner using wrapped 13px text.
+ * @param ctx           Context for text measurement.
+ * @param t             Toast slot to measure.
+ * @param sw, sh        Current screen dimensions.
+ * @param out_w, out_h  Computed toast width/height clamped inside the viewport.
+ */
 static void toast_measure_box(const GuiCtx *ctx, const GuiToastState *t,
                               int16_t sw, int16_t sh, int16_t *out_w, int16_t *out_h)
 {
@@ -143,6 +156,16 @@ static void toast_measure_box(const GuiCtx *ctx, const GuiToastState *t,
     *out_h = h;
 }
 
+/**
+ * Push a transient toast notification onto the bottom-center toast stack, or clear all
+ * active toasts when `msg` is NULL or empty. Shifts older toasts up when `EGUI_TOAST_MAX`
+ * is reached and invalidates affected screen regions.
+ * @param ctx          Context.
+ * @param msg          Toast message string (copied into slot buffer), or NULL/"" to dismiss all.
+ * @param kind         Severity style (`EGUI_TOAST_INFO`, `EGUI_TOAST_SUCCESS`, `EGUI_TOAST_WARN`,
+ *                     `EGUI_TOAST_ERROR`).
+ * @param duration_ms  Display lifetime in milliseconds (`0` = sticky until dismissed).
+ */
 void egui_toast_show(GuiCtx *ctx, const char *msg, GuiToastKind kind, uint32_t duration_ms)
 {
     if (!ctx) return;
@@ -203,11 +226,24 @@ bool egui_toast_is_visible(const GuiCtx *ctx)
            ctx->toasts[ctx->toast_count - 1u].text[0] != '\0';
 }
 
+/**
+ * Return the number of active toast notifications currently stacked on screen.
+ * @param ctx  Context.
+ * @return     Active toast count (`0..EGUI_TOAST_MAX`).
+ */
 uint8_t egui_toast_count(const GuiCtx *ctx)
 {
     return ctx ? ctx->toast_count : 0u;
 }
 
+/**
+ * Compute the screen-space bounding rect for stacked toast `index` (oldest = 0, newest = count-1),
+ * including the 160ms entrance slide-up offset on the newest entry.
+ * @param ctx       Context.
+ * @param index     Toast slot index `< ctx->toast_count`.
+ * @param out_rect  Output toast rectangle.
+ * @return          true if valid and visible on screen; false otherwise.
+ */
 bool egui_toast_rect_at(const GuiCtx *ctx, uint8_t index, GuiRect *out_rect)
 {
     if (!ctx || !out_rect || index >= ctx->toast_count) return false;
@@ -243,6 +279,12 @@ bool egui_toast_rect_at(const GuiCtx *ctx, uint8_t index, GuiRect *out_rect)
     return false;
 }
 
+/**
+ * Compute the bounding rect of the most recently pushed toast notification.
+ * @param ctx       Context.
+ * @param out_rect  Output rect.
+ * @return          true if at least one visible toast exists and fits on screen.
+ */
 bool egui_toast_rect(const GuiCtx *ctx, GuiRect *out_rect)
 {
     if (!ctx || ctx->toast_count == 0u) return false;
@@ -409,6 +451,12 @@ bool egui_anim_is_running(const GuiCtx *ctx, GuiIdx node, uint16_t tag)
 
 
 #if EGUI_DESKTOP
+/**
+ * [Desktop only] Mark node `idx`'s overlay scrollbar as recently interacted with, resetting
+ * its auto-hide opacity to 255 and invalidating both the old and new scrollbar owners.
+ * @param ctx  Context.
+ * @param idx  Scrolled container node index.
+ */
 void egui__scrollbar_poke(GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx || idx == EGUI_NULL_IDX || !egui__node_alive(ctx, idx)) return;
@@ -609,6 +657,7 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
 }
 
 #if EGUI_USE_TRANSITIONS
+/** Reset a single CSS transition slot to unused (`EGUI_NULL_IDX`). */
 static void clear_trans_slot(GuiTransitionSlot *s)
 {
     s->node = EGUI_NULL_IDX;
@@ -621,6 +670,7 @@ static void clear_trans_slot(GuiTransitionSlot *s)
     s->duration_ms = 0u;
 }
 
+/** Recompute `ctx->trans_active_count` so fast paths can skip style interpolation when 0. */
 static void refresh_trans_count(GuiCtx *ctx)
 {
     uint8_t cnt = 0u;
@@ -630,6 +680,7 @@ static void refresh_trans_count(GuiCtx *ctx)
     ctx->trans_active_count = cnt;
 }
 
+/** Initialize all CSS transition slots in `ctx` during context setup. */
 void egui__transition_init(GuiCtx *ctx)
 {
     if (!ctx) return;
@@ -639,6 +690,7 @@ void egui__transition_init(GuiCtx *ctx)
     ctx->trans_active_count = 0u;
 }
 
+/** Cancel and release any active CSS transition owned by `idx` (e.g. on node removal). */
 void egui__transition_free(GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx || idx == EGUI_NULL_IDX) return;
@@ -652,11 +704,18 @@ void egui__transition_free(GuiCtx *ctx, GuiIdx idx)
     if (changed) refresh_trans_count(ctx);
 }
 
+/** Public wrapper stopping any running CSS transition on node `idx`. */
 void egui_transition_stop_node(GuiCtx *ctx, GuiIdx idx)
 {
     egui__transition_free(ctx, idx);
 }
 
+/**
+ * Return true if node `idx` currently has an in-flight CSS property transition.
+ * @param ctx  Context.
+ * @param idx  Target node index.
+ * @return     true if an active transition slot tracks `idx`.
+ */
 bool egui_transition_is_running(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx || !egui__node_alive(ctx, idx)) return false;
@@ -666,6 +725,13 @@ bool egui_transition_is_running(const GuiCtx *ctx, GuiIdx idx)
     return false;
 }
 
+/**
+ * Capture node `idx`'s current resolved style (including any in-progress transition blend)
+ * right before mutating its `class_mask` or `state` bits so interruptions stay smooth.
+ * @param ctx   Context.
+ * @param idx   Target node index.
+ * @param snap  Output snapshot populated before class/state mutation.
+ */
 void egui__transition_begin(const GuiCtx *ctx, GuiIdx idx, EguiTransSnap *snap)
 {
     if (!snap) return;
@@ -675,6 +741,13 @@ void egui__transition_begin(const GuiCtx *ctx, GuiIdx idx, EguiTransSnap *snap)
     snap->valid = true;
 }
 
+/**
+ * Re-resolve node `idx`'s target style after a class/state change and start or retarget a
+ * transition slot if any property masked by `transition_mask` changed.
+ * @param ctx   Context.
+ * @param idx   Target node index.
+ * @param snap  Pre-mutation style snapshot captured by `egui__transition_begin`.
+ */
 void egui__transition_commit(GuiCtx *ctx, GuiIdx idx, const EguiTransSnap *snap)
 {
     if (!ctx || !snap || !snap->valid || !egui__node_alive(ctx, idx)) return;
@@ -725,6 +798,13 @@ void egui__transition_commit(GuiCtx *ctx, GuiIdx idx, const EguiTransSnap *snap)
     egui_invalidate_node(ctx, idx);
 }
 
+/**
+ * Interpolate `out` between the stored `from_*` values and newly resolved target values using
+ * quadratic ease-out when `n` has an active transition slot.
+ * @param ctx  Context owning `transitions[]`.
+ * @param n    Node inside `ctx->nodes[]`.
+ * @param out  Resolved `CssComputed` struct updated in-place.
+ */
 void egui__transition_apply(const GuiCtx *ctx, const GuiNode *n, CssComputed *out)
 {
     if (!ctx || !n || !out || ctx->trans_active_count == 0u) return;
@@ -761,6 +841,13 @@ void egui__transition_apply(const GuiCtx *ctx, const GuiNode *n, CssComputed *ou
     }
 }
 
+/**
+ * Advance all active CSS transitions by `dt_ms`, invalidating animated nodes and releasing
+ * finished slots.
+ * @param ctx    Context.
+ * @param dt_ms  Elapsed frame time in milliseconds.
+ * @return       true if one or more transitions remain active after this step.
+ */
 bool egui__transition_tick(GuiCtx *ctx, uint32_t dt_ms)
 {
     if (!ctx || ctx->trans_active_count == 0u) return false;
