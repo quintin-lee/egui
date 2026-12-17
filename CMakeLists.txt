@@ -303,6 +303,39 @@ if(EGUI_BUILD_TESTS)
   add_test(NAME egui_port_esp32_tests COMMAND egui_port_esp32_tests)
 endif()
 
+if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
+  include(CheckIncludeFile)
+  check_include_file("linux/fb.h" EGUI_HAVE_LINUX_FB_H)
+  if(EGUI_HAVE_LINUX_FB_H)
+    add_library(egui_port_fbdev ${EGUI_LIB_TYPE} port/linux/port_fbdev.c)
+    add_library(egui::port_fbdev ALIAS egui_port_fbdev)
+    set_target_properties(egui_port_fbdev PROPERTIES EXPORT_NAME port_fbdev)
+    target_include_directories(egui_port_fbdev
+      PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/port/linux>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/egui/port/linux>)
+    target_link_libraries(egui_port_fbdev PUBLIC egui_core)
+    target_compile_options(egui_port_fbdev PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+    target_link_options(egui_port_fbdev PUBLIC ${EGUI_SAN_FLAGS})
+    if(EGUI_BUILD_SHARED)
+      set_target_properties(egui_port_fbdev PROPERTIES
+        C_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+      target_compile_definitions(egui_port_fbdev PRIVATE EGUI_PORT_BUILDING_DLL)
+    endif()
+
+    if(EGUI_BUILD_TESTS)
+      add_executable(egui_port_fbdev_tests tests/mcu/test_port_fbdev.c)
+      target_link_libraries(egui_port_fbdev_tests PRIVATE egui::port_fbdev)
+      target_compile_options(egui_port_fbdev_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+      target_link_options(egui_port_fbdev_tests PRIVATE ${EGUI_SAN_FLAGS})
+      add_test(NAME egui_port_fbdev_tests COMMAND egui_port_fbdev_tests)
+    endif()
+  endif()
+endif()
+
 if(EGUI_BUILD_SIM OR EGUI_BUILD_DESKTOP)
   egui_find_sdl2()
 endif()
@@ -612,6 +645,11 @@ if(EGUI_INSTALL)
     if(EGUI_FOUND_FONTCONFIG)
       set(EGUI_HAS_FONTCONFIG ON)
     endif()
+  endif()
+  if(TARGET egui_port_fbdev)
+    list(APPEND _egui_install_targets egui_port_fbdev)
+    install(FILES port/linux/fbdev_port.h
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/egui/port/linux)
   endif()
   if(TARGET egui_port_wasm)
     list(APPEND _egui_install_targets egui_port_wasm)
