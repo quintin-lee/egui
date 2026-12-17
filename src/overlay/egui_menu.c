@@ -5,6 +5,7 @@
 
 #if EGUI_USE_MENU
 
+/** Find mutable `GuiMenubarSlot` bound to live node `idx`, or NULL. */
 GuiMenubarSlot *egui__menubar_find_slot(GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx)) return (GuiMenubarSlot *)0;
@@ -14,6 +15,7 @@ GuiMenubarSlot *egui__menubar_find_slot(GuiCtx *ctx, GuiIdx idx)
     return (GuiMenubarSlot *)0;
 }
 
+/** Find read-only `GuiMenubarSlot` bound to live node `idx`, or NULL. */
 const GuiMenubarSlot *egui__menubar_find_slot_c(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx)) return (const GuiMenubarSlot *)0;
@@ -24,6 +26,7 @@ const GuiMenubarSlot *egui__menubar_find_slot_c(const GuiCtx *ctx, GuiIdx idx)
 }
 
 
+/** Return pixel row height for a menu entry (`9` px for separators, `EGUI_LAYOUT_ROW_H` else). */
 static int16_t menu_item_h(const GuiMenuItem *it)
 {
     if (it->flags & EGUI_MENU_SEPARATOR) return 9;
@@ -39,6 +42,7 @@ bool egui__menu_item_interactive(const GuiMenuItem *it)
     return (it->flags & (EGUI_MENU_DISABLED | EGUI_MENU_SEPARATOR)) == 0u;
 }
 
+/** Return the `GuiMenuItem` array for open cascading menu level `lv` (`0` = root popup). */
 const GuiMenuItem *egui__menu_level_items(const GuiCtx *ctx, uint8_t lv)
 {
     if (!ctx || !ctx->menu.open || lv >= ctx->menu.depth) return (const GuiMenuItem *)0;
@@ -55,18 +59,24 @@ uint16_t egui__menu_level_count(const GuiCtx *ctx, uint8_t lv)
     return (lv == 0u) ? ctx->menu.count : ctx->menu.sub[lv - 1u].count;
 }
 
+/** Return pointer to the hovered item index slot for open menu level `lv`. */
 int16_t *egui__menu_level_hover_ptr(GuiCtx *ctx, uint8_t lv)
 {
     if (!ctx || !ctx->menu.open || lv >= ctx->menu.depth) return (int16_t *)0;
     return (lv == 0u) ? &ctx->menu.hover_item : &ctx->menu.sub[lv - 1u].hover_item;
 }
 
+/** Return pointer to the first-visible scroll index slot for open menu level `lv`. */
 uint16_t *egui__menu_level_scroll_ptr(GuiCtx *ctx, uint8_t lv)
 {
     if (!ctx || !ctx->menu.open || lv >= ctx->menu.depth) return (uint16_t *)0;
     return (lv == 0u) ? &ctx->menu.scroll_item : &ctx->menu.sub[lv - 1u].scroll_item;
 }
 
+/**
+ * Compute maximum top item index `max_sc` such that items `[max_sc..cnt)` fit within `inner_h`,
+ * accounting for mixed heights of normal rows vs separators.
+ */
 static uint16_t menu_max_scroll(const GuiMenuItem *items, uint16_t cnt, int32_t inner_h)
 {
     if (!items || cnt == 0u || inner_h <= 0) return 0u;
@@ -81,6 +91,7 @@ static uint16_t menu_max_scroll(const GuiMenuItem *items, uint16_t cnt, int32_t 
     return sc;
 }
 
+/** Adjust scroll index on menu level `lv` so `item_idx` sits cleanly inside the popup viewport. */
 void egui__menu_ensure_visible(GuiCtx *ctx, uint8_t lv, uint16_t item_idx)
 {
     const GuiMenuItem *items = egui__menu_level_items(ctx, lv);
@@ -111,6 +122,7 @@ void egui__menu_ensure_visible(GuiCtx *ctx, uint8_t lv, uint16_t item_idx)
     }
 }
 
+/** Scroll whichever open cascading menu level contains `(x, y)` vertically by 1 entry. */
 bool egui__menu_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy)
 {
     if (!egui_menu_is_open(ctx)) return false;
@@ -162,6 +174,10 @@ int16_t egui__menu_item_at_level(const GuiCtx *ctx, uint8_t lv, GuiRect mr, int1
     return -1;
 }
 
+/**
+ * Compute pixel Y offset of item `idx` relative to menu box top (`4px` inset + item heights
+ * starting from `scroll_item`).
+ */
 static int16_t menu_item_y_offset(const GuiMenuItem *items, uint16_t count,
                                   uint16_t scroll_item, uint16_t idx)
 {
@@ -173,6 +189,10 @@ static int16_t menu_item_y_offset(const GuiMenuItem *items, uint16_t count,
     return (int16_t)off;
 }
 
+/**
+ * Advance hovered item on menu level `lv` in direction `dir` (`+1` or `-1`), wrapping around
+ * and skipping separators and disabled items.
+ */
 void egui__menu_step_hover_level(GuiCtx *ctx, uint8_t lv, int32_t dir)
 {
     const GuiMenuItem *items = egui__menu_level_items(ctx, lv);
@@ -394,6 +414,7 @@ uint8_t egui_modal_depth(const GuiCtx *ctx)
     return cnt;
 }
 
+/** Return the node index of the topmost live `TAG_MODAL` on the modal stack, or `EGUI_NULL_IDX`. */
 GuiIdx egui_modal_top(const GuiCtx *ctx)
 {
     if (!ctx || ctx->modal_depth == 0u) return EGUI_NULL_IDX;
@@ -406,6 +427,7 @@ GuiIdx egui_modal_top(const GuiCtx *ctx)
     return EGUI_NULL_IDX;
 }
 
+/** Return true if live `TAG_MODAL` node `idx` is currently open anywhere on the modal stack. */
 bool egui__modal_contains(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx || idx == EGUI_NULL_IDX || ctx->modal_depth == 0u) return false;
@@ -418,6 +440,7 @@ bool egui__modal_contains(const GuiCtx *ctx, GuiIdx idx)
     return false;
 }
 
+/** Return true if at least one modal dialog is currently open. */
 bool egui_modal_is_open(const GuiCtx *ctx)
 {
     return egui_modal_top(ctx) != EGUI_NULL_IDX;

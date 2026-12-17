@@ -1,6 +1,12 @@
 /*
- * egui_palette.c - Command Palette (Ctrl+K) modal overlay and anchored
- *                  Prompt / Input Autocomplete popup (zero-malloc, C11).
+ * egui_palette.c - Zero-malloc Command Palette (Ctrl+K) modal overlay and anchored
+ *                  Prompt/Input Autocomplete popup.
+ *
+ * Architecture:
+ *   - Fuzzy ASCII scorer (`pal_score_text`) ranks matches into fixed-capacity
+ *     caller-free index/score tables (`EGUI_CMDPALETTE_MAX_MATCHES` / autocomplete max).
+ *   - Both overlays adapt light/dark colors from the root node background (`pal_is_dark_theme`),
+ *     support full keyboard navigation, pointer hover/press/wheel, and IME placement.
  */
 #include "core/egui_internal.h"
 
@@ -11,6 +17,10 @@ EGUI_STATIC_ASSERT(sizeof(((GuiCmdPaletteState *)0)->scores) <= 128u,
 EGUI_STATIC_ASSERT(sizeof(((GuiAutoCompleteState *)0)->scores) <= 64u,
                    "autocomplete scores exceeds 64B budget");
 
+/**
+ * Return true if `c` has perceptual RGB sum `< 384` (average channel `< 128`), indicating a
+ * dark surface color.
+ */
 static bool pal_is_dark_color(GuiColor c)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -26,6 +36,9 @@ static bool pal_is_dark_color(GuiColor c)
 #endif
 }
 
+/**
+ * Infer dark vs light overlay palette polarity from the resolved background color of `ctx->root`.
+ */
 static bool pal_is_dark_theme(const GuiCtx *ctx)
 {
     if (!ctx || ctx->root == EGUI_NULL_IDX) return false;
@@ -35,17 +48,20 @@ static bool pal_is_dark_theme(const GuiCtx *ctx)
     return pal_is_dark_color(st.bg_color);
 }
 
+/** Fold ASCII uppercase `'A'..'Z'` to lowercase for case-insensitive matching. */
 static char pal_ascii_lower(char c)
 {
     if (c >= 'A' && c <= 'Z') return (char)(c + ('a' - 'A'));
     return c;
 }
 
+/** Return true if `c` is a word/token separator for fuzzy boundary bonuses. */
 static bool pal_is_boundary(char c)
 {
     return c == ' ' || c == '/' || c == '\\' || c == '-' || c == '_' || c == '.' || c == ':';
 }
 
+/** Return bounded NUL-terminated string length up to `cap` bytes without calling libc `strlen`. */
 static uint16_t pal_cstr_len_cap(const char *s, uint16_t cap)
 {
     if (!s) return 0u;
@@ -54,6 +70,7 @@ static uint16_t pal_cstr_len_cap(const char *s, uint16_t cap)
     return n;
 }
 
+/** Safe bounded NUL-terminated copy into `dst[0..cap)` (writes `""` if `src` is NULL). */
 static void pal_copy_str(char *dst, uint16_t cap, const char *src)
 {
     if (!dst || cap == 0u) return;
@@ -69,6 +86,7 @@ static void pal_copy_str(char *dst, uint16_t cap, const char *src)
     dst[i] = '\0';
 }
 
+/** Format unsigned 16-bit integer `v` into `out` in decimal without `snprintf`. */
 static void pal_fmt_u16(char *out, uint16_t v)
 {
     char tmp[8];
@@ -86,6 +104,7 @@ static void pal_fmt_u16(char *out, uint16_t v)
     out[n] = '\0';
 }
 
+/** Format `"<a> / <b>"` match counter label for the command palette footer. */
 static void pal_fmt_ratio(char *out, uint16_t a, uint16_t b)
 {
     pal_fmt_u16(out, a);
@@ -96,6 +115,7 @@ static void pal_fmt_ratio(char *out, uint16_t a, uint16_t b)
     pal_fmt_u16(out + p, b);
 }
 
+/** Invalidate the entire viewport (used when modal backdrop appears or disappears). */
 static void pal_invalidate_full(GuiCtx *ctx)
 {
     if (!ctx || ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) return;
@@ -157,6 +177,10 @@ static uint16_t pal_score_text(const char *hay, const char *q, uint16_t qlen)
     return score;
 }
 
+/**
+ * Insert `(orig_idx, score)` into bounded descending top-K arrays `matches[]`/`scores[]`
+ * via insertion sort; evicts lowest-scoring tail entry when `*match_count == max_matches`.
+ */
 static void pal_insert_match(uint16_t *matches, uint16_t *scores, uint16_t *match_count,
                              uint16_t max_matches, uint16_t orig_idx, uint16_t score)
 {
@@ -219,6 +243,10 @@ void egui__palette_init(GuiCtx *ctx)
 
 static void ac_close_internal(GuiCtx *ctx, bool fire_on_close);
 
+/**
+ * Close any autocomplete popup anchored to node `idx` when `idx` is destroyed, deferring
+ * its `on_close` callback into `def` so callers never observe partially torn-down node trees.
+ */
 void egui__palette_free_node(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
 {
     if (!ctx || idx == EGUI_NULL_IDX) return;
@@ -274,6 +302,10 @@ static void cp_rebuild_matches(GuiCmdPaletteState *cp)
     cp->selected = (cp->match_count > 0u) ? 0 : -1;
 }
 
+/**
+ * Compute top-centered modal layout rectangles (outer box, query input, scrollable result list,
+ * and optional desktop match-count footer) for the active Command Palette.
+ */
 static bool cp_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_input,
                     GuiRect *out_list, GuiRect *out_footer,
                     int16_t *out_row_h, uint16_t *out_vis_rows)
@@ -337,6 +369,7 @@ static bool cp_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_input,
     return true;
 }
 
+/** Adjust `cp->scroll_row` so `cp->selected` stays inside the visible `[0..vis_rows)` window. */
 static void cp_ensure_visible(GuiCtx *ctx, uint16_t vis_rows)
 {
     GuiCmdPaletteState *cp = &ctx->cmdpalette;
@@ -354,6 +387,10 @@ static void cp_ensure_visible(GuiCtx *ctx, uint16_t vis_rows)
     if (cp->scroll_row > max_sc) cp->scroll_row = max_sc;
 }
 
+/**
+ * Tear down Command Palette overlay state, clear touch capture/IME, invalidate screen,
+ * and optionally invoke `on_close(user_data)`.
+ */
 static void cp_close_internal(GuiCtx *ctx, bool fire_on_close)
 {
     if (!ctx || !ctx->cmdpalette.open) return;
@@ -373,6 +410,7 @@ static void cp_close_internal(GuiCtx *ctx, bool fire_on_close)
     if (fire_on_close && on_close) on_close(ctx->user_data);
 }
 
+/** Close the palette and fire `on_select` for the item at filtered match index `match_pos`. */
 static void cp_commit(GuiCtx *ctx, uint16_t match_pos)
 {
     GuiCmdPaletteState *cp = &ctx->cmdpalette;
@@ -384,6 +422,7 @@ static void cp_commit(GuiCtx *ctx, uint16_t match_pos)
     if (cb) cb(orig_idx, id, ctx->user_data);
 }
 
+/** Hit-test screen point `(x, y)` against visible Command Palette result rows (`-1` if outside). */
 static int16_t cp_hit_row(const GuiCtx *ctx, int16_t x, int16_t y)
 {
     GuiRect list_r;
@@ -402,6 +441,10 @@ static int16_t cp_hit_row(const GuiCtx *ctx, int16_t x, int16_t y)
     return (int16_t)idx;
 }
 
+/**
+ * Open the Command Palette modal overlay with caller-owned command list `items[0..count)`.
+ * Dismisses open popups/menus/autocomplete, resets filter query, and invalidates full screen.
+ */
 void egui_cmdpalette_open(GuiCtx *ctx, const GuiCmdItem *items, uint16_t count,
                           const char *placeholder, GuiCmdSelectFn on_select,
                           void (*on_close)(void *user))
@@ -434,16 +477,19 @@ void egui_cmdpalette_open(GuiCtx *ctx, const GuiCmdItem *items, uint16_t count,
     pal_invalidate_full(ctx);
 }
 
+/** Programmatically close the Command Palette without invoking `on_close`. */
 void egui_cmdpalette_close(GuiCtx *ctx)
 {
     cp_close_internal(ctx, false);
 }
 
+/** Return true while the Command Palette modal overlay is open. */
 bool egui_cmdpalette_is_open(const GuiCtx *ctx)
 {
     return ctx && ctx->cmdpalette.open;
 }
 
+/** Replace the palette filter query string, re-score matches, and repaint the palette box. */
 void egui_cmdpalette_set_query(GuiCtx *ctx, const char *query)
 {
     if (!ctx || !ctx->cmdpalette.open) return;
@@ -458,16 +504,19 @@ void egui_cmdpalette_set_query(GuiCtx *ctx, const char *query)
     }
 }
 
+/** Return the active Command Palette search string (or `""` if `ctx` is NULL). */
 const char *egui_cmdpalette_get_query(const GuiCtx *ctx)
 {
     return ctx ? ctx->cmdpalette.query : "";
 }
 
+/** Return the number of filtered matches currently shown by the open Command Palette. */
 uint16_t egui_cmdpalette_match_count(const GuiCtx *ctx)
 {
     return (ctx && ctx->cmdpalette.open) ? ctx->cmdpalette.match_count : 0u;
 }
 
+/** Return the original `items[]` index of the currently selected row, or `-1` if none. */
 int16_t egui_cmdpalette_selected_item(const GuiCtx *ctx)
 {
     if (!ctx || !ctx->cmdpalette.open || ctx->cmdpalette.selected < 0) return -1;
@@ -476,12 +525,14 @@ int16_t egui_cmdpalette_selected_item(const GuiCtx *ctx)
     return (int16_t)ctx->cmdpalette.matches[pos];
 }
 
+/** Compute the outer screen-space bounding rectangle of the open Command Palette. */
 bool egui_cmdpalette_rect(const GuiCtx *ctx, GuiRect *out_rect)
 {
     return cp_geom(ctx, out_rect, (GuiRect *)0, (GuiRect *)0, (GuiRect *)0,
                    (int16_t *)0, (uint16_t *)0);
 }
 
+/** Compute the screen-space rect of visible result row `visible_row` (0 = top visible row). */
 bool egui_cmdpalette_item_rect(const GuiCtx *ctx, uint16_t visible_row, GuiRect *out_rect)
 {
     GuiRect list_r;
@@ -501,6 +552,10 @@ bool egui_cmdpalette_item_rect(const GuiCtx *ctx, uint16_t visible_row, GuiRect 
     return true;
 }
 
+/**
+ * Handle modal press/release inside or outside the Command Palette; clicking outside closes
+ * the palette and consumes the event.
+ */
 bool egui__cmdpalette_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
     if (!ctx || !ctx->cmdpalette.open) return false;
@@ -538,6 +593,7 @@ bool egui__cmdpalette_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
     return true;
 }
 
+/** Update Command Palette hover row and active selection on pointer motion. */
 bool egui__cmdpalette_move(GuiCtx *ctx, int16_t x, int16_t y)
 {
     if (!ctx || !ctx->cmdpalette.open) return false;
@@ -554,6 +610,7 @@ bool egui__cmdpalette_move(GuiCtx *ctx, int16_t x, int16_t y)
     return true;
 }
 
+/** Route keyboard navigation, Escape/Cmd+K dismissal, Enter commit, and query Backspace/Delete. */
 bool egui__cmdpalette_key(GuiCtx *ctx, GuiKey key, bool pressed)
 {
     if (!ctx || !ctx->cmdpalette.open) return false;
@@ -642,6 +699,7 @@ bool egui__cmdpalette_key(GuiCtx *ctx, GuiKey key, bool pressed)
     return true;
 }
 
+/** Append UTF-8 text input (ignoring newlines) to the Command Palette query and re-filter. */
 bool egui__cmdpalette_text(GuiCtx *ctx, const char *utf8)
 {
     if (!ctx || !ctx->cmdpalette.open) return false;
@@ -681,6 +739,7 @@ bool egui__cmdpalette_text(GuiCtx *ctx, const char *utf8)
     return true;
 }
 
+/** Scroll the Command Palette match list vertically on mouse wheel input. */
 bool egui__cmdpalette_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy)
 {
     if (!ctx || !ctx->cmdpalette.open) return false;
@@ -705,6 +764,7 @@ bool egui__cmdpalette_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy)
     return true;
 }
 
+/** Return `EGUI_CURSOR_TEXT` over the query box, pointer over rows, or default elsewhere. */
 GuiCursor egui__cmdpalette_cursor(const GuiCtx *ctx)
 {
     if (!ctx || !ctx->cmdpalette.open) return EGUI_CURSOR_DEFAULT;
@@ -721,6 +781,7 @@ GuiCursor egui__cmdpalette_cursor(const GuiCtx *ctx)
     return EGUI_CURSOR_DEFAULT;
 }
 
+/** Compute screen-space IME preedit anchor rect inside the Command Palette query bar. */
 bool egui__cmdpalette_ime_rect(const GuiCtx *ctx, GuiRect *out)
 {
     if (!ctx || !out || !ctx->cmdpalette.open) return false;
@@ -754,6 +815,7 @@ bool egui__cmdpalette_ime_rect(const GuiCtx *ctx, GuiRect *out)
     return true;
 }
 
+/** Invalidate only the Command Palette box rect (used during caret blink / text updates). */
 void egui__cmdpalette_invalidate(GuiCtx *ctx)
 {
     if (!ctx || !ctx->cmdpalette.open) return;
@@ -764,6 +826,10 @@ void egui__cmdpalette_invalidate(GuiCtx *ctx)
     }
 }
 
+/**
+ * Paint the backdrop scrim, shadow, query bar (with caret/IME), filtered rows (with
+ * category/shortcut badges), scrollbar thumb, and footer ratio inside `tile`.
+ */
 void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
 {
     if (!ctx || !ctx->cmdpalette.open) return;
@@ -1016,6 +1082,10 @@ static void ac_rebuild_matches(GuiAutoCompleteState *ac, const char *filter, boo
     }
 }
 
+/**
+ * Compute anchored popup layout for autocomplete: prefers placing above `ac->anchor`, falls
+ * back below if clipped at top, otherwise picks the side with greater remaining viewport space.
+ */
 static bool ac_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_hdr,
                     GuiRect *out_list, int16_t *out_row_h, uint16_t *out_vis_rows)
 {
@@ -1088,6 +1158,7 @@ static bool ac_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_hdr,
     return true;
 }
 
+/** Adjust `ac->scroll_row` so `ac->selected` remains visible in `[0..vis_rows)`. */
 static void ac_ensure_visible(GuiCtx *ctx, uint16_t vis_rows)
 {
     GuiAutoCompleteState *ac = &ctx->autocomplete;
@@ -1105,6 +1176,10 @@ static void ac_ensure_visible(GuiCtx *ctx, uint16_t vis_rows)
     if (ac->scroll_row > max_sc) ac->scroll_row = max_sc;
 }
 
+/**
+ * Dismiss the autocomplete popup, invalidate its previous bounds, clear pointers, and invoke
+ * `on_close` when `fire_on_close` is true.
+ */
 static void ac_close_internal(GuiCtx *ctx, bool fire_on_close)
 {
     if (!ctx || !ctx->autocomplete.open) return;
@@ -1124,6 +1199,7 @@ static void ac_close_internal(GuiCtx *ctx, bool fire_on_close)
     if (fire_on_close && on_close) on_close(ctx->user_data);
 }
 
+/** Close autocomplete and deliver `on_select` for filtered match index `match_pos`. */
 static void ac_commit(GuiCtx *ctx, uint16_t match_pos)
 {
     GuiAutoCompleteState *ac = &ctx->autocomplete;
@@ -1136,6 +1212,7 @@ static void ac_commit(GuiCtx *ctx, uint16_t match_pos)
     if (cb && item) cb(orig_idx, item, ctx->user_data);
 }
 
+/** Map screen `(x, y)` inside the autocomplete list rect to filtered match index (`-1` none). */
 static int16_t ac_hit_row(const GuiCtx *ctx, int16_t x, int16_t y)
 {
     GuiRect list_r;
@@ -1150,6 +1227,10 @@ static int16_t ac_hit_row(const GuiCtx *ctx, int16_t x, int16_t y)
     return (int16_t)idx;
 }
 
+/**
+ * Open or refresh the anchored autocomplete popup for `owner_node` using `items[0..count)`
+ * filtered by `filter`. Closes immediately if zero candidates match.
+ */
 void egui_autocomplete_open(GuiCtx *ctx, GuiIdx owner_node, GuiRect anchor,
                             const char *header, const GuiAutoItem *items, uint16_t count,
                             const char *filter, GuiAutoSelectFn on_select,
@@ -1183,6 +1264,10 @@ void egui_autocomplete_open(GuiCtx *ctx, GuiIdx owner_node, GuiRect anchor,
     }
 }
 
+/**
+ * Reposition and re-filter the open autocomplete popup as the user types; auto-closes if no
+ * items remain matching `filter`.
+ */
 void egui_autocomplete_update(GuiCtx *ctx, GuiRect anchor, const char *filter)
 {
     if (!ctx || !ctx->autocomplete.open) return;
@@ -1209,21 +1294,25 @@ void egui_autocomplete_update(GuiCtx *ctx, GuiRect anchor, const char *filter)
     if (had_r) egui_invalidate(ctx, old_r);
 }
 
+/** Programmatically close the autocomplete popup without invoking `on_close`. */
 void egui_autocomplete_close(GuiCtx *ctx)
 {
     ac_close_internal(ctx, false);
 }
 
+/** Return true if the autocomplete popup is open and has at least one matching candidate. */
 bool egui_autocomplete_is_open(const GuiCtx *ctx)
 {
     return ctx && ctx->autocomplete.open && ctx->autocomplete.match_count > 0u;
 }
 
+/** Return the number of filtered autocomplete candidates currently displayed. */
 uint16_t egui_autocomplete_match_count(const GuiCtx *ctx)
 {
     return egui_autocomplete_is_open(ctx) ? ctx->autocomplete.match_count : 0u;
 }
 
+/** Return the original `items[]` index of the highlighted autocomplete row, or `-1`. */
 int16_t egui_autocomplete_selected_item(const GuiCtx *ctx)
 {
     if (!egui_autocomplete_is_open(ctx) || ctx->autocomplete.selected < 0) return -1;
@@ -1232,11 +1321,13 @@ int16_t egui_autocomplete_selected_item(const GuiCtx *ctx)
     return (int16_t)ctx->autocomplete.matches[pos];
 }
 
+/** Compute the outer screen-space bounding rect of the open autocomplete popup. */
 bool egui_autocomplete_rect(const GuiCtx *ctx, GuiRect *out_rect)
 {
     return ac_geom(ctx, out_rect, (GuiRect *)0, (GuiRect *)0, (int16_t *)0, (uint16_t *)0);
 }
 
+/** Compute the screen-space rect of visible autocomplete row `visible_row`. */
 bool egui_autocomplete_item_rect(const GuiCtx *ctx, uint16_t visible_row, GuiRect *out_rect)
 {
     GuiRect list_r;
@@ -1254,6 +1345,10 @@ bool egui_autocomplete_item_rect(const GuiCtx *ctx, uint16_t visible_row, GuiRec
     return true;
 }
 
+/**
+ * Handle pointer press/release on the non-modal autocomplete popup; clicks outside close the
+ * popup and return false so the underlying input/prompt receives the event.
+ */
 bool egui__autocomplete_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
     if (!egui_autocomplete_is_open(ctx)) return false;
@@ -1290,6 +1385,7 @@ bool egui__autocomplete_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
     return true;
 }
 
+/** Track hovered row inside the autocomplete box and clear hover when moving outside. */
 bool egui__autocomplete_move(GuiCtx *ctx, int16_t x, int16_t y)
 {
     if (!egui_autocomplete_is_open(ctx)) return false;
@@ -1313,6 +1409,10 @@ bool egui__autocomplete_move(GuiCtx *ctx, int16_t x, int16_t y)
     return true;
 }
 
+/**
+ * Handle Escape/Up/Down/PageUp/PageDown/Tab/unmodified-Enter for autocomplete; returns false
+ * for typing keys so the owner input/textarea continues receiving characters.
+ */
 bool egui__autocomplete_key(GuiCtx *ctx, GuiKey key, bool pressed)
 {
     if (!egui_autocomplete_is_open(ctx)) return false;
@@ -1365,6 +1465,7 @@ bool egui__autocomplete_key(GuiCtx *ctx, GuiKey key, bool pressed)
     return false;
 }
 
+/** Scroll autocomplete candidates when wheel events occur over the popup box. */
 bool egui__autocomplete_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy)
 {
     if (!egui_autocomplete_is_open(ctx)) return false;
@@ -1386,6 +1487,7 @@ bool egui__autocomplete_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy)
     return true;
 }
 
+/** Return `EGUI_CURSOR_POINTER` when hovering an autocomplete row, else `EGUI_CURSOR_DEFAULT`. */
 GuiCursor egui__autocomplete_cursor(const GuiCtx *ctx)
 {
     if (!egui_autocomplete_is_open(ctx)) return EGUI_CURSOR_DEFAULT;
@@ -1395,6 +1497,7 @@ GuiCursor egui__autocomplete_cursor(const GuiCtx *ctx)
     return EGUI_CURSOR_DEFAULT;
 }
 
+/** Paint the autocomplete shadow card, optional header divider, candidate rows, and scrollbar. */
 void egui__autocomplete_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
 {
     if (!egui_autocomplete_is_open(ctx)) return;
