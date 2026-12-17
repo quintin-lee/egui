@@ -473,6 +473,35 @@ if(EGUI_BUILD_DESKTOP)
     endif()
   endif()
 
+  add_library(egui_css_dev ${EGUI_LIB_TYPE} port/desktop/egui_css_hotreload.c)
+  add_library(egui::css_dev ALIAS egui_css_dev)
+  set_target_properties(egui_css_dev PROPERTIES EXPORT_NAME css_dev)
+  target_include_directories(egui_css_dev
+    PUBLIC
+      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/port/desktop>
+      $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/egui/port/desktop>)
+  target_link_libraries(egui_css_dev PUBLIC egui_desktop)
+  target_compile_options(egui_css_dev PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+  target_link_options(egui_css_dev PUBLIC ${EGUI_SAN_FLAGS})
+  if(EGUI_BUILD_SHARED)
+    set_target_properties(egui_css_dev PROPERTIES
+      C_VISIBILITY_PRESET hidden
+      VISIBILITY_INLINES_HIDDEN ON
+      VERSION ${PROJECT_VERSION}
+      SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_definitions(egui_css_dev PRIVATE EGUI_PORT_BUILDING_DLL)
+  endif()
+
+  if(EGUI_BUILD_TESTS)
+    add_executable(egui_css_hotreload_tests tests/desktop/test_css_hotreload.c)
+    target_link_libraries(egui_css_hotreload_tests PRIVATE egui::css_dev)
+    target_compile_definitions(egui_css_hotreload_tests
+      PRIVATE EGUI_TEST_SRC_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_options(egui_css_hotreload_tests PRIVATE ${EGUI_WARN} ${EGUI_SAN_FLAGS})
+    target_link_options(egui_css_hotreload_tests PRIVATE ${EGUI_SAN_FLAGS})
+    add_test(NAME egui_css_hotreload_tests COMMAND egui_css_hotreload_tests)
+  endif()
+
   add_library(egui_port_wasm ${EGUI_LIB_TYPE}
     port/wasm/port_wasm.c)
   add_library(egui::port_wasm ALIAS egui_port_wasm)
@@ -660,6 +689,11 @@ if(EGUI_INSTALL)
     if(EGUI_FOUND_FONTCONFIG)
       set(EGUI_HAS_FONTCONFIG ON)
     endif()
+  endif()
+  if(TARGET egui_css_dev)
+    list(APPEND _egui_install_targets egui_css_dev)
+    install(FILES port/desktop/egui_css_hotreload.h
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/egui/port/desktop)
   endif()
   if(TARGET egui_port_fbdev)
     list(APPEND _egui_install_targets egui_port_fbdev)
