@@ -20,6 +20,7 @@ struct WasmPort {
 
 static WasmPort *g_active_wasm = NULL;
 
+/** Pack GuiColor (ARGB8888 or RGB565) into HTML5 ImageData little-endian ABGR/RGBA uint32. */
 static uint32_t to_canvas_rgba_le(GuiColor c)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -40,6 +41,7 @@ static uint32_t to_canvas_rgba_le(GuiColor c)
 #endif
 }
 
+/** Allocate or resize the RGBA framebuffer and tile scratch buffers with overflow checks. */
 static int wasm_alloc_buffers(WasmPort *p, int w, int h)
 {
     if (!p || w <= 0 || h <= 0) return -1;
@@ -79,6 +81,7 @@ static int wasm_alloc_buffers(WasmPort *p, int w, int h)
     return 0;
 }
 
+/** GuiHal::flush_cb: copy a rasterized tile into the active WasmPort's RGBA canvas buffer. */
 static void wasm_flush(const GuiRect *area, const GuiColor *pixels)
 {
     WasmPort *p = g_active_wasm;
@@ -100,6 +103,7 @@ static void wasm_flush(const GuiRect *area, const GuiColor *pixels)
     }
 }
 
+/** Create a WasmPort with default 800x600 dimensions or cfg overrides. */
 WasmPort *wasm_port_create(const WasmPortConfig *cfg)
 {
     WasmPort *p = (WasmPort *)calloc(1u, sizeof(WasmPort));
@@ -114,6 +118,7 @@ WasmPort *wasm_port_create(const WasmPortConfig *cfg)
     return p;
 }
 
+/** Release RGBA framebuffer, tile buffers, and clear global active pointer if matching. */
 void wasm_port_destroy(WasmPort *p)
 {
     if (!p) return;
@@ -124,6 +129,7 @@ void wasm_port_destroy(WasmPort *p)
     free(p);
 }
 
+/** Mark @p p active and return its GuiHal descriptor targeting wasm_flush. */
 GuiHal wasm_port_hal(WasmPort *p)
 {
     g_active_wasm = p;
@@ -131,11 +137,13 @@ GuiHal wasm_port_hal(WasmPort *p)
     return (GuiHal){ (int16_t)p->width, (int16_t)p->height, wasm_flush, NULL };
 }
 
+/** Return the double-buffered tile scratch buffers for @p p. */
 GuiColor **wasm_port_tile_bufs(WasmPort *p)
 {
     return p ? p->tiles : NULL;
 }
 
+/** Reallocate Wasm framebuffer and tiles to @p w x @p h and resize @p ctx if non-NULL. */
 int wasm_port_resize(WasmPort *p, GuiCtx *ctx, int w, int h)
 {
     if (!p || w < 1 || h < 1) return -1;
@@ -144,6 +152,7 @@ int wasm_port_resize(WasmPort *p, GuiCtx *ctx, int w, int h)
     return 0;
 }
 
+/** Render dirty/relayout regions of @p ctx into @p p's RGBA pixel buffer. */
 void wasm_port_render(WasmPort *p, GuiCtx *ctx)
 {
     if (!p || !ctx) return;
@@ -154,6 +163,7 @@ void wasm_port_render(WasmPort *p, GuiCtx *ctx)
 }
 
 #ifdef __EMSCRIPTEN__
+/** Emscripten JS bridge blitting heap RGBA bytes onto the target HTML5 2D canvas. */
 EM_JS(void, egui_wasm_blit_canvas, (const char *canvas_id, const uint32_t *ptr, int w, int h), {
     var sel = canvas_id ? UTF8ToString(canvas_id) : "egui-canvas";
     var el = document.getElementById(sel) || document.querySelector("canvas");
@@ -169,6 +179,7 @@ EM_JS(void, egui_wasm_blit_canvas, (const char *canvas_id, const uint32_t *ptr, 
 });
 #endif
 
+/** Present @p p's RGBA buffer to @p canvas_id in Emscripten builds (no-op on native host). */
 void wasm_port_present(WasmPort *p, const char *canvas_id)
 {
     if (!p || !p->rgba_fb) return;
@@ -179,6 +190,7 @@ void wasm_port_present(WasmPort *p, const char *canvas_id)
 #endif
 }
 
+/** Return read-only pointer to packed RGBA canvas pixels and optionally its width/height. */
 const uint32_t *wasm_port_rgba_pixels(const WasmPort *p, int *out_w, int *out_h)
 {
     if (!p) {
@@ -191,6 +203,7 @@ const uint32_t *wasm_port_rgba_pixels(const WasmPort *p, int *out_w, int *out_h)
     return p->rgba_fb;
 }
 
+/** Dispatch pointer move/down/up/leave events (EguiWasmPtrKind) into @p ctx. */
 void wasm_port_on_pointer(WasmPort *p, GuiCtx *ctx, int16_t x, int16_t y, uint8_t kind)
 {
     (void)p;
@@ -206,6 +219,7 @@ void wasm_port_on_pointer(WasmPort *p, GuiCtx *ctx, int16_t x, int16_t y, uint8_
     }
 }
 
+/** Dispatch vertical browser wheel delta @p dy at (@p x, @p y) into @p ctx. */
 void wasm_port_on_wheel(WasmPort *p, GuiCtx *ctx, int16_t x, int16_t y, int16_t dy)
 {
     (void)p;
@@ -213,6 +227,7 @@ void wasm_port_on_wheel(WasmPort *p, GuiCtx *ctx, int16_t x, int16_t y, int16_t 
     egui_input_wheel(ctx, x, y, 0, dy);
 }
 
+/** Map browser KeyboardEvent keyCode values and modifiers to eGUI GuiKey constants. */
 static bool dom_key_to_egui(uint32_t dom_code, uint8_t mods, GuiKey *out_key)
 {
     bool ctrl = (mods & (EGUI_MOD_CTRL | EGUI_MOD_META)) != 0u;
@@ -244,6 +259,7 @@ static bool dom_key_to_egui(uint32_t dom_code, uint8_t mods, GuiKey *out_key)
     }
 }
 
+/** Translate a DOM key event into GuiKey and deliver it to @p ctx. */
 void wasm_port_on_key(WasmPort *p, GuiCtx *ctx, uint32_t dom_key_code, uint8_t mods, bool pressed)
 {
     (void)p;
@@ -254,6 +270,7 @@ void wasm_port_on_key(WasmPort *p, GuiCtx *ctx, uint32_t dom_key_code, uint8_t m
     }
 }
 
+/** Forward non-empty UTF-8 text input from DOM input events into @p ctx. */
 void wasm_port_on_text(WasmPort *p, GuiCtx *ctx, const char *utf8)
 {
     (void)p;
@@ -261,6 +278,7 @@ void wasm_port_on_text(WasmPort *p, GuiCtx *ctx, const char *utf8)
     egui_input_text(ctx, utf8);
 }
 
+/** Advance @p ctx timers and transitions by @p dt_ms milliseconds. */
 bool wasm_port_tick(WasmPort *p, GuiCtx *ctx, uint32_t dt_ms)
 {
     (void)p;

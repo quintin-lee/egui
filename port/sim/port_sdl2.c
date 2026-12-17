@@ -31,12 +31,14 @@ static Sim g_sim;
 static SimThemeToggleFn g_sim_theme_cb = NULL;
 static void *g_sim_theme_user = NULL;
 
+/** Register the optional callback invoked when the simulator theme hotkey is pressed. */
 void sim_set_theme_toggle_cb(SimThemeToggleFn cb, void *user)
 {
     g_sim_theme_cb = cb;
     g_sim_theme_user = user;
 }
 
+/** Expand a 16-bit RGB565 pixel to 8-bit R, G, B with bit replication. */
 static void rgb565_to_rgb(uint16_t c, uint8_t *r, uint8_t *g, uint8_t *b)
 {
     /* 5/6-bit channels replicate their top bits so 0x1F/0x3F map to 255 */
@@ -46,6 +48,7 @@ static void rgb565_to_rgb(uint16_t c, uint8_t *r, uint8_t *g, uint8_t *b)
     *b = (uint8_t)((b5 << 3) | (b5 >> 2));
 }
 
+/** GuiHal::flush_cb: convert RGB565 tile pixels into the SDL RGBX8888 surface. */
 static void sim_flush(const GuiRect *area, const GuiColor *pixels)
 {
     if (!area || !pixels || area->x2 < area->x1 || area->y2 < area->y1) return;
@@ -72,6 +75,7 @@ static void sim_flush(const GuiRect *area, const GuiColor *pixels)
     }
 }
 
+/** Create the SDL surface (and window/renderer unless @p headless is non-zero). */
 int sim_init(int headless, int frames)
 {
     (void)frames; /* rendering is frame-driven by the caller */
@@ -126,6 +130,7 @@ void sim_dump(const char *path)
     fclose(f);
 }
 
+/** Update the SDL streaming texture from the backing surface and present it. */
 void sim_present(void)
 {
     if (g_sim.headless || !g_sim.screen || !g_sim.tex || !g_sim.ren) return;
@@ -135,6 +140,7 @@ void sim_present(void)
     SDL_RenderPresent(g_sim.ren);
 }
 
+/** Tear down SDL resources and clear global simulator state. */
 void sim_shutdown(void)
 {
     if (g_sim.screen) SDL_FreeSurface(g_sim.screen);
@@ -145,6 +151,7 @@ void sim_shutdown(void)
     memset(&g_sim, 0, sizeof(g_sim));
 }
 
+/** Return a 320x240 GuiHal targeting the software rasterizer and sim_flush. */
 GuiHal sim_hal(void)
 {
     GuiHal hal;
@@ -155,6 +162,7 @@ GuiHal sim_hal(void)
     return hal;
 }
 
+/** Sleep for @p ms milliseconds between simulator frames. */
 void sim_delay(uint32_t ms)
 {
     SDL_Delay(ms);

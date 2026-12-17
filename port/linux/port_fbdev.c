@@ -43,6 +43,7 @@ struct EguiFbdevPort {
 
 static EguiFbdevPort *g_active_fbdev = NULL;
 
+/** Convert active GuiColor (RGB565 or ARGB8888) to opaque 32-bit XRGB8888. */
 static uint32_t gui_color_to_xrgb8888(GuiColor c)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -58,6 +59,7 @@ static uint32_t gui_color_to_xrgb8888(GuiColor c)
 #endif
 }
 
+/** Convert active GuiColor to 16-bit RGB565 for 16-bpp framebuffers. */
 static uint16_t gui_color_to_rgb565(GuiColor c)
 {
 #if EGUI_COLOR_DEPTH == 32
@@ -70,6 +72,7 @@ static uint16_t gui_color_to_rgb565(GuiColor c)
 #endif
 }
 
+/** Blit clipped @p area tile pixels into @p fb_mem using 16-bpp or 32-bpp format conversion. */
 void egui_fbdev_blit_tile(uint8_t *fb_mem, uint32_t line_len, uint32_t bpp,
                           int16_t fb_w, int16_t fb_h,
                           const GuiRect *area, const GuiColor *pixels)
@@ -104,6 +107,7 @@ void egui_fbdev_blit_tile(uint8_t *fb_mem, uint32_t line_len, uint32_t bpp,
     }
 }
 
+/** GuiHal::flush_cb dispatching tile updates to the active EguiFbdevPort. */
 static void fbdev_flush_cb(const GuiRect *area, const GuiColor *pixels)
 {
     EguiFbdevPort *p = g_active_fbdev;
@@ -111,6 +115,7 @@ static void fbdev_flush_cb(const GuiRect *area, const GuiColor *pixels)
     egui_fbdev_blit_tile(p->fb_mem, p->line_len, p->bpp, p->width, p->height, area, pixels);
 }
 
+/** Allocate double-buffered tile scratch rows sized for @p p->width. */
 static int alloc_fbdev_tiles(EguiFbdevPort *p)
 {
     if (!p || p->width <= 0) return -1;
@@ -128,6 +133,7 @@ static int alloc_fbdev_tiles(EguiFbdevPort *p)
     return 0;
 }
 
+/** Query EVIOCGABS(ABS_X/ABS_Y) when calibration ranges were not manually overridden. */
 static void probe_evdev_abs(EguiFbdevPort *p, int fd)
 {
     if (!p || fd < 0) return;
@@ -144,6 +150,7 @@ static void probe_evdev_abs(EguiFbdevPort *p, int fd)
     }
 }
 
+/** Open framebuffer device, query geometry, mmap pixels, and open optional evdev fds. */
 EguiFbdevPort *egui_fbdev_open(const EguiFbdevConfig *cfg)
 {
     const char *fb_path = (cfg && cfg->fb_path) ? cfg->fb_path : "/dev/fb0";
@@ -215,6 +222,7 @@ EguiFbdevPort *egui_fbdev_open(const EguiFbdevConfig *cfg)
     return p;
 }
 
+/** Wrap caller-supplied backing RAM as a testable EguiFbdevPort without mmap/evdev. */
 EguiFbdevPort *egui_fbdev_create_memory_mock(int16_t w, int16_t h, uint32_t bpp,
                                              uint8_t *backing, uint32_t line_len)
 {
@@ -241,6 +249,7 @@ EguiFbdevPort *egui_fbdev_create_memory_mock(int16_t w, int16_t h, uint32_t bpp,
     return p;
 }
 
+/** Release evdev fds, unmap mmap'd framebuffer (if owned), free tiles, and free @p port. */
 void egui_fbdev_close(EguiFbdevPort *port)
 {
     if (!port) return;
@@ -254,6 +263,7 @@ void egui_fbdev_close(EguiFbdevPort *port)
     free(port);
 }
 
+/** Bind @p port as active fbdev target and return its GuiHal descriptor. */
 GuiHal egui_fbdev_hal(EguiFbdevPort *port)
 {
     g_active_fbdev = port;
@@ -261,21 +271,25 @@ GuiHal egui_fbdev_hal(EguiFbdevPort *port)
     return (GuiHal){ port->width, port->height, fbdev_flush_cb, NULL };
 }
 
+/** Return the pair of tile scratch buffers allocated for @p port. */
 GuiColor **egui_fbdev_tile_bufs(EguiFbdevPort *port)
 {
     return port ? port->tiles : NULL;
 }
 
+/** Return framebuffer width in pixels (0 if NULL). */
 int16_t egui_fbdev_width(const EguiFbdevPort *port)
 {
     return port ? port->width : 0;
 }
 
+/** Return framebuffer height in pixels (0 if NULL). */
 int16_t egui_fbdev_height(const EguiFbdevPort *port)
 {
     return port ? port->height : 0;
 }
 
+/** Set manual EV_ABS calibration bounds used by calibrate_abs(). */
 void egui_fbdev_set_abs_range(EguiFbdevPort *port, int32_t min_x, int32_t max_x,
                               int32_t min_y, int32_t max_y)
 {
@@ -286,6 +300,7 @@ void egui_fbdev_set_abs_range(EguiFbdevPort *port, int32_t min_x, int32_t max_x,
     port->abs_max_y = max_y;
 }
 
+/** Render pending dirty/relayout frames of @p ctx into @p port's framebuffer. */
 void egui_fbdev_render(EguiFbdevPort *port, GuiCtx *ctx)
 {
     if (!port || !ctx) return;
@@ -295,6 +310,7 @@ void egui_fbdev_render(EguiFbdevPort *port, GuiCtx *ctx)
     }
 }
 
+/** Translate a Linux evdev KEY_* code and active modifier mask into GuiKey. */
 GuiKey egui_evdev_keycode_to_egui(uint16_t linux_code, uint8_t mods, bool *out_valid)
 {
     bool valid = true;
@@ -335,6 +351,7 @@ GuiKey egui_evdev_keycode_to_egui(uint16_t linux_code, uint8_t mods, bool *out_v
     return res;
 }
 
+/** Scale raw EV_ABS coordinate [@p lo, @p hi] into [0, @p max_dim - 1] (clamped pass-through if lo >= hi). */
 static int16_t calibrate_abs(int32_t val, int32_t lo, int32_t hi, int16_t max_dim)
 {
     if (max_dim <= 1) return 0;
@@ -349,6 +366,7 @@ static int16_t calibrate_abs(int32_t val, int32_t lo, int32_t hi, int16_t max_di
     return (int16_t)val;
 }
 
+/** Update @p port->mods when Shift/Ctrl/Alt/Meta evdev keys are pressed or released. */
 static void update_mod_bit(EguiFbdevPort *port, uint16_t code, int32_t value)
 {
     uint8_t bit = 0u;
@@ -361,6 +379,7 @@ static void update_mod_bit(EguiFbdevPort *port, uint16_t code, int32_t value)
     else port->mods &= (uint8_t)~bit;
 }
 
+/** State-machine decoder processing EV_ABS/EV_REL/EV_KEY/EV_SYN input events for @p ctx. */
 void egui_evdev_feed_raw(EguiFbdevPort *port, GuiCtx *ctx,
                          uint16_t type, uint16_t code, int32_t value, int *redraw)
 {
@@ -428,6 +447,7 @@ void egui_evdev_feed_raw(EguiFbdevPort *port, GuiCtx *ctx,
     }
 }
 
+/** Read all queued input_event structs from a non-blocking evdev fd until EAGAIN. */
 static void drain_evdev_fd(EguiFbdevPort *port, GuiCtx *ctx, int fd, int *redraw)
 {
     if (fd < 0) return;
@@ -442,6 +462,7 @@ static void drain_evdev_fd(EguiFbdevPort *port, GuiCtx *ctx, int fd, int *redraw
     }
 }
 
+/** Poll pointer and keyboard evdev fds and set @p *redraw if events or dirty nodes remain. */
 int egui_fbdev_poll(EguiFbdevPort *port, GuiCtx *ctx, int *redraw)
 {
     if (!port || !ctx) return -1;

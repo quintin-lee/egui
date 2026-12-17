@@ -13,10 +13,12 @@ static GuiColor s_stub_tile0[320 * EGUI_TILE_H];
 static GuiColor s_stub_tile1[320 * EGUI_TILE_H];
 static GuiColor *s_stub_ptrs[2] = { s_stub_tile0, s_stub_tile1 };
 
+/** Syntax-only fill_rect stub for ESP32 stub builds. */
 static void stub_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor c)
 {
     (void)buf; (void)stride; (void)r; (void)c;
 }
+/** Syntax-only tile flush stub for ESP32 stub builds. */
 static void stub_flush(const GuiRect *area, const GuiColor *pixels)
 {
     (void)area;
@@ -25,6 +27,7 @@ static void stub_flush(const GuiRect *area, const GuiColor *pixels)
 GuiHal egui_port_hal(void);
 GuiColor **egui_port_tile_bufs(void);
 
+/** Return the stub GuiHal configured for a 320x240 ESP32 display. */
 GuiHal egui_port_hal(void)
 {
     GuiHal hal;
@@ -35,6 +38,7 @@ GuiHal egui_port_hal(void)
     return hal;
 }
 
+/** Return the stub ping-pong tile buffers sized for 320xEGUI_TILE_H. */
 GuiColor **egui_port_tile_bufs(void)
 {
     return s_stub_ptrs;
@@ -62,6 +66,7 @@ GuiColor **egui_port_tile_bufs(void);
 GuiHal egui_port_hal(void);
 int egui_port_main(void);
 
+/** ESP-IDF panel I/O DMA completion callback signaling the binary semaphore from ISR. */
 bool IRAM_ATTR egui_port_on_color_trans_done(esp_lcd_panel_io_handle_t panel_io,
                                              esp_lcd_panel_io_event_data_t *edata,
                                              void *user_ctx)
@@ -77,6 +82,7 @@ bool IRAM_ATTR egui_port_on_color_trans_done(esp_lcd_panel_io_handle_t panel_io,
     return woken == pdTRUE;
 }
 
+/** Allocate FreeRTOS flush semaphore and internal DMA-capable ping-pong tile buffers. */
 void egui_port_init(void)
 {
     if (!s_flush_done) {
@@ -100,11 +106,13 @@ void egui_port_init(void)
     }
 }
 
+/** Return the two DMA-capable tile scratch buffer pointers, or NULL if uninitialized. */
 GuiColor **egui_port_tile_bufs(void)
 {
     return (s_dma_tiles[0] && s_dma_tiles[1]) ? s_dma_tiles : NULL;
 }
 
+/** GuiHal::flush_cb: wait on prior panel DMA completion and submit esp_lcd_panel_draw_bitmap. */
 static void panel_flush_tile(const GuiRect *area, const GuiColor *pixels)
 {
     if (!g_panel || !area || !pixels || !s_flush_done) return;
@@ -118,6 +126,7 @@ static void panel_flush_tile(const GuiRect *area, const GuiColor *pixels)
     }
 }
 
+/** Return the ESP32 GuiHal descriptor wired to async esp_lcd panel bitmap transfers. */
 GuiHal egui_port_hal(void)
 {
     GuiHal hal;
@@ -128,6 +137,7 @@ GuiHal egui_port_hal(void)
     return hal;
 }
 
+/** Minimal example entry point initializing ESP32 DMA resources. */
 int egui_port_main(void)
 {
     egui_port_init();

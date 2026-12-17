@@ -21,10 +21,12 @@ static GuiColor s_stub_tile0[320 * EGUI_TILE_H];
 static GuiColor s_stub_tile1[320 * EGUI_TILE_H];
 static GuiColor *s_stub_ptrs[2] = { s_stub_tile0, s_stub_tile1 };
 
+/** Syntax-only fill_rect stub for STM32 stub builds. */
 static void stub_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor c)
 {
     (void)buf; (void)stride; (void)r; (void)c;
 }
+/** Syntax-only tile flush stub for STM32 stub builds. */
 static void stub_flush(const GuiRect *area, const GuiColor *pixels)
 {
     (void)area;
@@ -33,6 +35,7 @@ static void stub_flush(const GuiRect *area, const GuiColor *pixels)
 GuiHal egui_port_hal(void);
 GuiColor **egui_port_tile_bufs(void);
 
+/** Return the stub GuiHal configured for a 320x240 STM32 display. */
 GuiHal egui_port_hal(void)
 {
     GuiHal hal;
@@ -43,6 +46,7 @@ GuiHal egui_port_hal(void)
     return hal;
 }
 
+/** Return the stub ping-pong tile buffers sized for 320xEGUI_TILE_H. */
 GuiColor **egui_port_tile_bufs(void)
 {
     return s_stub_ptrs;
@@ -67,16 +71,19 @@ GuiColor **egui_port_tile_bufs(void);
 GuiHal egui_port_hal(void);
 int egui_port_init_touch(void);
 
+/** Program the panel GRAM column/page address window via DBI/SPI commands (BSP hook). */
 static void lcd_set_window(int16_t x1, int16_t y1, int16_t x2, int16_t y2)
 {
     (void)x1; (void)y1; (void)x2; (void)y2;
 }
 
+/** Assert or release the SPI LCD chip-select GPIO line (BSP hook). */
 static void lcd_cs_set(bool active)
 {
     (void)active;
 }
 
+/** HAL SPI DMA completion ISR continuation splitting >64 KB chunks and releasing CS. */
 void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi)
 {
     if (hspi != &hspi1) return;
@@ -96,6 +103,7 @@ void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi)
     }
 }
 
+/** GuiHal::fill_rect_cb using STM32 DMA2D register-to-memory RGB565 fill. */
 static void dma2d_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor c)
 {
     if (!buf || !r || r->x1 > r->x2 || r->y1 > r->y2) return;
@@ -112,6 +120,7 @@ static void dma2d_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor
     (void)HAL_DMA2D_PollForTransfer(&hdma2d, 100);
 }
 
+/** GuiHal::flush_cb: wait on prior SPI DMA upload and launch async DMA for @p area. */
 static void spi_flush_tile(const GuiRect *area, const GuiColor *pixels)
 {
     if (!area || !pixels || area->x1 > area->x2 || area->y1 > area->y2) return;
@@ -135,11 +144,13 @@ static void spi_flush_tile(const GuiRect *area, const GuiColor *pixels)
     }
 }
 
+/** Return the two DMA-accessible static ping-pong tile buffers. */
 GuiColor **egui_port_tile_bufs(void)
 {
     return s_dma_ptrs;
 }
 
+/** Return the STM32 GuiHal descriptor wired to SPI DMA flush and DMA2D rect fill. */
 GuiHal egui_port_hal(void)
 {
     GuiHal hal;
@@ -150,6 +161,7 @@ GuiHal egui_port_hal(void)
     return hal;
 }
 
+/** Initialize the board touch controller (XPT2046/FT6236 BSP hook). */
 int egui_port_init_touch(void)
 {
     /* e.g. XPT2046 / FT6236 IRQ-to-queue; see your BSP */
