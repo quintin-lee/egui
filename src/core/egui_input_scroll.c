@@ -287,7 +287,7 @@ GuiIdx egui__find_first_scrollable(const GuiCtx *ctx, GuiIdx idx)
         n->content_h > inner_h) {
         return idx;
     }
-    for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+    for (GuiIdx c = n->first_child; c < EGUI_MAX_NODES; c = ctx->nodes[c].next_sibling) {
         GuiIdx found = egui__find_first_scrollable(ctx, c);
         if (found != EGUI_NULL_IDX) return found;
     }

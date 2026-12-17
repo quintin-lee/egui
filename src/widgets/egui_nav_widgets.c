@@ -534,6 +534,7 @@ bool egui__chip_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
  */
 void egui__chip_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
+    if (idx >= EGUI_MAX_NODES) return;
     GuiChipSlot *s = find_chip(ctx, idx);
     if (key == EGUI_KEY_ENTER || key == EGUI_KEY_SPACE) {
         if (s && (s->flags & EGUI_CHIP_CHECKABLE)) egui_toggle_state(ctx, idx, ST_CHECKED);

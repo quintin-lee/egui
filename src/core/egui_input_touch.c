@@ -687,15 +687,15 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             ctx->nodes[target].on_click(target, ctx->user_data);
         }
 #endif
+#if EGUI_USE_PICKERS
     } else if (target != EGUI_NULL_IDX && egui__node_alive(ctx, target) &&
         !(ctx->nodes[target].state & ST_DISABLED) &&
         ctx->nodes[target].tag == TAG_COLORPICKER) {
-#if EGUI_USE_PICKERS
         egui__colorpicker_touch_up(ctx, target);
-#endif
         if (hit == target && egui__node_alive(ctx, target) && ctx->nodes[target].on_click) {
             ctx->nodes[target].on_click(target, ctx->user_data);
         }
+#endif
 #if EGUI_USE_CUSTOM_WIDGETS
     } else if (target != EGUI_NULL_IDX && egui__node_alive(ctx, target) &&
         !(ctx->nodes[target].state & ST_DISABLED) &&

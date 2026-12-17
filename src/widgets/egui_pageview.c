@@ -94,7 +94,7 @@ static uint16_t pv_count_pages(const GuiCtx *ctx, GuiIdx idx)
 {
     if (!egui__node_alive(ctx, idx)) return 0u;
     uint16_t cnt = 0u;
-    for (GuiIdx c = ctx->nodes[idx].first_child; c != EGUI_NULL_IDX;
+    for (GuiIdx c = ctx->nodes[idx].first_child; c < EGUI_MAX_NODES;
          c = ctx->nodes[c].next_sibling) {
         if (pv_child_is_page(ctx, c)) cnt++;
     }
@@ -223,7 +223,7 @@ void egui__pageview_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st
     int32_t max_h = EGUI_DESKTOP ? 160 : 100;
     const GuiNode *n = &ctx->nodes[idx];
 
-    for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+    for (GuiIdx c = n->first_child; c < EGUI_MAX_NODES; c = ctx->nodes[c].next_sibling) {
         if (!pv_child_is_page(ctx, c)) continue;
         const GuiNode *cn = &ctx->nodes[c];
         CssComputed cst;
