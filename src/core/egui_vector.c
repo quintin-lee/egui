@@ -1,11 +1,27 @@
 /*
- * egui_vector.c - 2D integer vector drawing primitives (line, thick line,
- *                 circle, arc, 2px segment, and built-in vector icons).
+ * egui_vector.c - Zero-malloc 2D integer vector drawing primitives.
+ *
+ * Implements Bresenham thick lines, solid/outlined circles (4x4 supersampled AA
+ * on 32-bit builds), Q12 lookup-table circular arcs, fast 2px chart segments,
+ * and built-in monochrome vector UI icons (`EGUI_ICON_*`).
+ *
+ * Desktop contract (`EGUI_DESKTOP=1`):
+ *   - Routes primitives to `GuiRenderBackend` when an OpenGL GPU backend is active.
+ *   - Otherwise scales coordinates and clip/tile bounds by Q8 DPI before rasterizing
+ *     into the software tile buffer (`egui__dpi_active()`).
  */
 #include "core/egui_internal.h"
 
-/*
- * draw_disk - fill a solid circle of radius r centered at (cx, cy).
+/**
+ * Rasterize a solid filled circle (circular brush stamp) inside `tile` & `clip`.
+ * @param buf     Destination pixel buffer anchored at `tile->x1, tile->y1`.
+ * @param stride  Buffer row stride in pixels.
+ * @param tile    Tile bounding rectangle covered by `buf`.
+ * @param clip    Caller clip rectangle.
+ * @param cx      Circle center X in target pixel coordinates.
+ * @param cy      Circle center Y in target pixel coordinates.
+ * @param r       Brush radius in pixels (`r <= 0` plots a single pixel).
+ * @param c       Encoded color value.
  */
 static void draw_disk(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                       int16_t cx, int16_t cy, int16_t r, GuiColor c)
@@ -42,6 +58,19 @@ static void draw_disk(GuiColor *buf, int16_t stride, const GuiRect *tile, const 
     }
 }
 
+/**
+ * Rasterize a Bresenham line between `(x0, y0)` and `(x1, y1)` in pixel coordinates.
+ * Uses single-pixel plots for `thickness <= 1` and `draw_disk` stamps of radius
+ * `thickness / 2` for thick strokes.
+ * @param buf        Destination pixel buffer.
+ * @param stride     Buffer row stride in pixels.
+ * @param tile       Tile bounding rectangle.
+ * @param clip       Clip rectangle (intersected with `tile` internally).
+ * @param x0, y0     Start endpoint in target pixel coordinates.
+ * @param x1, y1     End endpoint in target pixel coordinates.
+ * @param thickness  Stroke width in target pixels.
+ * @param color      Encoded color value.
+ */
 static void draw_line_raw(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                           int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t thickness,
                           GuiColor color)
@@ -77,6 +106,17 @@ static void draw_line_raw(GuiColor *buf, int16_t stride, const GuiRect *tile, co
     }
 }
 
+/**
+ * Public line primitive with GPU-backend dispatch and HiDPI Q8 scaling.
+ * @param buf        Destination tile buffer (unused if GPU backend handles draw_line).
+ * @param stride     Logical/physical buffer stride in pixels.
+ * @param tile       Tile rectangle in logical pixels.
+ * @param clip       Clip rectangle in logical pixels.
+ * @param x0, y0     Start point in logical pixels.
+ * @param x1, y1     End point in logical pixels.
+ * @param thickness  Stroke width in logical pixels (0 = no-op).
+ * @param color      Encoded color value.
+ */
 void egui_draw_line(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                     int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t thickness,
                     GuiColor color)
@@ -110,6 +150,20 @@ void egui_draw_line(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gu
     draw_line_raw(buf, stride, tile, &sclip, x0, y0, x1, y1, sth, color);
 }
 
+/**
+ * Draw a filled disk or 1px-ring circle outline centered at `(cx, cy)`.
+ * On `EGUI_COLOR_DEPTH == 32`, evaluates a 4x4 subpixel grid (`8px` sub-units)
+ * per bounding-box pixel for smooth anti-aliased edges; on 16-bit targets uses
+ * integer squared-distance coverage.
+ * @param buf     Destination tile buffer.
+ * @param stride  Row stride in pixels.
+ * @param tile    Tile bounding rect.
+ * @param clip    Clip bounding rect.
+ * @param cx, cy  Center in logical pixels.
+ * @param radius  Radius in logical pixels (`< 0` = no-op).
+ * @param color   Encoded color value.
+ * @param filled  true for a solid disk, false for a 1px ring outline.
+ */
 void egui_draw_circle(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                       int16_t cx, int16_t cy, int16_t radius, GuiColor color, bool filled)
 {
@@ -153,6 +207,7 @@ void egui_draw_circle(GuiColor *buf, int16_t stride, const GuiRect *tile, const 
     if (x1 > x2 || y1 > y2) return;
 
 #if EGUI_COLOR_DEPTH == 32
+    /* Fixed-point 1/8px coordinates (`r8 = radius * 8 + 4`) for 4x4 subpixel AA sampling. */
     int64_t r8 = (int64_t)radius * 8 + 4;
     int64_t r2 = r8 * r8;
     int64_t ir8 = (radius > 0) ? ((int64_t)(radius - 1) * 8 + 4) : 0;
@@ -193,6 +248,13 @@ void egui_draw_circle(GuiColor *buf, int16_t stride, const GuiRect *tile, const 
 #endif
 }
 
+/**
+ * Integer sine in Q12 fixed-point (`4096 == 1.0`) for any integer degree `deg`.
+ * Uses a 91-entry first-quadrant lookup table and quadrant symmetry so no
+ * floating-point math is required on MCU targets.
+ * @param deg  Angle in degrees (positive or negative).
+ * @return     Signed sine in `[-4096, 4096]`.
+ */
 static int32_t sin_q12(int32_t deg)
 {
     static const int16_t k_sin_q12[91] = {
@@ -215,11 +277,24 @@ static int32_t sin_q12(int32_t deg)
     return -k_sin_q12[360 - deg];
 }
 
+/**
+ * Integer cosine in Q12 fixed-point (`4096 == 1.0`) via 90-degree phase shift.
+ * @param deg  Angle in degrees.
+ * @return     Signed cosine in `[-4096, 4096]`.
+ */
 static int32_t cos_q12(int32_t deg)
 {
     return sin_q12(deg + 90);
 }
 
+/**
+ * Compute integer point `(ox, oy)` on a circle of radius `r` around `(cx, cy)` at `deg`.
+ * Uses rounded Q12 division (`+2048` / `-2048` before `/ 4096`).
+ * @param cx, cy  Circle center coordinates.
+ * @param r       Radius in pixels.
+ * @param deg     Angle in degrees (0 deg = +X right, 90 deg = +Y down).
+ * @param ox, oy  Output coordinates.
+ */
 static void arc_pt(int16_t cx, int16_t cy, int16_t r, int32_t deg, int16_t *ox, int16_t *oy)
 {
     int32_t cv = cos_q12(deg);
@@ -230,11 +305,31 @@ static void arc_pt(int16_t cx, int16_t cy, int16_t r, int32_t deg, int16_t *ox, 
     *oy = (int16_t)(cy + dy);
 }
 
+/**
+ * Internal wrapper exposing `arc_pt` to gauges, arc LEDs, and other radial widgets.
+ * @param cx, cy  Circle center coordinates.
+ * @param r       Radius in pixels.
+ * @param deg     Angle in degrees.
+ * @param ox, oy  Output point coordinates.
+ */
 void egui__arc_pt(int16_t cx, int16_t cy, int16_t r, int32_t deg, int16_t *ox, int16_t *oy)
 {
     arc_pt(cx, cy, r, deg, ox, oy);
 }
 
+/**
+ * Draw a polyline-approximated circular arc (3-degree chord steps) around `(cx, cy)`.
+ * @param buf        Destination tile buffer.
+ * @param stride     Row stride in pixels.
+ * @param tile       Tile bounding rect.
+ * @param clip       Clip bounding rect.
+ * @param cx, cy     Arc center in logical pixels.
+ * @param radius     Arc radius in logical pixels (`<= 0` = no-op).
+ * @param thickness  Stroke thickness in logical pixels (`0` = no-op).
+ * @param start_deg  Starting angle in degrees.
+ * @param sweep_deg  Signed sweep angle in degrees (clamped to `[-360, 360]`, `0` = no-op).
+ * @param color      Encoded stroke color.
+ */
 void egui_draw_arc(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                    int16_t cx, int16_t cy, int16_t radius, uint8_t thickness,
                    int16_t start_deg, int16_t sweep_deg, GuiColor color)
@@ -299,6 +394,17 @@ void egui_draw_arc(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gui
     }
 }
 
+/**
+ * Draw a lightweight 2px-tall line segment used by sparklines/charts without disk-stamp overhead.
+ * Delegates to `egui_draw_line` when a GPU backend or HiDPI scaling is active on desktop.
+ * @param buf     Destination tile buffer.
+ * @param stride  Row stride in pixels.
+ * @param tile    Tile bounding rect.
+ * @param clip    Clip bounding rect.
+ * @param x0, y0  Start endpoint.
+ * @param x1, y1  End endpoint.
+ * @param c       Encoded color value.
+ */
 void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
                          const GuiRect *clip, int16_t x0, int16_t y0,
                          int16_t x1, int16_t y1, GuiColor c)
@@ -336,6 +442,18 @@ void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
     }
 }
 
+/**
+ * Paint a built-in monochrome vector icon centered within `box` using `color`.
+ * Fits icon size into `[8, 18]` px based on the shorter side of `box`; skips drawing
+ * if `box` is narrower/shorter than 8px or `icon == EGUI_ICON_NONE`.
+ * @param buf     Destination tile buffer.
+ * @param stride  Row stride in pixels.
+ * @param tile    Tile bounding rect.
+ * @param clip    Clip bounding rect.
+ * @param box     Target icon slot rectangle in logical pixels.
+ * @param icon    Built-in icon enum value (`GuiIconId`).
+ * @param color   Stroke/fill color for the icon geometry.
+ */
 void egui_paint_icon(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
                      GuiRect box, GuiIconId icon, GuiColor color)
 {

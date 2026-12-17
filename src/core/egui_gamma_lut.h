@@ -1,7 +1,20 @@
-/* Auto-generated 12-bit sRGB <-> linear LUTs (exact 8-bit roundtrip). */
+/*
+ * egui_gamma_lut.h - Integer sRGB <-> 12-bit linear-light lookup tables.
+ *
+ * Included by `src/core/egui_primitives.c` and exported internally via
+ * `src/core/egui_internal.h` (`egui__srgb_to_lin`, `egui__lin_to_srgb`).
+ * Using 12-bit linear precision `[0, 4095]` preserves smooth dark-end slopes
+ * without floating-point powf() while guaranteeing exact 8-bit sRGB round-trip
+ * (`egui__lin_to_srgb[egui__srgb_to_lin[v]] == v` for all `v` in 0..255).
+ */
 #ifndef EGUI_GAMMA_LUT_H
 #define EGUI_GAMMA_LUT_H
 
+/**
+ * 8-bit sRGB `[0..255]` -> 12-bit linear intensity `[0..4095]`.
+ * Used by 32-bit ARGB alpha and anti-aliased glyph/vector coverage blenders
+ * (`egui_primitives.c`, `egui_font_ft.c`) before linear interpolation.
+ */
 const uint16_t egui__srgb_to_lin[256] = {
     0u, 1u, 2u, 4u, 5u, 6u, 7u, 9u, 10u, 11u, 12u, 14u, 15u, 16u, 18u, 20u,
     21u, 23u, 25u, 27u, 29u, 31u, 33u, 35u, 37u, 40u, 42u, 45u, 48u, 50u, 53u, 56u,
@@ -21,6 +34,10 @@ const uint16_t egui__srgb_to_lin[256] = {
     3568u, 3602u, 3636u, 3670u, 3705u, 3739u, 3774u, 3809u, 3844u, 3879u, 3915u, 3950u, 3986u, 4022u, 4059u, 4095u
 };
 
+/**
+ * 12-bit linear intensity `[0..4095]` -> 8-bit sRGB `[0..255]`.
+ * Indexed by the rounded linear blend `(src_lin * a + dst_lin * (255 - a) + 127) / 255`.
+ */
 const uint8_t egui__lin_to_srgb[4096] = {
     0u, 1u, 2u, 2u, 3u, 4u, 5u, 6u, 6u, 7u, 8u, 9u, 10u, 10u, 11u, 12u,
     13u, 13u, 14u, 15u, 15u, 16u, 16u, 17u, 18u, 18u, 19u, 19u, 20u, 20u, 21u, 21u,
