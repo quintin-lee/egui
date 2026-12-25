@@ -2032,6 +2032,29 @@ static void test_overlay_hidden_parent_widgets(void)
     egui_modal_close(&ctx);
 }
 
+static void test_set_text_inplace_buffer_update(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(400, 200), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    static char buf[32];
+    buf[0] = '\0';
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx lbl = egui_add_node(&ctx, root, TAG_LABEL, 0u);
+    egui_set_text(&ctx, lbl, buf);
+    egui_layout(&ctx);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    strcpy(buf, "Updated");
+    egui_set_text(&ctx, lbl, buf);
+    CHECK(ctx.relayout);
+    CHECK(ctx.has_dirty);
+    egui_layout(&ctx);
+    CHECK(ctx.nodes[lbl].w > 0);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -2064,5 +2087,6 @@ void run_desktop_core_tests(void)
     test_nested_modal_stack_desktop();
     test_drag_and_drop_desktop();
     test_overlay_hidden_parent_widgets();
+    test_set_text_inplace_buffer_update();
     test_memory_safety_regressions();
 }

@@ -1124,17 +1124,21 @@ void egui_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
 {
     if (!node_alive(ctx, idx)) return;
     GuiNode *n = &ctx->nodes[idx];
-    if (n->text == text) return;
+    if (!n->text && !text) return;
     /* the pointer is stored, not copied: callers pass static/const strings.
+     * Callers may also mutate a static buffer in place and call egui_set_text
+     * with the same pointer, so n->text == text must still invalidate and
+     * check auto-sized dimensions against the current text.
      * Measure using active font backend/bitmap font so auto-sized nodes relayout
      * accurately (including FreeType proportional glyphs and multi-line text). */
+    bool same_ptr = (n->text == text);
     bool resize = false;
     if (!(n->reserved & EGUI_SIZE_PINNED)) {
         CssComputed st;
         egui_resolve_style(ctx, n, &st);
         int16_t ow = 0, oh = 0, nw = 0, nh = 0;
         bool wrap = (st.white_space == WHITE_SPACE_NORMAL);
-        if (!wrap && n->text) {
+        if (!wrap && !same_ptr && n->text) {
             for (const char *p = n->text; *p; p++) {
                 if (*p == '\n') { wrap = true; break; }
             }
@@ -1147,13 +1151,23 @@ void egui_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
         if (wrap) {
             int16_t aw = (int16_t)(n->w - 2 * ((int16_t)st.pad_x + st.border_w));
             if (aw <= 0) aw = 32767;
-            egui_measure_text_wrapped(ctx, n->text, st.font_size, aw, &ow, &oh);
+            if (!same_ptr) egui_measure_text_wrapped(ctx, n->text, st.font_size, aw, &ow, &oh);
             egui_measure_text_wrapped(ctx, text, st.font_size, aw, &nw, &nh);
         } else {
-            egui_measure_text(ctx, n->text, st.font_size, &ow, &oh);
+            if (!same_ptr) egui_measure_text(ctx, n->text, st.font_size, &ow, &oh);
             egui_measure_text(ctx, text, st.font_size, &nw, &nh);
         }
-        resize = (ow != nw || oh != nh);
+        if (same_ptr) {
+            int16_t pad_x2 = (int16_t)(2 * ((int16_t)st.pad_x + st.border_w));
+            int16_t pad_y2 = (int16_t)(2 * ((int16_t)st.pad + st.border_w));
+            int16_t cur_iw = (int16_t)(n->w - pad_x2);
+            int16_t cur_ih = (int16_t)(n->h - pad_y2);
+            resize = (n->w <= 0 || n->h <= 0 ||
+                      (st.w_unit == UNIT_AUTO && nw != cur_iw) ||
+                      (st.h_unit == UNIT_AUTO && nh != cur_ih));
+        } else {
+            resize = (ow != nw || oh != nh);
+        }
     }
     egui_invalidate_node(ctx, idx);
     n->text = text;
