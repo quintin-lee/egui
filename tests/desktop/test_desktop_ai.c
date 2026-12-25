@@ -1505,6 +1505,54 @@ static void test_docview_heading_size_clamp_desktop(void)
 #endif
 }
 
+static void test_docview_search_range_bound_desktop(void)
+{
+    static char big[8192];
+    uint32_t pos = 0u;
+    for (int i = 0; i < 220 && pos + 32u < sizeof(big); i++) {
+        int n = snprintf(big + pos, sizeof(big) - pos,
+                         "line %03d alpha beta needle_%03d\n", i, i);
+        if (n > 0) pos += (uint32_t)n;
+    }
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 260), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, 0u);
+    egui_set_size(&ctx, dv, 440, 220);
+
+    GuiDocBlock b;
+    memset(&b, 0, sizeof(b));
+    b.kind = EGUI_DOC_CODE;
+    b.text = big;
+    b.text_len = pos;
+    egui_docview_set_blocks(&ctx, dv, &b, 1u);
+    egui_layout(&ctx);
+
+    CHECK(egui_docview_set_search(&ctx, dv, "needle_002") == 1u);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    GuiRect br;
+    CHECK(egui_docview_block_rect(&ctx, dv, 0u, &br));
+    bool found_hl = false;
+    for (int16_t y = br.y1; y <= br.y2 && y < g_cap_h && !found_hl; y++) {
+        for (int16_t x = br.x1; x <= br.x2 && x < g_cap_w; x++) {
+            uint32_t px = px_at(x, y);
+            uint8_t r = (uint8_t)((px >> 16) & 0xFFu);
+            uint8_t g = (uint8_t)((px >> 8) & 0xFFu);
+            uint8_t bl = (uint8_t)(px & 0xFFu);
+            if (r > bl + 30u && g > bl + 20u) {
+                found_hl = true;
+                break;
+            }
+        }
+    }
+    CHECK(found_hl);
+}
+
 void run_desktop_ai_tests(void)
 {
     test_richtext_code_selection_desktop();
@@ -1515,6 +1563,7 @@ void run_desktop_ai_tests(void)
     test_docview_search_desktop();
     test_docview_unclosed_backticks_desktop();
     test_docview_heading_size_clamp_desktop();
+    test_docview_search_range_bound_desktop();
     test_palette_and_autocomplete_desktop();
     test_async_worker_stream_desktop();
 }

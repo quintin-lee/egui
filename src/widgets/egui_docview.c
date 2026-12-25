@@ -276,7 +276,9 @@ void egui__dv_paint_search_range(const GuiCtx *ctx, const GuiDocViewSlot *s, uin
     GuiColor norm_bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x66FACC15u : 0xFFE0u);
     GuiColor act_bg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xCCEA580Cu : 0xFCA0u);
     uint16_t qlen = s->search_len;
-    uint32_t p = 0u;
+    uint32_t p = (range_start > (uint32_t)(qlen - 1u))
+                     ? (range_start - (uint32_t)(qlen - 1u))
+                     : 0u;
     while (p + qlen <= text_len && p < range_end) {
         if (egui__dv_ci_match_at(text, text_len, p, s->search_query, qlen)) {
             uint32_t ms = p;
