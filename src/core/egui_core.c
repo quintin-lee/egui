@@ -1517,9 +1517,29 @@ void egui_invalidate_node(GuiCtx *ctx, GuiIdx idx)
     if (!node_alive(ctx, idx)) return;
     const GuiNode *n = &ctx->nodes[idx];
     if (n->w <= 0 || n->h <= 0) return;
+    int16_t x1 = n->x;
+    int16_t y1 = n->y;
     int16_t x2 = egui__clamp_i16((int32_t)n->x + n->w - 1);
     int16_t y2 = egui__clamp_i16((int32_t)n->y + n->h - 1);
-    egui_invalidate(ctx, (GuiRect) { n->x, n->y, x2, y2 });
+#if EGUI_DESKTOP
+    if (ctx->sheet && n->tag != TAG_MODAL && n->tag != TAG_POPOVER) {
+        static const int16_t k_spread[4] = { 0, 6, 12, 20 };
+        static const int16_t k_dy[4]     = { 0, 2,  4,  8 };
+        CssComputed st;
+        egui_resolve_style(ctx, n, &st);
+        if (st.elevation > 0u) {
+            uint8_t el = (st.elevation > 3u) ? 3u : st.elevation;
+            int16_t spread = k_spread[el];
+            int16_t dy = k_dy[el];
+            int16_t top = (spread > dy) ? (int16_t)(spread - dy) : 0;
+            x1 = egui__clamp_i16((int32_t)x1 - spread);
+            y1 = egui__clamp_i16((int32_t)y1 - top);
+            x2 = egui__clamp_i16((int32_t)x2 + spread);
+            y2 = egui__clamp_i16((int32_t)y2 + spread + dy);
+        }
+    }
+#endif
+    egui_invalidate(ctx, (GuiRect) { x1, y1, x2, y2 });
 }
 
 /**

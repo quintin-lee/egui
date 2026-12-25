@@ -1178,6 +1178,19 @@ static void ac_ensure_visible(GuiCtx *ctx, uint16_t vis_rows)
     if (ac->scroll_row > max_sc) ac->scroll_row = max_sc;
 }
 
+/** Invalidate an autocomplete popup rect expanded by its elevation-2 drop shadow. */
+static void ac_invalidate_shadow_rect(GuiCtx *ctx, GuiRect r)
+{
+    /* Elevation tier 2 shadow: spread = 12, dy = 4. */
+    GuiRect sr = {
+        egui__clamp_i16((int32_t)r.x1 - 12),
+        egui__clamp_i16((int32_t)r.y1 - 8),
+        egui__clamp_i16((int32_t)r.x2 + 12),
+        egui__clamp_i16((int32_t)r.y2 + 16),
+    };
+    egui_invalidate(ctx, sr);
+}
+
 /**
  * Dismiss the autocomplete popup, invalidate its previous bounds, clear pointers, and invoke
  * `on_close` when `fire_on_close` is true.
@@ -1197,7 +1210,7 @@ static void ac_close_internal(GuiCtx *ctx, bool fire_on_close)
     ctx->autocomplete.scroll_row = 0u;
     ctx->autocomplete.on_select = (GuiAutoSelectFn)0;
     ctx->autocomplete.on_close = (void (*)(void *))0;
-    if (had_r) egui_invalidate(ctx, old_r);
+    if (had_r) ac_invalidate_shadow_rect(ctx, old_r);
     if (fire_on_close && on_close) on_close(ctx->user_data);
 }
 
@@ -1255,14 +1268,14 @@ void egui_autocomplete_open(GuiCtx *ctx, GuiIdx owner_node, GuiRect anchor,
 
     if (ac->match_count == 0u) {
         ac->open = false;
-        if (had_r) egui_invalidate(ctx, old_r);
+        if (had_r) ac_invalidate_shadow_rect(ctx, old_r);
         return;
     }
 
     GuiRect new_r;
-    if (had_r) egui_invalidate(ctx, old_r);
+    if (had_r) ac_invalidate_shadow_rect(ctx, old_r);
     if (ac_geom(ctx, &new_r, (GuiRect *)0, (GuiRect *)0, (int16_t *)0, (uint16_t *)0)) {
-        egui_invalidate(ctx, new_r);
+        ac_invalidate_shadow_rect(ctx, new_r);
     }
 }
 
@@ -1281,7 +1294,7 @@ void egui_autocomplete_update(GuiCtx *ctx, GuiRect anchor, const char *filter)
     ac_rebuild_matches(ac, filter, true);
     if (ac->match_count == 0u) {
         ac_close_internal(ctx, false);
-        if (had_r) egui_invalidate(ctx, old_r);
+        if (had_r) ac_invalidate_shadow_rect(ctx, old_r);
         return;
     }
 
@@ -1289,11 +1302,11 @@ void egui_autocomplete_update(GuiCtx *ctx, GuiRect anchor, const char *filter)
     GuiRect new_r;
     if (ac_geom(ctx, &new_r, (GuiRect *)0, (GuiRect *)0, (int16_t *)0, &vis)) {
         ac_ensure_visible(ctx, vis);
-        if (had_r) egui_invalidate(ctx, old_r);
-        egui_invalidate(ctx, new_r);
+        if (had_r) ac_invalidate_shadow_rect(ctx, old_r);
+        ac_invalidate_shadow_rect(ctx, new_r);
         return;
     }
-    if (had_r) egui_invalidate(ctx, old_r);
+    if (had_r) ac_invalidate_shadow_rect(ctx, old_r);
 }
 
 /** Programmatically close the autocomplete popup without invoking `on_close`. */
