@@ -21,8 +21,8 @@ set(CMAKE_RANLIB arm-none-eabi-ranlib)
 set(CMAKE_SIZE arm-none-eabi-size)
 set(CMAKE_OBJCOPY arm-none-eabi-objcopy)
 
-set(EGUI_ARM_ARCH_FLAGS "-mcpu=${EGUI_ARM_CPU} -mthumb -ffunction-sections -fdata-sections")
-set(CMAKE_C_FLAGS_INIT "${EGUI_ARM_ARCH_FLAGS}")
+# Use add_compile_options so caller -DCMAKE_C_FLAGS overrides cannot drop Cortex-M / section-GC flags.
+add_compile_options(-mcpu=${EGUI_ARM_CPU} -mthumb -ffunction-sections -fdata-sections)
 set(CMAKE_C_FLAGS_MINSIZEREL_INIT "-Os -DNDEBUG")
 
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)

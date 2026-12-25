@@ -209,6 +209,7 @@ jobs:
             -DEGUI_USE_ARC_LED=0 -DEGUI_USE_POPOVER_DRAWER=0 -DEGUI_USE_ACCORDION=0 \
             -DEGUI_USE_PAGEVIEW=0 -DEGUI_USE_ROLLER=0 -DEGUI_USE_SPLITTER=0 \
             -DEGUI_USE_CUSTOM_WIDGETS=0 -DEGUI_USE_TRANSITIONS=0"
+          # Toolchain applies -mcpu/-mthumb/section-GC via add_compile_options, so -DCMAKE_C_FLAGS preserves them.
           cmake -S . -B build-arm-min \
             -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/arm-none-eabi.cmake \
             -DCMAKE_BUILD_TYPE=MinSizeRel \
