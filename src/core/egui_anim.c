@@ -546,6 +546,16 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
     ctx->toast_count = out_n;
     if (anim_toast || any_expired) toast_invalidate_all(ctx);
     bool pending_tip = false;
+    if (ctx->tooltip_node != EGUI_NULL_IDX &&
+        (!egui__node_alive(ctx, ctx->tooltip_node) ||
+         egui__ancestor_hidden_in_overlay(ctx, ctx->tooltip_node))) {
+        egui__hide_active_tooltip(ctx);
+    }
+    if (ctx->hovered_node != EGUI_NULL_IDX &&
+        (!egui__node_alive(ctx, ctx->hovered_node) ||
+         egui__ancestor_hidden_in_overlay(ctx, ctx->hovered_node))) {
+        egui__clear_hover(ctx);
+    }
     if (ctx->hovered_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->hovered_node)) {
         const char *tip = egui_get_tooltip(ctx, ctx->hovered_node);
         if (tip && tip[0] && ctx->tooltip_node != ctx->hovered_node) {

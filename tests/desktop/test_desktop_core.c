@@ -2296,6 +2296,29 @@ static void test_transition_bg_border_independent(void)
     CHECK(br > 0u && bb > 0u);
 }
 
+static void test_hide_node_clears_hover_and_tooltip(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(320, 200), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx btn = egui_add_node(&ctx, root, TAG_BTN, CLS_PRIMARY);
+    egui_set_size(&ctx, btn, 100, 32);
+    egui_set_text(&ctx, btn, "TipBtn");
+    CHECK(egui_set_tooltip(&ctx, btn, "Secret tip"));
+    egui_layout(&ctx);
+
+    int16_t cx = (int16_t)(ctx.nodes[btn].x + ctx.nodes[btn].w / 2);
+    int16_t cy = (int16_t)(ctx.nodes[btn].y + ctx.nodes[btn].h / 2);
+    egui_input_pointer_move(&ctx, cx, cy);
+    CHECK(ctx.hovered_node == btn);
+
+    egui_set_visible(&ctx, btn, false);
+    egui_tick(&ctx, 1000u);
+    CHECK(ctx.hovered_node == EGUI_NULL_IDX);
+    CHECK(ctx.tooltip_node == EGUI_NULL_IDX);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -2335,5 +2358,6 @@ void run_desktop_core_tests(void)
     test_flex_wrap_pct_row_measure();
     test_max_width_auto_wrap();
     test_transition_bg_border_independent();
+    test_hide_node_clears_hover_and_tooltip();
     test_memory_safety_regressions();
 }

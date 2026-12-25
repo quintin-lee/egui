@@ -1386,6 +1386,18 @@ void egui_set_visible(GuiCtx *ctx, GuiIdx idx, bool visible)
     if (visible) ctx->nodes[idx].reserved &= (uint8_t)~EGUI_NODE_HIDDEN;
     else ctx->nodes[idx].reserved |= EGUI_NODE_HIDDEN;
     if (ctx->nodes[idx].reserved != prev) {
+        if (!visible) {
+            if (ctx->hovered_node != EGUI_NULL_IDX &&
+                (!egui__node_alive(ctx, ctx->hovered_node) ||
+                 egui__ancestor_hidden_in_overlay(ctx, ctx->hovered_node))) {
+                egui__clear_hover(ctx);
+            }
+            if (ctx->tooltip_node != EGUI_NULL_IDX &&
+                (!egui__node_alive(ctx, ctx->tooltip_node) ||
+                 egui__ancestor_hidden_in_overlay(ctx, ctx->tooltip_node))) {
+                egui__hide_active_tooltip(ctx);
+            }
+        }
         egui_invalidate_node(ctx, idx);
         if (ctx->nodes[idx].parent != EGUI_NULL_IDX) {
             egui_invalidate_node(ctx, ctx->nodes[idx].parent);

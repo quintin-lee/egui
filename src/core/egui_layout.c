@@ -1448,6 +1448,20 @@ void egui_layout(GuiCtx *ctx)
             egui__set_focus(ctx, EGUI_NULL_IDX);
         }
     }
+    if (ctx->hovered_node != EGUI_NULL_IDX) {
+        GuiIdx hv = ctx->hovered_node;
+        if (!egui__node_alive(ctx, hv) || ctx->nodes[hv].w <= 0 || ctx->nodes[hv].h <= 0 ||
+            egui__ancestor_hidden_in_overlay(ctx, hv)) {
+            egui__clear_hover(ctx);
+        }
+    }
+    if (ctx->tooltip_node != EGUI_NULL_IDX) {
+        GuiIdx t = ctx->tooltip_node;
+        if (!egui__node_alive(ctx, t) || ctx->nodes[t].w <= 0 || ctx->nodes[t].h <= 0 ||
+            egui__ancestor_hidden_in_overlay(ctx, t)) {
+            egui__hide_active_tooltip(ctx);
+        }
+    }
     /* an open select whose node was freed / shrunk / disabled / hidden is
      * dismissed, including its hover highlight */
     if (ctx->open_select != EGUI_NULL_IDX) {
