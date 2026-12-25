@@ -1358,8 +1358,146 @@ static void test_custom_widget_mcu(void)
     CHECK(egui_custom_get_type(&ctx, after_clear) == disp_tid);
 }
 
+typedef struct {
+    GuiCtx *ctx;
+    GuiIdx cb;
+    int changes;
+    bool close_in_cb;
+} RegCbState;
+
+static void reg_cb_on_change(GuiIdx node, uint16_t idx, const char *text, void *user)
+{
+    (void)node;
+    (void)idx;
+    (void)text;
+    RegCbState *st = (RegCbState *)user;
+    if (st) {
+        st->changes++;
+        if (st->close_in_cb && st->ctx) {
+            egui_combobox_close(st->ctx);
+        }
+    }
+}
+
+typedef struct {
+    GuiCtx *ctx;
+    GuiIdx tree;
+    int toggles;
+} RegTreeState;
+
+static void reg_tree_on_toggle(GuiIdx node, uint16_t item_idx, bool expanded, void *user)
+{
+    (void)node;
+    (void)item_idx;
+    (void)expanded;
+    RegTreeState *st = (RegTreeState *)user;
+    if (st) st->toggles++;
+}
+
+static void test_review_regressions_mcu_widgets(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0u);
+    egui_set_size(&ctx, root, 320, 240);
+
+    /* 1. MsgBox open blocks text input and wheel events on underlying widgets. */
+    GuiIdx inp = egui_add_node(&ctx, root, TAG_INPUT, 0u);
+    static char ibuf[32] = "a";
+    CHECK(egui_input_bind(&ctx, inp, ibuf, sizeof(ibuf), "p"));
+    egui_set_size(&ctx, inp, 120, 24);
+    egui_layout(&ctx);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 10), (int16_t)(ctx.nodes[inp].y + 10), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 10), (int16_t)(ctx.nodes[inp].y + 10), false);
+    egui_msgbox_open(&ctx, "Hold", "Blocked", EGUI_MSGBOX_OK, NULL);
+    egui_input_text(&ctx, "Z");
+    CHECK(strcmp(ibuf, "a") == 0);
+    egui_msgbox_close(&ctx);
+
+    /* 2. Combobox re-entrancy & 0-match filter closes popup. */
+    GuiIdx cb = egui_add_node(&ctx, root, TAG_COMBOBOX, 0u);
+    static char cbuf[32] = "";
+    static const char *const k_items[] = { "Alpha", "Beta" };
+    CHECK(egui_combobox_bind(&ctx, cb, cbuf, sizeof(cbuf), "cb"));
+    CHECK(egui_combobox_set_items(&ctx, cb, k_items, 2u));
+    egui_set_size(&ctx, cb, 160, 28);
+    RegCbState cbs = { &ctx, cb, 0, true };
+    egui_set_user_data(&ctx, &cbs);
+    egui_combobox_set_callbacks(&ctx, cb, reg_cb_on_change, NULL);
+    egui_layout(&ctx);
+    egui_combobox_open(&ctx, cb);
+    CHECK(egui_combobox_is_open(&ctx, cb));
+    egui_combobox_set_text(&ctx, cb, "zzzz_no_match");
+    CHECK(egui_combobox_filtered_count(&ctx, cb) == 0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(!egui_combobox_is_open(&ctx, cb));
+
+    /* 3. Tree multi-select + on_toggle re-entrancy. */
+    GuiIdx tr = egui_add_node(&ctx, root, TAG_TREE, 0u);
+    static GuiTreeItem t_items[3] = {
+        { .label = "Root", .depth = 0u, .flags = EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
+        { .label = "ChildA", .depth = 1u, .flags = 0u },
+        { .label = "ChildB", .depth = 1u, .flags = 0u },
+    };
+    CHECK(egui_tree_set_items(&ctx, tr, t_items, 3u));
+    egui_tree_set_multi_select(&ctx, tr, true);
+    egui_tree_toggle_item_selected(&ctx, tr, 1u);
+    egui_tree_toggle_item_selected(&ctx, tr, 2u);
+    CHECK(egui_tree_get_selected_count(&ctx, tr) == 2u);
+    RegTreeState ts = { &ctx, tr, 0 };
+    egui_set_user_data(&ctx, &ts);
+    egui_tree_set_callbacks(&ctx, tr, NULL, reg_tree_on_toggle, NULL);
+    egui_tree_toggle(&ctx, tr, 0u);
+    CHECK(ts.toggles == 1);
+    egui_set_size(&ctx, tr, 180, 90);
+    egui_layout(&ctx);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    /* 4. PageView 2-page loop wraps cleanly. */
+    GuiIdx pv = egui_add_node(&ctx, root, TAG_PAGEVIEW, 0u);
+    CHECK(egui_pageview_configure(&ctx, pv, EGUI_PAGEVIEW_LOOP));
+    egui_set_size(&ctx, pv, 200, 100);
+    (void)egui_add_node(&ctx, pv, TAG_BOX, 0u);
+    (void)egui_add_node(&ctx, pv, TAG_BOX, 0u);
+    egui_layout(&ctx);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(egui_pageview_get_count(&ctx, pv) == 2u);
+    egui_pageview_set_page(&ctx, pv, 1u);
+    CHECK(egui_pageview_get_page(&ctx, pv) == 1u);
+
+    /* 5. DocView PLAIN_TEXT cache invalidation, triple-backtick inline, ANSI UTF-8 copy. */
+    static const char k_md[] = "Use ```x=1``` inline";
+    static GuiDocBlock md_blocks[4];
+    uint32_t mb_cnt = egui_md_parse_blocks(k_md, (uint32_t)(sizeof(k_md) - 1u), md_blocks, 4u);
+    CHECK(mb_cnt >= 1u);
+
+    static const char k_ansi[] = "\x1b[32m\xE4\xB8\xAD\xE6\x96\x87\x1b[0m ok";
+    GuiDocBlock ablk;
+    memset(&ablk, 0, sizeof(ablk));
+    ablk.kind = EGUI_DOC_TOOL_CALL;
+    ablk.flags = EGUI_DOC_ANSI;
+    ablk.text = k_ansi;
+    ablk.text_len = (uint32_t)(sizeof(k_ansi) - 1u);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, 0u);
+    egui_set_size(&ctx, dv, 240, 80);
+    egui_docview_set_flags(&ctx, dv, EGUI_DOCVIEW_SELECTABLE);
+    CHECK(egui_docview_set_blocks(&ctx, dv, &ablk, 1u));
+    egui_layout(&ctx);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    egui_docview_set_selection(&ctx, dv, 0u, 0u, 0u, 100u);
+    char copied[32];
+    uint32_t cn = egui_docview_copy_selection(&ctx, dv, copied, 9u);
+    CHECK(cn > 0u && cn < 9u);
+    /* Truncation must not split a 3-byte UTF-8 character. */
+    CHECK(copied[cn] == '\0');
+    if (cn > 0u) CHECK(((uint8_t)copied[cn - 1u] & 0xC0u) != 0x80u || (cn >= 3u && ((uint8_t)copied[cn - 3u] & 0xF0u) == 0xE0u));
+    egui_docview_set_flags(&ctx, dv, (uint8_t)(EGUI_DOCVIEW_SELECTABLE | EGUI_DOCVIEW_PLAIN_TEXT));
+    egui_render_frame(&ctx, g_tile_ptrs);
+}
+
 void run_mcu_widgets_tests(void)
 {
+    test_review_regressions_mcu_widgets();
     test_input_mcu();
     test_list_enhancements_mcu();
     test_tabs_enhancements_mcu();

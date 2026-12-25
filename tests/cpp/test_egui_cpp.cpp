@@ -97,11 +97,16 @@ int main()
         CHECK(!scoped.valid() && moved.valid());
         CHECK((moved.get().raw()->reserved & EGUI_NODE_FREE) == 0u);
         GuiIdx kept_idx = moved.get().index();
+        /* Self-reset must not destroy the owned node */
+        moved.reset(moved.get());
+        CHECK(moved.valid() && moved.get().raw() != nullptr);
         ctx.layout();
         ctx.render_frame(g_tiles);
         CHECK(!ctx.has_dirty());
+        egui::Node raw_view = moved.get();
         moved.reset();
         CHECK((ctx.raw()->nodes[kept_idx].reserved & EGUI_NODE_FREE) != 0u);
+        CHECK(raw_view.raw() == nullptr);
     }
 
     auto released = ctx.scoped(root.index(), egui::Tag::Label);

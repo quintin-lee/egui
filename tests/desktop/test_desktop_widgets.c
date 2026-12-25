@@ -1240,8 +1240,87 @@ static void test_custom_widget_desktop(void)
     CHECK(egui_custom_get_user(&ctx, cw) == (void *)0);
 }
 
+static void noop_gpu_begin(void *u, int16_t w, int16_t h, uint16_t s)
+{ (void)u; (void)w; (void)h; (void)s; }
+static void noop_gpu_end(void *u) { (void)u; }
+static void noop_gpu_rrect(void *u, GuiRect c, GuiRect b, int16_t r, GuiColor fc, bool df,
+                           int16_t bw, GuiColor bc)
+{ (void)u; (void)c; (void)b; (void)r; (void)fc; (void)df; (void)bw; (void)bc; }
+
+static void test_review_regressions_desktop_widgets(void)
+{
+    /* 1. PageUp/PageDown in TAG_TEXTAREA and TAG_DOCVIEW. */
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 240), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, 0u);
+    static char tbuf[512];
+    memset(tbuf, 0, sizeof(tbuf));
+    for (int i = 0; i < 20; i++) {
+        size_t len = strlen(tbuf);
+        (void)snprintf(tbuf + len, sizeof(tbuf) - len, "line %d\n", i);
+    }
+    CHECK(egui_textarea_bind(&ctx, ta, tbuf, (uint16_t)sizeof(tbuf), "ta"));
+    egui_set_size(&ctx, ta, 260, 80);
+    egui_layout(&ctx);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 12), (int16_t)(ctx.nodes[ta].y + 12), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 12), (int16_t)(ctx.nodes[ta].y + 12), false);
+    uint16_t c0 = egui_textarea_get_caret(&ctx, ta);
+    egui_input_key(&ctx, EGUI_KEY_PAGE_DOWN, true);
+    uint16_t c1 = egui_textarea_get_caret(&ctx, ta);
+    CHECK(c1 > c0);
+    egui_input_key(&ctx, EGUI_KEY_PAGE_UP, true);
+    CHECK(egui_textarea_get_caret(&ctx, ta) <= c1);
+
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, 0u);
+    static GuiDocBlock blocks[16];
+    for (int i = 0; i < 16; i++) {
+        memset(&blocks[i], 0, sizeof(blocks[i]));
+        blocks[i].kind = EGUI_DOC_PARAGRAPH;
+        blocks[i].text = "paragraph line with enough text to scroll vertically";
+        blocks[i].text_len = (uint32_t)strlen(blocks[i].text);
+    }
+    CHECK(egui_docview_set_blocks(&ctx, dv, blocks, 16u));
+    egui_set_size(&ctx, dv, 260, 80);
+    egui_layout(&ctx);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[dv].x + 12), (int16_t)(ctx.nodes[dv].y + 12), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[dv].x + 12), (int16_t)(ctx.nodes[dv].y + 12), false);
+    egui_docview_scroll_to(&ctx, dv, 0);
+    egui_input_key(&ctx, EGUI_KEY_PAGE_DOWN, true);
+    int32_t sy1 = egui_docview_get_scroll(&ctx, dv);
+    CHECK(sy1 > 0);
+    egui_input_key(&ctx, EGUI_KEY_PAGE_UP, true);
+    CHECK(egui_docview_get_scroll(&ctx, dv) < sy1);
+
+    /* 2. FreeType paint callback in GPU mode with draw_glyph == NULL must not crash. */
+    EguiFtEngine *ft = egui_ft_create_ex(NULL, NULL, NULL);
+    if (ft && egui_ft_backend(ft)) {
+        GuiCtx fctx;
+        egui_init(&fctx, make_hal(320, 120), &g_pc_light_sheet);
+        egui_set_font_backend(&fctx, egui_ft_backend(ft));
+        GuiRenderBackend gpu_no_glyph;
+        memset(&gpu_no_glyph, 0, sizeof(gpu_no_glyph));
+        gpu_no_glyph.begin_frame = noop_gpu_begin;
+        gpu_no_glyph.end_frame = noop_gpu_end;
+        gpu_no_glyph.draw_rrect = noop_gpu_rrect;
+        gpu_no_glyph.draw_glyph = NULL;
+        egui_set_render_backend(&fctx, &gpu_no_glyph);
+        GuiIdx froot = egui_add_node(&fctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+        GuiIdx lbl = egui_add_node(&fctx, froot, TAG_LABEL, 0u);
+        egui_set_text(&fctx, lbl, "GPU no glyph");
+        egui_layout(&fctx);
+        egui_render_frame(&fctx, g_tile_ptrs);
+        egui_ft_destroy(ft);
+        CHECK(true);
+    } else if (ft) {
+        egui_ft_destroy(ft);
+    }
+}
+
 void run_desktop_widgets_tests(void)
 {
+    test_review_regressions_desktop_widgets();
     test_input_password_readonly_filter_desktop();
     test_list_enhancements_desktop();
     test_tabs_enhancements_desktop();

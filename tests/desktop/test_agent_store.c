@@ -154,15 +154,28 @@ static void test_agent_store_lifecycle_and_persist(void)
         fputs("{\"type\":\"session\",\"id\":4,\"title\":\"NoTurns\"}\n", fp);
         fputs("{\"type\":\"meta\",\"active\":99,\"model\":\"M\"}\n", fp);
         fputs("{\"type\":\"session\",\"id\":5,\"title\":\"Recovered\",\"turns\":[]}\n", fp);
+        fputs("{\"type\":\"session\",\"id\":6,\"title\":\"BadTurns\",\"turns\":\"oops\"}\n", fp);
+        fputs("{\"turns\":[{\"prompt\":\"hi\\u0000bad\"}],\"type\":\"session\",\"id\":7,\"title\":\"NullEsc\"}\n", fp);
+        fputs("{\"turns\":[{\"prompt\":\"ok\\u4e2d\"}],\"type\":\"session\",\"id\":8,\"title\":\"LateType\"}\n", fp);
+        fputs("{\"type\":\"session\",\"id\":9,\"title\":\"Broken\",bad:1}\n", fp);
         fclose(fp);
     }
     AgentStore corrupt;
     agent_store_init(&corrupt, state_path, true);
     CHECK(agent_store_load(&corrupt));
-    CHECK(corrupt.count == 1u && corrupt.active == 0u);
-    if (corrupt.count == 1u) {
+    CHECK(corrupt.count >= 2u && corrupt.active < corrupt.count);
+    if (corrupt.count >= 1u) {
         CHECK(strcmp(corrupt.sessions[0].title, "Recovered") == 0);
     }
+    bool found_late = false;
+    for (uint32_t i = 0u; i < corrupt.count; i++) {
+        if (strcmp(corrupt.sessions[i].title, "LateType") == 0) {
+            found_late = (corrupt.sessions[i].turn_count == 1u &&
+                          corrupt.sessions[i].turns[0].user_prompt.data != NULL &&
+                          strcmp(corrupt.sessions[i].turns[0].user_prompt.data, "ok\xE4\xB8\xAD") == 0);
+        }
+    }
+    CHECK(found_late);
     agent_store_free(&corrupt);
 
     AgentStore disabled;
@@ -226,6 +239,17 @@ static void test_agent_git_helpers(void)
     }
     CHECK(agent_git_read_preview(dir, "bin.dat", &out, 64u));
     CHECK(out.data && strstr(out.data, "Binary") != NULL);
+
+    /* Reject absolute paths, parent traversal, and symlinks escaping repo root */
+    CHECK(!agent_git_read_preview(dir, "/etc/passwd", &out, 64u));
+    CHECK(!agent_git_read_preview(dir, "../etc/passwd", &out, 64u));
+    CHECK(!agent_git_read_preview(dir, "sub/../../etc/passwd", &out, 64u));
+    char sym_path[512];
+    snprintf(sym_path, sizeof(sym_path), "%s/escape_link", dir);
+    if (symlink("/etc/hosts", sym_path) == 0) {
+        CHECK(!agent_git_read_preview(dir, "escape_link", &out, 64u));
+        (void)unlink(sym_path);
+    }
 
     /* Run real git integration only when git binary is available */
     if (agent_git_run_cmd(dir, "git --version", &out, &ec) && ec == 0) {

@@ -264,6 +264,15 @@ int main(void)
         CHECK(drain_until(w, &cap, false));
         CHECK(cap.got_term && cap.term_kind == EGUI_WORKER_EV_ERROR);
 
+        /* Malformed JSONL must not spin or hang json_find_key */
+        pc_worker_set_backend_cmd(w, "printf '{]}\\n{bad:1}\\n{\"type\":\"delta\",\"text\":\"ok\"}\\n' --jsonl");
+        uint32_t j12 = pc_worker_submit_ex(w, &opts);
+        memset(&cap, 0, sizeof(cap));
+        cap.job_id = j12;
+        CHECK(drain_until(w, &cap, false));
+        CHECK(cap.got_term && cap.term_kind == EGUI_WORKER_EV_DONE);
+        CHECK(strstr(cap.text_out, "ok") != NULL);
+
         (void)unlink(script_path);
         (void)rmdir(dir);
     }

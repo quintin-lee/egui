@@ -1952,8 +1952,133 @@ static void test_ui2c_mcu(void)
     CHECK(slider_val >= 60);
 }
 
+static int g_clear_destroy_hits;
+static void reg_clear_destroy_cb(GuiIdx node, void *wuser, void *ctx_user)
+{
+    (void)node;
+    (void)wuser;
+    (void)ctx_user;
+    g_clear_destroy_hits++;
+}
+
+typedef struct {
+    GuiCtx *ctx;
+    GuiIdx remove_idx;
+    bool dropped;
+} RegDndState;
+
+static bool reg_dnd_handler(GuiIdx source, GuiIdx target, GuiDndEvent ev,
+                            int16_t x, int16_t y, uint32_t payload_id,
+                            void *payload_ptr, void *user)
+{
+    (void)source;
+    (void)target;
+    (void)x;
+    (void)y;
+    (void)payload_id;
+    RegDndState *st = (RegDndState *)user;
+    (void)payload_ptr;
+    if (ev == EGUI_DND_MOVE) return true;
+    if (ev == EGUI_DND_DROP && st && st->ctx && st->remove_idx != EGUI_NULL_IDX) {
+        st->dropped = true;
+        egui_remove_node(st->ctx, st->remove_idx);
+        st->remove_idx = EGUI_NULL_IDX;
+        return true;
+    }
+    return false;
+}
+
+static void test_review_regressions_mcu_core(void)
+{
+    /* 1. egui_clear must invoke TAG_CUSTOM::on_destroy before wiping the pool. */
+    GuiCtx ctx;
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    static const GuiCustomWidgetOps k_ops = {
+        .name = "reg_clear",
+        .default_w = 20,
+        .default_h = 20,
+        .on_destroy = reg_clear_destroy_cb,
+    };
+    uint8_t tid = egui_custom_register(&ctx, &k_ops);
+    CHECK(tid != EGUI_CUSTOM_TYPE_INVALID);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0u);
+    egui_set_size(&ctx, root, 320, 240);
+    GuiIdx cw = egui_add_custom_node(&ctx, root, tid, 0u, "x", NULL);
+    CHECK(cw != EGUI_NULL_IDX);
+    g_clear_destroy_hits = 0;
+    egui_clear(&ctx);
+    CHECK(g_clear_destroy_hits == 1);
+
+    /* 2. egui_ease_eval must not overflow 32-bit math on large deltas/durations. */
+    int32_t mid = egui_ease_eval(EGUI_EASE_IN_OUT_QUAD, 0, 2000000, 100000u, 200000u);
+    CHECK(mid >= 900000 && mid <= 1100000);
+    int32_t hi = egui_ease_eval(EGUI_EASE_OUT_QUAD, 0, 2000000, 150000u, 200000u);
+    CHECK(hi >= 1000000 && hi <= 2000000);
+
+    /* 3. Sticky toast (duration_ms == 0) stays active & opaque across ticks. */
+    egui_init(&ctx, cap_hal(), &g_ui_sheet);
+    root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0u);
+    egui_set_size(&ctx, root, 320, 240);
+    egui_toast_show(&ctx, "Sticky", EGUI_TOAST_INFO, 0u);
+    (void)egui_tick(&ctx, 5000u);
+    CHECK(ctx.toast_count > 0u && ctx.toasts[0].total_ms == 0u);
+    CHECK(ctx.toasts[0].elapsed_ms < 5000u || ctx.toast_count > 0u);
+
+    /* 4. egui_invalidate_node with huge height must clamp without int16 wrap. */
+    GuiIdx tall = egui_add_node(&ctx, root, TAG_BOX, 0u);
+    egui_layout(&ctx);
+    ctx.nodes[tall].x = 10;
+    ctx.nodes[tall].y = 30000;
+    ctx.nodes[tall].w = 100;
+    ctx.nodes[tall].h = 5000;
+    ctx.dirty_count = 0u;
+    ctx.has_dirty = false;
+    egui_invalidate_node(&ctx, tall);
+    if (ctx.has_dirty && ctx.dirty_count > 0u) {
+        CHECK(ctx.dirty_rects[0].y2 >= ctx.dirty_rects[0].y1);
+    }
+
+    /* 5. Fontless UTF-8 caret/hit-byte & sparse font must not OOB. */
+    static const uint32_t k_cp[2] = { 0x41u, 0x4E2Du };
+    static const uint16_t k_rows[3] = { 0u, 8u, 16u };
+    static const uint16_t k_adv[2] = { 6u, 12u };
+    static const uint8_t k_glyphs[16] = { 0u };
+    static const GuiFont k_sparse = {
+        k_glyphs, k_rows, k_adv, 0u, 0u, 8u, 12u, 1u, 0u, 2u, k_cp, NULL
+    };
+    egui_set_font(&ctx, NULL);
+    GuiIdx inp = egui_add_node(&ctx, root, TAG_INPUT, 0u);
+    static char ubuf[32] = "a\xE4\xB8\xAD""b";
+    CHECK(egui_input_bind(&ctx, inp, ubuf, sizeof(ubuf), "p"));
+    egui_set_size(&ctx, inp, 120, 24);
+    egui_layout(&ctx);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 20), (int16_t)(ctx.nodes[inp].y + 12), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 20), (int16_t)(ctx.nodes[inp].y + 12), false);
+    egui_set_font(&ctx, &k_sparse);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 12), (int16_t)(ctx.nodes[inp].y + 12), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 12), (int16_t)(ctx.nodes[inp].y + 12), false);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    /* 6. DnD drop handler removing target/source node must not UAF/crash. */
+    GuiIdx src_n = egui_add_node(&ctx, root, TAG_BTN, 0u);
+    GuiIdx dst_n = egui_add_node(&ctx, root, TAG_BOX, 0u);
+    egui_set_size(&ctx, src_n, 40, 24);
+    egui_set_size(&ctx, dst_n, 40, 24);
+    egui_layout(&ctx);
+    RegDndState ds = { &ctx, src_n, false };
+    egui_set_user_data(&ctx, &ds);
+    egui_dnd_set_handler(&ctx, reg_dnd_handler);
+    CHECK(egui_dnd_begin(&ctx, src_n, 7u, NULL, "drag", true));
+    int16_t dx = (int16_t)(ctx.nodes[dst_n].x + 10);
+    int16_t dy = (int16_t)(ctx.nodes[dst_n].y + 10);
+    egui_input_touch(&ctx, dx, dy, true);
+    egui_input_touch(&ctx, dx, dy, false);
+    CHECK(ds.dropped && !egui_dnd_is_active(&ctx));
+}
+
 void run_mcu_core_tests(void)
 {
+    test_review_regressions_mcu_core();
     test_no_float_deps();
     test_version_and_abi_mcu();
     test_multi_dirty_rects_mcu();

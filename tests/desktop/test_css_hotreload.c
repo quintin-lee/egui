@@ -182,10 +182,39 @@ static void test_hotreload_poll_and_rollback(void)
     egui_css_hotreload_destroy(hr);
 }
 
+static void test_var_expansion_bomb(void)
+{
+    /* Exponential var() expansion must fail cleanly without OOM or hanging. */
+    const char *bomb =
+        ":root {\n"
+        "  --v0: #112233;\n"
+        "  --v1: var(--v0) var(--v0);\n"
+        "  --v2: var(--v1) var(--v1);\n"
+        "  --v3: var(--v2) var(--v2);\n"
+        "  --v4: var(--v3) var(--v3);\n"
+        "  --v5: var(--v4) var(--v4);\n"
+        "  --v6: var(--v5) var(--v5);\n"
+        "  --v7: var(--v6) var(--v6);\n"
+        "  --v8: var(--v7) var(--v7);\n"
+        "  --v9: var(--v8) var(--v8);\n"
+        "  --v10: var(--v9) var(--v9);\n"
+        "  --v11: var(--v10) var(--v10);\n"
+        "  --v12: var(--v11) var(--v11);\n"
+        "}\n"
+        "box.x { padding: var(--v12); }\n";
+    EguiCssHotReload *hr = egui_css_hotreload_create(NULL, NULL, 0u);
+    CHECK(hr != NULL);
+    char err[256] = {0};
+    CHECK(!egui_css_hotreload_load_string(hr, bomb, err, sizeof(err)));
+    CHECK(err[0] != '\0');
+    egui_css_hotreload_destroy(hr);
+}
+
 int main(void)
 {
     test_parse_real_stylesheets();
     test_hotreload_poll_and_rollback();
+    test_var_expansion_bomb();
     if (g_fail) {
         printf("test_css_hotreload: FAILED %d/%d checks\n", g_fail, g_checks);
         return 1;
