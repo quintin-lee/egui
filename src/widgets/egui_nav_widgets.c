@@ -1083,7 +1083,11 @@ void egui_pagination_set_page(GuiCtx *ctx, GuiIdx idx, uint16_t page)
     if (page < 1u) page = 1u;
     if (page > s->total_pages) page = s->total_pages;
     if (s->current_page != page) {
+        int32_t ids[9];
+        uint8_t old_cnt = pg_build_slots(s->total_pages, s->current_page, ids);
+        uint8_t new_cnt = pg_build_slots(s->total_pages, page, ids);
         s->current_page = page;
+        if (old_cnt != new_cnt) egui_request_relayout(ctx);
         egui_invalidate_node(ctx, idx);
     }
 }
