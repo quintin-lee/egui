@@ -155,7 +155,7 @@ void egui__accordion_free(GuiCtx *ctx, GuiIdx idx);
 void egui__accordion_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                              int16_t avail_w, int32_t *out_w, int32_t *out_h);
 void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                            int16_t inset, int16_t inner_w, int16_t inner_h);
+                            int16_t inset_x, int16_t inset_y, int16_t inner_w, int16_t inner_h);
 int16_t egui__accordion_hit_header(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__accordion_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__accordion_clear_hover(GuiCtx *ctx, GuiIdx idx);
@@ -255,7 +255,7 @@ void egui__pageview_free(GuiCtx *ctx, GuiIdx idx);
 void egui__pageview_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                            int16_t avail_w, int32_t *out_w, int32_t *out_h);
 void egui__pageview_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                          int16_t inset, int16_t inner_w, int16_t inner_h);
+                          int16_t inset_x, int16_t inset_y, int16_t inner_w, int16_t inner_h);
 bool egui__pageview_content_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out);
 GuiIdx egui__pageview_find_ancestor(const GuiCtx *ctx, GuiIdx raw_hit);
 void egui__pageview_drag_begin(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);

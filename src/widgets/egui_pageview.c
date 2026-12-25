@@ -306,7 +306,7 @@ bool egui__pageview_content_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
  * pageview never scrolls vertically.
  */
 void egui__pageview_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                          int16_t inset, int16_t inner_w, int16_t inner_h)
+                          int16_t inset_x, int16_t inset_y, int16_t inner_w, int16_t inner_h)
 {
     (void)st;
     GuiNode *n = &ctx->nodes[idx];
@@ -340,11 +340,11 @@ void egui__pageview_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
         }
         if (cst.position == POS_ABSOLUTE) continue;
 
-        int32_t px = (int32_t)n->x + inset + ((int32_t)k - (int32_t)cur) * (int32_t)inner_w +
+        int32_t px = (int32_t)n->x + inset_x + ((int32_t)k - (int32_t)cur) * (int32_t)inner_w +
                      (int32_t)drag_off;
         if (px > 16000) px = 16000;
         if (px < -16000) px = -16000;
-        int16_t py = (int16_t)(n->y + inset);
+        int16_t py = (int16_t)(n->y + inset_y);
         egui__layout_node(ctx, c, (int16_t)px, py, inner_w, page_h);
         k++;
     }

@@ -321,7 +321,7 @@ void egui__slider_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
                         const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                         const CssComputed *st)
 {
-    int16_t inset = (int16_t)(st->pad + st->border_w);
+    int16_t inset = (int16_t)(st->pad_x + st->border_w);
     int16_t tr = 8;
     int16_t rail_x1 = (int16_t)(n->x + inset + tr);
     int16_t rail_x2 = (int16_t)(n->x + n->w - 1 - inset - tr);

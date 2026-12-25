@@ -73,7 +73,7 @@ void egui__resolve_style_raw(const GuiCtx *ctx, const GuiNode *n, CssComputed *o
     };
 
     const GuiStylesheet *s = ctx->sheet;
-    if (!s) {
+    if (!s || (s->rule_count > 0u && !s->rules)) {
         if (n->reserved & EGUI_NODE_HIDDEN) out->display = 1u;
         return;
     }
@@ -90,6 +90,7 @@ void egui__resolve_style_raw(const GuiCtx *ctx, const GuiNode *n, CssComputed *o
         if (r->tag && r->tag != n->tag) continue;
         if ((n->class_mask & r->class_mask) != r->class_mask) continue;
         if ((n->state & r->state_mask) != r->state_mask) continue;
+        if (r->prop_count > 0u && !s->props) continue;
 
         for (uint8_t j = 0; j < r->prop_count; j++) {
             const CssProp *p = &s->props[r->prop_offset + j];
@@ -105,20 +106,36 @@ void egui__resolve_style_raw(const GuiCtx *ctx, const GuiNode *n, CssComputed *o
 #endif
             case PROP_WIDTH:        out->w = p->v.i16; out->w_unit = (uint8_t)(p->unit & 3u); break;
             case PROP_HEIGHT:       out->h = p->v.i16; out->h_unit = (uint8_t)(p->unit & 3u); break;
-            case PROP_PAD:
-                out->pad = (uint8_t)p->v.i16;
-                out->pad_x = (uint8_t)p->v.i16;
+            case PROP_PAD: {
+                uint8_t v = (uint8_t)(p->v.i16 < 0 ? 0 : (p->v.i16 > 255 ? 255 : p->v.i16));
+                out->pad = v;
+                out->pad_x = v;
                 break;
-            case PROP_PAD_X:        out->pad_x = (uint8_t)p->v.i16; break;
-            case PROP_PAD_Y:        out->pad = (uint8_t)p->v.i16; break;
-            case PROP_MARGIN:
-                out->margin = (uint8_t)p->v.i16;
-                out->margin_x = (uint8_t)p->v.i16;
+            }
+            case PROP_PAD_X:
+                out->pad_x = (uint8_t)(p->v.i16 < 0 ? 0 : (p->v.i16 > 255 ? 255 : p->v.i16));
                 break;
-            case PROP_MARGIN_X:     out->margin_x = (uint8_t)p->v.i16; break;
-            case PROP_MARGIN_Y:     out->margin = (uint8_t)p->v.i16; break;
-            case PROP_GAP:          out->gap = (uint8_t)p->v.i16; break;
-            case PROP_RADIUS:       out->radius = (uint8_t)p->v.i16; break;
+            case PROP_PAD_Y:
+                out->pad = (uint8_t)(p->v.i16 < 0 ? 0 : (p->v.i16 > 255 ? 255 : p->v.i16));
+                break;
+            case PROP_MARGIN: {
+                uint8_t v = (uint8_t)(p->v.i16 < 0 ? 0 : (p->v.i16 > 255 ? 255 : p->v.i16));
+                out->margin = v;
+                out->margin_x = v;
+                break;
+            }
+            case PROP_MARGIN_X:
+                out->margin_x = (uint8_t)(p->v.i16 < 0 ? 0 : (p->v.i16 > 255 ? 255 : p->v.i16));
+                break;
+            case PROP_MARGIN_Y:
+                out->margin = (uint8_t)(p->v.i16 < 0 ? 0 : (p->v.i16 > 255 ? 255 : p->v.i16));
+                break;
+            case PROP_GAP:
+                out->gap = (uint8_t)(p->v.i16 < 0 ? 0 : (p->v.i16 > 255 ? 255 : p->v.i16));
+                break;
+            case PROP_RADIUS:
+                out->radius = (uint8_t)(p->v.i16 < 0 ? 0 : (p->v.i16 > 255 ? 255 : p->v.i16));
+                break;
             case PROP_BORDER_W:     out->border_w = (uint8_t)(p->v.i16 > 15 ? 15 : (p->v.i16 < 0 ? 0 : p->v.i16)) & 0x0Fu; break;
             case PROP_FLEX_DIR:     out->flex_dir = (uint8_t)(p->v.u16 & 1u); break;
             case PROP_JUSTIFY:      out->justify = (uint8_t)(p->v.u16 & 7u); break;

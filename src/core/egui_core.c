@@ -545,6 +545,9 @@ void egui_clear(GuiCtx *ctx)
     for (uint8_t ci = 0u; ci < ctype_count; ci++) ctypes[ci] = ctx->custom_types[ci];
 #endif
     void *user = ctx->user_data;
+    if (ctx->root != EGUI_NULL_IDX && node_alive(ctx, ctx->root)) {
+        egui_remove_node(ctx, ctx->root);
+    }
     egui_init(ctx, hal, sheet);
     ctx->font = font;
 #if EGUI_DESKTOP
@@ -789,13 +792,24 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
         c = next;
     }
     egui_invalidate_node(ctx, idx);
-    if (ctx->pressed_node == idx) ctx->pressed_node = EGUI_NULL_IDX;
+    if (ctx->pressed_node == idx) {
+        ctx->pressed_node = EGUI_NULL_IDX;
+        ctx->spin_press_part = 0;
+    }
     if (ctx->touch_node == idx) {
         ctx->touch_node = EGUI_NULL_IDX;
         ctx->touch_active = false;
     }
-    if (ctx->focused_node == idx) ctx->focused_node = EGUI_NULL_IDX;
-    if (ctx->hovered_node == idx) ctx->hovered_node = EGUI_NULL_IDX;
+    if (ctx->focused_node == idx) {
+        ctx->focused_node = EGUI_NULL_IDX;
+#if EGUI_DESKTOP
+        egui__ime_clear(ctx);
+#endif
+    }
+    if (ctx->hovered_node == idx) {
+        ctx->hovered_node = EGUI_NULL_IDX;
+        ctx->spin_hover_part = 0;
+    }
     if (ctx->last_click_node == idx) {
         ctx->last_click_node = EGUI_NULL_IDX;
         ctx->click_count = 0u;
@@ -1110,9 +1124,37 @@ void egui_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
 {
     if (!node_alive(ctx, idx)) return;
     GuiNode *n = &ctx->nodes[idx];
+    if (n->text == text) return;
     /* the pointer is stored, not copied: callers pass static/const strings.
-     * A width change can resize an auto-sized node, which needs a relayout. */
-    bool resize = ctx->font && egui_text_width(ctx->font, n->text) != egui_text_width(ctx->font, text);
+     * Measure using active font backend/bitmap font so auto-sized nodes relayout
+     * accurately (including FreeType proportional glyphs and multi-line text). */
+    bool resize = false;
+    if (!(n->reserved & EGUI_SIZE_PINNED)) {
+        CssComputed st;
+        egui_resolve_style(ctx, n, &st);
+        int16_t ow = 0, oh = 0, nw = 0, nh = 0;
+        bool wrap = (st.white_space == WHITE_SPACE_NORMAL);
+        if (!wrap && n->text) {
+            for (const char *p = n->text; *p; p++) {
+                if (*p == '\n') { wrap = true; break; }
+            }
+        }
+        if (!wrap && text) {
+            for (const char *p = text; *p; p++) {
+                if (*p == '\n') { wrap = true; break; }
+            }
+        }
+        if (wrap) {
+            int16_t aw = (int16_t)(n->w - 2 * ((int16_t)st.pad_x + st.border_w));
+            if (aw <= 0) aw = 32767;
+            egui_measure_text_wrapped(ctx, n->text, st.font_size, aw, &ow, &oh);
+            egui_measure_text_wrapped(ctx, text, st.font_size, aw, &nw, &nh);
+        } else {
+            egui_measure_text(ctx, n->text, st.font_size, &ow, &oh);
+            egui_measure_text(ctx, text, st.font_size, &nw, &nh);
+        }
+        resize = (ow != nw || oh != nh);
+    }
     egui_invalidate_node(ctx, idx);
     n->text = text;
     if (resize) egui_request_relayout(ctx);
@@ -1450,7 +1492,9 @@ void egui_invalidate_node(GuiCtx *ctx, GuiIdx idx)
     if (!node_alive(ctx, idx)) return;
     const GuiNode *n = &ctx->nodes[idx];
     if (n->w <= 0 || n->h <= 0) return;
-    egui_invalidate(ctx, (GuiRect) { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) });
+    int16_t x2 = egui__clamp_i16((int32_t)n->x + n->w - 1);
+    int16_t y2 = egui__clamp_i16((int32_t)n->y + n->h - 1);
+    egui_invalidate(ctx, (GuiRect) { n->x, n->y, x2, y2 });
 }
 
 /**

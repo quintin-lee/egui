@@ -579,7 +579,10 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
     if (n->tag <= TAG_CUSTOM) {
         const LayoutTagSpec *spec = &k_layout_specs[n->tag];
         if (spec->fn && spec->fn(ctx, idx, &st, avail_w, &cw, &ch)) {
-            *w = clamp16(cw + frame_x);
+            int32_t out_w = cw + frame_x;
+            if (st.max_w_unit == UNIT_PX && st.max_w >= 0 && out_w > st.max_w) out_w = st.max_w;
+            if (st.min_w_unit == UNIT_PX && st.min_w >= 0 && out_w < st.min_w) out_w = st.min_w;
+            *w = clamp16(out_w);
             *h = clamp16(ch + frame_y);
             return;
         }
@@ -994,7 +997,7 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
 
     /* pass 3: place each line. cross_cursor walks down the cross axis as
      * lines are laid out; lc is the current line's cross extent. */
-    int16_t cross_cursor = (int16_t)(is_row ? (n->y + inset_y) : (n->x + inset_x));
+    int32_t cross_cursor = is_row ? ((int32_t)n->y + inset_y) : ((int32_t)n->x + inset_x);
     GuiIdx line_start = n->first_child;
     while (line_start != EGUI_NULL_IDX) {
         int32_t lm = 0, lc = 0, total_grow = 0;
@@ -1013,13 +1016,13 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
             grow_space = free_space;
             free_space = 0;
         }
-        int16_t cursor = (int16_t)(is_row ? (n->x + inset_x) : (n->y + inset_y));
-        int16_t step_gap = st->gap;
+        int32_t cursor = is_row ? ((int32_t)n->x + inset_x) : ((int32_t)n->y + inset_y);
+        int32_t step_gap = st->gap;
         /* space-between spreads the free space evenly between children */
-        if (st->justify == ALIGN_CENTER) cursor = (int16_t)(cursor + free_space / 2);
-        else if (st->justify == ALIGN_END) cursor = (int16_t)(cursor + free_space);
+        if (st->justify == ALIGN_CENTER) cursor += free_space / 2;
+        else if (st->justify == ALIGN_END) cursor += free_space;
         else if (st->justify == ALIGN_BETWEEN && cnt > 1) {
-            step_gap = (int16_t)(step_gap + free_space / (cnt - 1));
+            step_gap += free_space / (cnt - 1);
         }
 
         for (GuiIdx c = line_start; c != line_end; c = ctx->nodes[c].next_sibling) {
@@ -1052,29 +1055,29 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
             }
             /* cross-axis alignment within the line: slack = lc - this
              * child's cross size; center/end shift down the cross axis */
-            int16_t m_main = is_row ? cst.margin_x : cst.margin;
-            int16_t m_cross = is_row ? cst.margin : cst.margin_x;
-            int16_t cross_size = (int16_t)((is_row ? ch : cw) + m_cross * 2);
-            int16_t cross_pos = cross_cursor;
-            int16_t slack = (int16_t)(lc - cross_size);
-            if (st->align == ALIGN_CENTER && slack > 0) cross_pos = (int16_t)(cross_pos + slack / 2);
-            else if (st->align == ALIGN_END && slack > 0) cross_pos = (int16_t)(cross_pos + slack);
-            cross_pos = (int16_t)(cross_pos + m_cross);
+            int32_t m_main = is_row ? cst.margin_x : cst.margin;
+            int32_t m_cross = is_row ? cst.margin : cst.margin_x;
+            int32_t cross_size = (is_row ? ch : cw) + m_cross * 2;
+            int32_t cross_pos = cross_cursor;
+            int32_t slack = lc - cross_size;
+            if (st->align == ALIGN_CENTER && slack > 0) cross_pos += slack / 2;
+            else if (st->align == ALIGN_END && slack > 0) cross_pos += slack;
+            cross_pos += m_cross;
 
-            cursor = (int16_t)(cursor + m_main);
-            int16_t cx = is_row ? cursor : cross_pos;
-            int16_t cy = is_row ? cross_pos : cursor;
+            cursor += m_main;
+            int32_t cx = is_row ? cursor : cross_pos;
+            int32_t cy = is_row ? cross_pos : cursor;
 #if EGUI_DESKTOP
             /* scrolled containers shift the placed coordinates so the
              * scroll offset is accounted for at paint time */
-            cx = (int16_t)(cx - n->scroll_x);
-            cy = (int16_t)(cy - n->scroll_y);
+            cx -= n->scroll_x;
+            cy -= n->scroll_y;
 #endif
-            layout_node(ctx, c, cx, cy, cw, ch);
-            cursor = (int16_t)(cursor + (is_row ? cw : ch) + m_main + step_gap);
+            layout_node(ctx, c, clamp16(cx), clamp16(cy), cw, ch);
+            cursor += (is_row ? cw : ch) + m_main + step_gap;
         }
         /* advance to the next line below the current one */
-        cross_cursor = (int16_t)(cross_cursor + (int16_t)lc + st->gap);
+        cross_cursor += lc + st->gap;
         line_start = line_end;
     }
 }
@@ -1141,8 +1144,8 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
         GuiIdx panes[2] = { EGUI_NULL_IDX, EGUI_NULL_IDX };
         uint8_t pcnt = 0u;
         for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
-            if (ctx->nodes[c].tag == TAG_MODAL) {
-                if (!egui__modal_contains(ctx, c)) hide_subtree(ctx, c);
+            if (is_overlay_tag(ctx->nodes[c].tag)) {
+                if (!overlay_is_active(ctx, c)) hide_subtree(ctx, c);
                 continue;
             }
             CssComputed cst;
@@ -1174,12 +1177,12 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
 #endif
 #if EGUI_USE_ACCORDION
     if (n->tag == TAG_ACCORDION) {
-        egui__accordion_layout(ctx, idx, &st, inset_y, inner_w, inner_h);
+        egui__accordion_layout(ctx, idx, &st, inset_x, inset_y, inner_w, inner_h);
     } else
 #endif
 #if EGUI_USE_PAGEVIEW
     if (n->tag == TAG_PAGEVIEW) {
-        egui__pageview_layout(ctx, idx, &st, inset_y, inner_w, inner_h);
+        egui__pageview_layout(ctx, idx, &st, inset_x, inset_y, inner_w, inner_h);
     } else
 #endif
     if (st.flex_wrap == FLEX_WRAP) {
@@ -1252,19 +1255,19 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
         /* cursor starts at the content origin, offset by the justify
          * rule; space-between instead folds the free space into the
          * effective gap between children */
-        int16_t cursor = (int16_t)(is_row ? (n->x + inset_x) : (n->y + inset_y));
-        int16_t step_gap = st.gap;
-        if (st.justify == ALIGN_CENTER) cursor = (int16_t)(cursor + free_space / 2);
-        else if (st.justify == ALIGN_END) cursor = (int16_t)(cursor + free_space);
+        int32_t cursor = is_row ? ((int32_t)n->x + inset_x) : ((int32_t)n->y + inset_y);
+        int32_t step_gap = st.gap;
+        if (st.justify == ALIGN_CENTER) cursor += free_space / 2;
+        else if (st.justify == ALIGN_END) cursor += free_space;
         else if (st.justify == ALIGN_BETWEEN && child_cnt > 1) {
-            step_gap = (int16_t)(step_gap + free_space / (child_cnt - 1));
+            step_gap += free_space / (child_cnt - 1);
         }
 
         /* pass 2: place. A child larger than the cross axis starts at the
          * content origin and overflows instead of being centred backwards.
          * The last grow child absorbs division residue so the pixels add
          * up exactly. */
-        int16_t cross_avail = is_row ? inner_h : inner_w;
+        int32_t cross_avail = is_row ? inner_h : inner_w;
         for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
             if (is_overlay_tag(ctx->nodes[c].tag)) continue;
             CssComputed cst;
@@ -1283,25 +1286,25 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
 
             /* cross-axis placement: slack is only positive when the child
              * is smaller than the cross axis; overflow goes forward */
-            int16_t m_main = is_row ? cst.margin_x : cst.margin;
-            int16_t m_cross = is_row ? cst.margin : cst.margin_x;
-            int16_t cross_size = (int16_t)((is_row ? ch : cw) + m_cross * 2);
-            int16_t cross_pos = (int16_t)(is_row ? (n->y + inset_y) : (n->x + inset_x));
-            int16_t slack = (int16_t)(cross_avail - cross_size);
-            if (st.align == ALIGN_CENTER && slack > 0) cross_pos = (int16_t)(cross_pos + slack / 2);
-            else if (st.align == ALIGN_END && slack > 0) cross_pos = (int16_t)(cross_pos + slack);
-            cross_pos = (int16_t)(cross_pos + m_cross);
+            int32_t m_main = is_row ? cst.margin_x : cst.margin;
+            int32_t m_cross = is_row ? cst.margin : cst.margin_x;
+            int32_t cross_size = (is_row ? ch : cw) + m_cross * 2;
+            int32_t cross_pos = is_row ? ((int32_t)n->y + inset_y) : ((int32_t)n->x + inset_x);
+            int32_t slack = cross_avail - cross_size;
+            if (st.align == ALIGN_CENTER && slack > 0) cross_pos += slack / 2;
+            else if (st.align == ALIGN_END && slack > 0) cross_pos += slack;
+            cross_pos += m_cross;
 
-            cursor = (int16_t)(cursor + m_main);
-            int16_t cx = is_row ? cursor : cross_pos;
-            int16_t cy = is_row ? cross_pos : cursor;
+            cursor += m_main;
+            int32_t cx = is_row ? cursor : cross_pos;
+            int32_t cy = is_row ? cross_pos : cursor;
 #if EGUI_DESKTOP
             /* apply the scroll offset so children scroll with the container */
-            cx = (int16_t)(cx - n->scroll_x);
-            cy = (int16_t)(cy - n->scroll_y);
+            cx -= n->scroll_x;
+            cy -= n->scroll_y;
 #endif
-            layout_node(ctx, c, cx, cy, cw, ch);
-            cursor = (int16_t)(cursor + (is_row ? cw : ch) + m_main + step_gap);
+            layout_node(ctx, c, clamp16(cx), clamp16(cy), cw, ch);
+            cursor += (is_row ? cw : ch) + m_main + step_gap;
         }
     }
     } /* end FLEX_NOWRAP */
@@ -1411,22 +1414,36 @@ void egui_layout(GuiCtx *ctx)
     /* drop focus from nodes that no longer exist, vanished, or are
      * disabled (e.g. an input the app just freed) */
     if (ctx->focused_node != EGUI_NULL_IDX) {
-        GuiNode *fn = &ctx->nodes[ctx->focused_node];
-        if ((fn->reserved & EGUI_NODE_FREE) || fn->w <= 0 || fn->h <= 0 || (fn->state & ST_DISABLED)) {
-            fn->state &= (uint8_t)~ST_FOCUSED;
-            ctx->focused_node = EGUI_NULL_IDX;
+        GuiIdx f = ctx->focused_node;
+        const GuiNode *fn = &ctx->nodes[f];
+        if (!egui__node_alive(ctx, f) || fn->w <= 0 || fn->h <= 0 ||
+            (fn->state & ST_DISABLED) || egui__ancestor_hidden_in_overlay(ctx, f)) {
+            egui__set_focus(ctx, EGUI_NULL_IDX);
         }
     }
-    /* an open select whose node was freed / shrunk / disabled is
+    /* an open select whose node was freed / shrunk / disabled / hidden is
      * dismissed, including its hover highlight */
     if (ctx->open_select != EGUI_NULL_IDX) {
-        const GuiNode *sn = &ctx->nodes[ctx->open_select];
-        if (ctx->open_select >= ctx->node_count || (sn->reserved & EGUI_NODE_FREE) ||
-            sn->w <= 0 || sn->h <= 0 || (sn->state & ST_DISABLED)) {
+        GuiIdx os = ctx->open_select;
+        const GuiNode *sn = &ctx->nodes[os];
+        if (os >= ctx->node_count || (sn->reserved & EGUI_NODE_FREE) ||
+            sn->w <= 0 || sn->h <= 0 || (sn->state & ST_DISABLED) ||
+            egui__ancestor_hidden_in_overlay(ctx, os)) {
             ctx->open_select = EGUI_NULL_IDX;
             ctx->select_hover_item = -1;
         }
     }
+#if EGUI_USE_COMBOBOX
+    if (ctx->open_combo != EGUI_NULL_IDX) {
+        GuiIdx oc = ctx->open_combo;
+        const GuiNode *cn = &ctx->nodes[oc];
+        if (oc >= ctx->node_count || (cn->reserved & EGUI_NODE_FREE) ||
+            cn->w <= 0 || cn->h <= 0 || (cn->state & ST_DISABLED) ||
+            egui__ancestor_hidden_in_overlay(ctx, oc)) {
+            egui_combobox_close(ctx);
+        }
+    }
+#endif
 }
 
 /**
@@ -1444,6 +1461,12 @@ void egui_layout_subtree(GuiCtx *ctx, GuiIdx idx)
 {
     if (!ctx || !egui__node_alive(ctx, idx)) return;
     const GuiNode *n = &ctx->nodes[idx];
+    CssComputed st;
+    egui_resolve_style(ctx, n, &st);
+    if ((n->reserved & EGUI_NODE_HIDDEN) || st.display == 1) {
+        hide_subtree(ctx, idx);
+        return;
+    }
     int16_t aw = n->w > 0 ? n->w : ctx->hal.screen_w;
     int16_t ah = n->h > 0 ? n->h : ctx->hal.screen_h;
     layout_node(ctx, idx, n->x, n->y, aw, ah);

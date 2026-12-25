@@ -324,7 +324,7 @@ int32_t egui_ease_eval(GuiEase ease, int32_t start_val, int32_t end_val,
         }
     }
     int64_t delta = (int64_t)end_val - (int64_t)start_val;
-    return start_val + (int32_t)((delta * (int64_t)e) / 4096);
+    return (int32_t)((int64_t)start_val + (delta * (int64_t)e) / 4096);
 }
 
 /**
@@ -502,7 +502,11 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
     bool anim_toast = false;
     for (uint8_t ti = 0u; ti < ctx->toast_count; ti++) {
         GuiToastState *t = &ctx->toasts[ti];
-        if (!t->visible || t->remaining_ms == 0u) continue;
+        if (!t->visible) continue;
+        if (t->remaining_ms == 0u) {
+            if (t->elapsed_ms < 160u) anim_toast = true;
+            continue;
+        }
         if (t->elapsed_ms < 160u || t->remaining_ms <= 240u || dt_ms >= t->remaining_ms) {
             anim_toast = true;
         }
@@ -512,18 +516,23 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
     uint8_t out_n = 0u;
     for (uint8_t ti = 0u; ti < ctx->toast_count; ti++) {
         GuiToastState t = ctx->toasts[ti];
-        if (t.visible && t.remaining_ms > 0u) {
-            uint32_t el = (uint32_t)t.elapsed_ms + dt_ms;
-            if (el > 65535u) t.elapsed_ms = 65535u;
-            else t.elapsed_ms = (uint16_t)el;
-            if (dt_ms >= t.remaining_ms) {
-                t.visible = false;
-                t.remaining_ms = 0u;
-                continue;
+        if (t.visible) {
+            if (t.remaining_ms > 0u) {
+                uint32_t el = (uint32_t)t.elapsed_ms + dt_ms;
+                if (el > 65535u) t.elapsed_ms = 65535u;
+                else t.elapsed_ms = (uint16_t)el;
+                if (dt_ms >= t.remaining_ms) {
+                    t.visible = false;
+                    t.remaining_ms = 0u;
+                    continue;
+                }
+                t.remaining_ms -= dt_ms;
+            } else if (t.elapsed_ms < 160u) {
+                uint32_t el = (uint32_t)t.elapsed_ms + dt_ms;
+                t.elapsed_ms = (el > 160u) ? 160u : (uint16_t)el;
             }
-            t.remaining_ms -= dt_ms;
+            ctx->toasts[out_n++] = t;
         }
-        if (t.visible) ctx->toasts[out_n++] = t;
     }
     for (uint8_t ti = out_n; ti < (uint8_t)EGUI_TOAST_MAX; ti++) {
         ctx->toasts[ti].visible = false;
@@ -576,7 +585,10 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
     }
     if (has_spinner && dt_ms > 0u) ctx->anim_ms += dt_ms;
 
+    bool was_active[EGUI_MAX_ANIMS];
+    for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) was_active[i] = (ctx->anims[i].active != 0u);
     for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) {
+        if (!was_active[i]) continue;
         GuiAnimSlot *a = &ctx->anims[i];
         if (!a->active) continue;
         if (a->node != EGUI_NULL_IDX && !egui__node_alive(ctx, a->node)) {
@@ -643,16 +655,22 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
 #endif
     bool has_toast = false;
     for (uint8_t ti = 0u; ti < ctx->toast_count; ti++) {
-        if (ctx->toasts[ti].visible && ctx->toasts[ti].remaining_ms > 0u) {
+        if (ctx->toasts[ti].visible &&
+            (ctx->toasts[ti].remaining_ms > 0u || ctx->toasts[ti].elapsed_ms < 160u)) {
             has_toast = true;
             break;
         }
     }
+#if EGUI_DESKTOP
+    bool has_sb = (ctx->sb_active_node != EGUI_NULL_IDX);
+#else
+    bool has_sb = false;
+#endif
 #if EGUI_USE_TRANSITIONS
     has_trans = egui__transition_tick(ctx, dt_ms);
-    return has_toast || pending_tip || has_spinner || has_anim || has_trans;
+    return has_toast || pending_tip || has_spinner || has_anim || has_sb || has_trans;
 #else
-    return has_toast || pending_tip || has_spinner || has_anim;
+    return has_toast || pending_tip || has_spinner || has_anim || has_sb;
 #endif
 }
 
@@ -772,7 +790,10 @@ void egui__transition_commit(GuiCtx *ctx, GuiIdx idx, const EguiTransSnap *snap)
     if ((mask & EGUI_TRANS_OPACITY) && snap->before.opacity_inv != after.opacity_inv) {
         active_mask |= (uint8_t)EGUI_TRANS_OPACITY;
     }
-    if (active_mask == 0u) return;
+    if (active_mask == 0u) {
+        egui__transition_free(ctx, idx);
+        return;
+    }
 
     GuiTransitionSlot *slot = (GuiTransitionSlot *)0;
     for (uint16_t i = 0u; i < (uint16_t)EGUI_MAX_TRANSITIONS; i++) {

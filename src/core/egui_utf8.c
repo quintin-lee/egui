@@ -91,6 +91,10 @@ static uint16_t utf8_next(const char *s, uint16_t len, uint16_t pos)
  */
 static uint16_t utf8_decode_cp(const char *s, uint16_t len, uint16_t pos, uint32_t *out_cp)
 {
+    if (!s || pos >= len) {
+        if (out_cp) *out_cp = 0u;
+        return len;
+    }
     uint8_t b0 = (uint8_t)s[pos];
     if (b0 < 0x80u) {
         if (out_cp) *out_cp = b0;

@@ -100,13 +100,18 @@ bool egui_worker_queue_push(GuiWorkerQueue *q, const GuiWorkerEvent *ev)
         memset(dst->text + n + 1u, 0, sizeof(dst->text) - (size_t)n - 1u);
     }
 
+    /* Snapshot wake state and bump wake_count before release-store so a consumer
+     * that tears down `q` immediately upon observing a terminal event cannot race. */
+    GuiWakeFn wake_cb = q->wake_cb;
+    void *wake_user = q->wake_user;
+    if (wake_cb) {
+        atomic_fetch_add_explicit(&q->wake_count, 1u, memory_order_relaxed);
+    }
+
     /* Release-store commits all slot fields before consumer sees incremented `tail`. */
     atomic_store_explicit(&q->tail, tail + 1u, memory_order_release);
 
-    if (q->wake_cb) {
-        atomic_fetch_add_explicit(&q->wake_count, 1u, memory_order_relaxed);
-        q->wake_cb(q->wake_user);
-    }
+    if (wake_cb) wake_cb(wake_user);
     return true;
 }
 

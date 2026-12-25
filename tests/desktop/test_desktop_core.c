@@ -1050,8 +1050,10 @@ static void test_anim_and_flex_wrap_desktop(void)
                           on_desk_anim_step, NULL));
     CHECK(egui_tick(&ctx, 50u));
     CHECK(anim_val > 18 && anim_val < 36);
-    CHECK(!egui_tick(&ctx, 60u));
+    CHECK(egui_tick(&ctx, 60u)); /* scrollbar auto-hide timer (1200ms) is still active */
     CHECK(anim_val == 36);
+    CHECK(!egui_tick(&ctx, 1200u));
+    CHECK(ctx.sb_active_node == EGUI_NULL_IDX);
 }
 
 static void test_css_opacity_and_debug_hud(void)

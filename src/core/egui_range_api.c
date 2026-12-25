@@ -165,7 +165,7 @@ void egui__slider_update_from_x(GuiCtx *ctx, GuiIdx idx, int16_t x, bool pick_th
     const GuiNode *n = &ctx->nodes[idx];
     CssComputed st;
     egui_resolve_style(ctx, n, &st);
-    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t inset = (int16_t)(st.pad_x + st.border_w);
     int16_t tr = 8;
     int16_t tx1 = (int16_t)(n->x + inset + tr);
     int16_t tx2 = (int16_t)(n->x + n->w - 1 - inset - tr);
@@ -246,6 +246,7 @@ void egui_set_value(GuiCtx *ctx, GuiIdx idx, int16_t value)
     GuiRangeSlot *s = egui__ensure_range_slot(ctx, idx);
     if (!s) return;
     int16_t nv = clamp_range_val(s, value);
+    if (s->dual && nv > s->high_value) nv = s->high_value;
     if (nv != s->value) {
         s->value = nv;
         egui_invalidate_node(ctx, idx);
@@ -407,9 +408,27 @@ bool egui_select_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options
         }
     }
     if (!s) return false;
+    bool was_open = (ctx->open_select == idx);
+    GuiRect old_pr = { 0, 0, -1, -1 };
+    int16_t old_ih = 0;
+    bool had_old_pr = was_open && egui_select_popup_rect(ctx, idx, &old_pr, &old_ih);
+    if (had_old_pr) egui_invalidate(ctx, old_pr);
     s->options = options;
-    s->count = count;
-    s->selected = (count > 0 && selected < count) ? selected : 0;
+    s->count = options ? count : 0u;
+    s->selected = (s->count > 0u && selected < s->count) ? selected : 0u;
+    if (was_open) {
+        if (s->count == 0u) {
+            ctx->open_select = EGUI_NULL_IDX;
+            ctx->select_hover_item = -1;
+            ctx->select_scroll = 0u;
+        } else {
+            if (ctx->select_scroll >= s->count) ctx->select_scroll = 0u;
+            if (ctx->select_hover_item >= (int16_t)s->count) ctx->select_hover_item = -1;
+            GuiRect new_pr;
+            int16_t new_ih = 0;
+            if (egui_select_popup_rect(ctx, idx, &new_pr, &new_ih)) egui_invalidate(ctx, new_pr);
+        }
+    }
     egui_invalidate_node(ctx, idx);
     return true;
 }

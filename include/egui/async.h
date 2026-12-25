@@ -26,6 +26,14 @@ typedef _Atomic uint32_t egui_atomic_u32;
 #define EGUI_WORKER_CHUNK_CAP 120u
 #endif
 
+#ifdef __cplusplus
+static_assert(EGUI_WORKER_CHUNK_CAP >= 5u && EGUI_WORKER_CHUNK_CAP <= 65536u,
+              "EGUI_WORKER_CHUNK_CAP must be in [5, 65536]");
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(EGUI_WORKER_CHUNK_CAP >= 5u && EGUI_WORKER_CHUNK_CAP <= 65536u,
+               "EGUI_WORKER_CHUNK_CAP must be in [5, 65536]");
+#endif
+
 typedef enum {
     EGUI_WORKER_EV_NONE = 0,
     EGUI_WORKER_EV_TOOL_START = 1,

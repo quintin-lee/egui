@@ -229,13 +229,13 @@ void egui__accordion_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *s
  * and the node is treated as non-scrollable (scroll_x/y zeroed).
  */
 void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                            int16_t inset, int16_t inner_w, int16_t inner_h)
+                            int16_t inset_x, int16_t inset_y, int16_t inner_w, int16_t inner_h)
 {
     if (!ctx || idx >= EGUI_MAX_NODES) return;
     GuiNode *n = &ctx->nodes[idx];
     GuiAccordionSlot *as = find_acc_slot(ctx, idx);
-    int16_t ix = (int16_t)(n->x + inset);
-    int16_t iy = (int16_t)(n->y + inset);
+    int16_t ix = (int16_t)(n->x + inset_x);
+    int16_t iy = (int16_t)(n->y + inset_y);
     int32_t cur_off = 0;
     int32_t max_w = inner_w;
 
