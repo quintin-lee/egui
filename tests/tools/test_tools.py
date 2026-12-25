@@ -810,6 +810,9 @@ class AbiAuditTests(unittest.TestCase):
 
 
 class BindingsTests(unittest.TestCase):
+    def test_ui2c_escapes_c11_trigraphs(self) -> None:
+        self.assertEqual(ui2c._c_escape("a??/b??(c"), r'"a?\?/b?\?(c"')
+
     def test_rust_and_zig_versions_and_sources_in_sync(self) -> None:
         root = TOOLS_DIR.parent
         ver_h = (root / "include" / "egui" / "egui_version.h").read_text(encoding="utf-8")

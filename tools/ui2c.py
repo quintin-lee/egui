@@ -73,23 +73,34 @@ def _c_ident(raw: str, what: str) -> str:
 
 
 def _c_escape(text: str) -> str:
-    """Escape a Python string into a quoted C string literal."""
+    """Escape a Python string into a quoted C string literal (neutralizing trigraphs)."""
     out: list[str] = ['"']
+    prev_q = False
     for ch in text:
         if ch == "\\":
             out.append("\\\\")
+            prev_q = False
         elif ch == '"':
             out.append('\\"')
+            prev_q = False
         elif ch == "\n":
             out.append("\\n")
+            prev_q = False
         elif ch == "\r":
             out.append("\\r")
+            prev_q = False
         elif ch == "\t":
             out.append("\\t")
+            prev_q = False
+        elif ch == "?":
+            out.append("\\?" if prev_q else "?")
+            prev_q = not prev_q
         elif ord(ch) < 0x20:
             out.append(f"\\{ord(ch):03o}")
+            prev_q = False
         else:
             out.append(ch)
+            prev_q = False
     out.append('"')
     return "".join(out)
 
