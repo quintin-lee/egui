@@ -481,7 +481,7 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
 {
     if (!ctx || !egui__node_alive(ctx, idx)) return false;
     const GuiNode *n = &ctx->nodes[idx];
-    if (n->w <= 0 || n->h <= 0 || egui__ancestor_hidden(ctx, idx)) return false;
+    if (n->w <= 0 || n->h <= 0 || egui__ancestor_hidden_in_overlay(ctx, idx)) return false;
 
     int16_t tx1, ty1, tx2, ty2;
     int32_t max_s = 0;
@@ -642,7 +642,7 @@ bool egui_scrollbar_h_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
     const GuiNode *n = &ctx->nodes[idx];
     if (n->w <= 0 || n->h <= 0 || n->tag == TAG_LIST || n->tag == TAG_TREE ||
         n->tag == TAG_TEXTAREA || n->tag == TAG_GRIDVIEW || n->tag == TAG_DOCVIEW ||
-        egui__ancestor_hidden(ctx, idx)) {
+        egui__ancestor_hidden_in_overlay(ctx, idx)) {
         return false;
     }
 

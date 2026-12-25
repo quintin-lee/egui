@@ -681,7 +681,7 @@ bool egui_arc_geometry(const GuiCtx *ctx, GuiIdx idx, int16_t *out_cx, int16_t *
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_ARC) return false;
     const GuiNode *n = &ctx->nodes[idx];
-    if (n->w <= 0 || n->h <= 0 || egui__ancestor_hidden(ctx, idx)) return false;
+    if (n->w <= 0 || n->h <= 0 || egui__ancestor_hidden_in_overlay(ctx, idx)) return false;
 
     const GuiArcSlot *s = find_arc_slot_c(ctx, idx);
     int16_t min_v = 0, max_v = 100, val = 0, step = 1, start_deg = 135, sweep_deg = 270;

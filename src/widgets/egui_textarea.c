@@ -1732,7 +1732,7 @@ bool egui_textarea_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
     const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
     if (!ta) return false;
     const GuiNode *n = &ctx->nodes[idx];
-    if (n->w <= 0 || n->h <= 0 || egui__ancestor_hidden(ctx, idx)) return false;
+    if (n->w <= 0 || n->h <= 0 || egui__ancestor_hidden_in_overlay(ctx, idx)) return false;
 
     CssComputed st;
     egui_resolve_style(ctx, n, &st);

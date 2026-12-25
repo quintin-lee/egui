@@ -697,7 +697,7 @@ bool egui_accordion_header_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t index, G
     const GuiAccordionSlot *as = find_acc_slot_c(ctx, idx);
     if (!as || index >= as->count) return false;
     const GuiNode *n = &ctx->nodes[idx];
-    if (n->w <= 0 || n->h <= 0 || egui__ancestor_hidden(ctx, idx)) return false;
+    if (n->w <= 0 || n->h <= 0 || egui__ancestor_hidden_in_overlay(ctx, idx)) return false;
 
     CssComputed st;
     egui_resolve_style(ctx, n, &st);

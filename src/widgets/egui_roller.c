@@ -158,7 +158,7 @@ static bool roller_geom(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_inner,
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_ROLLER) return false;
     const GuiNode *n = &ctx->nodes[idx];
-    if (n->w <= 0 || n->h <= 0 || egui__ancestor_hidden(ctx, idx)) return false;
+    if (n->w <= 0 || n->h <= 0 || egui__ancestor_hidden_in_overlay(ctx, idx)) return false;
 
     // Resolve CSS padding + border to get the inset from the node's outer box.
     const GuiRollerSlot *s = find_roller_slot_c(ctx, idx);

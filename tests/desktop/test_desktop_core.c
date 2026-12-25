@@ -1987,6 +1987,51 @@ static void test_gpu_hidpi_freetype_coords(void)
 }
 #endif
 
+static void test_overlay_hidden_parent_widgets(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
+        { PROP_OVERFLOW, UNIT_RAW, {.u16 = OVERFLOW_AUTO} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x01u, 0, 2 },
+        { 0x0101u, TAG_BOX, 0u, 0x02u, 2, 1 },
+    };
+    static const GuiStylesheet sheet = { rules, 2u, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(400, 300), &sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x01u);
+    GuiIdx hidden_host = egui_add_node(&ctx, root, TAG_BOX, 0u);
+    egui_set_visible(&ctx, hidden_host, false);
+
+    GuiIdx modal = egui_add_node(&ctx, hidden_host, TAG_MODAL, 0u);
+    egui_set_size(&ctx, modal, 260, 200);
+    GuiIdx spin = egui_add_node(&ctx, modal, TAG_SPINNER, 0u);
+    egui_set_size(&ctx, spin, 24, 24);
+    GuiIdx sc = egui_add_node(&ctx, modal, TAG_BOX, 0x02u);
+    egui_set_size(&ctx, sc, 180, 80);
+    GuiIdx tall = egui_add_node(&ctx, sc, TAG_BOX, 0u);
+    egui_set_size(&ctx, tall, 160, 300);
+
+    egui_modal_open(&ctx, modal, true, NULL);
+    egui_layout(&ctx);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    uint32_t anim0 = ctx.anim_ms;
+    CHECK(egui_tick(&ctx, 16u));
+    CHECK(ctx.anim_ms > anim0);
+
+    GuiRect track, thumb;
+    int32_t max_scroll = 0;
+    CHECK(egui_scrollbar_rects(&ctx, sc, &track, &thumb, &max_scroll));
+    CHECK(max_scroll > 0);
+    egui_modal_close(&ctx);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -2018,5 +2063,6 @@ void run_desktop_core_tests(void)
     test_scrollable_popups_and_toast_queue_desktop();
     test_nested_modal_stack_desktop();
     test_drag_and_drop_desktop();
+    test_overlay_hidden_parent_widgets();
     test_memory_safety_regressions();
 }

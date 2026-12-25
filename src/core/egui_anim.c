@@ -567,7 +567,7 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
         if (t != TAG_SPINNER) continue;
 #endif
         const GuiNode *sn = &ctx->nodes[i];
-        if (sn->w <= 0 || sn->h <= 0 || egui__ancestor_hidden(ctx, i)) continue;
+        if (sn->w <= 0 || sn->h <= 0 || egui__ancestor_hidden_in_overlay(ctx, i)) continue;
         GuiIdx ov_anc = egui__node_overlay_ancestor(ctx, i);
         if (ov_anc != EGUI_NULL_IDX) {
             bool ov_active = egui__modal_contains(ctx, ov_anc)

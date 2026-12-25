@@ -118,7 +118,7 @@ static bool gv_metrics(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body, uint16_
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_GRIDVIEW) return false;
     const GuiNode *n = &ctx->nodes[idx];
-    if (n->w <= 0 || n->h <= 0 || egui__ancestor_hidden(ctx, idx)) return false;
+    if (n->w <= 0 || n->h <= 0 || egui__ancestor_hidden_in_overlay(ctx, idx)) return false;
 
     const GuiGridViewSlot *s = find_gv_c(ctx, idx);
     CssComputed st;
