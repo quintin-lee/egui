@@ -176,6 +176,8 @@ void egui__dv_md_scan_range(const char *text, uint32_t start, uint32_t end,
                         p = b_after;
                         continue;
                     }
+                    while (p < limit1 && text[p] == '`') p++;
+                    continue;
                 }
                 if (sc == '[') {
                     br_depth++;
@@ -265,6 +267,8 @@ void egui__dv_md_scan_range(const char *text, uint32_t start, uint32_t end,
                         p = b_after;
                         continue;
                     }
+                    while (p < limit && text[p] == '`') p++;
+                    continue;
                 }
                 if (text[p] == '~' && text[p + 1u] == '~' &&
                     p > pos + 2u && !dv_is_ws(text[p - 1u])) {
@@ -311,6 +315,8 @@ void egui__dv_md_scan_range(const char *text, uint32_t start, uint32_t end,
                                 p = b_after;
                                 continue;
                             }
+                            while (p < limit && text[p] == '`') p++;
+                            continue;
                         }
                         if (text[p] == c) {
                             uint32_t rc = 0u;

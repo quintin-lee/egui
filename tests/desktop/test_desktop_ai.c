@@ -1424,6 +1424,40 @@ static void test_docview_search_desktop(void)
     CHECK(egui_docview_search_count(&ctx, dv) == 0u);
 }
 
+static void test_docview_unclosed_backticks_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 240), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, 0u);
+    egui_set_size(&ctx, dv, 440, 200);
+
+    static char adv[1025];
+    memset(adv, '[', 512u);
+    memset(adv + 512u, '`', 512u);
+    adv[1024] = '\0';
+
+    GuiDocBlock blocks[2];
+    memset(blocks, 0, sizeof(blocks));
+    blocks[0].kind = EGUI_DOC_PARAGRAPH;
+    blocks[0].text = adv;
+    blocks[0].text_len = 1024u;
+    blocks[1].kind = EGUI_DOC_PARAGRAPH;
+    blocks[1].text = "**a ``b` c**";
+    blocks[1].text_len = (uint32_t)strlen(blocks[1].text);
+
+    egui_docview_set_blocks(&ctx, dv, blocks, 2u);
+    egui_layout(&ctx);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    GuiRect br;
+    CHECK(egui_docview_block_rect(&ctx, dv, 0u, &br));
+    CHECK(egui_docview_block_rect(&ctx, dv, 1u, &br));
+}
+
 void run_desktop_ai_tests(void)
 {
     test_richtext_code_selection_desktop();
@@ -1432,6 +1466,7 @@ void run_desktop_ai_tests(void)
     test_docview_diff_and_table_desktop();
     test_docview_codex_features_desktop();
     test_docview_search_desktop();
+    test_docview_unclosed_backticks_desktop();
     test_palette_and_autocomplete_desktop();
     test_async_worker_stream_desktop();
 }
