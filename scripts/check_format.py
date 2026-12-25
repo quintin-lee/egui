@@ -19,7 +19,7 @@ import subprocess
 import sys
 
 EXCLUDED_EXACT = {".git", "dist", "target", "generated", "third_party"}
-FORMAT_EXTENSIONS = (".c", ".h", ".hpp")
+FORMAT_EXTENSIONS = (".c", ".cpp", ".h", ".hpp")
 
 
 def _is_excluded(path: str) -> bool:
@@ -36,23 +36,25 @@ def _is_excluded(path: str) -> bool:
 
 
 def find_format_files(roots: list[str]) -> list[str]:
-    """Collect sorted .c/.h/.hpp files under the requested root directories."""
+    """Collect sorted .c/.cpp/.h/.hpp files under the requested root directories."""
     found: set[str] = set()
     for root in roots:
         if os.path.isfile(root):
-            if root.endswith(FORMAT_EXTENSIONS) and not _is_excluded(root):
+            if root.endswith(FORMAT_EXTENSIONS):
                 found.add(os.path.normpath(root))
             continue
         if not os.path.isdir(root):
             continue
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = sorted(
-                d for d in dirnames if not _is_excluded(os.path.join(dirpath, d))
+                d for d in dirnames
+                if not _is_excluded(os.path.relpath(os.path.join(dirpath, d), root))
             )
             for name in filenames:
                 if name.endswith(FORMAT_EXTENSIONS):
                     full = os.path.normpath(os.path.join(dirpath, name))
-                    if not _is_excluded(full):
+                    rel = os.path.relpath(full, root)
+                    if not _is_excluded(rel):
                         found.add(full)
     return sorted(found)
 

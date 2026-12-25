@@ -103,10 +103,20 @@ if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
     exit 1
 fi
 
-# 1. C++ public header compatibility check
+# 0. Verify release version matches include/egui/egui_version.h
+HDR_VER="$(sed -n 's/^#define[[:space:]]\{1,\}EGUI_VERSION_STR[[:space:]]\{1,\}"\([^"]*\)".*/\1/p' include/egui/egui_version.h | head -n1)"
+if [[ -z "$HDR_VER" || "$HDR_VER" != "$VERSION" ]]; then
+    echo "error: version mismatch (arg=$VERSION, egui_version.h=${HDR_VER:-missing})" >&2
+    exit 1
+fi
+
+# 1. ABI audit & C++ public header compatibility checks
+echo "==> Running ABI header audit (scripts/check_abi.py)"
+python3 scripts/check_abi.py --check-headers
 if command -v g++ >/dev/null 2>&1; then
-    echo "==> Checking C++ header compatibility (include/egui/egui.h)"
+    echo "==> Checking C++ header compatibility (egui.h & C++20 egui.hpp)"
     g++ -x c++ -fsyntax-only -Iinclude include/egui/egui.h
+    g++ -std=c++20 -x c++ -fsyntax-only -Iinclude include/egui/egui.hpp
 fi
 
 # 2. Release build & test suite
@@ -127,8 +137,9 @@ if [[ "$SKIP_SAN" -eq 0 ]]; then
         -DEGUI_ENABLE_SANITIZERS=ON
     cmake --build "$SAN_BUILD" -j"$JOBS"
     SAN_ENV=(ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" LSAN_OPTIONS="${LSAN_OPTIONS:-exitcode=0}")
-    if [[ "$OS" == "linux" && -z "${LD_PRELOAD:-}" ]] && command -v gcc >/dev/null 2>&1; then
-        ASAN_SO="$(gcc -print-file-name=libasan.so 2>/dev/null || true)"
+    SAN_CC="${CC:-gcc}"
+    if [[ "$OS" == "linux" && -z "${LD_PRELOAD:-}" ]] && command -v "$SAN_CC" >/dev/null 2>&1; then
+        ASAN_SO="$("$SAN_CC" -print-file-name=libasan.so 2>/dev/null || true)"
         if [[ -n "$ASAN_SO" && "$ASAN_SO" != "libasan.so" && -f "$ASAN_SO" ]]; then
             SAN_ENV+=(LD_PRELOAD="$ASAN_SO")
         fi
@@ -142,7 +153,14 @@ mkdir -p "$DIST_DIR"
 rm -rf "$STAGE_DIR"
 mkdir -p "${STAGE_DIR}/include" "${STAGE_DIR}/lib" "${STAGE_DIR}/bin"
 
-cp -R "${ROOT_DIR}/include/egui" "${STAGE_DIR}/include/"
+cp -R "${ROOT_DIR}/include/." "${STAGE_DIR}/include/"
+if [[ -d "${ROOT_DIR}/port" ]]; then
+    while IFS= read -r hdr; do
+        rel="${hdr#${ROOT_DIR}/}"
+        mkdir -p "${STAGE_DIR}/$(dirname "$rel")"
+        cp "$hdr" "${STAGE_DIR}/${rel}"
+    done < <(find "${ROOT_DIR}/port" -name '*.h' -type f)
+fi
 for lib in libegui_core.a libegui_desktop.a libegui_port_desktop.a libegui_port_sim.a; do
     if [[ -f "${REL_BUILD}/${lib}" ]]; then
         cp "${REL_BUILD}/${lib}" "${STAGE_DIR}/lib/"
@@ -168,7 +186,14 @@ tar -C "$DIST_DIR" -czf "${DIST_DIR}/${BIN_TAR}" "egui-${VERSION}-${OS}-${ARCH}"
 
 (
     cd "$DIST_DIR"
-    sha256sum "$SRC_TAR" "$BIN_TAR" > "egui-${VERSION}.sha256"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$SRC_TAR" "$BIN_TAR" > "egui-${VERSION}.sha256"
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$SRC_TAR" "$BIN_TAR" > "egui-${VERSION}.sha256"
+    else
+        echo "error: neither sha256sum nor shasum found" >&2
+        exit 1
+    fi
 )
 
 # 5. Generate release notes from git history

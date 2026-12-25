@@ -1,10 +1,12 @@
 # Fuzzing Harnesses
 
-Two libFuzzer harnesses test untrusted input handling across core UTF-8
-decoding and streaming Markdown / DocView rendering:
+Three libFuzzer harnesses test untrusted input handling across core UTF-8
+decoding, streaming Markdown / DocView rendering, and RichText parsing:
 
 - `fuzz_markdown.c`: exercises `egui_md_parse_blocks`, incremental prefix
   parsing, and `egui_docview` layout + rasterization.
+- `fuzz_richtext.c`: exercises `egui_richtext` markup parsing, wrapping, and
+  rendering on arbitrary input bytes.
 - `fuzz_utf8.c`: exercises `egui__utf8_decode_cp`, `egui__utf8_next`,
   `egui__utf8_prev` (forward/backward bounds invariants), and wrapped text
   measurement on malformed byte streams.
@@ -24,5 +26,6 @@ clang -fsanitize=fuzzer,address,undefined -Iinclude -Isrc -DEGUI_DESKTOP=0 -DEGU
 ## Smoke Tests (CTest)
 
 When configured with `-DEGUI_BUILD_TESTS=ON`, CMake builds standalone smoke
-drivers (`egui_fuzz_markdown_smoke` and `egui_fuzz_utf8_smoke` with
-`-DEGUI_FUZZ_SMOKE`) and executes them via `ctest`.
+drivers (`egui_fuzz_markdown_smoke`, `egui_fuzz_richtext_smoke`, and
+`egui_fuzz_utf8_smoke` with `-DEGUI_FUZZ_SMOKE`) and executes them via
+`ctest`.

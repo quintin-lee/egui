@@ -82,6 +82,25 @@ def audit_headers(repo_root: pathlib.Path) -> list[str]:
             errors.append(f"{rel}: forbidden #include <stdio.h> in MCU header")
         if re.search(r"\b(malloc|calloc|realloc|free)\s*\(", clean):
             errors.append(f"{rel}: forbidden heap allocator call in MCU header")
+
+    # Enforce zero-malloc / zero-stdio invariant across src/ (excl. egui_font_ft.c).
+    src_dir = repo_root / "src"
+    if src_dir.is_dir():
+        ft_rel = pathlib.Path("src/font/egui_font_ft.c")
+        stdio_desktop_allow = {pathlib.Path("src/core/egui_draw.c")}
+        for p in sorted(src_dir.rglob("*")):
+            if p.suffix not in (".c", ".h") or not p.is_file():
+                continue
+            rel = p.relative_to(repo_root)
+            if rel == ft_rel:
+                continue
+            txt = p.read_text(encoding="utf-8")
+            clean = _C_COMMENT_RE.sub("", txt)
+            clean = _LINE_COMMENT_RE.sub("", clean)
+            if rel not in stdio_desktop_allow and re.search(r"#\s*include\s*<stdio\.h>", clean):
+                errors.append(f"{rel}: forbidden #include <stdio.h> in runtime src/")
+            if re.search(r"\b(malloc|calloc|realloc|free)\s*\(", clean):
+                errors.append(f"{rel}: forbidden heap allocator call in runtime src/")
     return errors
 
 
@@ -95,7 +114,7 @@ def parse_nm_symbols(nm_stdout: str) -> list[str]:
             sym_type, name = parts[1], parts[2]
         else:
             sym_type, name = parts[0], parts[1]
-        if sym_type not in ("T", "W", "D", "R", "B"):
+        if sym_type not in ("T", "W", "D", "R", "B", "V", "C", "G", "S"):
             continue
         # Strip optional ELF version suffix (e.g. foo@@VER)
         name = name.split("@", 1)[0]

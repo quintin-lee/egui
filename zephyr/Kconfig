@@ -1,0 +1,7 @@
+# Kconfig configuration for eGUI Zephyr module.
+
+config EGUI
+	bool "eGUI zero-malloc CSS-styled C11 GUI library"
+	default n
+	help
+	  Enable the eGUI static-pool GUI core library.

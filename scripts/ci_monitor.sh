@@ -182,8 +182,8 @@ echo "Daemon mode: tracking every new run on '$branch'.  Ctrl-C to stop."
 echo ""
 
 while :; do
-  # Discover the latest run.
-  latest=$(latest_run_id)
+  # Discover the latest run (tolerate transient GitHub API errors).
+  latest=$(latest_run_id 2>/dev/null || true)
 
   # No runs at all, or no *new* run since the last report → idle wait.
   if [[ -z "$latest" || "$latest" == "$last_seen" ]]; then
@@ -191,15 +191,21 @@ while :; do
     continue
   fi
 
-  # A new run appeared that we haven't tracked yet.
-  if [[ -n "$running_id" && "$latest" != "$running_id" ]]; then
-    # A *newer* run superseded the one we were waiting on — switch to newest.
-    echo "[$(timestamp)]  New run #$latest superseded run #$running_id — switching."
+  # Log only when a new or superseding run is first detected.
+  if [[ "$latest" != "$running_id" ]]; then
+    if [[ -n "$running_id" ]]; then
+      echo "[$(timestamp)]  New run #$latest superseded run #$running_id — switching."
+    else
+      echo "[$(timestamp)]  Detected new run #$latest — waiting for completion …"
+    fi
+    running_id="$latest"
   fi
-  running_id="$latest"
-  echo "[$(timestamp)]  Detected new run #$running_id — waiting for completion …"
 
-  status=$(run_status "$running_id")
+  status=$(run_status "$running_id" 2>/dev/null || true)
+  if [[ -z "$status" ]]; then
+    sleep "$POLL_INTERVAL"
+    continue
+  fi
 
   if [[ "$status" == "completed" ]]; then
     show_run "$running_id"

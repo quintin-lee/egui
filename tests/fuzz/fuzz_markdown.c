@@ -26,11 +26,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     static GuiDocBlock blocks[FUZZ_MAX_BLOCKS];
     uint32_t count = egui_md_parse_blocks(buf, (uint32_t)n, blocks, FUZZ_MAX_BLOCKS);
 
-    /* Simulate incremental streaming on smaller inputs */
+    /* Simulate incremental streaming on smaller inputs using a separate block array */
     if (n > 0u && n <= 256u) {
+        static GuiDocBlock stream_blocks[FUZZ_MAX_BLOCKS];
         size_t step = n / 4u + 1u;
         for (size_t k = 1u; k <= n; k += step) {
-            (void)egui_md_parse_blocks(buf, (uint32_t)k, blocks, FUZZ_MAX_BLOCKS);
+            (void)egui_md_parse_blocks(buf, (uint32_t)k, stream_blocks, FUZZ_MAX_BLOCKS);
         }
     }
 

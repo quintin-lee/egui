@@ -1,3 +1,4 @@
 name: egui
 build:
   cmake: zephyr
+  kconfig: zephyr/Kconfig

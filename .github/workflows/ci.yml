@@ -240,3 +240,26 @@ jobs:
         run: |
           cmake -S . -B build-win-shared -DCMAKE_BUILD_TYPE=Release -DEGUI_BUILD_SHARED=ON -DEGUI_BUILD_TESTS=OFF -DEGUI_BUILD_SIM=OFF -DEGUI_BUILD_DESKTOP=ON -DEGUI_BUILD_EXAMPLES=OFF -DEGUI_USE_FREETYPE=OFF
           cmake --build build-win-shared --config Release -j
+
+  shared-abi-and-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential binutils pkg-config python3 libfreetype-dev libfontconfig1-dev || \
+          sudo apt-get install -y cmake build-essential binutils pkg-config python3 libfreetype2-dev libfontconfig1-dev
+
+      - name: Build Linux shared libraries and audit ABI exports
+        run: |
+          cmake -S . -B build-shared -DCMAKE_BUILD_TYPE=Release -DEGUI_BUILD_SHARED=ON -DEGUI_BUILD_TESTS=OFF -DEGUI_BUILD_SIM=OFF -DEGUI_BUILD_DESKTOP=ON -DEGUI_BUILD_EXAMPLES=OFF -DEGUI_USE_FREETYPE=ON
+          cmake --build build-shared -j
+          python3 scripts/check_abi.py --check-headers --check-so build-shared/libegui_core.so --check-so build-shared/libegui_desktop.so
+
+      - name: Test Rust bindings (MCU & desktop)
+        run: |
+          cargo test --manifest-path bindings/rust/Cargo.toml
+          cargo test --manifest-path bindings/rust/Cargo.toml --features desktop

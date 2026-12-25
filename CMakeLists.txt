@@ -77,7 +77,23 @@ if(EGUI_BUILD_TESTS OR EGUI_BUILD_SIM OR EGUI_BUILD_EXAMPLES OR EGUI_BUILD_BENCH
   set(STYLE_OUT ${GEN_DIR}/ui_style.h)
   set(DARK_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/mcu_demo/ui_dark.css)
   set(DARK_OUT ${GEN_DIR}/ui_style_dark.h)
-  set(FONT_TTF /usr/share/fonts/liberation/LiberationSans-Regular.ttf)
+  set(EGUI_FONT_TTF "" CACHE FILEPATH "Optional TTF font path baked by font2c.py")
+  if(NOT EGUI_FONT_TTF)
+    foreach(_egui_ttf_cand
+            /usr/share/fonts/liberation/LiberationSans-Regular.ttf
+            /usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf
+            /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+            /System/Library/Fonts/Supplemental/Arial.ttf)
+      if(EXISTS "${_egui_ttf_cand}")
+        set(EGUI_FONT_TTF "${_egui_ttf_cand}")
+        break()
+      endif()
+    endforeach()
+  endif()
+  if(NOT EGUI_FONT_TTF)
+    set(EGUI_FONT_TTF /usr/share/fonts/liberation/LiberationSans-Regular.ttf)
+  endif()
+  set(FONT_TTF "${EGUI_FONT_TTF}")
   set(FONT_OUT ${GEN_DIR}/font_ui.h)
 
   egui_add_css(
@@ -828,6 +844,10 @@ if(EGUI_INSTALL)
           ${CMAKE_CURRENT_BINARY_DIR}/eguiConfigVersion.cmake
           DESTINATION ${EGUI_CMAKE_INSTALL_DIR})
 
+  set(EGUI_PC_SHARED_CFLAGS "")
+  if(EGUI_BUILD_SHARED)
+    set(EGUI_PC_SHARED_CFLAGS "-DEGUI_SHARED")
+  endif()
   configure_file(
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/egui.pc.in
     ${CMAKE_CURRENT_BINARY_DIR}/egui.pc
