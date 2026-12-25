@@ -70,7 +70,7 @@ include(cmake/egui_assets.cmake)
 set(GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 # ---- AOT assets (only for tests, simulator, and examples) ----------------
-if(EGUI_BUILD_TESTS OR EGUI_BUILD_SIM OR EGUI_BUILD_EXAMPLES OR EGUI_BUILD_BENCHMARKS)
+if(EGUI_BUILD_TESTS OR EGUI_BUILD_SIM OR EGUI_BUILD_EXAMPLES OR EGUI_BUILD_BENCHMARKS OR EGUI_BUILD_WASM)
   egui_find_python()
 
   set(UI_CSS ${CMAKE_CURRENT_SOURCE_DIR}/examples/mcu_demo/ui.css)
@@ -550,11 +550,19 @@ if(EGUI_BUILD_DESKTOP)
 
   if(EMSCRIPTEN OR EGUI_BUILD_WASM_DEMO)
     egui_find_python()
+    set(WASM_STYLE_OUT ${GEN_DIR}/wasm_style.h)
+    egui_add_css(
+      OUTPUT ${WASM_STYLE_OUT}
+      INPUT ${CMAKE_CURRENT_SOURCE_DIR}/examples/mcu_demo/ui.css
+      PREFIX g_ui
+      DESKTOP
+      COMMENT "css2c: compiling examples/mcu_demo/ui.css (wasm 32-bit)")
+    add_custom_target(egui_wasm_gen DEPENDS ${WASM_STYLE_OUT})
     add_executable(egui_wasm_demo examples/wasm_demo/main.c)
     target_include_directories(egui_wasm_demo PRIVATE ${GEN_DIR})
     target_link_libraries(egui_wasm_demo PRIVATE egui::port_wasm)
     target_compile_options(egui_wasm_demo PRIVATE ${EGUI_WARN})
-    add_dependencies(egui_wasm_demo egui_gen)
+    add_dependencies(egui_wasm_demo egui_gen egui_wasm_gen)
     if(EMSCRIPTEN)
       target_link_options(egui_wasm_demo PRIVATE
         "-sEXPORTED_RUNTIME_METHODS=ccall"

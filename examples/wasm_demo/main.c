@@ -2,7 +2,7 @@
  * examples/wasm_demo/main.c - Minimal Emscripten Canvas 2D application.
  */
 #include "wasm_port.h"
-#include "ui_style.h"
+#include "wasm_style.h"
 #include "font_ui.h"
 
 #include <stddef.h>
