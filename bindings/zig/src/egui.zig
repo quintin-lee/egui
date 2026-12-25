@@ -121,7 +121,9 @@ pub const Context = struct {
     pub fn renderFrame(self: *Context, tile0: []c.GuiColor, tile1: []c.GuiColor) void {
         if (!self.initialized or self.screen_w <= 0 or self.screen_h <= 0) return;
         const needed: usize = @as(usize, @intCast(self.screen_w)) * @as(usize, c.EGUI_TILE_H);
-        std.debug.assert(tile0.len >= needed and tile1.len >= needed);
+        if (tile0.len < needed or tile1.len < needed) {
+            @panic("egui: tile buffer smaller than screen_w * EGUI_TILE_H");
+        }
         var bufs = [2][*]c.GuiColor{ tile0.ptr, tile1.ptr };
         c.egui_render_frame(&self._raw, @ptrCast(&bufs));
     }
