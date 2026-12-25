@@ -1069,6 +1069,12 @@ void egui_msgbox_open(GuiCtx *ctx, const char *title, const char *message,
 #if EGUI_USE_MENU
     if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
 #endif
+#if EGUI_USE_OVERLAYS
+    if (egui_autocomplete_is_open(ctx)) egui_autocomplete_close(ctx);
+    if (egui_cmdpalette_is_open(ctx)) egui_cmdpalette_close(ctx);
+#endif
+    egui__hide_active_tooltip(ctx);
+    egui__cancel_active_drags(ctx);
     egui__clear_hover(ctx);
 
     if (buttons_mask == 0u) buttons_mask = EGUI_MSGBOX_OK;

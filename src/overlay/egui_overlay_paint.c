@@ -139,7 +139,17 @@ void egui__menu_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t st
             if (tr_h > 8) {
                 int32_t th_h = (tr_h * inner_h) / total_h;
                 if (th_h < 8) th_h = 8;
-                int32_t max_sc = (int32_t)(count - drawn);
+                int32_t sum_b = 0;
+                uint16_t max_sc_u = count;
+                while (max_sc_u > 0u) {
+                    int16_t ih_b = (items[max_sc_u - 1u].flags & EGUI_MENU_SEPARATOR)
+                                       ? 9
+                                       : EGUI_LAYOUT_ROW_H;
+                    if (sum_b + ih_b > inner_h && max_sc_u < count) break;
+                    sum_b += ih_b;
+                    max_sc_u--;
+                }
+                int32_t max_sc = (int32_t)max_sc_u;
                 if (max_sc < 1) max_sc = 1;
                 int32_t sc_c = (int32_t)sc;
                 if (sc_c > max_sc) sc_c = max_sc;

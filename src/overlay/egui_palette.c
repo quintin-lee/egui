@@ -455,6 +455,8 @@ void egui_cmdpalette_open(GuiCtx *ctx, const GuiCmdItem *items, uint16_t count,
     if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
 #endif
     if (egui_autocomplete_is_open(ctx)) egui_autocomplete_close(ctx);
+    egui__hide_active_tooltip(ctx);
+    egui__cancel_active_drags(ctx);
     egui__clear_hover(ctx);
 
     GuiCmdPaletteState *cp = &ctx->cmdpalette;
@@ -833,12 +835,12 @@ void egui__cmdpalette_invalidate(GuiCtx *ctx)
 void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride)
 {
     if (!ctx || !ctx->cmdpalette.open) return;
-    egui__paint_backdrop(tile, buf, stride);
 
     GuiRect box, input_r, list_r, footer_r;
     int16_t row_h = 0;
     uint16_t vis = 0u;
     if (!cp_geom(ctx, &box, &input_r, &list_r, &footer_r, &row_h, &vis)) return;
+    egui__paint_backdrop(tile, buf, stride);
 
     uint8_t rad = EGUI_DESKTOP ? 10u : 6u;
     egui_draw_shadow_rrect(buf, stride, &tile, &tile, box, rad, 3u);
@@ -1369,8 +1371,9 @@ bool egui__autocomplete_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             ctx->autocomplete.hover_row = hit;
             if (hit >= 0) ctx->autocomplete.selected = hit;
             egui_invalidate(ctx, box);
+            return true;
         }
-        return true;
+        return ctx->autocomplete.press_row != -1;
     }
     int16_t pr = ctx->autocomplete.press_row;
     if (pr == -1) return false;

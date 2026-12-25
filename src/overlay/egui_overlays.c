@@ -420,9 +420,12 @@ void egui__popover_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t strid
 
     CssComputed pst_sh;
     egui_resolve_style(ctx, pn, &pst_sh);
+    if (pst_sh.display == 1 || pst_sh.opacity_inv == 255u) return;
     GuiRect pr_sh = { pn->x, pn->y, (int16_t)(pn->x + pn->w - 1), (int16_t)(pn->y + pn->h - 1) };
-    egui_draw_shadow_rrect(buf, stride, &tile, &tile, pr_sh, pst_sh.radius,
-                           pst_sh.elevation > 0u ? pst_sh.elevation : 2u);
+    if (pst_sh.opacity_inv <= 127u) {
+        egui_draw_shadow_rrect(buf, stride, &tile, &tile, pr_sh, pst_sh.radius,
+                               pst_sh.elevation > 0u ? pst_sh.elevation : 2u);
+    }
 
     egui__paint_node(ctx, p, tile, tile, buf, stride);
     if (!ctx->popover.show_arrow) return;
@@ -430,6 +433,12 @@ void egui__popover_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t strid
     CssComputed pst;
     egui_resolve_style(ctx, pn, &pst);
     GuiColor fill_c = pst.has_bg ? pst.bg_color : EGUI_COL(0xFF, 0xFF, 0xFF);
+#if EGUI_COLOR_DEPTH == 32
+    if (pst_sh.opacity_inv > 0u) {
+        uint32_t a = (((fill_c >> 24) & 0xFFu) * (uint32_t)(255u - pst_sh.opacity_inv) + 127u) / 255u;
+        fill_c = (fill_c & 0x00FFFFFFu) | (a << 24);
+    }
+#endif
     GuiRect ar = popover_anchor_rect(ctx);
     int16_t acx = (int16_t)(((int32_t)ar.x1 + ar.x2) / 2);
     int16_t acy = (int16_t)(((int32_t)ar.y1 + ar.y2) / 2);
@@ -525,18 +534,29 @@ void egui_popover_open(GuiCtx *ctx, GuiIdx popover_node, GuiIdx anchor_node,
         return;
     }
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
+#if EGUI_USE_MENU
+    if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
+#endif
+#if EGUI_USE_OVERLAYS
+    if (egui_autocomplete_is_open(ctx)) egui_autocomplete_close(ctx);
+#endif
+    egui__hide_active_tooltip(ctx);
+    egui__cancel_active_drags(ctx);
     egui__clear_hover(ctx);
-    // Remember who had focus so close() can restore it (only when a
-    // different popover node takes over; re-opening the same one keeps
-    // the original prev-focus).
-    if (ctx->popover.node != popover_node) {
+    GuiIdx replaced_node = EGUI_NULL_IDX;
+    void (*replaced_cb)(GuiIdx, void *) = (void (*)(GuiIdx, void *))0;
+    if (ctx->popover.node == EGUI_NULL_IDX) {
         ctx->popover.prev_focus = ctx->focused_node;
+    } else if (ctx->popover.node != popover_node) {
+        replaced_node = ctx->popover.node;
+        replaced_cb = ctx->popover.on_close;
     }
     ctx->popover.node = popover_node;
     ctx->popover.anchor = egui__node_alive(ctx, anchor_node) ? anchor_node : EGUI_NULL_IDX;
     ctx->popover.placement = (uint8_t)placement;
     ctx->popover.show_arrow = true;
     ctx->popover.on_close = on_close;
+    if (replaced_cb) replaced_cb(replaced_node, ctx->user_data);
     // Drop any in-flight pointer state so the new popup does not
     // inherit a pressed/touch node from the closed one.
     ctx->pressed_node = EGUI_NULL_IDX;
@@ -572,7 +592,12 @@ void egui_popover_close(GuiCtx *ctx)
     ctx->touch_node = EGUI_NULL_IDX;
     ctx->touch_active = false;
     if (ctx->root != EGUI_NULL_IDX) egui_layout(ctx);
-    egui__set_focus(ctx, egui__is_focusable(ctx, prev_f) ? prev_f : EGUI_NULL_IDX);
+    GuiIdx next_f = egui__is_focusable(ctx, prev_f)
+                        ? prev_f
+                        : ((egui_modal_is_open(ctx) || egui_drawer_is_open(ctx))
+                               ? egui_focus_next_from(ctx, EGUI_NULL_IDX)
+                               : EGUI_NULL_IDX);
+    egui__set_focus(ctx, next_f);
     egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
                                      (int16_t)(ctx->hal.screen_h - 1) });
     if (cb) cb(closed, ctx->user_data);
@@ -675,6 +700,14 @@ static void drawer_open_common(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge ed
         return;
     }
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
+#if EGUI_USE_MENU
+    if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
+#endif
+#if EGUI_USE_OVERLAYS
+    if (egui_autocomplete_is_open(ctx)) egui_autocomplete_close(ctx);
+#endif
+    egui__hide_active_tooltip(ctx);
+    egui__cancel_active_drags(ctx);
     egui__clear_hover(ctx);
     // When replacing a different drawer, stop its animation; when
     // opening the very first drawer, remember who had focus.
@@ -760,7 +793,12 @@ void egui_drawer_close(GuiCtx *ctx)
     ctx->touch_node = EGUI_NULL_IDX;
     ctx->touch_active = false;
     if (ctx->root != EGUI_NULL_IDX) egui_layout(ctx);
-    egui__set_focus(ctx, egui__is_focusable(ctx, prev_f) ? prev_f : EGUI_NULL_IDX);
+    GuiIdx next_f = egui__is_focusable(ctx, prev_f)
+                        ? prev_f
+                        : (egui_modal_is_open(ctx)
+                               ? egui_focus_next_from(ctx, EGUI_NULL_IDX)
+                               : EGUI_NULL_IDX);
+    egui__set_focus(ctx, next_f);
     egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
                                      (int16_t)(ctx->hal.screen_h - 1) });
     if (cb) cb(closed, ctx->user_data);

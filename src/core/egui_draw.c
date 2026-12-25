@@ -482,7 +482,6 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
 #if EGUI_USE_POPOVER_DRAWER
             if (egui_popover_is_open(ctx)) egui__popover_paint(ctx, full, &gpu_dummy_px, 1);
 #endif
-            if (egui_msgbox_is_open(ctx)) egui__msgbox_paint(ctx, full, &gpu_dummy_px, 1);
             if (ctx->open_select != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->open_select)) {
                 egui__select_popup_paint(ctx, ctx->open_select, full, &gpu_dummy_px, 1);
             }
@@ -498,6 +497,7 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
 #if EGUI_USE_OVERLAYS
             if (egui_cmdpalette_is_open(ctx)) egui__cmdpalette_paint(ctx, full, &gpu_dummy_px, 1);
 #endif
+            if (egui_msgbox_is_open(ctx)) egui__msgbox_paint(ctx, full, &gpu_dummy_px, 1);
             if (ctx->tooltip_node != EGUI_NULL_IDX) egui__tooltip_paint(ctx, full, &gpu_dummy_px, 1);
             if (egui_dnd_is_active(ctx)) egui__dnd_paint(ctx, full, &gpu_dummy_px, 1);
             if (egui_toast_is_visible(ctx)) egui__toast_paint(ctx, full, &gpu_dummy_px, 1);
@@ -574,9 +574,6 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
             egui__popover_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
 #endif
-        if (egui_msgbox_is_open(ctx)) {
-            egui__msgbox_paint(ctx, tile, tile_bufs[buf_idx], stride);
-        }
         if (ctx->open_select != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->open_select)) {
             egui__select_popup_paint(ctx, ctx->open_select, tile, tile_bufs[buf_idx], stride);
         }
@@ -600,6 +597,9 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
             egui__cmdpalette_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }
 #endif
+        if (egui_msgbox_is_open(ctx)) {
+            egui__msgbox_paint(ctx, tile, tile_bufs[buf_idx], stride);
+        }
         if (ctx->tooltip_node != EGUI_NULL_IDX) {
             egui__tooltip_paint(ctx, tile, tile_bufs[buf_idx], stride);
         }

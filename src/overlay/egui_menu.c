@@ -143,6 +143,9 @@ bool egui__menu_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dy)
         if (next > (int32_t)max_sc) next = (int32_t)max_sc;
         if ((uint16_t)next != *sp) {
             *sp = (uint16_t)next;
+            if ((uint8_t)(lv + 1) < ctx->menu.depth) {
+                egui__menu_close_from(ctx, (uint8_t)(lv + 1));
+            }
             egui_invalidate(ctx, mr);
         }
         return true;
@@ -165,7 +168,7 @@ int16_t egui__menu_item_at_level(const GuiCtx *ctx, uint8_t lv, GuiRect mr, int1
     int16_t y_lim = (int16_t)(mr.y2 - 3);
     for (uint16_t i = sc; i < cnt; i++) {
         int16_t ih = menu_item_h(&items[i]);
-        if (cy >= y_lim) break;
+        if ((int32_t)cy + ih - 1 > y_lim) break;
         if (y >= cy && y < cy + ih && y <= y_lim) {
             return egui__menu_item_interactive(&items[i]) ? (int16_t)i : -1;
         }
@@ -458,7 +461,14 @@ void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
 {
     if (!ctx || !egui__node_alive(ctx, modal_node) || ctx->nodes[modal_node].tag != TAG_MODAL) return;
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
+#if EGUI_USE_MENU
+    if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
+#endif
+#if EGUI_USE_OVERLAYS
+    if (egui_autocomplete_is_open(ctx)) egui_autocomplete_close(ctx);
+#endif
     egui__hide_active_tooltip(ctx);
+    egui__cancel_active_drags(ctx);
     egui__clear_hover(ctx);
 
     uint8_t d = ctx->modal_depth;
@@ -475,8 +485,13 @@ void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
         GuiModalState frame = ctx->modal_stack[existing];
         frame.dismiss_backdrop = dismiss_backdrop;
         frame.on_close = on_close;
-        for (uint8_t i = (uint8_t)existing; (uint8_t)(i + 1u) < d; i++) {
-            ctx->modal_stack[i] = ctx->modal_stack[i + 1u];
+        if ((uint8_t)((uint8_t)existing + 1u) < d) {
+            GuiIdx orig_prev = frame.prev_focus;
+            ctx->modal_stack[(uint8_t)existing + 1u].prev_focus = orig_prev;
+            frame.prev_focus = ctx->modal_stack[d - 1u].node;
+            for (uint8_t i = (uint8_t)existing; (uint8_t)(i + 1u) < d; i++) {
+                ctx->modal_stack[i] = ctx->modal_stack[i + 1u];
+            }
         }
         ctx->modal_stack[d - 1u] = frame;
         ctx->modal_depth = d;
@@ -488,11 +503,15 @@ void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
         ctx->modal_depth = (uint8_t)(d + 1u);
     } else {
         uint8_t top_i = (uint8_t)(EGUI_MODAL_MAX_DEPTH - 1);
+        GuiIdx evicted_node = ctx->modal_stack[top_i].node;
+        GuiIdx evicted_prev = ctx->modal_stack[top_i].prev_focus;
+        void (*evicted_cb)(GuiIdx, void *) = ctx->modal_stack[top_i].on_close;
         ctx->modal_stack[top_i].node = modal_node;
-        ctx->modal_stack[top_i].prev_focus = ctx->focused_node;
+        ctx->modal_stack[top_i].prev_focus = evicted_prev;
         ctx->modal_stack[top_i].dismiss_backdrop = dismiss_backdrop;
         ctx->modal_stack[top_i].on_close = on_close;
         ctx->modal_depth = (uint8_t)EGUI_MODAL_MAX_DEPTH;
+        if (evicted_cb && evicted_node != modal_node) evicted_cb(evicted_node, ctx->user_data);
     }
 
     ctx->pressed_node = EGUI_NULL_IDX;
@@ -635,10 +654,11 @@ static bool menu_compute_level_rect(const GuiCtx *ctx, const GuiMenuItem *items,
     int16_t gutter_l = any_check ? 22 : 10;
     int16_t gutter_r = any_sub ? 18 : 10;
     int16_t mid_sc = (max_sc > 0) ? (int16_t)(16 + max_sc) : 0;
-    int16_t w = (int16_t)(8 + gutter_l + max_w + mid_sc + gutter_r);
-    if (w < min_w) w = min_w;
-    if (w > cap_w) w = cap_w;
-    if (w > sw - 8) w = (int16_t)(sw - 8);
+    int32_t w32 = 8 + (int32_t)gutter_l + max_w + mid_sc + gutter_r;
+    if (w32 < min_w) w32 = min_w;
+    if (w32 > cap_w) w32 = cap_w;
+    if (w32 > sw - 8) w32 = sw - 8;
+    int16_t w = (int16_t)w32;
     int16_t h = (total_h > sh - 8) ? (int16_t)(sh - 8) : (int16_t)total_h;
 
     int16_t x = raw_x;
@@ -717,6 +737,7 @@ void egui_menu_open(GuiCtx *ctx, int16_t x, int16_t y, const GuiMenuItem *items,
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
     if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
     egui__hide_active_tooltip(ctx);
+    egui__cancel_active_drags(ctx);
     if (!items || count == 0u) return;
     ctx->menu.items = items;
     ctx->menu.count = count;
@@ -861,19 +882,22 @@ bool egui_menubar_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t menu_idx,
     if (cx > x_lim || y1 > y2) return false;
     int16_t pad_item = EGUI_DESKTOP ? 20 : 14;
     for (uint16_t i = 0u; i <= menu_idx; i++) {
+        if (cx > x_lim) return false;
         int16_t tw = 0, th = 0;
         if (mb->menus[i].label) {
             egui_measure_text(ctx, mb->menus[i].label, st.font_size, &tw, &th);
         }
         int16_t iw = (int16_t)(tw + pad_item);
         if (i == menu_idx) {
-            int16_t x2 = (int16_t)(cx + iw - 1);
+            int32_t x2 = (int32_t)cx + iw - 1;
             if (x2 > x_lim) x2 = x_lim;
             if (cx > x2) return false;
-            *out_rect = (GuiRect) { cx, y1, x2, y2 };
+            *out_rect = (GuiRect) { cx, y1, (int16_t)x2, y2 };
             return true;
         }
-        cx = (int16_t)(cx + iw + 2);
+        int32_t next_cx = (int32_t)cx + iw + 2;
+        if (next_cx > x_lim) return false;
+        cx = (int16_t)next_cx;
     }
     return false;
 }
