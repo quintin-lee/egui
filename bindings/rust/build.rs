@@ -106,6 +106,7 @@ fn main() {
         if is_msvc {
             cmd.arg("/nologo")
                 .arg("/std:c11")
+                .arg("/experimental:c11atomics")
                 .arg("/O2")
                 .arg("/c")
                 .arg(src)
