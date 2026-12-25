@@ -317,6 +317,10 @@ DvWalkRes egui__dv_text_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
                                 int16_t hit_x, int64_t hit_y64)
 {
     DvWalkRes res;
+    uint8_t mfs = fs;
+#if EGUI_DESKTOP
+    if (bold && ctx && ctx->font_backend) mfs = (uint8_t)(fs | EGUI_FONT_BOLD);
+#endif
     int16_t lh = egui_font_line_height(ctx, fs);
     if (lh <= 0) lh = 14;
     res.total_h = lh;
@@ -372,7 +376,7 @@ DvWalkRes egui__dv_text_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
                 break;
             }
             uint16_t clen = 0u;
-            int16_t cw = egui__dv_cp_width_bounded(ctx, text, text_len, line_end, &clen, fs);
+            int16_t cw = egui__dv_cp_width_bounded(ctx, text, text_len, line_end, &clen, mfs);
             if (clen == 0u) break;
 
             if (line_end > line_start && line_w + cw > max_w) {
@@ -411,15 +415,15 @@ DvWalkRes egui__dv_text_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
             int16_t ly2 = dv_clamp_i16(ly64 + lh - 1);
             if (s && s->search_len > 0u && line_end > line_start) {
                 egui__dv_paint_search_range(ctx, s, bi, text, text_len, line_start, line_end,
-                                            fs, x0, ly, ly2, buf, stride, tile, clip);
+                                            mfs, x0, ly, ly2, buf, stride, tile, clip);
             }
             if (has_sel) {
                 bool covers_nl = (next_off <= text_len && sel_a < next_off && sel_b >= next_off);
                 uint32_t sa = (sel_a > line_start) ? sel_a : line_start;
                 uint32_t sb = (sel_b < line_end) ? sel_b : line_end;
                 if (sa < sb) {
-                    int32_t x1_off = egui__dv_slice_width(ctx, text, line_start, sa, fs);
-                    int32_t x2_off = x1_off + egui__dv_slice_width(ctx, text, sa, sb, fs);
+                    int32_t x1_off = egui__dv_slice_width(ctx, text, line_start, sa, mfs);
+                    int32_t x2_off = x1_off + egui__dv_slice_width(ctx, text, sa, sb, mfs);
                     if (covers_nl) x2_off += 4;
                     GuiRect sr = { dv_clamp_i16((int64_t)x0 + x1_off), ly,
                                    dv_clamp_i16((int64_t)x0 + x2_off - 1), ly2 };
@@ -428,7 +432,7 @@ DvWalkRes egui__dv_text_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
                         egui_draw_rect(buf, stride, tile, &sc, sr, sel_bg);
                     }
                 } else if (covers_nl) {
-                    int32_t x1_off = egui__dv_slice_width(ctx, text, line_start, line_end, fs);
+                    int32_t x1_off = egui__dv_slice_width(ctx, text, line_start, line_end, mfs);
                     GuiRect sr = { dv_clamp_i16((int64_t)x0 + x1_off), ly,
                                    dv_clamp_i16((int64_t)x0 + x1_off + 3), ly2 };
                     GuiRect sc;
@@ -450,7 +454,7 @@ DvWalkRes egui__dv_text_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
             } else {
                 while (cur < line_end) {
                     uint16_t clen = 0u;
-                    int16_t cw = egui__dv_cp_width_bounded(ctx, text, line_end, cur, &clen, fs);
+                    int16_t cw = egui__dv_cp_width_bounded(ctx, text, line_end, cur, &clen, mfs);
                     if (clen == 0u) break;
                     if (acc + cw / 2 >= rel_x) break;
                     acc += cw;

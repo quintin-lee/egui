@@ -425,12 +425,21 @@ static void dv_table_layout_cols(const GuiCtx *ctx, const char *text, uint32_t t
         if (ls < le) {
             line_no++;
             if (line_no == 1u) {
+                uint8_t hfs = fs;
+#if EGUI_DESKTOP
+                if (ctx && ctx->font_backend) hfs = (uint8_t)(fs | EGUI_FONT_BOLD);
+#endif
                 uint32_t cs[DV_TABLE_MAX_COLS], ce[DV_TABLE_MAX_COLS];
                 uint32_t nc = egui__dv_table_split_row(text, pos, le, cs, ce);
                 if (nc > 0u) lay->ncols = nc;
                 for (uint32_t c = 0u; c < lay->ncols && c < nc; c++) {
-                    int32_t w = egui__dv_slice_width(ctx, text, cs[c], ce[c], fs) + 2 +
+                    int32_t w = egui__dv_slice_width(ctx, text, cs[c], ce[c], hfs) +
                                 (int32_t)lay->pad_x * 2 + 2;
+#if EGUI_DESKTOP
+                    if (!ctx || !ctx->font_backend) w += 2;
+#else
+                    w += 2;
+#endif
                     if (w > nat_w[c]) nat_w[c] = w;
                 }
             } else if (line_no == 2u) {
@@ -577,8 +586,16 @@ DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
                 if (ciw < 4) ciw = 4;
                 int16_t draw_x = dv_clamp_i16((int64_t)hit_col_x + lay.pad_x);
                 if (lay.align[hit_c] != DV_ALIGN_LEFT) {
-                    int32_t sw = egui__dv_slice_width(ctx, text, cs[hit_c], ce[hit_c], fs) +
-                                 (is_hdr ? 2 : 0);
+                    uint8_t cfs = fs;
+                    int32_t bold_pad = is_hdr ? 2 : 0;
+#if EGUI_DESKTOP
+                    if (is_hdr && ctx && ctx->font_backend) {
+                        cfs = (uint8_t)(fs | EGUI_FONT_BOLD);
+                        bold_pad = 0;
+                    }
+#endif
+                    int32_t sw = egui__dv_slice_width(ctx, text, cs[hit_c], ce[hit_c], cfs) +
+                                 bold_pad;
                     if (sw < ciw) {
                         int32_t dx = (lay.align[hit_c] == DV_ALIGN_RIGHT)
                                          ? ((int32_t)ciw - sw)
@@ -621,8 +638,16 @@ DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
                     if (ciw < 4) ciw = 4;
                     int16_t draw_x = dv_clamp_i16((int64_t)cx_a + lay.pad_x);
                     if (lay.align[c] != DV_ALIGN_LEFT) {
-                        int32_t sw = egui__dv_slice_width(ctx, text, cs[c], ce[c], fs) +
-                                     (is_hdr ? 2 : 0);
+                        uint8_t cfs = fs;
+                        int32_t bold_pad = is_hdr ? 2 : 0;
+#if EGUI_DESKTOP
+                        if (is_hdr && ctx && ctx->font_backend) {
+                            cfs = (uint8_t)(fs | EGUI_FONT_BOLD);
+                            bold_pad = 0;
+                        }
+#endif
+                        int32_t sw = egui__dv_slice_width(ctx, text, cs[c], ce[c], cfs) +
+                                     bold_pad;
                         if (sw < ciw) {
                             int32_t dx = (lay.align[c] == DV_ALIGN_RIGHT)
                                              ? ((int32_t)ciw - sw)
