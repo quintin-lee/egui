@@ -1182,24 +1182,29 @@ static bool dv_ansi_parse_sgr(const char *text, uint32_t pos, uint32_t len,
 
 /** Measure visible pixel width of `text[start..end)` skipping embedded ANSI SGR escapes. */
 static int32_t dv_ansi_slice_width(const GuiCtx *ctx, const char *text,
-                                   uint32_t start, uint32_t end, uint8_t fs)
+                                   uint32_t start, uint32_t end, uint8_t fs,
+                                   bool *io_bold)
 {
     int32_t w = 0;
     uint32_t p = start;
     while (p < end) {
         uint32_t next_sgr = 0u;
         if (text[p] == '\x1b' &&
-            dv_ansi_parse_sgr(text, p, end, &next_sgr, (GuiColor *)0, (bool *)0, 0u, false)) {
+            dv_ansi_parse_sgr(text, p, end, &next_sgr, (GuiColor *)0, io_bold, 0u, false)) {
             p = next_sgr;
             continue;
         }
+        uint8_t rfs = fs;
+#if EGUI_DESKTOP
+        if (io_bold && *io_bold && ctx && ctx->font_backend) rfs = (uint8_t)(fs | EGUI_FONT_BOLD);
+#endif
         uint32_t run_s = p;
         while (p < end && text[p] != '\x1b') p++;
-        if (p > run_s) w += egui__dv_slice_width(ctx, text, run_s, p, fs);
+        if (p > run_s) w += egui__dv_slice_width(ctx, text, run_s, p, rfs);
         if (p < end && text[p] == '\x1b') {
-            if (!dv_ansi_parse_sgr(text, p, end, &next_sgr, (GuiColor *)0, (bool *)0, 0u, false)) {
+            if (!dv_ansi_parse_sgr(text, p, end, &next_sgr, (GuiColor *)0, io_bold, 0u, false)) {
                 uint16_t clen = 0u;
-                w += egui__dv_cp_width_bounded(ctx, text, end, p, &clen, fs);
+                w += egui__dv_cp_width_bounded(ctx, text, end, p, &clen, rfs);
                 p += (clen > 0u) ? clen : 1u;
             }
         }
@@ -1249,12 +1254,13 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
         uint32_t last_space_end = 0u;
         bool has_space = false;
         bool forced_nl = false;
+        bool wrap_bold = cur_bold;
 
         while (line_end < text_len) {
             uint32_t sgr_next = 0u;
             if (text[line_end] == '\x1b' &&
                 dv_ansi_parse_sgr(text, line_end, text_len, &sgr_next,
-                                  (GuiColor *)0, (bool *)0, fg, is_dark_bg)) {
+                                  (GuiColor *)0, &wrap_bold, fg, is_dark_bg)) {
                 line_end = sgr_next;
                 continue;
             }
@@ -1273,7 +1279,7 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
             uint16_t clen = 0u;
             uint8_t mfs = fs;
 #if EGUI_DESKTOP
-            if (cur_bold && ctx->font_backend) mfs = (uint8_t)(fs | EGUI_FONT_BOLD);
+            if (wrap_bold && ctx->font_backend) mfs = (uint8_t)(fs | EGUI_FONT_BOLD);
 #endif
             int16_t cw = egui__dv_cp_width_bounded(ctx, text, text_len, line_end, &clen, mfs);
             if (clen == 0u) break;
@@ -1311,8 +1317,9 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                     uint32_t sa = (sel_a > line_start) ? sel_a : line_start;
                     uint32_t sb = (sel_b < line_end) ? sel_b : line_end;
                     if (sa < sb) {
-                        int32_t x1_off = dv_ansi_slice_width(ctx, text, line_start, sa, fs);
-                        int32_t x2_off = x1_off + dv_ansi_slice_width(ctx, text, sa, sb, fs);
+                        bool sel_bold = cur_bold;
+                        int32_t x1_off = dv_ansi_slice_width(ctx, text, line_start, sa, fs, &sel_bold);
+                        int32_t x2_off = x1_off + dv_ansi_slice_width(ctx, text, sa, sb, fs, &sel_bold);
                         if (covers_nl) x2_off += 4;
                         GuiRect sr = { dv_clamp_i16((int64_t)x0 + x1_off), ly,
                                        dv_clamp_i16((int64_t)x0 + x2_off - 1), ly2 };
@@ -1321,7 +1328,8 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                             egui_draw_rect(buf, stride, tile, &sc, sr, sel_bg);
                         }
                     } else if (covers_nl) {
-                        int32_t x1_off = dv_ansi_slice_width(ctx, text, line_start, line_end, fs);
+                        bool sel_bold = cur_bold;
+                        int32_t x1_off = dv_ansi_slice_width(ctx, text, line_start, line_end, fs, &sel_bold);
                         GuiRect sr = { dv_clamp_i16((int64_t)x0 + x1_off), ly,
                                        dv_clamp_i16((int64_t)x0 + x1_off + 3), ly2 };
                         GuiRect sc;
@@ -1330,13 +1338,15 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                         }
                     }
                 }
+                GuiColor line_fg = cur_fg;
+                bool line_bold = cur_bold;
                 int32_t pen_x = (int32_t)x0;
                 uint32_t p = line_start;
                 while (p < line_end) {
                     uint32_t sgr_next = 0u;
                     if (text[p] == '\x1b' &&
                         dv_ansi_parse_sgr(text, p, line_end, &sgr_next,
-                                          &cur_fg, &cur_bold, fg, is_dark_bg)) {
+                                          &line_fg, &line_bold, fg, is_dark_bg)) {
                         p = sgr_next;
                         continue;
                     }
@@ -1352,26 +1362,13 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                     if (p > run_s) {
                         uint8_t rfs = fs;
 #if EGUI_DESKTOP
-                        if (cur_bold && ctx->font_backend) rfs = (uint8_t)(fs | EGUI_FONT_BOLD);
+                        if (line_bold && ctx->font_backend) rfs = (uint8_t)(fs | EGUI_FONT_BOLD);
 #endif
                         int32_t sw = egui__dv_slice_width(ctx, text, run_s, p, rfs);
                         egui__dv_paint_slice(ctx, buf, stride, tile, clip,
                                              dv_clamp_i16(pen_x), ly,
-                                             text + run_s, p - run_s, fs, cur_fg, cur_bold);
+                                             text + run_s, p - run_s, fs, line_fg, line_bold);
                         pen_x += sw;
-                    }
-                }
-            } else {
-                /* Still update SGR state for subsequent visible lines. */
-                uint32_t p = line_start;
-                while (p < line_end) {
-                    uint32_t sgr_next = 0u;
-                    if (text[p] == '\x1b' &&
-                        dv_ansi_parse_sgr(text, p, line_end, &sgr_next,
-                                          &cur_fg, &cur_bold, fg, is_dark_bg)) {
-                        p = sgr_next;
-                    } else {
-                        p++;
                     }
                 }
             }
@@ -1379,6 +1376,7 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
             int32_t rel_x = (int32_t)hit_x - x0;
             uint32_t cur = line_start;
             int32_t acc = 0;
+            bool hit_bold = cur_bold;
             if (rel_x <= 0) {
                 res.hit_off = line_start;
             } else {
@@ -1386,12 +1384,16 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                     uint32_t sgr_next = 0u;
                     if (text[cur] == '\x1b' &&
                         dv_ansi_parse_sgr(text, cur, line_end, &sgr_next,
-                                          (GuiColor *)0, (bool *)0, fg, is_dark_bg)) {
+                                          (GuiColor *)0, &hit_bold, fg, is_dark_bg)) {
                         cur = sgr_next;
                         continue;
                     }
+                    uint8_t hfs = fs;
+#if EGUI_DESKTOP
+                    if (hit_bold && ctx->font_backend) hfs = (uint8_t)(fs | EGUI_FONT_BOLD);
+#endif
                     uint16_t clen = 0u;
-                    int16_t cw = egui__dv_cp_width_bounded(ctx, text, line_end, cur, &clen, fs);
+                    int16_t cw = egui__dv_cp_width_bounded(ctx, text, line_end, cur, &clen, hfs);
                     if (clen == 0u) break;
                     if (acc + cw / 2 >= rel_x) break;
                     acc += cw;
@@ -1405,7 +1407,20 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
 
         line_idx++;
         if (next_off > text_len) break;
-        off = (next_off <= off) ? (line_end + 1u) : next_off;
+        uint32_t new_off = (next_off <= off) ? (line_end + 1u) : next_off;
+        /* Keep SGR state exact at the next line start across all walk modes. */
+        uint32_t sp = line_start;
+        while (sp < new_off && sp < text_len) {
+            uint32_t sgr_next = 0u;
+            if (text[sp] == '\x1b' &&
+                dv_ansi_parse_sgr(text, sp, text_len, &sgr_next,
+                                  &cur_fg, &cur_bold, fg, is_dark_bg)) {
+                sp = sgr_next;
+            } else {
+                sp++;
+            }
+        }
+        off = new_off;
         if (off == text_len && forced_nl) {
             line_idx++;
             break;

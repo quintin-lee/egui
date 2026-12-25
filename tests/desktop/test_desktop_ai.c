@@ -1553,6 +1553,46 @@ static void test_docview_search_range_bound_desktop(void)
     CHECK(found_hl);
 }
 
+static void test_docview_ansi_bold_wrap_desktop(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(320, 260), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+#ifdef EGUI_USE_FREETYPE
+    EguiFtEngine *ft = egui_ft_create(NULL, NULL);
+    CHECK(ft != NULL);
+    egui_set_font_backend(&ctx, egui_ft_backend(ft));
+#endif
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, 0u);
+    egui_set_size(&ctx, dv, 180, 220);
+
+    static const char *ansi_txt =
+        "\x1b[1mWWWWWWWWWW WWWWWWWWWW\x1b[0m\n"
+        "second line regular text here";
+    GuiDocBlock b;
+    memset(&b, 0, sizeof(b));
+    b.kind = EGUI_DOC_TOOL_CALL;
+    b.text = ansi_txt;
+    b.text_len = (uint32_t)strlen(ansi_txt);
+    b.flags = 0u;
+
+    egui_docview_set_blocks(&ctx, dv, &b, 1u);
+    egui_layout(&ctx);
+    GuiRect br0;
+    CHECK(egui_docview_block_rect(&ctx, dv, 0u, &br0));
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+    GuiRect br1;
+    CHECK(egui_docview_block_rect(&ctx, dv, 0u, &br1));
+    CHECK(br0.y2 == br1.y2);
+
+#ifdef EGUI_USE_FREETYPE
+    egui_ft_destroy(ft);
+#endif
+}
+
 void run_desktop_ai_tests(void)
 {
     test_richtext_code_selection_desktop();
@@ -1564,6 +1604,7 @@ void run_desktop_ai_tests(void)
     test_docview_unclosed_backticks_desktop();
     test_docview_heading_size_clamp_desktop();
     test_docview_search_range_bound_desktop();
+    test_docview_ansi_bold_wrap_desktop();
     test_palette_and_autocomplete_desktop();
     test_async_worker_stream_desktop();
 }
