@@ -280,6 +280,7 @@ typedef struct {
     uint8_t ease;                /* GuiEase */
     uint8_t active;              /* 1 while running */
     uint16_t tag;                /* user tag for (node, tag) lookup */
+    uint16_t gen;                /* generation ID to guard tick slot reuse */
     int32_t start_val;
     int32_t end_val;
     uint32_t elapsed_ms;         /* time advanced by egui_tick */
@@ -1045,6 +1046,9 @@ typedef struct GuiCtx {
     GuiFileDialogFn file_dialog_fn;   /* platform file-dialog handler */
     void *file_dialog_user;           /* its user pointer */
     GuiAnimSlot anims[EGUI_MAX_ANIMS]; /* running animations */
+    uint16_t anim_gen;                 /* monotonic generation counter for anim slots */
+    GuiIdx anim_tick_node;             /* node of currently executing anim on_step */
+    bool anim_tick_node_removed;       /* true if anim_tick_node was freed in on_step */
 #if EGUI_USE_TRANSITIONS
     GuiTransitionSlot transitions[EGUI_MAX_TRANSITIONS];
     uint8_t trans_active_count;

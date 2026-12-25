@@ -338,6 +338,7 @@ static void clear_anim_slot(GuiAnimSlot *a)
     a->ease = (uint8_t)EGUI_EASE_LINEAR;
     a->active = 0u;
     a->tag = 0u;
+    a->gen = 0u;
     a->start_val = 0;
     a->end_val = 0;
     a->elapsed_ms = 0u;
@@ -389,10 +390,14 @@ bool egui_anim_start(GuiCtx *ctx, GuiIdx node, uint16_t tag,
     int32_t slot = (match >= 0) ? match : empty;
     if (slot < 0) return false;
     GuiAnimSlot *a = &ctx->anims[slot];
+    uint16_t gen = (uint16_t)(ctx->anim_gen + 1u);
+    if (gen == 0u) gen = 1u;
+    ctx->anim_gen = gen;
     a->node = node;
     a->ease = (uint8_t)ease;
     a->active = 1u;
     a->tag = tag;
+    a->gen = gen;
     a->start_val = start_val;
     a->end_val = end_val;
     a->elapsed_ms = 0u;
@@ -585,12 +590,14 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
     }
     if (has_spinner && dt_ms > 0u) ctx->anim_ms += dt_ms;
 
-    bool was_active[EGUI_MAX_ANIMS];
-    for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) was_active[i] = (ctx->anims[i].active != 0u);
+    uint16_t snap_gen[EGUI_MAX_ANIMS];
     for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) {
-        if (!was_active[i]) continue;
+        snap_gen[i] = ctx->anims[i].active ? ctx->anims[i].gen : 0u;
+    }
+    for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) {
+        if (snap_gen[i] == 0u) continue;
         GuiAnimSlot *a = &ctx->anims[i];
-        if (!a->active) continue;
+        if (!a->active || a->gen != snap_gen[i]) continue;
         if (a->node != EGUI_NULL_IDX && !egui__node_alive(ctx, a->node)) {
             clear_anim_slot(a);
             continue;
@@ -606,8 +613,19 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
             GuiAnimStepFn on_step = a->on_step;
             GuiAnimDoneFn on_done = a->on_done;
             if (finished) clear_anim_slot(a);
-            if (on_step) on_step(ctx, anode, val, ctx->user_data);
-            if (finished && on_done && (anode == EGUI_NULL_IDX || egui__node_alive(ctx, anode))) {
+            bool anode_removed = false;
+            if (on_step) {
+                GuiIdx prev_tick_node = ctx->anim_tick_node;
+                bool prev_tick_removed = ctx->anim_tick_node_removed;
+                ctx->anim_tick_node = anode;
+                ctx->anim_tick_node_removed = false;
+                on_step(ctx, anode, val, ctx->user_data);
+                anode_removed = ctx->anim_tick_node_removed;
+                ctx->anim_tick_node = prev_tick_node;
+                ctx->anim_tick_node_removed = prev_tick_removed;
+            }
+            if (finished && on_done && !anode_removed &&
+                (anode == EGUI_NULL_IDX || egui__node_alive(ctx, anode))) {
                 on_done(ctx, anode, ctx->user_data);
             }
         }

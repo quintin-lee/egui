@@ -295,6 +295,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->anims[i].ease = (uint8_t)EGUI_EASE_LINEAR;
         ctx->anims[i].active = 0u;
         ctx->anims[i].tag = 0u;
+        ctx->anims[i].gen = 0u;
         ctx->anims[i].start_val = 0;
         ctx->anims[i].end_val = 0;
         ctx->anims[i].elapsed_ms = 0u;
@@ -302,6 +303,9 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->anims[i].on_step = (GuiAnimStepFn)0;
         ctx->anims[i].on_done = (GuiAnimDoneFn)0;
     }
+    ctx->anim_gen = 0u;
+    ctx->anim_tick_node = EGUI_NULL_IDX;
+    ctx->anim_tick_node_removed = false;
     ctx->open_select = EGUI_NULL_IDX;
     ctx->select_hover_item = -1;
     ctx->select_scroll = 0u;
@@ -1038,6 +1042,7 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
     n->tag = TAG_ANY;
     n->state = 0;
     n->dirty = 0;
+    if (idx == ctx->anim_tick_node) ctx->anim_tick_node_removed = true;
     n->reserved = EGUI_NODE_FREE;
     n->class_mask = 0;
     n->parent = EGUI_NULL_IDX;

@@ -2055,6 +2055,91 @@ static void test_set_text_inplace_buffer_update(void)
     CHECK(ctx.nodes[lbl].w > 0);
 }
 
+typedef struct {
+    GuiIdx victim_node;
+    GuiIdx root;
+    int replacement_steps;
+    int reused_done_calls;
+} AnimGenTestState;
+
+static void anim_spawn_replacement_step(GuiCtx *ctx, GuiIdx node, int32_t value, void *user)
+{
+    AnimGenTestState *st = (AnimGenTestState *)user;
+    (void)node; (void)value;
+    if (!st) return;
+    egui_anim_stop(ctx, st->victim_node, 2u);
+    egui_anim_start(ctx, st->victim_node, 3u, 0, 100, 100u, EGUI_EASE_LINEAR,
+                    NULL, NULL);
+}
+
+static void anim_count_replacement_step(GuiCtx *ctx, GuiIdx node, int32_t value, void *user)
+{
+    AnimGenTestState *st = (AnimGenTestState *)user;
+    (void)ctx; (void)node; (void)value;
+    if (st) st->replacement_steps++;
+}
+
+static void anim_destroy_and_reuse_step(GuiCtx *ctx, GuiIdx node, int32_t value, void *user)
+{
+    AnimGenTestState *st = (AnimGenTestState *)user;
+    (void)value;
+    if (!st) return;
+    egui_remove_node(ctx, node);
+    (void)egui_add_node(ctx, st->root, TAG_BOX, 0u);
+}
+
+static void anim_reused_done(GuiCtx *ctx, GuiIdx node, void *user)
+{
+    AnimGenTestState *st = (AnimGenTestState *)user;
+    (void)ctx; (void)node;
+    if (st) st->reused_done_calls++;
+}
+
+static void test_anim_gen_and_node_reuse_guard(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(320, 160), &g_pc_light_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx n1 = egui_add_node(&ctx, root, TAG_BOX, 0u);
+    GuiIdx n2 = egui_add_node(&ctx, root, TAG_BOX, 0u);
+
+    AnimGenTestState st;
+    memset(&st, 0, sizeof(st));
+    st.victim_node = n2;
+    st.root = root;
+    ctx.user_data = &st;
+
+    /* Test 1: stopping slot j>i and restarting a new anim reusing slot j must not advance it in same tick. */
+    CHECK(egui_anim_start(&ctx, n1, 1u, 0, 100, 100u, EGUI_EASE_LINEAR,
+                          anim_spawn_replacement_step, NULL));
+    CHECK(egui_anim_start(&ctx, n2, 2u, 0, 100, 100u, EGUI_EASE_LINEAR,
+                          anim_count_replacement_step, NULL));
+    egui_tick(&ctx, 16u);
+    bool found_new = false;
+    for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) {
+        if (ctx.anims[i].active && ctx.anims[i].node == n2 && ctx.anims[i].tag == 3u) {
+            CHECK(ctx.anims[i].elapsed_ms == 0u);
+            found_new = true;
+        }
+    }
+    CHECK(found_new);
+    CHECK(st.replacement_steps == 0);
+
+    /* Test 2: destroying anode in on_step and reusing same GuiIdx must suppress on_done. */
+    GuiCtx ctx2;
+    egui_init(&ctx2, make_hal(320, 160), &g_pc_light_sheet);
+    GuiIdx root2 = egui_add_node(&ctx2, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx target = egui_add_node(&ctx2, root2, TAG_BOX, 0u);
+    AnimGenTestState st2;
+    memset(&st2, 0, sizeof(st2));
+    st2.root = root2;
+    ctx2.user_data = &st2;
+    CHECK(egui_anim_start(&ctx2, target, 7u, 0, 100, 10u, EGUI_EASE_LINEAR,
+                          anim_destroy_and_reuse_step, anim_reused_done));
+    egui_tick(&ctx2, 20u);
+    CHECK(st2.reused_done_calls == 0);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -2088,5 +2173,6 @@ void run_desktop_core_tests(void)
     test_drag_and_drop_desktop();
     test_overlay_hidden_parent_widgets();
     test_set_text_inplace_buffer_update();
+    test_anim_gen_and_node_reuse_guard();
     test_memory_safety_regressions();
 }
