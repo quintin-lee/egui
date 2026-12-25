@@ -2229,6 +2229,36 @@ static void test_flex_wrap_pct_row_measure(void)
     CHECK(ctx.nodes[root].h >= 50);
 }
 
+static void test_max_width_auto_wrap(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PX, {.i16 = 300} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 200} },
+        { PROP_MAX_WIDTH, UNIT_PX, {.i16 = 120} },
+        { PROP_WHITE_SPACE, UNIT_RAW, {.u16 = WHITE_SPACE_NORMAL} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x01u, 0, 2 },
+        { 0x0101u, TAG_LABEL, 0u, 0x02u, 2, 2 },
+    };
+    static const GuiStylesheet sheet = { rules, 2u, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(320, 200), &sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x01u);
+    GuiIdx lbl = egui_add_node(&ctx, root, TAG_LABEL, 0x02u);
+    egui_set_text(&ctx, lbl, "This is a long chat bubble message that must wrap cleanly.");
+    GuiIdx short_lbl = egui_add_node(&ctx, root, TAG_LABEL, 0x02u);
+    egui_set_text(&ctx, short_lbl, "Hi");
+    egui_layout(&ctx);
+
+    int16_t lh = egui_font_line_height(&ctx, 14);
+    CHECK(ctx.nodes[lbl].w <= 120);
+    CHECK(ctx.nodes[lbl].h >= lh * 2);
+    CHECK(ctx.nodes[short_lbl].w < 60);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -2266,5 +2296,6 @@ void run_desktop_core_tests(void)
     test_drawer_anim_pool_full_fallback();
     test_gpu_bitmap_font_no_stride_clamp();
     test_flex_wrap_pct_row_measure();
+    test_max_width_auto_wrap();
     test_memory_safety_regressions();
 }

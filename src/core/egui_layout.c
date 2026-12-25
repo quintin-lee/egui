@@ -555,6 +555,9 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
     } else if (st.w_unit == UNIT_PX) {
         int32_t aw = (int32_t)st.w - frame_x;
         avail_w = (aw > 0) ? clamp16(aw) : 0;
+    } else if (st.w_unit == UNIT_AUTO && st.max_w_unit == UNIT_PX && st.max_w > 0) {
+        int32_t aw = (int32_t)st.max_w - frame_x;
+        avail_w = (aw > 0) ? clamp16(aw) : 0;
     }
 
     int32_t cw = 0, ch = 0;
@@ -797,6 +800,8 @@ static void child_size(const GuiCtx *ctx, GuiIdx c, const CssComputed *cst, int1
     if (known_cw >= 0) {
         if (max_cw >= 0 && known_cw > max_cw) known_cw = max_cw;
         if (known_cw < min_cw) known_cw = min_cw;
+    } else if (cst->w_unit == UNIT_AUTO && max_cw >= 0) {
+        known_cw = max_cw;
     }
 
     /* only measure if at least one axis is still auto-sized */
