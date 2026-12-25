@@ -124,8 +124,11 @@ static uint32_t pack_fb_pixel(const EguiFbdevPort *p, uint8_t r, uint8_t g, uint
     uint32_t rv = (uint32_t)r >> (p->r_len < 8u ? (8u - p->r_len) : 0u);
     uint32_t gv = (uint32_t)g >> (p->g_len < 8u ? (8u - p->g_len) : 0u);
     uint32_t bv = (uint32_t)b >> (p->b_len < 8u ? (8u - p->b_len) : 0u);
-    uint32_t out = (rv << p->r_off) | (gv << p->g_off) | (bv << p->b_off);
-    if (p->bpp == 32u) out |= 0xFF000000u;
+    uint32_t rm = (p->r_len >= 32u) ? 0xFFFFFFFFu : ((1u << p->r_len) - 1u) << p->r_off;
+    uint32_t gm = (p->g_len >= 32u) ? 0xFFFFFFFFu : ((1u << p->g_len) - 1u) << p->g_off;
+    uint32_t bm = (p->b_len >= 32u) ? 0xFFFFFFFFu : ((1u << p->b_len) - 1u) << p->b_off;
+    uint32_t out = ((rv << p->r_off) & rm) | ((gv << p->g_off) & gm) | ((bv << p->b_off) & bm);
+    if (p->bpp == 32u && ((rm | gm | bm) & 0xFF000000u) == 0u) out |= 0xFF000000u;
     return out;
 }
 
@@ -254,6 +257,18 @@ EguiFbdevPort *egui_fbdev_open(const EguiFbdevConfig *cfg)
     }
     size_t map_sz = (size_t)finfo.line_length * (size_t)req_y;
     if (map_sz == 0u || (finfo.smem_len > 0u && map_sz > (size_t)finfo.smem_len)) {
+        close(fb_fd);
+        return NULL;
+    }
+    if ((vinfo.red.length > 0u &&
+         (vinfo.red.offset >= vinfo.bits_per_pixel ||
+          vinfo.red.length > vinfo.bits_per_pixel - vinfo.red.offset)) ||
+        (vinfo.green.length > 0u &&
+         (vinfo.green.offset >= vinfo.bits_per_pixel ||
+          vinfo.green.length > vinfo.bits_per_pixel - vinfo.green.offset)) ||
+        (vinfo.blue.length > 0u &&
+         (vinfo.blue.offset >= vinfo.bits_per_pixel ||
+          vinfo.blue.length > vinfo.bits_per_pixel - vinfo.blue.offset))) {
         close(fb_fd);
         return NULL;
     }
@@ -500,7 +515,7 @@ void egui_evdev_feed_raw(EguiFbdevPort *port, GuiCtx *ctx,
             port->ptr_moved = true;
         } else if (code == REL_WHEEL) {
 #if EGUI_DESKTOP
-            egui_input_wheel(ctx, port->cur_x, port->cur_y, 0, (int16_t)(value * 24));
+            egui_input_wheel(ctx, port->cur_x, port->cur_y, 0, (int16_t)(-value * 24));
             if (redraw) *redraw = 1;
 #else
             (void)value;
