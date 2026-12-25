@@ -1,12 +1,12 @@
-# eGUI v1.0.0 Public ABI Contract
+# eGUI v0.3.0 Public ABI Contract
 
-This document defines the binary and source compatibility guarantees frozen at **eGUI 1.0.0**.
+This document defines the binary and source compatibility guarantees established in **eGUI 0.3.0**.
 
 ## 1. Semantic Versioning & CMake Targets
 
-- `EGUI_VERSION_MAJOR` is `1` (`include/egui/egui_version.h`).
-- Shared libraries carry `VERSION 1.0.0` and `SOVERSION 1`.
-- Within major version `1.x`, existing `EGUI_API` C functions and struct layouts for the same compile profile remain ABI-compatible across minor/patch updates.
+- `EGUI_VERSION_MAJOR` is `0` (`include/egui/egui_version.h`), with `EGUI_VERSION_STR` set to `"0.3.0"`.
+- Shared libraries carry `VERSION 0.3.0` and `SOVERSION 0`.
+- Existing `EGUI_API` C functions and struct layouts for the same compile profile remain ABI-compatible across patch updates; `EGUI_INIT_CHECKED()` enforces exact header/library compatibility.
 - Canonical CMake targets:
   - `egui::core` (`EGUI_DESKTOP=0`, zero-malloc MCU core)
   - `egui::desktop` (`EGUI_DESKTOP=1`, rich PC desktop library)
@@ -30,7 +30,7 @@ if (!EGUI_INIT_CHECKED(&ctx, hal, &sheet)) {
 
 Under the default MCU profile (`EGUI_DESKTOP=0`, 16-bit RGB565, 16 CSS classes):
 
-| Struct / Resource | Frozen v1.0.0 Constraint |
+| Struct / Resource | v0.3.0 Constraint |
 | --- | --- |
 | `CssProp` | Exact `4` bytes |
 | `CssRule` | Exact `10` bytes |

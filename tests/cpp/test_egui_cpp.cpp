@@ -64,7 +64,7 @@ int main()
     };
     static const GuiStylesheet kSheet = {kRules, 1u, kProps};
 
-    CHECK(std::strcmp(egui::kVersionStr, "1.0.0") == 0);
+    CHECK(std::strcmp(egui::kVersionStr, "0.3.0") == 0);
 
     egui::Context ctx(make_hal(), &kSheet);
     CHECK(ctx.abi_ok());

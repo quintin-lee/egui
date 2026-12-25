@@ -37,7 +37,7 @@ pub const State = enum(u8) {
     hovered = c.ST_HOVERED,
 };
 
-/// Returns the eGUI library semantic version string (e.g. `"1.0.0"`).
+/// Returns the eGUI library semantic version string (e.g. `"0.3.0"`).
 pub fn version() []const u8 {
     return std.mem.span(c.egui_version_string());
 }
@@ -136,6 +136,6 @@ pub const Context = struct {
 };
 
 test "egui smoke" {
-    try std.testing.expectEqualStrings("1.0.0", version());
+    try std.testing.expectEqualStrings("0.3.0", version());
     try std.testing.expectEqual(abiFingerprint(), c.egui_caller_abi_fingerprint());
 }

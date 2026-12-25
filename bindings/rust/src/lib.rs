@@ -449,7 +449,7 @@ mod tests {
 
     #[test]
     fn ffi_version_abi_layout_touch_and_render() {
-        assert_eq!(version_str(), "1.0.0");
+        assert_eq!(version_str(), "0.3.0");
         unsafe {
             assert_eq!(sys::egui_abi_fingerprint(), sys::egui_ffi_caller_abi());
             assert_eq!(sys::egui_ffi_tile_h() as usize, sys::EGUI_TILE_H);

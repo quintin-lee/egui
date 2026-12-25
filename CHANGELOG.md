@@ -17,6 +17,84 @@ categories below map to the `feat` / `fix` / `refactor` / `perf` / `test` /
 
 ---
 
+## [v0.3.0] - 2026-12-25
+
+Versioning & ABI contract with shared-library builds, C++20/Rust/Zig bindings,
+Linux fbdev & WebAssembly ports, multi-window desktop & runtime CSS hot-reload,
+declarative `ui2c.py`, custom widgets & zero-malloc CSS transitions, 4bpp `A4`
+font engine, multi-dirty-rect rendering, expanded MCU trimming & embedded
+package manifests, 50 widget demos + `mcu_phone`, and broad safety/CI hardening.
+
+### Added
+- Versioning, ABI contract & shared libraries: `include/egui/egui_version.h`,
+  `egui_version_string` / `egui_version_number`, `EGUI_INIT_CHECKED` /
+  `egui_abi_fingerprint` / `egui_caller_abi_fingerprint` (including `EGUI_TILE_H`),
+  `EGUI_API` / `EGUI_PORT_API` visibility macros, `EGUI_BUILD_SHARED`,
+  `docs/ABI.md`, and `scripts/check_abi.py`.
+- Language bindings & C++20 wrapper: header-only zero-malloc C++20 RAII wrapper
+  (`include/egui/egui.hpp`) plus official Rust (`bindings/rust`) and Zig
+  (`bindings/zig`) FFI bindings.
+- New platform ports & desktop multi-window: Linux fbdev + evdev embedded port
+  (`port/linux/`), WebAssembly Emscripten port (`port/wasm/`) + Canvas demo
+  (`examples/wasm_demo/`), and desktop multi-window event routing with OpenGL
+  context isolation.
+- Runtime CSS hot-reload (`egui::css_dev`) and zero-malloc declarative UI
+  compiler (`tools/ui2c.py` and CMake `egui_add_ui`).
+- Core rendering & style features: zero-malloc `TAG_CUSTOM` widget registry and
+  dispatch hooks, horizontal/vertical box model & zero-malloc CSS transitions
+  (`EGUI_USE_TRANSITIONS`), and 4bpp `A4` anti-aliased glyph blending with
+  Unicode/CJK `font2c.py` subsetting.
+- Widget & interaction enhancements: zero-malloc drag-and-drop framework with
+  ghost preview, multi-click detection for text selection and list/tree
+  activation, unified text selection / word navigation / input undo / `nowrap`
+  horizontal scroll across `input`/`textarea`/`combobox`, scrollable
+  `select`/`menu` popups, stacked toast queue, nested modal dialog stack,
+  in-document `docview` search & `scroll_to_block`, `list`/`tree` horizontal
+  scroll / tree multi-select / status badges, and `chart` legend / X-axis labels
+  / built-in hover tooltip.
+- MCU feature trimming & packaging: 11 additional `EGUI_USE_*` flags (21 total
+  in `libegui_core_min`), `EGUI_USER_CONFIG` override hook, CMake install rules
+  / `eguiConfig.cmake` / `pkg-config` / `cmake/egui_assets.cmake`, and embedded
+  package manifests for PlatformIO (`library.json`), ESP-IDF
+  (`idf_component.yml`), and Zephyr (`zephyr/`).
+- Examples & benchmarks: 50 standalone per-widget demos (`examples/widgets/`),
+  `mcu_phone` demo (swipe carousel, slide transitions, pull-down control center),
+  and cross-platform benchmark suite (`benchmarks/bench_egui.c`,
+  `scripts/run_benchmarks.py`).
+
+### Performance
+- Zero-malloc multi-dirty-rect invalidation pipeline (`dad3e82`).
+- Packed `DvMdWalkCtx` struct layout to eliminate padding (`8b5f19d`) and
+  bounded `docview` search highlight and markdown/comment scans (`999226d`,
+  `05ede6c`).
+
+### Changed
+- Extracted `egui_port_desktop` / `egui_port_sim` libraries replacing weak hooks
+  and decoupled core libraries from demo assets with subproject defaults.
+- Unified widget hover, click, and cursor dispatch into an O(1) vtable (`b12d77c`).
+- Added comprehensive inline code documentation across core, input, font, overlay,
+  widgets, docview, ports, tools, bindings, and benchmarks.
+
+### Fixed
+- Broad memory-safety, integer-overflow, re-entrancy, bounds, and teardown
+  lifecycle hardening across core, layout, animation, async SPSC queue,
+  rasterizer, FreeType/UTF-8, overlays, widgets, docview,
+  desktop/SDL2/GPU/fbdev/WASM/STM32/ESP32 ports, agent/worker JSONL protocol,
+  and Python codegen tools.
+- Cross-platform build & CI fixes for Windows MSVC (static + shared DLLs),
+  macOS, Linux, Clang, and ARM Cortex-M4 cross-compilation.
+
+### Tests & CI
+- Expanded MCU, desktop, C++20, Rust, worker JSONL, agent store/git, mock
+  STM32/ESP32 HAL, tools, visual regression, ASan/UBSan safety, and
+  richtext/markdown/utf8 fuzz test suites.
+- Added CI jobs for Windows MSVC, ARM Cortex-M4 cross-compile + footprint gates
+  (`scripts/check_footprint.py`), shared-library ABI export & Rust FFI checks,
+  `clang-tidy`, and expanded `cppcheck` across
+  `src/{core,overlay,widgets,async,font}/`.
+
+---
+
 ## [v0.2.0] - 2026-12-14
 
 Desktop IME, FreeType2 CJK/kerning typography, two-sided Nova AI agent UI,

@@ -1,6 +1,6 @@
 /**
  * @file egui.hpp
- * @brief Zero-malloc, header-only C++20 RAII wrapper over the eGUI v1.0.0 C ABI.
+ * @brief Zero-malloc, header-only C++20 RAII wrapper over the eGUI C ABI.
  *
  * Designed for `-fno-exceptions -fno-rtti` on both MCU (`EGUI_DESKTOP=0`) and
  * Desktop (`EGUI_DESKTOP=1`) targets. Every handle stores only `(GuiCtx *, GuiIdx)`

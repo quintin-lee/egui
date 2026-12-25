@@ -159,7 +159,7 @@ def audit_shared_lib(
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Audit eGUI v1.0.0 ABI rules and .so exports")
+    ap = argparse.ArgumentParser(description="Audit eGUI ABI rules and .so exports")
     ap.add_argument(
         "--repo",
         default=str(pathlib.Path(__file__).resolve().parent.parent),
