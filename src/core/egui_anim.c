@@ -777,6 +777,8 @@ void egui__transition_begin(const GuiCtx *ctx, GuiIdx idx, EguiTransSnap *snap)
     snap->valid = true;
 }
 
+#define EGUI_TRANS_INTERNAL_BORDER 0x08u
+
 /**
  * Re-resolve node `idx`'s target style after a class/state change and start or retarget a
  * transition slot if any property masked by `transition_mask` changed.
@@ -796,11 +798,14 @@ void egui__transition_commit(GuiCtx *ctx, GuiIdx idx, const EguiTransSnap *snap)
 
     uint8_t active_mask = 0u;
     if (mask & EGUI_TRANS_BG) {
-        bool bg_diff = (snap->before.has_bg && after.has_bg &&
-                        snap->before.bg_color != after.bg_color);
-        bool brd_diff = (snap->before.border_color != after.border_color) &&
-                        (snap->before.border_w > 0u || after.border_w > 0u);
-        if (bg_diff || brd_diff) active_mask |= (uint8_t)EGUI_TRANS_BG;
+        if (snap->before.has_bg && after.has_bg &&
+            snap->before.bg_color != after.bg_color) {
+            active_mask |= (uint8_t)EGUI_TRANS_BG;
+        }
+        if (snap->before.border_w > 0u && after.border_w > 0u &&
+            snap->before.border_color != after.border_color) {
+            active_mask |= (uint8_t)EGUI_TRANS_INTERNAL_BORDER;
+        }
     }
     if ((mask & EGUI_TRANS_COLOR) && snap->before.text_color != after.text_color) {
         active_mask |= (uint8_t)EGUI_TRANS_COLOR;
@@ -863,11 +868,11 @@ void egui__transition_apply(const GuiCtx *ctx, const GuiNode *n, CssComputed *ou
     if (t > 255) t = 255;
     uint8_t mix = (uint8_t)t;
 
-    if (slot->mask & EGUI_TRANS_BG) {
-        if (out->has_bg) out->bg_color = egui__color_lerp(slot->from_bg, out->bg_color, mix);
-        if (out->border_w > 0u) {
-            out->border_color = egui__color_lerp(slot->from_border, out->border_color, mix);
-        }
+    if ((slot->mask & EGUI_TRANS_BG) && out->has_bg) {
+        out->bg_color = egui__color_lerp(slot->from_bg, out->bg_color, mix);
+    }
+    if ((slot->mask & EGUI_TRANS_INTERNAL_BORDER) && out->border_w > 0u) {
+        out->border_color = egui__color_lerp(slot->from_border, out->border_color, mix);
     }
     if (slot->mask & EGUI_TRANS_COLOR) {
         out->text_color = egui__color_lerp(slot->from_fg, out->text_color, mix);

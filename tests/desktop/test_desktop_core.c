@@ -2259,6 +2259,43 @@ static void test_max_width_auto_wrap(void)
     CHECK(ctx.nodes[short_lbl].w < 60);
 }
 
+static void test_transition_bg_border_independent(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PX, {.i16 = 80} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 40} },
+        { PROP_TRANSITION, UNIT_RAW, {.u16 = (uint16_t)((EGUI_TRANS_BG << 8) | 12u)} },
+        { PROP_BORDER_W, UNIT_PX, {.i16 = 2} },
+        { PROP_BORDER_COLOR, UNIT_RAW, {.u32 = 0xFF0000FFu} },
+        { PROP_BORDER_COLOR, UNIT_RAW, {.u32 = 0xFFFF0000u} },
+        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFFFFFFFu} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x01u, 0, 5 },
+        { 0x0200u, TAG_BOX, 0u, 0x03u, 5, 2 },
+    };
+    static const GuiStylesheet sheet = { rules, 2u, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(200, 120), &sheet);
+    GuiIdx box = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x01u);
+    egui_layout(&ctx);
+
+    /* Adding 0x02 gives a bg (was transparent) and changes border blue -> red. */
+    egui_add_class(&ctx, box, 0x02u);
+    CHECK(egui_transition_is_running(&ctx, box));
+    CHECK(egui_tick(&ctx, 60u));
+
+    CssComputed st;
+    egui_resolve_style(&ctx, &ctx.nodes[box], &st);
+    /* Background must stay target white (no black-flash lerp from transparent 0). */
+    CHECK(st.bg_color == 0xFFFFFFFFu);
+    /* Border must be mid-transition between blue and red. */
+    uint8_t br = (uint8_t)((st.border_color >> 16) & 0xFFu);
+    uint8_t bb = (uint8_t)(st.border_color & 0xFFu);
+    CHECK(br > 0u && bb > 0u);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -2297,5 +2334,6 @@ void run_desktop_core_tests(void)
     test_gpu_bitmap_font_no_stride_clamp();
     test_flex_wrap_pct_row_measure();
     test_max_width_auto_wrap();
+    test_transition_bg_border_independent();
     test_memory_safety_regressions();
 }
