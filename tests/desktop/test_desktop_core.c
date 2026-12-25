@@ -2204,6 +2204,31 @@ static void test_gpu_bitmap_font_no_stride_clamp(void)
     egui_set_render_backend(&ctx, NULL);
 }
 
+static void test_flex_wrap_pct_row_measure(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PX, {.i16 = 200} },
+        { PROP_FLEX_DIR, UNIT_RAW, {.u16 = FLEX_ROW} },
+        { PROP_FLEX_WRAP, UNIT_RAW, {.u16 = FLEX_WRAP} },
+        { PROP_GAP, UNIT_PX, {.i16 = 10} },
+        { PROP_WIDTH, UNIT_PCT, {.i16 = 50} },
+        { PROP_HEIGHT, UNIT_PX, {.i16 = 20} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x01u, 0, 4 },
+        { 0x0101u, TAG_BOX, 0u, 0x02u, 4, 2 },
+    };
+    static const GuiStylesheet sheet = { rules, 2u, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(320, 200), &sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x01u);
+    for (int i = 0; i < 3; i++) (void)egui_add_node(&ctx, root, TAG_BOX, 0x02u);
+    egui_layout(&ctx);
+    /* Three 50%-wide items + 10px gap in 200px row must wrap to 2 rows (20 + 10 + 20 = 50px). */
+    CHECK(ctx.nodes[root].h >= 50);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -2240,5 +2265,6 @@ void run_desktop_core_tests(void)
     test_anim_gen_and_node_reuse_guard();
     test_drawer_anim_pool_full_fallback();
     test_gpu_bitmap_font_no_stride_clamp();
+    test_flex_wrap_pct_row_measure();
     test_memory_safety_regressions();
 }

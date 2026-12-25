@@ -626,8 +626,30 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
             if (cst.w_unit != UNIT_PX || cst.h_unit != UNIT_PX) {
                 measure_with_width(ctx, c, c_known_w, &mw, &mh);
             }
-            /* px dimensions override the measured value; pct counts 0 here */
-            if (cst.w_unit == UNIT_PX) mw = cst.w; else if (cst.w_unit == UNIT_PCT) mw = 0;
+            /* px dimensions override the measured value; pct resolves against
+             * avail_w when wrapping a row so line breaks match final layout. */
+            if (cst.w_unit == UNIT_PX) {
+                mw = cst.w;
+            } else if (cst.w_unit == UNIT_PCT) {
+                if (do_wrap && avail_w >= 0) {
+                    int16_t pw = pct_of(avail_w, cst.w);
+                    if (cst.max_w > 0) {
+                        int16_t max_cw = (cst.max_w_unit == UNIT_PCT)
+                                             ? pct_of(avail_w, cst.max_w)
+                                             : cst.max_w;
+                        if (max_cw >= 0 && pw > max_cw) pw = max_cw;
+                    }
+                    if (cst.min_w > 0) {
+                        int16_t min_cw = (cst.min_w_unit == UNIT_PCT)
+                                             ? pct_of(avail_w, cst.min_w)
+                                             : cst.min_w;
+                        if (min_cw > 0 && pw < min_cw) pw = min_cw;
+                    }
+                    mw = pw;
+                } else {
+                    mw = 0;
+                }
+            }
             if (cst.h_unit == UNIT_PX) mh = cst.h; else if (cst.h_unit == UNIT_PCT) mh = 0;
         }
         /* cm/cc: main/cross extent including the child's axis margins */
