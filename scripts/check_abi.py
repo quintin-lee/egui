@@ -150,6 +150,8 @@ def audit_shared_lib(
         capture_output=True,
     )
     syms = parse_nm_symbols(proc.stdout)
+    if not syms:
+        return [f"{so_path.name}: no exported symbols found (visibility/build error)"]
     errs = audit_nm_symbols(
         syms, allowed_prefixes=allowed_prefixes, forbidden_prefixes=forbidden_prefixes
     )

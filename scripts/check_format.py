@@ -81,9 +81,19 @@ def load_tidy_targets(project_dir: str, roots: list[str]) -> list[str]:
     targets: set[str] = set()
     for entry in entries:
         src = entry.get("file", "")
-        if not src.endswith(".c"):
+        if not src.endswith(".c") or not _is_under_roots(src, roots):
             continue
-        if _is_excluded(src) or not _is_under_roots(src, roots):
+        real_src = os.path.realpath(src)
+        rel_src = src
+        for root in roots:
+            real_root = os.path.realpath(root)
+            try:
+                if os.path.commonpath([real_src, real_root]) == real_root:
+                    rel_src = os.path.relpath(real_src, real_root)
+                    break
+            except ValueError:
+                continue
+        if _is_excluded(rel_src):
             continue
         targets.add(os.path.normpath(src))
     return sorted(targets)
