@@ -746,59 +746,60 @@ static void sync_ime(PcPort *p, const GuiCtx *ctx)
     }
 }
 
-/** Copy the active selection from the focused input, textarea, or richtext node to clipboard. */
-static void copy_input_selection(const GuiCtx *ctx)
+/** Copy active selection to clipboard; returns true if cut-eligible (INPUT/TEXTAREA). */
+static bool copy_input_selection(const GuiCtx *ctx)
 {
     if (!ctx || ctx->focused_node == EGUI_NULL_IDX ||
         ctx->focused_node >= ctx->node_count ||
         (ctx->nodes[ctx->focused_node].reserved & EGUI_NODE_FREE)) {
-        return;
+        return false;
     }
     uint8_t tag = ctx->nodes[ctx->focused_node].tag;
     uint16_t a = 0, b = 0;
     const char *src = NULL;
     if (tag == TAG_INPUT) {
-        if (!egui_input_get_selection(ctx, ctx->focused_node, &a, &b) || a >= b) return;
+        if (!egui_input_get_selection(ctx, ctx->focused_node, &a, &b) || a >= b) return false;
         GuiIdx slot_idx = ctx->nodes[ctx->focused_node].input_slot;
-        if (slot_idx >= EGUI_MAX_INPUTS || !ctx->inputs[slot_idx].buf) return;
+        if (slot_idx >= EGUI_MAX_INPUTS || !ctx->inputs[slot_idx].buf) return false;
         src = ctx->inputs[slot_idx].buf;
     } else if (tag == TAG_TEXTAREA) {
-        if (!egui_textarea_get_selection(ctx, ctx->focused_node, &a, &b) || a >= b) return;
+        if (!egui_textarea_get_selection(ctx, ctx->focused_node, &a, &b) || a >= b) return false;
         src = egui_textarea_get_text(ctx, ctx->focused_node);
-        if (!src) return;
+        if (!src) return false;
     } else if (tag == TAG_RICHTEXT) {
         uint32_t ra = 0u, rb = 0u;
-        if (!egui_richtext_get_selection(ctx, ctx->focused_node, &ra, &rb) || ra >= rb) return;
+        if (!egui_richtext_get_selection(ctx, ctx->focused_node, &ra, &rb) || ra >= rb) return false;
         uint32_t span_len = rb - ra;
         uint16_t cap = (span_len >= 65534u) ? 65535u : (uint16_t)(span_len + 1u);
         char *rt_tmp = (char *)malloc((size_t)cap);
-        if (!rt_tmp) return;
+        if (!rt_tmp) return false;
         if (egui_richtext_copy_selection(ctx, ctx->focused_node, rt_tmp, cap) > 0u) {
             SDL_SetClipboardText(rt_tmp);
         }
         free(rt_tmp);
-        return;
+        return false;
     } else if (tag == TAG_DOCVIEW) {
         uint32_t sb = 0u, so = 0u, eb = 0u, eo = 0u;
-        if (!egui_docview_get_selection(ctx, ctx->focused_node, &sb, &so, &eb, &eo)) return;
+        if (!egui_docview_get_selection(ctx, ctx->focused_node, &sb, &so, &eb, &eo)) return false;
         uint32_t cap = 65536u;
         char *dv_tmp = (char *)malloc((size_t)cap);
-        if (!dv_tmp) return;
+        if (!dv_tmp) return false;
         if (egui_docview_copy_selection(ctx, ctx->focused_node, dv_tmp, cap) > 0u) {
             SDL_SetClipboardText(dv_tmp);
         }
         free(dv_tmp);
-        return;
+        return false;
     } else {
-        return;
+        return false;
     }
     size_t len = (size_t)(b - a);
     char *tmp = (char *)malloc(len + 1);
-    if (!tmp) return;
+    if (!tmp) return false;
     memcpy(tmp, src + a, len);
     tmp[len] = '\0';
     SDL_SetClipboardText(tmp);
     free(tmp);
+    return true;
 }
 
 /** Translate an SDL modifier bitmask to eGUI's EGUI_MOD_* flags. */
@@ -1063,9 +1064,10 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
             break;
         }
         if (ctrl && sym == SDLK_x) {
-            copy_input_selection(ctx);
-            egui_input_key_mod(ctx, EGUI_KEY_BACKSPACE, emods, true);
-            *redraw = 1;
+            if (copy_input_selection(ctx)) {
+                egui_input_key_mod(ctx, EGUI_KEY_BACKSPACE, EGUI_MOD_NONE, true);
+                *redraw = 1;
+            }
             break;
         }
         if (ctrl && sym == SDLK_v) {
