@@ -199,7 +199,7 @@ const CTX_U64_WORDS: usize = 2048; /* 16384 bytes (>= sizeof(GuiCtx) MCU) */
 /// Aligned stack buffer owning an eGUI `GuiCtx` instance without heap allocation.
 ///
 /// `!Send + !Sync`: eGUI contexts and callbacks are single-UI-thread only.
-#[repr(align(16))]
+#[repr(C, align(16))]
 pub struct Context {
     storage: [u64; CTX_U64_WORDS],
     screen_w: i16,
