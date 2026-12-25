@@ -505,6 +505,15 @@ static char **build_child_envp(const PcWorker *w, char *owned[6], size_t *owned_
     return envp;
 }
 
+static pid_t waitpid_nohang_eintr(pid_t pid, int *st)
+{
+    pid_t r;
+    do {
+        r = waitpid(pid, st, WNOHANG);
+    } while (r < 0 && errno == EINTR);
+    return r;
+}
+
 static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
 {
     snprintf(w->work_tool_title, sizeof(w->work_tool_title), "cli(\"%.80s\")", w->work_backend_cmd);
@@ -560,6 +569,7 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
         execve("/bin/sh", sh_argv, child_envp ? child_envp : environ);
         _exit(127);
     }
+    (void)setpgid(pid, pid);
     free_child_envp(child_envp, owned_env, owned_env_cnt);
 
     close(in_pipe[0]);
@@ -690,12 +700,12 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
     if (in_wr_fd >= 0) close(in_wr_fd);
     close(out_pipe[0]);
     if (cancelled) {
-        (void)kill(-pid, SIGTERM);
+        if (kill(-pid, SIGTERM) < 0 && errno == ESRCH) (void)kill(pid, SIGTERM);
         int st = 0;
-        if (waitpid(pid, &st, WNOHANG) == 0) {
+        if (waitpid_nohang_eintr(pid, &st) == 0) {
             SDL_Delay(20u);
-            if (waitpid(pid, &st, WNOHANG) == 0) {
-                (void)kill(-pid, SIGKILL);
+            if (waitpid_nohang_eintr(pid, &st) == 0) {
+                if (kill(-pid, SIGKILL) < 0 && errno == ESRCH) (void)kill(pid, SIGKILL);
                 while (waitpid(pid, &st, 0) < 0 && errno == EINTR) { }
             }
         }
