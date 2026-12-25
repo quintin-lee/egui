@@ -2162,6 +2162,48 @@ static void test_drawer_anim_pool_full_fallback(void)
     CHECK(!ctx.drawer.closing);
 }
 
+typedef struct {
+    int px_ge_100;
+} MockGpuRrectCapture;
+
+static void mock_gpu_draw_rrect(void *user, GuiRect clip, GuiRect box, int16_t radius,
+                                GuiColor fill, bool draw_fill, int16_t bw, GuiColor border)
+{
+    MockGpuRrectCapture *cap = (MockGpuRrectCapture *)user;
+    (void)clip; (void)radius; (void)fill; (void)draw_fill; (void)bw; (void)border;
+    if (box.x1 == box.x2 && box.y1 == box.y2 && box.x1 >= 100 && box.y1 >= 50) {
+        cap->px_ge_100++;
+    }
+}
+
+static void test_gpu_bitmap_font_no_stride_clamp(void)
+{
+    MockGpuRrectCapture cap;
+    memset(&cap, 0, sizeof(cap));
+    GuiRenderBackend rb;
+    memset(&rb, 0, sizeof(rb));
+    rb.user = &cap;
+    rb.draw_rrect = mock_gpu_draw_rrect;
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(400, 300), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    egui_set_render_backend(&ctx, &rb);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx lbl = egui_add_node(&ctx, root, TAG_LABEL, 0u);
+    egui_set_size(&ctx, lbl, 120, 30);
+    egui_set_text(&ctx, lbl, "Hi");
+    egui_layout(&ctx);
+    ctx.nodes[lbl].x = 100;
+    ctx.nodes[lbl].y = 50;
+    egui_invalidate_node(&ctx, lbl);
+
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(cap.px_ge_100 > 0);
+    egui_set_render_backend(&ctx, NULL);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -2197,5 +2239,6 @@ void run_desktop_core_tests(void)
     test_set_text_inplace_buffer_update();
     test_anim_gen_and_node_reuse_guard();
     test_drawer_anim_pool_full_fallback();
+    test_gpu_bitmap_font_no_stride_clamp();
     test_memory_safety_regressions();
 }

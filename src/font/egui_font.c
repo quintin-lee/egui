@@ -158,14 +158,23 @@ static void blit_bitmap_str(GuiColor *buf, int16_t stride, const GuiRect *tile,
                             const char *s, GuiColor color, const GuiFont *f)
 {
     if (!buf || !tile || !clip || !f || !f->glyphs || !s || !s[0]) return;
-    if (stride <= 0 || tile->x1 > tile->x2 || tile->y1 > tile->y2) return;
+#if EGUI_DESKTOP
+    bool is_gpu = (egui__gpu_backend() != (const GuiRenderBackend *)0);
+    bool sw_direct = !is_gpu && !egui__dpi_active();
+#else
+    bool is_gpu = false;
+    bool sw_direct = true;
+#endif
+    if ((!is_gpu && stride <= 0) || tile->x1 > tile->x2 || tile->y1 > tile->y2) return;
     GuiRect c = *clip;
     if (tile->x1 > c.x1) c.x1 = tile->x1;
     if (tile->y1 > c.y1) c.y1 = tile->y1;
     if (tile->x2 < c.x2) c.x2 = tile->x2;
     if (tile->y2 < c.y2) c.y2 = tile->y2;
-    int32_t stride_max_x = (int32_t)tile->x1 + (int32_t)stride - 1;
-    if (stride_max_x < c.x2) c.x2 = egui__clamp_i16(stride_max_x);
+    if (sw_direct) {
+        int32_t stride_max_x = (int32_t)tile->x1 + (int32_t)stride - 1;
+        if (stride_max_x < c.x2) c.x2 = egui__clamp_i16(stride_max_x);
+    }
     if (c.x1 > c.x2 || c.y1 > c.y2) return;
 
     int16_t th = (int16_t)f->height;
