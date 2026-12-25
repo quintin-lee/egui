@@ -1037,10 +1037,23 @@ void egui__dv_sync_scroll(GuiCtx *ctx, GuiIdx idx, GuiDocViewSlot *s, bool pin_i
     if (pin_if_sticky && (s->flags & EGUI_DOCVIEW_FOLLOW_BOTTOM) != 0u && s->sticky_bottom) {
         s->scroll_y = max_s;
         s->sticky_bottom = true;
+#if EGUI_DESKTOP
+        s->target_scroll_y = max_s;
+        egui_anim_stop(ctx, idx, 0xD001u);
+#endif
     } else {
+        int32_t orig_y = s->scroll_y;
         if (s->scroll_y < 0) s->scroll_y = 0;
         if (s->scroll_y > max_s) s->scroll_y = max_s;
         s->sticky_bottom = (max_s <= 0 || s->scroll_y >= max_s - 4);
+#if EGUI_DESKTOP
+        if (s->scroll_y != orig_y) {
+            s->target_scroll_y = s->scroll_y;
+            egui_anim_stop(ctx, idx, 0xD001u);
+        }
+#else
+        (void)orig_y;
+#endif
     }
 }
 
@@ -1889,9 +1902,10 @@ void egui_docview_scroll_to(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
 #if EGUI_DESKTOP
     s->target_scroll_y = scroll_y;
     if ((s->flags & EGUI_DOCVIEW_SMOOTH_SCROLL) != 0u && s->scroll_y != scroll_y) {
-        (void)egui_anim_start(ctx, idx, 0xD001u, s->scroll_y, scroll_y, 140u,
-                              EGUI_EASE_OUT_QUAD, dv_smooth_step, NULL);
-        return;
+        if (egui_anim_start(ctx, idx, 0xD001u, s->scroll_y, scroll_y, 140u,
+                            EGUI_EASE_OUT_QUAD, dv_smooth_step, NULL)) {
+            return;
+        }
     }
     egui_anim_stop(ctx, idx, 0xD001u);
 #endif

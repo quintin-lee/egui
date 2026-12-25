@@ -1593,6 +1593,38 @@ static void test_docview_ansi_bold_wrap_desktop(void)
 #endif
 }
 
+static void test_docview_scroll_anim_fallback_desktop(void)
+{
+    static char tall_txt[4096];
+    uint32_t pos = 0u;
+    for (int i = 0; i < 120 && pos + 24u < sizeof(tall_txt); i++) {
+        int n = snprintf(tall_txt + pos, sizeof(tall_txt) - pos, "Line %d content\n", i);
+        if (n > 0) pos += (uint32_t)n;
+    }
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(400, 180), &g_pc_light_sheet);
+    egui_set_font(&ctx, &g_font_ui);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, 0u);
+    egui_set_size(&ctx, dv, 360, 140);
+    egui_docview_set_flags(&ctx, dv, EGUI_DOCVIEW_SMOOTH_SCROLL | EGUI_DOCVIEW_FOLLOW_BOTTOM);
+
+    GuiDocBlock b;
+    memset(&b, 0, sizeof(b));
+    b.kind = EGUI_DOC_PARAGRAPH;
+    b.text = tall_txt;
+    b.text_len = pos;
+    egui_docview_set_blocks(&ctx, dv, &b, 1u);
+    egui_layout(&ctx);
+
+    for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) {
+        CHECK(egui_anim_start(&ctx, EGUI_NULL_IDX, (uint16_t)(200u + i), 0, 10, 500u,
+                              EGUI_EASE_LINEAR, NULL, NULL));
+    }
+    egui_docview_scroll_to(&ctx, dv, 120);
+    CHECK(egui_docview_get_scroll(&ctx, dv) == 120);
+}
+
 void run_desktop_ai_tests(void)
 {
     test_richtext_code_selection_desktop();
@@ -1605,6 +1637,7 @@ void run_desktop_ai_tests(void)
     test_docview_heading_size_clamp_desktop();
     test_docview_search_range_bound_desktop();
     test_docview_ansi_bold_wrap_desktop();
+    test_docview_scroll_anim_fallback_desktop();
     test_palette_and_autocomplete_desktop();
     test_async_worker_stream_desktop();
 }
