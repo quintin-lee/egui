@@ -54,6 +54,10 @@ static void on_btn_click(GuiIdx node, void *user)
 WASM_EXPORT
 int demo_init(int width, int height)
 {
+    if (g_port) {
+        wasm_port_destroy(g_port);
+        g_port = NULL;
+    }
     WasmPortConfig cfg = { width, height };
     g_port = wasm_port_create(&cfg);
     if (!g_port) return -1;
