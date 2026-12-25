@@ -262,6 +262,47 @@ static const char *json_find_key(const char *obj, const char *key)
     return NULL;
 }
 
+static bool parse_hex4(const char *p, uint32_t *out)
+{
+    uint32_t code = 0u;
+    for (int i = 0; i < 4; i++) {
+        char hx = p[i];
+        uint32_t d;
+        if (hx >= '0' && hx <= '9') d = (uint32_t)(hx - '0');
+        else if (hx >= 'a' && hx <= 'f') d = (uint32_t)(hx - 'a' + 10);
+        else if (hx >= 'A' && hx <= 'F') d = (uint32_t)(hx - 'A' + 10);
+        else return false;
+        code = (code << 4) | d;
+    }
+    *out = code;
+    return true;
+}
+
+static size_t encode_utf8_cp(uint32_t cp, char out[4])
+{
+    if (cp == 0u || cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) return 0u;
+    if (cp < 0x80u) {
+        out[0] = (char)cp;
+        return 1u;
+    }
+    if (cp < 0x800u) {
+        out[0] = (char)(0xC0u | (cp >> 6));
+        out[1] = (char)(0x80u | (cp & 0x3Fu));
+        return 2u;
+    }
+    if (cp < 0x10000u) {
+        out[0] = (char)(0xE0u | (cp >> 12));
+        out[1] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+        out[2] = (char)(0x80u | (cp & 0x3Fu));
+        return 3u;
+    }
+    out[0] = (char)(0xF0u | (cp >> 18));
+    out[1] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+    out[2] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+    out[3] = (char)(0x80u | (cp & 0x3Fu));
+    return 4u;
+}
+
 static bool json_get_str(const char *obj, const char *key, char *out, size_t cap)
 {
     if (!out || cap == 0u) return false;
@@ -279,7 +320,31 @@ static bool json_get_str(const char *obj, const char *key, char *out, size_t cap
             else if (esc == 't') ch = '\t';
             else if (esc == 'b') ch = '\b';
             else if (esc == 'f') ch = '\f';
-            else ch = esc;
+            else if (esc == 'u' && v[0] && v[1] && v[2] && v[3]) {
+                uint32_t cp = 0u;
+                if (parse_hex4(v, &cp)) {
+                    v += 4;
+                    if (cp >= 0xD800u && cp <= 0xDBFFu &&
+                        v[0] == '\\' && v[1] == 'u' &&
+                        v[2] && v[3] && v[4] && v[5]) {
+                        uint32_t lo = 0u;
+                        if (parse_hex4(v + 2, &lo) && lo >= 0xDC00u && lo <= 0xDFFFu) {
+                            v += 6;
+                            cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
+                        }
+                    }
+                    char u8[4];
+                    size_t un = encode_utf8_cp(cp, u8);
+                    if (un > 0u && o + un < cap) {
+                        memcpy(out + o, u8, un);
+                        o += un;
+                    }
+                    continue;
+                }
+                ch = esc;
+            } else {
+                ch = esc;
+            }
         }
         if (o + 1u < cap) out[o++] = ch;
     }
@@ -596,6 +661,7 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
     size_t carry_len = 0u;
     char line_buf[4096];
     size_t line_len = 0u;
+    bool discard_jsonl = false;
     bool cancelled = false;
 
     for (;;) {
@@ -628,6 +694,12 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
                 const char *nl = (const char *)memchr(raw + off, '\n', emit_len - off);
                 if (nl) {
                     size_t seg = (size_t)(nl - (raw + off));
+                    if (discard_jsonl) {
+                        discard_jsonl = false;
+                        line_len = 0u;
+                        off += seg + 1u;
+                        continue;
+                    }
                     size_t take = (seg < sizeof(line_buf) - line_len - 1u)
                                       ? seg
                                       : (sizeof(line_buf) - line_len - 1u);
@@ -646,6 +718,7 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
                     off += seg + 1u;
                     if (!ok) cancelled = true;
                 } else {
+                    if (discard_jsonl) break;
                     size_t rem = emit_len - off;
                     if (line_len == 0u && *json_skip_ws(raw + off) != '{') {
                         if (!worker_push_chunked_blocking(w, job_id, EGUI_WORKER_EV_TEXT_DELTA, 0u,
@@ -662,11 +735,8 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
                         line_len += take;
                     }
                     if (line_len + 1u >= sizeof(line_buf)) {
-                        line_buf[line_len] = '\0';
-                        if (!worker_push_chunked_blocking(w, job_id, EGUI_WORKER_EV_TEXT_DELTA, 0u,
-                                                          line_buf, (uint32_t)line_len, 96u, 0u)) {
-                            cancelled = true;
-                        }
+                        /* Discard oversized JSONL objects until newline instead of dumping raw JSON. */
+                        discard_jsonl = true;
                         line_len = 0u;
                     }
                     break;
