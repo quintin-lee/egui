@@ -237,12 +237,37 @@ static void test_duplicate_selector_specificity(void)
     egui_css_hotreload_destroy(hr);
 }
 
+static void test_descendant_rejected_and_late_root_vars(void)
+{
+    EguiCssHotReload *hr = egui_css_hotreload_create(NULL, NULL, 0u);
+    CHECK(hr != NULL);
+    char err[256] = {0};
+    CHECK(!egui_css_hotreload_load_string(hr, ".card .title { color: #ffffff; }\n", err, sizeof(err)));
+    CHECK(err[0] != '\0');
+
+    err[0] = '\0';
+    const char *late_root =
+        "box.x { background-color: var(--late); }\n"
+        ":root { --late: #123456; }\n";
+    CHECK(egui_css_hotreload_load_string(hr, late_root, err, sizeof(err)));
+    const GuiStylesheet *sh = egui_css_hotreload_sheet(hr);
+    GuiClassMask mx = egui_css_hotreload_class_mask(hr, "x");
+    GuiCtx ctx;
+    egui_init(&ctx, dummy_hal(), sh);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, mx);
+    CssComputed st;
+    egui_resolve_style(&ctx, &ctx.nodes[root], &st);
+    CHECK(st.bg_color == 0xFF123456u);
+    egui_css_hotreload_destroy(hr);
+}
+
 int main(void)
 {
     test_parse_real_stylesheets();
     test_hotreload_poll_and_rollback();
     test_var_expansion_bomb();
     test_duplicate_selector_specificity();
+    test_descendant_rejected_and_late_root_vars();
     if (g_fail) {
         printf("test_css_hotreload: FAILED %d/%d checks\n", g_fail, g_checks);
         return 1;

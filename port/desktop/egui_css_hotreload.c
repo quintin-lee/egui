@@ -1058,12 +1058,14 @@ static bool hr_parse_selector(HrBuild *b, const char *sel, size_t len,
     GuiClassMask cls_mask = 0u;
     uint16_t spec_cls = 0u;
 
-    const char *p = sel;
-    const char *pend = sel + len;
+    size_t tlen_all = 0u;
+    const char *p = hr_trim_span(sel, sel + len, &tlen_all);
+    const char *pend = p + tlen_all;
     while (p < pend) {
         if (isspace((unsigned char)*p)) {
-            p++;
-            continue;
+            hr_set_err(b, "unsupported descendant combinator in selector '%.*s'",
+                       (int)len, sel);
+            return false;
         }
         char prefix = *p;
         if (prefix == '.' || prefix == ':') {
@@ -1148,6 +1150,34 @@ static bool hr_parse_css(HrBuild *b, const char *src)
     char *clean = hr_strip_comments(b, src);
     if (!clean) return false;
 
+    /* First pass: collect all :root custom properties so forward var() references work. */
+    const char *rp = clean;
+    while (*rp) {
+        while (*rp && isspace((unsigned char)*rp)) rp++;
+        if (!*rp) break;
+        const char *lbrace = strchr(rp, '{');
+        if (!lbrace) {
+            hr_set_err(b, "expected '{' in CSS");
+            free(clean);
+            return false;
+        }
+        const char *rbrace = strchr(lbrace + 1, '}');
+        if (!rbrace) {
+            hr_set_err(b, "missing '}' in CSS");
+            free(clean);
+            return false;
+        }
+        size_t slen = 0u;
+        const char *strim = hr_trim_span(rp, lbrace, &slen);
+        if (slen == 5u && memcmp(strim, ":root", 5u) == 0) {
+            if (!hr_parse_root_decls(b, lbrace + 1, rbrace)) {
+                free(clean);
+                return false;
+            }
+        }
+        rp = rbrace + 1;
+    }
+
     const char *p = clean;
     uint16_t order = 0u;
     while (*p) {
@@ -1169,10 +1199,6 @@ static bool hr_parse_css(HrBuild *b, const char *src)
         size_t slen = 0u;
         const char *strim = hr_trim_span(p, lbrace, &slen);
         if (slen == 5u && memcmp(strim, ":root", 5u) == 0) {
-            if (!hr_parse_root_decls(b, lbrace + 1, rbrace)) {
-                free(clean);
-                return false;
-            }
             p = rbrace + 1;
             continue;
         }
