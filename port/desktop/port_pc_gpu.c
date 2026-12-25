@@ -39,6 +39,7 @@ typedef struct {
 
 typedef struct {
     const void *pixels;
+    uint64_t hash;
     uint16_t w, h;
     uint8_t fmt;
     uint32_t last_used;
@@ -548,23 +549,63 @@ static void gpu_draw_glyph(void *user, GuiRect clip, int16_t x, int16_t y, uint1
               0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.0f, fc, bc);
 }
 
+/** Compute FNV-1a hash of image pixel bytes to detect in-place edits or pointer reuse. */
+static uint64_t img_pixel_hash(const GuiImage *img)
+{
+    uint64_t h = 14695981039346656037ull;
+    if (!img || !img->pixels || img->w == 0u || img->h == 0u) return h;
+    size_t bpp = (img->format == EGUI_IMG_ARGB8888) ? 4u
+                 : (img->format == EGUI_IMG_A8 ? 1u : 2u);
+    size_t bytes = (size_t)img->w * (size_t)img->h * bpp;
+    const uint8_t *p = (const uint8_t *)img->pixels;
+    for (size_t i = 0u; i < bytes; i++) {
+        h ^= (uint64_t)p[i];
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+
 /** Look up or LRU-upload a GuiImage texture in the small GPU texture cache. */
 static GLuint get_image_tex(PcGpuCtx *g, const GuiImage *img)
 {
+    uint64_t phash = img_pixel_hash(img);
     GpuImgEntry *empty = NULL;
+    GpuImgEntry *stale = NULL;
     GpuImgEntry *lru = &g->imgs[0];
     for (uint8_t i = 0u; i < GPU_IMG_CAP; i++) {
         GpuImgEntry *e = &g->imgs[i];
         if (e->tex && e->pixels == img->pixels && e->w == img->w &&
             e->h == img->h && e->fmt == img->format) {
-            e->last_used = ++g->use_seq;
-            return e->tex;
+            if (e->hash == phash) {
+                e->last_used = ++g->use_seq;
+                return e->tex;
+            }
+            stale = e;
+            break;
         }
         if (!e->tex && !empty) {
             empty = e;
         } else if (e->tex && e->last_used < lru->last_used) {
             lru = e;
         }
+    }
+    if (stale) {
+        gpu_flush(g);
+        glBindTexture(GL_TEXTURE_2D, stale->tex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        if (img->format == EGUI_IMG_ARGB8888) {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)img->w, (GLsizei)img->h,
+                            GL_BGRA, GL_UNSIGNED_BYTE, img->pixels);
+        } else if (img->format == EGUI_IMG_A8) {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)img->w, (GLsizei)img->h,
+                            GL_RED, GL_UNSIGNED_BYTE, img->pixels);
+        } else {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)img->w, (GLsizei)img->h,
+                            GL_RGB, GL_UNSIGNED_SHORT_5_6_5, img->pixels);
+        }
+        stale->hash = phash;
+        stale->last_used = ++g->use_seq;
+        return stale->tex;
     }
     GpuImgEntry *slot = empty ? empty : lru;
     if (slot->tex) {
@@ -592,6 +633,7 @@ static GLuint get_image_tex(PcGpuCtx *g, const GuiImage *img)
                      GL_RGB, GL_UNSIGNED_SHORT_5_6_5, img->pixels);
     }
     slot->pixels = img->pixels;
+    slot->hash = phash;
     slot->w = img->w;
     slot->h = img->h;
     slot->fmt = img->format;
