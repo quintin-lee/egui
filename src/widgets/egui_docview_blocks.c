@@ -1462,8 +1462,9 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
  * Used when copying tool-call output selections to the clipboard.
  */
 uint32_t egui__dv_ansi_copy_clean(const char *src, uint32_t start, uint32_t end,
-                                  char *dst, uint32_t cap)
+                                  char *dst, uint32_t cap, bool *out_truncated)
 {
+    if (out_truncated) *out_truncated = false;
     if (!src || !dst || cap == 0u || start >= end) return 0u;
     uint32_t out = 0u;
     uint32_t p = start;
@@ -1485,10 +1486,25 @@ uint32_t egui__dv_ansi_copy_clean(const char *src, uint32_t start, uint32_t end,
                 }
             }
         }
-        if (out + clen > cap) break;
+        if (out + clen > cap) {
+            if (out_truncated) *out_truncated = true;
+            break;
+        }
         for (uint8_t k = 0u; k < clen; k++) dst[out + k] = src[p + k];
         out += clen;
         p += clen;
+    }
+    if (out_truncated && !*out_truncated && p < end) {
+        while (p < end) {
+            uint32_t sgr_next = 0u;
+            if (src[p] == '\x1b' &&
+                dv_ansi_parse_sgr(src, p, end, &sgr_next, (GuiColor *)0, (bool *)0, 0u, false)) {
+                p = sgr_next;
+                continue;
+            }
+            *out_truncated = true;
+            break;
+        }
     }
     return out;
 }

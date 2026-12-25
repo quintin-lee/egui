@@ -320,7 +320,7 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                              int16_t x0, int64_t y0_64,
                              int16_t hit_x, int64_t hit_y64);
 uint32_t egui__dv_ansi_copy_clean(const char *src, uint32_t start, uint32_t end,
-                                  char *dst, uint32_t cap);
+                                  char *dst, uint32_t cap, bool *out_truncated);
 void egui__dv_diff_stats(const char *text, uint32_t len, uint32_t *out_add, uint32_t *out_del);
 int16_t egui__dv_diff_gutter_w(const GuiCtx *ctx, int16_t cw, uint8_t hdr_fs);
 DvWalkRes egui__dv_diff_walk(const GuiCtx *ctx, DvWalkMode mode,
