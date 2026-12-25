@@ -23,7 +23,7 @@ from typing import Iterable
 
 def _parse_size(spec: str) -> tuple[int, int]:
     """Parse a 'WxH' dimension flag within valid 1..4096 bounds."""
-    m = re.match(r"^\s*(\d+)\s*[xX]\s*(\d+)\s*$", spec)
+    m = re.match(r"^\s*(\d+)\s*[xX]\s*(\d+)\s*\Z", spec)
     if not m:
         raise ValueError(f"bad --size '{spec}', expected WxH")
     w, h = int(m.group(1)), int(m.group(2))
@@ -240,7 +240,12 @@ def load_image_rgba(path: pathlib.Path, size: tuple[int, int] | None) -> tuple[i
                 resample = getattr(getattr(Image, "Resampling", Image), "BILINEAR")
                 rgba = rgba.resize(size, resample)
             w, h = rgba.size
-            return w, h, list(rgba.getdata())
+            pixels = (
+                list(rgba.get_flattened_data())
+                if hasattr(rgba, "get_flattened_data")
+                else list(rgba.getdata())
+            )
+            return w, h, pixels
     except ImportError:
         raw = path.read_bytes()
         if raw.startswith(b"P6"):
@@ -296,7 +301,7 @@ def generate_header(
     rgba: list[tuple[int, int, int, int]],
 ) -> str:
     """Emit a complete C header defining `<name>_pixels[]` and `GuiImage <name>`."""
-    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name):
+    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*\Z", name):
         raise ValueError(f"invalid C identifier '{name}'")
     if not (1 <= w <= 65535 and 1 <= h <= 65535):
         raise ValueError(f"image size {w}x{h} out of valid range 1..65535")
