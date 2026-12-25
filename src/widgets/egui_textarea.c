@@ -1189,16 +1189,17 @@ bool egui_textarea_caret_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect)
     int16_t cx = egui__caret_x(ctx, ta->buf + cln.start, rel, fs);
     int16_t sx_off = 0;
     if ((ta->flags & EGUI_TEXTAREA_NOWRAP) != 0u) sx_off = ta->scroll_x;
-    int16_t x1 = (int16_t)(body.x1 + cx - sx_off);
-    if (x1 < body.x1) x1 = body.x1;
-    if (x1 > body.x2) x1 = body.x2;
+    int32_t x1_32 = (int32_t)body.x1 + (int32_t)cx - (int32_t)sx_off;
+    if (x1_32 < body.x1) x1_32 = body.x1;
+    if (x1_32 > body.x2) x1_32 = body.x2;
+    int16_t x1 = (int16_t)x1_32;
     int32_t y1 = (int32_t)body.y1 + caret_line * step - ta->scroll_y;
     if (y1 < body.y1) y1 = body.y1;
     if (y1 > body.y2) y1 = body.y2;
     out_rect->x1 = x1;
     out_rect->y1 = (int16_t)y1;
-    out_rect->x2 = (int16_t)(x1 + 2);
-    out_rect->y2 = (int16_t)(out_rect->y1 + lh);
+    out_rect->x2 = egui__clamp_i16((int32_t)x1 + 2);
+    out_rect->y2 = egui__clamp_i16((int32_t)out_rect->y1 + lh);
     return true;
 }
 
@@ -1213,7 +1214,7 @@ bool egui__textarea_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
         uint8_t fs = ta_eff_font(ta, st.font_size);
         int16_t iw = 0, ih = 0;
         egui_measure_text(ctx, ctx->ime_comp, fs, &iw, &ih);
-        if (iw > 2) out->x2 = (int16_t)(out->x1 + iw);
+        if (iw > 2) out->x2 = egui__clamp_i16((int32_t)out->x1 + iw);
     }
     return true;
 }
@@ -1350,9 +1351,11 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
             if (oa < ob) {
                 uint16_t rel_a = (uint16_t)(oa - ln.start);
                 uint16_t rel_b = (ob <= ln.end) ? (uint16_t)(ob - ln.start) : ln_len;
-                int16_t sx1 = (int16_t)(line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel_a, fs));
-                int16_t sx2 = (int16_t)(line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel_b, fs) - 1);
-                if (ob > ln.end) sx2 = (int16_t)(sx2 + 6);
+                int32_t sx1_32 = (int32_t)line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel_a, fs);
+                int32_t sx2_32 = (int32_t)line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel_b, fs) - 1;
+                if (ob > ln.end) sx2_32 += 6;
+                int16_t sx1 = egui__clamp_i16(sx1_32);
+                int16_t sx2 = egui__clamp_i16(sx2_32);
                 if (sx1 <= sx2) {
                     GuiRect sr = { sx1, (int16_t)ly1, sx2, (int16_t)ly2 };
                     egui_draw_rect(buf, stride, tile, &bclip, sr, sel_c);
@@ -1365,7 +1368,7 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
         if (line_caret && has_ime) {
 #if EGUI_DESKTOP
             uint16_t rel = (uint16_t)(ta->caret - ln.start);
-            int16_t cx = (int16_t)(line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
+            int16_t cx = egui__clamp_i16((int32_t)line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
             if (rel > 0u) {
                 ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start,
                                      rel, line_x0, (int16_t)ly1, fs, fg);
@@ -1373,12 +1376,13 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
             int16_t ime_w = 0, caret_x = cx;
             egui__paint_ime_comp(ctx, buf, stride, tile, &bclip, cx, (int16_t)ly1, lh, fs,
                                  fg, EGUI_COL(0x25u, 0x63u, 0xEBu), &ime_w, &caret_x);
-            GuiRect cr = { caret_x, (int16_t)(ly1 + 1), (int16_t)(caret_x + 1),
+            GuiRect cr = { caret_x, (int16_t)(ly1 + 1), egui__clamp_i16((int32_t)caret_x + 1),
                            (int16_t)(ly2 - 1) };
             if (cr.y1 <= cr.y2) egui_draw_rect(buf, stride, tile, &bclip, cr, fg);
             if (rel < ln_len) {
                 ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start + rel,
-                                     (uint16_t)(ln_len - rel), (int16_t)(cx + ime_w),
+                                     (uint16_t)(ln_len - rel),
+                                     egui__clamp_i16((int32_t)cx + ime_w),
                                      (int16_t)ly1, fs, fg);
             }
             caret_drawn = true;
@@ -1390,8 +1394,9 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
             }
             if (line_caret) {
                 uint16_t rel = (uint16_t)(ta->caret - ln.start);
-                int16_t cx = (int16_t)(line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
-                GuiRect cr = { cx, (int16_t)(ly1 + 1), (int16_t)(cx + 1), (int16_t)(ly2 - 1) };
+                int16_t cx = egui__clamp_i16((int32_t)line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
+                GuiRect cr = { cx, (int16_t)(ly1 + 1), egui__clamp_i16((int32_t)cx + 1),
+                               (int16_t)(ly2 - 1) };
                 if (cr.y1 <= cr.y2) egui_draw_rect(buf, stride, tile, &bclip, cr, fg);
                 caret_drawn = true;
             }
