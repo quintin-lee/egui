@@ -2684,6 +2684,37 @@ static void build_ui(void)
                 egui_set_icon(&g_ctx, g_theme_btn, g_dark ? EGUI_ICON_SUN : EGUI_ICON_MOON);
             }
         }
+        if (g_model_sel != EGUI_NULL_IDX) {
+            uint16_t model_idx = 0u;
+            if (strcmp(g_store.model, "Nova-Fast") == 0) {
+                model_idx = 1u;
+            } else if (strcmp(g_store.model, "Nova-Mini") == 0) {
+                model_idx = 2u;
+            }
+            egui_select_set_index(&g_ctx, g_model_sel, model_idx);
+        }
+        if (g_effort_sel != EGUI_NULL_IDX) {
+            uint16_t effort_idx = 1u;
+            if (strcmp(g_store.effort, "low") == 0) {
+                effort_idx = 0u;
+            } else if (strcmp(g_store.effort, "high") == 0) {
+                effort_idx = 2u;
+            }
+            egui_select_set_index(&g_ctx, g_effort_sel, effort_idx);
+        }
+        if (g_sandbox_chip != EGUI_NULL_IDX) {
+            bool checked = false;
+            if (strcmp(g_store.sandbox, "read-only") == 0) {
+                snprintf(g_sandbox_btn_label, sizeof(g_sandbox_btn_label), "Sandbox: Read-only");
+                checked = true;
+            } else if (strcmp(g_store.sandbox, "full-access") == 0) {
+                snprintf(g_sandbox_btn_label, sizeof(g_sandbox_btn_label), "Sandbox: Full");
+            } else {
+                snprintf(g_sandbox_btn_label, sizeof(g_sandbox_btn_label), "Sandbox: Workspace");
+            }
+            egui_set_state(&g_ctx, g_sandbox_chip, ST_CHECKED, checked);
+            egui_set_text(&g_ctx, g_sandbox_chip, g_sandbox_btn_label);
+        }
         reload_workspace_tree();
         refresh_sessions_ui();
         rebuild_blocks(false);
