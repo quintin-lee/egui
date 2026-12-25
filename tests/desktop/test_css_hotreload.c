@@ -210,11 +210,39 @@ static void test_var_expansion_bomb(void)
     egui_css_hotreload_destroy(hr);
 }
 
+static void test_duplicate_selector_specificity(void)
+{
+    const char *css =
+        "box.btn.btn { color: #ff0000; }\n"
+        "box.btn.primary { color: #00ff00; }\n";
+    EguiCssHotReload *hr = egui_css_hotreload_create(NULL, NULL, 0u);
+    CHECK(hr != NULL);
+    char err[256] = {0};
+    CHECK(egui_css_hotreload_load_string(hr, css, err, sizeof(err)));
+    const GuiStylesheet *sh = egui_css_hotreload_sheet(hr);
+    CHECK(sh != NULL && sh->rule_count == 2u);
+    GuiClassMask m_btn = egui_css_hotreload_class_mask(hr, "btn");
+    GuiClassMask m_pri = egui_css_hotreload_class_mask(hr, "primary");
+
+    GuiCtx ctx;
+    egui_init(&ctx, dummy_hal(), sh);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, m_btn);
+    CssComputed st;
+    egui_resolve_style(&ctx, &ctx.nodes[root], &st);
+    CHECK(st.text_color == 0xFFFF0000u);
+
+    egui_add_class(&ctx, root, m_pri);
+    egui_resolve_style(&ctx, &ctx.nodes[root], &st);
+    CHECK(st.text_color == 0xFF00FF00u);
+    egui_css_hotreload_destroy(hr);
+}
+
 int main(void)
 {
     test_parse_real_stylesheets();
     test_hotreload_poll_and_rollback();
     test_var_expansion_bomb();
+    test_duplicate_selector_specificity();
     if (g_fail) {
         printf("test_css_hotreload: FAILED %d/%d checks\n", g_fail, g_checks);
         return 1;

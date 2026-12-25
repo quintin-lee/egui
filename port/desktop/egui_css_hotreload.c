@@ -1078,16 +1078,22 @@ static bool hr_parse_selector(HrBuild *b, const char *sel, size_t len,
             if (prefix == '.') {
                 uint32_t bit = 0u;
                 if (!hr_intern_class(b, ts, tlen, &bit)) return false;
-                cls_mask = (GuiClassMask)(cls_mask | ((GuiClassMask)1u << bit));
-                spec_cls++;
+                GuiClassMask cm = (GuiClassMask)((GuiClassMask)1u << bit);
+                if ((cls_mask & cm) == 0u) {
+                    cls_mask = (GuiClassMask)(cls_mask | cm);
+                    spec_cls++;
+                }
             } else {
                 int sbit = hr_find_state(ts, tlen);
                 if (sbit < 0) {
                     hr_set_err(b, "unsupported state ':%.*s'", (int)tlen, ts);
                     return false;
                 }
-                st_mask = (uint8_t)(st_mask | (uint8_t)sbit);
-                spec_cls++;
+                uint8_t sm = (uint8_t)sbit;
+                if ((st_mask & sm) == 0u) {
+                    st_mask = (uint8_t)(st_mask | sm);
+                    spec_cls++;
+                }
             }
         } else if (prefix == '*') {
             p++;
