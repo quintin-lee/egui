@@ -306,8 +306,12 @@ static bool ops_list_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
             } else {
                 egui__list_commit_select(ctx, idx, ls, r);
             }
-            if (ctx->click_count == 2u && ls->on_activate) {
-                ls->on_activate(idx, (uint32_t)r, ctx->user_data);
+            if (ctx->click_count == 2u && egui__node_alive(ctx, idx) &&
+                ctx->nodes[idx].tag == TAG_LIST) {
+                ls = egui__list_find_slot(ctx, idx);
+                if (ls && (uint32_t)r < ls->row_count && ls->on_activate) {
+                    ls->on_activate(idx, (uint32_t)r, ctx->user_data);
+                }
             }
         }
     }
