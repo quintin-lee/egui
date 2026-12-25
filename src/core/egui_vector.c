@@ -301,8 +301,8 @@ static void arc_pt(int16_t cx, int16_t cy, int16_t r, int32_t deg, int16_t *ox, 
     int32_t sv = sin_q12(deg);
     int32_t dx = ((int32_t)r * cv + (cv >= 0 ? 2048 : -2048)) / 4096;
     int32_t dy = ((int32_t)r * sv + (sv >= 0 ? 2048 : -2048)) / 4096;
-    *ox = (int16_t)(cx + dx);
-    *oy = (int16_t)(cy + dy);
+    *ox = egui__clamp_i16((int32_t)cx + dx);
+    *oy = egui__clamp_i16((int32_t)cy + dy);
 }
 
 /**
