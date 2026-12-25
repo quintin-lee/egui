@@ -1076,14 +1076,30 @@ DvWalkRes egui__dv_code_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
             }
         } else if (line_end > line_start &&
                    (lang == DV_LANG_C || lang == DV_LANG_JS || lang == DV_LANG_RUST)) {
-            /* Track block-comment state across off-screen lines cheaply. */
-            for (uint32_t p = line_start; p + 1u < line_end; p++) {
-                if (!in_blk && text[p] == '/' && text[p + 1u] == '*') {
-                    in_blk = true;
-                    p++;
-                } else if (in_blk && text[p] == '*' && text[p + 1u] == '/') {
-                    in_blk = false;
-                    p++;
+            /* Track block-comment state across off-screen lines, skipping strings and // comments. */
+            char q = '\0';
+            for (uint32_t p = line_start; p < line_end; p++) {
+                char c = text[p];
+                if (in_blk) {
+                    if (c == '*' && p + 1u < line_end && text[p + 1u] == '/') {
+                        in_blk = false;
+                        p++;
+                    }
+                    continue;
+                }
+                if (q != '\0') {
+                    if (c == '\\' && p + 1u < line_end) p++;
+                    else if (c == q) q = '\0';
+                    continue;
+                }
+                if (c == '"' || c == '\'') {
+                    q = c;
+                } else if (c == '/' && p + 1u < line_end) {
+                    if (text[p + 1u] == '/') break;
+                    if (text[p + 1u] == '*') {
+                        in_blk = true;
+                        p++;
+                    }
                 }
             }
         }
