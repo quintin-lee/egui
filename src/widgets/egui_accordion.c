@@ -66,7 +66,8 @@ static void acc_reset_slot(GuiAccordionSlot *as)
     as->on_toggle = (void (*)(GuiIdx, uint16_t, bool, void *))0;
 }
 
-EGUI_DECLARE_SLOT(acc_slot, GuiAccordionSlot, accordions, TAG_ACCORDION, EGUI_MAX_ACCORDIONS, acc_reset_slot)
+EGUI_DECLARE_SLOT(acc_slot, GuiAccordionSlot, accordions, TAG_ACCORDION, EGUI_MAX_ACCORDIONS,
+                  acc_reset_slot)
 
 /* ----- geometry helpers ----- */
 
@@ -168,8 +169,8 @@ void egui__accordion_free(GuiCtx *ctx, GuiIdx idx)
  * EGUI_SIZE_PINNED reuse their stored w/h instead of re-measuring; a panel
  * styled with display:none or POS_ABSOLUTE is not measured.
  */
-void egui__accordion_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                             int16_t avail_w, int32_t *out_w, int32_t *out_h)
+void egui__accordion_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                             int32_t *out_w, int32_t *out_h)
 {
     const GuiAccordionSlot *as = find_acc_slot_c(ctx, idx);
     int32_t max_w = EGUI_DESKTOP ? 180 : 120;
@@ -228,8 +229,8 @@ void egui__accordion_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *s
  * On desktop builds the resulting content size is stashed in n->content_w/h
  * and the node is treated as non-scrollable (scroll_x/y zeroed).
  */
-void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                            int16_t inset_x, int16_t inset_y, int16_t inner_w, int16_t inner_h)
+void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t inset_x,
+                            int16_t inset_y, int16_t inner_w, int16_t inner_h)
 {
     if (!ctx || idx >= EGUI_MAX_NODES) return;
     GuiNode *n = &ctx->nodes[idx];
@@ -257,7 +258,8 @@ void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                         if (ctx->nodes[p].w > 0) pw = ctx->nodes[p].w;
                     } else {
                         int16_t mw = 0, mh = 0;
-                        if (pst.w_unit == UNIT_PX) pw = pst.w;
+                        if (pst.w_unit == UNIT_PX)
+                            pw = pst.w;
                         else if (pst.w_unit == UNIT_PCT) {
                             pw = (int16_t)((int32_t)inner_w * pst.w / 100);
                         }
@@ -471,10 +473,10 @@ void egui__accordion_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
  * pairs; `st->text_color` overrides the default foreground when set.
  */
 void egui__accordion_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                           const GuiRect *tile, const GuiRect *clip,
-                           const GuiNode *n, const CssComputed *st)
+                           const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                           const CssComputed *st)
 {
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     if (st->has_bg) egui_draw_rrect(buf, stride, tile, clip, nb, st->radius, st->bg_color);
     if (st->border_w) {
         egui_draw_rrect_border(buf, stride, tile, clip, nb, st->radius, st->border_w,
@@ -490,9 +492,8 @@ void egui__accordion_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t
     GuiColor bg_open = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFE2E8F0u : 0xDEFAu);
     GuiColor bg_hover = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFDBEAFEu : 0xBDFEu);
     GuiColor line_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFCBD5E1u : 0xCE79u);
-    GuiColor chev_c = disabled
-                          ? (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF94A3B8u : 0x9CD3u)
-                          : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF334155u : 0x31A6u);
+    GuiColor chev_c = disabled ? (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF94A3B8u : 0x9CD3u)
+                               : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF334155u : 0x31A6u);
     GuiColor fg = (st->text_color != EGUI_COLOR_WHITE)
                       ? st->text_color
                       : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF0F172Au : 0x0841u);
@@ -510,7 +511,7 @@ void egui__accordion_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t
         egui_draw_rect(buf, stride, tile, &hclip, hr, hbg);
 
         /* 1px separator between the header row and the section below it */
-        GuiRect sep = { hr.x1, hr.y2, hr.x2, hr.y2 };
+        GuiRect sep = {hr.x1, hr.y2, hr.x2, hr.y2};
         egui_draw_rect(buf, stride, tile, &hclip, sep, line_c);
 
         /* Focus ring on the active header when the accordion is focused */
@@ -526,20 +527,19 @@ void egui__accordion_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t
         int16_t cx = (int16_t)(hr.x1 + 12);
         int16_t cy = (int16_t)((hr.y1 + hr.y2) / 2);
         if (expanded) {
-            egui_draw_line(buf, stride, tile, &hclip,
-                           (int16_t)(cx - 4), (int16_t)(cy - 2), cx, (int16_t)(cy + 2), 1u, chev_c);
-            egui_draw_line(buf, stride, tile, &hclip,
-                           cx, (int16_t)(cy + 2), (int16_t)(cx + 4), (int16_t)(cy - 2), 1u, chev_c);
+            egui_draw_line(buf, stride, tile, &hclip, (int16_t)(cx - 4), (int16_t)(cy - 2), cx,
+                           (int16_t)(cy + 2), 1u, chev_c);
+            egui_draw_line(buf, stride, tile, &hclip, cx, (int16_t)(cy + 2), (int16_t)(cx + 4),
+                           (int16_t)(cy - 2), 1u, chev_c);
         } else {
-            egui_draw_line(buf, stride, tile, &hclip,
-                           (int16_t)(cx - 2), (int16_t)(cy - 4), (int16_t)(cx + 2), cy, 1u, chev_c);
-            egui_draw_line(buf, stride, tile, &hclip,
-                           (int16_t)(cx + 2), cy, (int16_t)(cx - 2), (int16_t)(cy + 4), 1u, chev_c);
+            egui_draw_line(buf, stride, tile, &hclip, (int16_t)(cx - 2), (int16_t)(cy - 4),
+                           (int16_t)(cx + 2), cy, 1u, chev_c);
+            egui_draw_line(buf, stride, tile, &hclip, (int16_t)(cx + 2), cy, (int16_t)(cx - 2),
+                           (int16_t)(cy + 4), 1u, chev_c);
         }
 
         if (as->titles && as->titles[i]) {
-            GuiRect tr = { (int16_t)(hr.x1 + 24), hr.y1,
-                           (int16_t)(hr.x2 - 6), (int16_t)(hr.y2 - 1) };
+            GuiRect tr = {(int16_t)(hr.x1 + 24), hr.y1, (int16_t)(hr.x2 - 6), (int16_t)(hr.y2 - 1)};
             if (tr.x1 <= tr.x2 && tr.y1 <= tr.y2) {
                 egui_paint_str_in_rect(ctx, buf, stride, tile, &hclip, tr, as->titles[i],
                                        st->font_size, fg, TEXT_ALIGN_LEFT);
@@ -635,12 +635,15 @@ void egui_accordion_set_expanded(GuiCtx *ctx, GuiIdx idx, uint16_t index, bool e
     if (!as || index >= as->count) return;
     uint16_t bit = (uint16_t)(1u << index);
     bool was = ((as->open_mask & bit) != 0u);
-    if (was == expanded && ((as->flags & EGUI_ACCORDION_MULTI) || !expanded || as->open_mask == bit)) {
+    if (was == expanded &&
+        ((as->flags & EGUI_ACCORDION_MULTI) || !expanded || as->open_mask == bit)) {
         return;
     }
     if (expanded) {
-        if (as->flags & EGUI_ACCORDION_MULTI) as->open_mask = (uint16_t)(as->open_mask | bit);
-        else as->open_mask = bit;
+        if (as->flags & EGUI_ACCORDION_MULTI)
+            as->open_mask = (uint16_t)(as->open_mask | bit);
+        else
+            as->open_mask = bit;
     } else {
         as->open_mask = (uint16_t)(as->open_mask & (uint16_t)~bit);
     }
@@ -694,8 +697,8 @@ void egui_accordion_set_header_height(GuiCtx *ctx, GuiIdx idx, int16_t height)
  * A NULL pointer clears the callback.
  */
 void egui_accordion_set_on_toggle(GuiCtx *ctx, GuiIdx idx,
-                                  void (*on_toggle)(GuiIdx node, uint16_t index,
-                                                    bool expanded, void *user))
+                                  void (*on_toggle)(GuiIdx node, uint16_t index, bool expanded,
+                                                    void *user))
 {
     GuiAccordionSlot *as = ensure_acc_slot(ctx, idx);
     if (!as) return;
@@ -734,7 +737,7 @@ bool egui_accordion_header_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t index, G
     if (hy1_32 > max_y2 || hy1_32 > 32767) return false;
     if (hy2_32 > max_y2) hy2_32 = max_y2;
     if (hy1_32 < -32768 || hy2_32 < hy1_32) return false;
-    if (out_rect) *out_rect = (GuiRect){ hx1, (int16_t)hy1_32, hx2, (int16_t)hy2_32 };
+    if (out_rect) *out_rect = (GuiRect){hx1, (int16_t)hy1_32, hx2, (int16_t)hy2_32};
     return true;
 }
 

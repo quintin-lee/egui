@@ -15,11 +15,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define GPU_ATLAS_W    1024
-#define GPU_ATLAS_H    1024
-#define GPU_GLYPH_CAP  2048u
-#define GPU_IMG_CAP    32u
-#define GPU_MAX_VERTS  4096u
+#define GPU_ATLAS_W 1024
+#define GPU_ATLAS_H 1024
+#define GPU_GLYPH_CAP 2048u
+#define GPU_IMG_CAP 32u
+#define GPU_MAX_VERTS 4096u
 
 typedef struct {
     float x, y;
@@ -104,102 +104,103 @@ struct PcGpuCtx {
     PFNGLACTIVETEXTUREPROC glActiveTexture;
 };
 
-static const char *k_vs_src =
-    "#version 330 core\n"
-    "layout(location=0) in vec2 a_pos;\n"
-    "layout(location=1) in vec2 a_uv;\n"
-    "layout(location=2) in vec4 a_box;\n"
-    "layout(location=3) in vec4 a_meta;\n"
-    "layout(location=4) in vec4 a_fill;\n"
-    "layout(location=5) in vec4 a_border;\n"
-    "uniform vec2 u_screen;\n"
-    "out vec2 v_pos;\n"
-    "out vec2 v_uv;\n"
-    "out vec4 v_box;\n"
-    "out vec4 v_meta;\n"
-    "out vec4 v_fill;\n"
-    "out vec4 v_border;\n"
-    "void main() {\n"
-    "    vec2 ndc = (a_pos / u_screen) * 2.0 - 1.0;\n"
-    "    ndc.y = -ndc.y;\n"
-    "    gl_Position = vec4(ndc, 0.0, 1.0);\n"
-    "    v_pos = a_pos;\n"
-    "    v_uv = a_uv;\n"
-    "    v_box = a_box;\n"
-    "    v_meta = a_meta;\n"
-    "    v_fill = a_fill;\n"
-    "    v_border = a_border;\n"
-    "}\n";
+static const char *k_vs_src = "#version 330 core\n"
+                              "layout(location=0) in vec2 a_pos;\n"
+                              "layout(location=1) in vec2 a_uv;\n"
+                              "layout(location=2) in vec4 a_box;\n"
+                              "layout(location=3) in vec4 a_meta;\n"
+                              "layout(location=4) in vec4 a_fill;\n"
+                              "layout(location=5) in vec4 a_border;\n"
+                              "uniform vec2 u_screen;\n"
+                              "out vec2 v_pos;\n"
+                              "out vec2 v_uv;\n"
+                              "out vec4 v_box;\n"
+                              "out vec4 v_meta;\n"
+                              "out vec4 v_fill;\n"
+                              "out vec4 v_border;\n"
+                              "void main() {\n"
+                              "    vec2 ndc = (a_pos / u_screen) * 2.0 - 1.0;\n"
+                              "    ndc.y = -ndc.y;\n"
+                              "    gl_Position = vec4(ndc, 0.0, 1.0);\n"
+                              "    v_pos = a_pos;\n"
+                              "    v_uv = a_uv;\n"
+                              "    v_box = a_box;\n"
+                              "    v_meta = a_meta;\n"
+                              "    v_fill = a_fill;\n"
+                              "    v_border = a_border;\n"
+                              "}\n";
 
-static const char *k_fs_src =
-    "#version 330 core\n"
-    "in vec2 v_pos;\n"
-    "in vec2 v_uv;\n"
-    "in vec4 v_box;\n"
-    "in vec4 v_meta;\n"
-    "in vec4 v_fill;\n"
-    "in vec4 v_border;\n"
-    "uniform sampler2D u_tex;\n"
-    "out vec4 o_color;\n"
-    "float sdRoundBox(vec2 p, vec2 b, float r) {\n"
-    "    vec2 q = abs(p) - b + r;\n"
-    "    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;\n"
-    "}\n"
-    "float sdSegment(vec2 p, vec2 a, vec2 b) {\n"
-    "    vec2 pa = p - a, ba = b - a;\n"
-    "    float denom = dot(ba, ba);\n"
-    "    float h = (denom > 1e-6) ? clamp(dot(pa, ba) / denom, 0.0, 1.0) : 0.0;\n"
-    "    return length(pa - ba * h);\n"
-    "}\n"
-    "void main() {\n"
-    "    int mode = int(v_meta.z + 0.5);\n"
-    "    if (mode == 0) {\n"
-    "        float d = sdRoundBox(v_pos - v_box.xy, v_box.zw, v_meta.x);\n"
-    "        float outer_a = 1.0 - smoothstep(-0.5, 0.5, d);\n"
-    "        if (outer_a <= 0.001) discard;\n"
-    "        vec4 col = v_fill;\n"
-    "        if (v_meta.y > 0.0) {\n"
-    "            float di = d + v_meta.y;\n"
-    "            float fill_mask = 1.0 - smoothstep(-0.5, 0.5, di);\n"
-    "            col = mix(v_border, v_fill, fill_mask);\n"
-    "        }\n"
-    "        col.a *= outer_a;\n"
-    "        o_color = col;\n"
-    "    } else if (mode == 1) {\n"
-    "        float d = sdRoundBox(v_pos - v_box.xy, v_box.zw, v_meta.x);\n"
-    "        float sp = max(v_meta.w, 1.0);\n"
-    "        float t = clamp(1.0 - max(d, 0.0) / sp, 0.0, 1.0);\n"
-    "        float a = v_fill.a * t * t;\n"
-    "        if (a <= 0.001) discard;\n"
-    "        o_color = vec4(v_fill.rgb, a);\n"
-    "    } else if (mode == 2) {\n"
-    "        float cov = texture(u_tex, v_uv).r;\n"
-    "        float lum = dot(v_fill.rgb, vec3(0.299, 0.587, 0.114));\n"
-    "        float c = max(cov, 0.0);\n"
-    "        if (c <= 0.001) discard;\n"
-    "        float adj = mix(pow(c, 1.15), sqrt(c), lum);\n"
-    "        float a = v_fill.a * adj;\n"
-    "        if (a <= 0.001) discard;\n"
-    "        o_color = vec4(v_fill.rgb, a);\n"
-    "    } else if (mode == 4) {\n"
-    "        float d = sdSegment(v_pos, v_box.xy, v_box.zw) - v_meta.x;\n"
-    "        float a = v_fill.a * (1.0 - smoothstep(-0.5, 0.5, d));\n"
-    "        if (a <= 0.001) discard;\n"
-    "        o_color = vec4(v_fill.rgb, a);\n"
-    "    } else {\n"
-    "        vec4 tex = texture(u_tex, v_uv);\n"
-    "        o_color = vec4(tex.rgb * v_fill.rgb, tex.a * v_fill.a);\n"
-    "    }\n"
-    "}\n";
+static const char *k_fs_src = "#version 330 core\n"
+                              "in vec2 v_pos;\n"
+                              "in vec2 v_uv;\n"
+                              "in vec4 v_box;\n"
+                              "in vec4 v_meta;\n"
+                              "in vec4 v_fill;\n"
+                              "in vec4 v_border;\n"
+                              "uniform sampler2D u_tex;\n"
+                              "out vec4 o_color;\n"
+                              "float sdRoundBox(vec2 p, vec2 b, float r) {\n"
+                              "    vec2 q = abs(p) - b + r;\n"
+                              "    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;\n"
+                              "}\n"
+                              "float sdSegment(vec2 p, vec2 a, vec2 b) {\n"
+                              "    vec2 pa = p - a, ba = b - a;\n"
+                              "    float denom = dot(ba, ba);\n"
+                              "    float h = (denom > 1e-6) ? clamp(dot(pa, ba) / denom, 0.0, 1.0) "
+                              ": 0.0;\n"
+                              "    return length(pa - ba * h);\n"
+                              "}\n"
+                              "void main() {\n"
+                              "    int mode = int(v_meta.z + 0.5);\n"
+                              "    if (mode == 0) {\n"
+                              "        float d = sdRoundBox(v_pos - v_box.xy, v_box.zw, "
+                              "v_meta.x);\n"
+                              "        float outer_a = 1.0 - smoothstep(-0.5, 0.5, d);\n"
+                              "        if (outer_a <= 0.001) discard;\n"
+                              "        vec4 col = v_fill;\n"
+                              "        if (v_meta.y > 0.0) {\n"
+                              "            float di = d + v_meta.y;\n"
+                              "            float fill_mask = 1.0 - smoothstep(-0.5, 0.5, di);\n"
+                              "            col = mix(v_border, v_fill, fill_mask);\n"
+                              "        }\n"
+                              "        col.a *= outer_a;\n"
+                              "        o_color = col;\n"
+                              "    } else if (mode == 1) {\n"
+                              "        float d = sdRoundBox(v_pos - v_box.xy, v_box.zw, "
+                              "v_meta.x);\n"
+                              "        float sp = max(v_meta.w, 1.0);\n"
+                              "        float t = clamp(1.0 - max(d, 0.0) / sp, 0.0, 1.0);\n"
+                              "        float a = v_fill.a * t * t;\n"
+                              "        if (a <= 0.001) discard;\n"
+                              "        o_color = vec4(v_fill.rgb, a);\n"
+                              "    } else if (mode == 2) {\n"
+                              "        float cov = texture(u_tex, v_uv).r;\n"
+                              "        float lum = dot(v_fill.rgb, vec3(0.299, 0.587, 0.114));\n"
+                              "        float c = max(cov, 0.0);\n"
+                              "        if (c <= 0.001) discard;\n"
+                              "        float adj = mix(pow(c, 1.15), sqrt(c), lum);\n"
+                              "        float a = v_fill.a * adj;\n"
+                              "        if (a <= 0.001) discard;\n"
+                              "        o_color = vec4(v_fill.rgb, a);\n"
+                              "    } else if (mode == 4) {\n"
+                              "        float d = sdSegment(v_pos, v_box.xy, v_box.zw) - v_meta.x;\n"
+                              "        float a = v_fill.a * (1.0 - smoothstep(-0.5, 0.5, d));\n"
+                              "        if (a <= 0.001) discard;\n"
+                              "        o_color = vec4(v_fill.rgb, a);\n"
+                              "    } else {\n"
+                              "        vec4 tex = texture(u_tex, v_uv);\n"
+                              "        o_color = vec4(tex.rgb * v_fill.rgb, tex.a * v_fill.a);\n"
+                              "    }\n"
+                              "}\n";
 
 /** Dynamically resolve all required OpenGL 3.3 function pointers via SDL_GL_GetProcAddress. */
 static bool load_gl_procs(PcGpuCtx *g)
 {
-#define LOAD_GL(type, name) \
-    do { \
+#define LOAD_GL(type, name)                       \
+    do {                                          \
         void *sym = SDL_GL_GetProcAddress(#name); \
-        if (!sym) return false; \
-        memcpy(&g->name, &sym, sizeof(sym)); \
+        if (!sym) return false;                   \
+        memcpy(&g->name, &sym, sizeof(sym));      \
     } while (0)
 
     LOAD_GL(PFNGLCREATESHADERPROC, glCreateShader);
@@ -291,10 +292,9 @@ static void gpu_flush(PcGpuCtx *g)
 
     g->glBindVertexArray(g->vao);
     g->glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
-    g->glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(GPU_MAX_VERTS * sizeof(GpuVert)),
-                    NULL, GL_STREAM_DRAW);
-    g->glBufferSubData(GL_ARRAY_BUFFER, 0,
-                       (GLsizeiptr)(g->vert_count * sizeof(GpuVert)), g->verts);
+    g->glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(GPU_MAX_VERTS * sizeof(GpuVert)), NULL,
+                    GL_STREAM_DRAW);
+    g->glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)(g->vert_count * sizeof(GpuVert)), g->verts);
     glDrawArrays(GL_TRIANGLES, 0, (GLsizei)g->vert_count);
     g->vert_count = 0u;
 }
@@ -322,12 +322,12 @@ static GuiRect scale_rect_phys(const PcGpuCtx *g, GuiRect r)
     int32_t y1 = ((int32_t)r.y1 * s + 128) >> 8;
     int32_t x2 = (((int32_t)(r.x2 + 1) * s + 128) >> 8) - 1;
     int32_t y2 = (((int32_t)(r.y2 + 1) * s + 128) >> 8) - 1;
-    return (GuiRect){ gpu_clamp16(x1), gpu_clamp16(y1), gpu_clamp16(x2), gpu_clamp16(y2) };
+    return (GuiRect){gpu_clamp16(x1), gpu_clamp16(y1), gpu_clamp16(x2), gpu_clamp16(y2)};
 }
 
 /** Scale a logical GuiRect to floating-point physical coordinates (avoids int16 overflow). */
-static void scale_rect_phys_f(const PcGpuCtx *g, GuiRect r,
-                              float *x1, float *y1, float *x2, float *y2)
+static void scale_rect_phys_f(const PcGpuCtx *g, GuiRect r, float *x1, float *y1, float *x2,
+                              float *y2)
 {
     float s = (float)g->scale_q8 / 256.0f;
     *x1 = (float)r.x1 * s;
@@ -343,11 +343,9 @@ static float scale_dim_f(const PcGpuCtx *g, int16_t v)
 }
 
 /** Flush on clip/texture/capacity change and append a 6-vertex quad to the batch. */
-static void push_quad(PcGpuCtx *g, GuiRect clip_phys, GLuint tex,
-                      float x1, float y1, float x2, float y2,
-                      float u0, float v0, float u1, float v1,
-                      float cx, float cy, float hw, float hh,
-                      float rad, float bw, float mode, float extra,
+static void push_quad(PcGpuCtx *g, GuiRect clip_phys, GLuint tex, float x1, float y1, float x2,
+                      float y2, float u0, float v0, float u1, float v1, float cx, float cy,
+                      float hw, float hh, float rad, float bw, float mode, float extra,
                       const float fill[4], const float border[4])
 {
     if (clip_phys.x1 > clip_phys.x2 || clip_phys.y1 > clip_phys.y2) return;
@@ -360,20 +358,35 @@ static void push_quad(PcGpuCtx *g, GuiRect clip_phys, GLuint tex,
     if (tex != 0u) g->cur_tex = tex;
 
     GpuVert *v = &g->verts[g->vert_count];
-    GpuVert tpl = {
-        0.0f, 0.0f, 0.0f, 0.0f,
-        cx, cy, hw, hh,
-        rad, bw, mode, extra,
-        fill[0], fill[1], fill[2], fill[3],
-        border[0], border[1], border[2], border[3]
-    };
-    for (int i = 0; i < 6; i++) v[i] = tpl;
-    v[0].x = x1; v[0].y = y1; v[0].u = u0; v[0].v = v0;
-    v[1].x = x2; v[1].y = y1; v[1].u = u1; v[1].v = v0;
-    v[2].x = x2; v[2].y = y2; v[2].u = u1; v[2].v = v1;
-    v[3].x = x1; v[3].y = y1; v[3].u = u0; v[3].v = v0;
-    v[4].x = x2; v[4].y = y2; v[4].u = u1; v[4].v = v1;
-    v[5].x = x1; v[5].y = y2; v[5].u = u0; v[5].v = v1;
+    GpuVert tpl = {0.0f,    0.0f,    0.0f,      0.0f,      cx,        cy,       hw,
+                   hh,      rad,     bw,        mode,      extra,     fill[0],  fill[1],
+                   fill[2], fill[3], border[0], border[1], border[2], border[3]};
+    for (int i = 0; i < 6; i++)
+        v[i] = tpl;
+    v[0].x = x1;
+    v[0].y = y1;
+    v[0].u = u0;
+    v[0].v = v0;
+    v[1].x = x2;
+    v[1].y = y1;
+    v[1].u = u1;
+    v[1].v = v0;
+    v[2].x = x2;
+    v[2].y = y2;
+    v[2].u = u1;
+    v[2].v = v1;
+    v[3].x = x1;
+    v[3].y = y1;
+    v[3].u = u0;
+    v[3].v = v0;
+    v[4].x = x2;
+    v[4].y = y2;
+    v[4].u = u1;
+    v[4].v = v1;
+    v[5].x = x1;
+    v[5].y = y2;
+    v[5].u = u0;
+    v[5].v = v1;
     g->vert_count += 6u;
 }
 
@@ -398,7 +411,7 @@ static void gpu_begin_frame(void *user, int16_t log_w, int16_t log_h, uint16_t s
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     g->vert_count = 0u;
-    g->cur_clip = (GuiRect){ 0, 0, (int16_t)(g->phys_w - 1), (int16_t)(g->phys_h - 1) };
+    g->cur_clip = (GuiRect){0, 0, (int16_t)(g->phys_w - 1), (int16_t)(g->phys_h - 1)};
     g->cur_tex = g->atlas_tex;
 }
 
@@ -412,8 +425,8 @@ static void gpu_end_frame(void *user)
 }
 
 /** Emit an SDF rounded-rectangle quad (shader mode 0) with optional fill and border. */
-static void gpu_draw_rrect(void *user, GuiRect clip, GuiRect box, int16_t radius,
-                           GuiColor fill_c, bool draw_fill, int16_t border_w, GuiColor border_c)
+static void gpu_draw_rrect(void *user, GuiRect clip, GuiRect box, int16_t radius, GuiColor fill_c,
+                           bool draw_fill, int16_t border_w, GuiColor border_c)
 {
     PcGpuCtx *g = (PcGpuCtx *)user;
     GuiRect pc = scale_rect_phys(g, clip);
@@ -425,8 +438,8 @@ static void gpu_draw_rrect(void *user, GuiRect clip, GuiRect box, int16_t radius
     float bw = scale_dim_f(g, border_w);
     if (rad > hw) rad = hw;
     if (rad > hh) rad = hh;
-    float fc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-    float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float fc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float bc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     if (draw_fill) unpack_color(fill_c, fc);
     if (border_w > 0) {
         unpack_color(border_c, bc);
@@ -437,17 +450,18 @@ static void gpu_draw_rrect(void *user, GuiRect clip, GuiRect box, int16_t radius
             fc[3] = 0.0f;
         }
     }
-    push_quad(g, pc, 0u, x1 - 1.0f, y1 - 1.0f, x2 + 1.0f, y2 + 1.0f,
-              0.0f, 0.0f, 0.0f, 0.0f, cx, cy, hw, hh, rad, bw, 0.0f, 0.0f, fc, bc);
+    push_quad(g, pc, 0u, x1 - 1.0f, y1 - 1.0f, x2 + 1.0f, y2 + 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, cx, cy,
+              hw, hh, rad, bw, 0.0f, 0.0f, fc, bc);
 }
 
 /** Emit a soft drop-shadow SDF quad (shader mode 1) based on elevation level 0..3. */
-static void gpu_draw_shadow(void *user, GuiRect clip, GuiRect box, uint8_t radius, uint8_t elevation)
+static void gpu_draw_shadow(void *user, GuiRect clip, GuiRect box, uint8_t radius,
+                            uint8_t elevation)
 {
     PcGpuCtx *g = (PcGpuCtx *)user;
-    static const int16_t k_spread[4] = { 0, 6, 12, 20 };
-    static const int16_t k_dy[4]     = { 0, 2,  4,  8 };
-    static const float   k_alpha[4]  = { 0.0f, 0.11f, 0.17f, 0.22f };
+    static const int16_t k_spread[4] = {0, 6, 12, 20};
+    static const int16_t k_dy[4] = {0, 2, 4, 8};
+    static const float k_alpha[4] = {0.0f, 0.11f, 0.17f, 0.22f};
     uint8_t el = (elevation > 3u) ? 3u : elevation;
     if (el == 0u) return;
 
@@ -463,10 +477,10 @@ static void gpu_draw_shadow(void *user, GuiRect clip, GuiRect box, uint8_t radiu
     if (rad > hw) rad = hw;
     if (rad > hh) rad = hh;
     float cx = x1 + hw, cy = y1 + hh;
-    float fc[4] = { 0.0f, 0.0f, 0.0f, k_alpha[el] };
-    float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-    push_quad(g, pc, 0u, x1 - sp, y1 - sp, x2 + sp, y2 + sp,
-              0.0f, 0.0f, 0.0f, 0.0f, cx, cy, hw, hh, rad, 0.0f, 1.0f, sp, fc, bc);
+    float fc[4] = {0.0f, 0.0f, 0.0f, k_alpha[el]};
+    float bc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    push_quad(g, pc, 0u, x1 - sp, y1 - sp, x2 + sp, y2 + sp, 0.0f, 0.0f, 0.0f, 0.0f, cx, cy, hw, hh,
+              rad, 0.0f, 1.0f, sp, fc, bc);
 }
 
 static void gpu_flush(PcGpuCtx *g);
@@ -475,8 +489,8 @@ static void gpu_flush(PcGpuCtx *g);
 static const GpuGlyphEntry *atlas_get_glyph(PcGpuCtx *g, uint64_t key, uint16_t w, uint16_t h,
                                             const uint8_t *alpha)
 {
-    if (!g || !alpha || w == 0u || h == 0u ||
-        (int)w + 1 > GPU_ATLAS_W || (int)h + 1 > GPU_ATLAS_H) {
+    if (!g || !alpha || w == 0u || h == 0u || (int)w + 1 > GPU_ATLAS_W ||
+        (int)h + 1 > GPU_ATLAS_H) {
         return NULL;
     }
     uint32_t mask = GPU_GLYPH_CAP - 1u;
@@ -520,8 +534,8 @@ static const GpuGlyphEntry *atlas_get_glyph(PcGpuCtx *g, uint64_t key, uint16_t 
 
     glBindTexture(GL_TEXTURE_2D, g->atlas_tex);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, gx, gy, (GLsizei)w, (GLsizei)h,
-                    GL_RED, GL_UNSIGNED_BYTE, alpha);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, gx, gy, (GLsizei)w, (GLsizei)h, GL_RED, GL_UNSIGNED_BYTE,
+                    alpha);
     target->key = key;
     target->w = w;
     target->h = h;
@@ -542,11 +556,11 @@ static void gpu_draw_glyph(void *user, GuiRect clip, int16_t x, int16_t y, uint1
     const GpuGlyphEntry *ge = atlas_get_glyph(g, glyph_key, w, h, alpha);
     if (!ge) return;
     float fc[4];
-    float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float bc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     unpack_color(color, fc);
-    push_quad(g, clip, g->atlas_tex, (float)x, (float)y, (float)x + (float)w,
-              (float)y + (float)h, ge->u0, ge->v0, ge->u1, ge->v1,
-              0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.0f, fc, bc);
+    push_quad(g, clip, g->atlas_tex, (float)x, (float)y, (float)x + (float)w, (float)y + (float)h,
+              ge->u0, ge->v0, ge->u1, ge->v1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.0f, fc,
+              bc);
 }
 
 /** Compute FNV-1a hash of image pixel bytes to detect in-place edits or pointer reuse. */
@@ -554,8 +568,7 @@ static uint64_t img_pixel_hash(const GuiImage *img)
 {
     uint64_t h = 14695981039346656037ull;
     if (!img || !img->pixels || img->w == 0u || img->h == 0u) return h;
-    size_t bpp = (img->format == EGUI_IMG_ARGB8888) ? 4u
-                 : (img->format == EGUI_IMG_A8 ? 1u : 2u);
+    size_t bpp = (img->format == EGUI_IMG_ARGB8888) ? 4u : (img->format == EGUI_IMG_A8 ? 1u : 2u);
     size_t bytes = (size_t)img->w * (size_t)img->h * bpp;
     const uint8_t *p = (const uint8_t *)img->pixels;
     for (size_t i = 0u; i < bytes; i++) {
@@ -574,8 +587,8 @@ static GLuint get_image_tex(PcGpuCtx *g, const GuiImage *img)
     GpuImgEntry *lru = &g->imgs[0];
     for (uint8_t i = 0u; i < GPU_IMG_CAP; i++) {
         GpuImgEntry *e = &g->imgs[i];
-        if (e->tex && e->pixels == img->pixels && e->w == img->w &&
-            e->h == img->h && e->fmt == img->format) {
+        if (e->tex && e->pixels == img->pixels && e->w == img->w && e->h == img->h &&
+            e->fmt == img->format) {
             if (e->hash == phash) {
                 e->last_used = ++g->use_seq;
                 return e->tex;
@@ -594,14 +607,14 @@ static GLuint get_image_tex(PcGpuCtx *g, const GuiImage *img)
         glBindTexture(GL_TEXTURE_2D, stale->tex);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         if (img->format == EGUI_IMG_ARGB8888) {
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)img->w, (GLsizei)img->h,
-                            GL_BGRA, GL_UNSIGNED_BYTE, img->pixels);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)img->w, (GLsizei)img->h, GL_BGRA,
+                            GL_UNSIGNED_BYTE, img->pixels);
         } else if (img->format == EGUI_IMG_A8) {
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)img->w, (GLsizei)img->h,
-                            GL_RED, GL_UNSIGNED_BYTE, img->pixels);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)img->w, (GLsizei)img->h, GL_RED,
+                            GL_UNSIGNED_BYTE, img->pixels);
         } else {
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)img->w, (GLsizei)img->h,
-                            GL_RGB, GL_UNSIGNED_SHORT_5_6_5, img->pixels);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)img->w, (GLsizei)img->h, GL_RGB,
+                            GL_UNSIGNED_SHORT_5_6_5, img->pixels);
         }
         stale->hash = phash;
         stale->last_used = ++g->use_seq;
@@ -623,14 +636,14 @@ static GLuint get_image_tex(PcGpuCtx *g, const GuiImage *img)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     if (img->format == EGUI_IMG_ARGB8888) {
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)img->w, (GLsizei)img->h, 0,
-                     GL_BGRA, GL_UNSIGNED_BYTE, img->pixels);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)img->w, (GLsizei)img->h, 0, GL_BGRA,
+                     GL_UNSIGNED_BYTE, img->pixels);
     } else if (img->format == EGUI_IMG_A8) {
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, (GLsizei)img->w, (GLsizei)img->h, 0,
-                     GL_RED, GL_UNSIGNED_BYTE, img->pixels);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, (GLsizei)img->w, (GLsizei)img->h, 0, GL_RED,
+                     GL_UNSIGNED_BYTE, img->pixels);
     } else {
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, (GLsizei)img->w, (GLsizei)img->h, 0,
-                     GL_RGB, GL_UNSIGNED_SHORT_5_6_5, img->pixels);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, (GLsizei)img->w, (GLsizei)img->h, 0, GL_RGB,
+                     GL_UNSIGNED_SHORT_5_6_5, img->pixels);
     }
     slot->pixels = img->pixels;
     slot->hash = phash;
@@ -642,28 +655,29 @@ static GLuint get_image_tex(PcGpuCtx *g, const GuiImage *img)
 }
 
 /** GuiRenderBackend::draw_image: bind cached texture and emit an image or A8-tinted quad. */
-static void gpu_draw_image(void *user, GuiRect clip, int16_t x, int16_t y,
-                           const GuiImage *img, GuiColor tint)
+static void gpu_draw_image(void *user, GuiRect clip, int16_t x, int16_t y, const GuiImage *img,
+                           GuiColor tint)
 {
     PcGpuCtx *g = (PcGpuCtx *)user;
     if (!img || !img->pixels || img->w == 0u || img->h == 0u) return;
     GLuint tex = get_image_tex(g, img);
     GuiRect pc = scale_rect_phys(g, clip);
     float dx1, dy1, dx2, dy2;
-    scale_rect_phys_f(g, (GuiRect){ x, y, gpu_clamp16((int32_t)x + (int32_t)img->w - 1),
-                                    gpu_clamp16((int32_t)y + (int32_t)img->h - 1) },
+    scale_rect_phys_f(g,
+                      (GuiRect){x, y, gpu_clamp16((int32_t)x + (int32_t)img->w - 1),
+                                gpu_clamp16((int32_t)y + (int32_t)img->h - 1)},
                       &dx1, &dy1, &dx2, &dy2);
-    float fc[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-    float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float fc[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    float bc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     float mode = (img->format == EGUI_IMG_A8) ? 2.0f : 3.0f;
     if (img->format == EGUI_IMG_A8) unpack_color(tint, fc);
-    push_quad(g, pc, tex, dx1, dy1, dx2, dy2,
-              0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, mode, 0.0f, fc, bc);
+    push_quad(g, pc, tex, dx1, dy1, dx2, dy2, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+              0.0f, mode, 0.0f, fc, bc);
 }
 
 /** GuiRenderBackend::draw_line: emit axis-aligned rect or capsule-SDF diagonal segment. */
-static void gpu_draw_line(void *user, GuiRect clip, int16_t x0, int16_t y0,
-                          int16_t x1, int16_t y1, int16_t thickness, GuiColor color)
+static void gpu_draw_line(void *user, GuiRect clip, int16_t x0, int16_t y0, int16_t x1, int16_t y1,
+                          int16_t thickness, GuiColor color)
 {
     PcGpuCtx *g = (PcGpuCtx *)user;
     GuiRect pc = scale_rect_phys(g, clip);
@@ -674,12 +688,12 @@ static void gpu_draw_line(void *user, GuiRect clip, int16_t x0, int16_t y0,
     float len = sqrtf(dx * dx + dy * dy);
     float th = (float)thickness * s;
     if (th < 1.0f) th = 1.0f;
-    float fc[4], bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float fc[4], bc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     unpack_color(color, fc);
     if (len < 0.001f) {
         float r = th * 0.5f;
-        push_quad(g, pc, 0u, fx0 - r - 1.0f, fy0 - r - 1.0f, fx0 + r + 1.0f, fy0 + r + 1.0f,
-                  0.0f, 0.0f, 0.0f, 0.0f, fx0, fy0, r, r, r, 0.0f, 0.0f, 0.0f, fc, bc);
+        push_quad(g, pc, 0u, fx0 - r - 1.0f, fy0 - r - 1.0f, fx0 + r + 1.0f, fy0 + r + 1.0f, 0.0f,
+                  0.0f, 0.0f, 0.0f, fx0, fy0, r, r, r, 0.0f, 0.0f, 0.0f, fc, bc);
         return;
     }
     /* Axis-aligned lines use crisp single SDF rect; diagonals step small disks. */
@@ -689,8 +703,8 @@ static void gpu_draw_line(void *user, GuiRect clip, int16_t x0, int16_t y0,
         float lx2 = (fx0 > fx1 ? fx0 : fx1) + th * 0.5f;
         float ly2 = (fy0 > fy1 ? fy0 : fy1) + th * 0.5f;
         float hw = (lx2 - lx1) * 0.5f, hh = (ly2 - ly1) * 0.5f;
-        push_quad(g, pc, 0u, lx1 - 1.0f, ly1 - 1.0f, lx2 + 1.0f, ly2 + 1.0f,
-                  0.0f, 0.0f, 0.0f, 0.0f, lx1 + hw, ly1 + hh, hw, hh, 0.0f, 0.0f, 0.0f, 0.0f, fc, bc);
+        push_quad(g, pc, 0u, lx1 - 1.0f, ly1 - 1.0f, lx2 + 1.0f, ly2 + 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                  lx1 + hw, ly1 + hh, hw, hh, 0.0f, 0.0f, 0.0f, 0.0f, fc, bc);
         return;
     }
     float r = th * 0.5f;
@@ -698,16 +712,13 @@ static void gpu_draw_line(void *user, GuiRect clip, int16_t x0, int16_t y0,
     float min_y = fy0 < fy1 ? fy0 : fy1;
     float max_x = fx0 > fx1 ? fx0 : fx1;
     float max_y = fy0 > fy1 ? fy0 : fy1;
-    push_quad(g, pc, 0u,
-              min_x - r - 1.5f, min_y - r - 1.5f,
-              max_x + r + 1.5f, max_y + r + 1.5f,
-              0.0f, 0.0f, 0.0f, 0.0f,
-              fx0, fy0, fx1, fy1, r, 0.0f, 4.0f, 0.0f, fc, bc);
+    push_quad(g, pc, 0u, min_x - r - 1.5f, min_y - r - 1.5f, max_x + r + 1.5f, max_y + r + 1.5f,
+              0.0f, 0.0f, 0.0f, 0.0f, fx0, fy0, fx1, fy1, r, 0.0f, 4.0f, 0.0f, fc, bc);
 }
 
 /** GuiRenderBackend::draw_circle: render a filled or stroked circle via SDF rounded rect. */
-static void gpu_draw_circle(void *user, GuiRect clip, int16_t cx, int16_t cy,
-                            int16_t radius, GuiColor color, bool filled)
+static void gpu_draw_circle(void *user, GuiRect clip, int16_t cx, int16_t cy, int16_t radius,
+                            GuiColor color, bool filled)
 {
     PcGpuCtx *g = (PcGpuCtx *)user;
     GuiRect pc = scale_rect_phys(g, clip);
@@ -715,8 +726,8 @@ static void gpu_draw_circle(void *user, GuiRect clip, int16_t cx, int16_t cy,
     float fcx = ((float)cx + 0.5f) * s, fcy = ((float)cy + 0.5f) * s;
     float fr = (float)radius * s;
     if (fr < 0.5f) fr = 0.5f;
-    float fc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-    float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float fc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float bc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     if (filled) {
         unpack_color(color, fc);
     } else {
@@ -726,8 +737,8 @@ static void gpu_draw_circle(void *user, GuiRect clip, int16_t cx, int16_t cy,
         fc[2] = bc[2];
         fc[3] = 0.0f;
     }
-    push_quad(g, pc, 0u, fcx - fr - 1.0f, fcy - fr - 1.0f, fcx + fr + 1.0f, fcy + fr + 1.0f,
-              0.0f, 0.0f, 0.0f, 0.0f, fcx, fcy, fr, fr, fr, filled ? 0.0f : s, 0.0f, 0.0f, fc, bc);
+    push_quad(g, pc, 0u, fcx - fr - 1.0f, fcy - fr - 1.0f, fcx + fr + 1.0f, fcy + fr + 1.0f, 0.0f,
+              0.0f, 0.0f, 0.0f, fcx, fcy, fr, fr, fr, filled ? 0.0f : s, 0.0f, 0.0f, fc, bc);
 }
 
 /** Initialize OpenGL 3.3 context, shaders, VAO/VBO, glyph atlas, and backend vtable. */
@@ -779,29 +790,35 @@ PcGpuCtx *pc_gpu_create(SDL_Window *win)
     g->glBindVertexArray(g->vao);
     g->glGenBuffers(1, &g->vbo);
     g->glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
-    g->glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(GPU_MAX_VERTS * sizeof(GpuVert)),
-                    NULL, GL_STREAM_DRAW);
+    g->glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(GPU_MAX_VERTS * sizeof(GpuVert)), NULL,
+                    GL_STREAM_DRAW);
 
     GLsizei stride = (GLsizei)sizeof(GpuVert);
     g->glEnableVertexAttribArray(0);
-    g->glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (const void *)(uintptr_t)offsetof(GpuVert, x));
+    g->glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride,
+                             (const void *)(uintptr_t)offsetof(GpuVert, x));
     g->glEnableVertexAttribArray(1);
-    g->glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (const void *)(uintptr_t)offsetof(GpuVert, u));
+    g->glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride,
+                             (const void *)(uintptr_t)offsetof(GpuVert, u));
     g->glEnableVertexAttribArray(2);
-    g->glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, (const void *)(uintptr_t)offsetof(GpuVert, cx));
+    g->glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride,
+                             (const void *)(uintptr_t)offsetof(GpuVert, cx));
     g->glEnableVertexAttribArray(3);
-    g->glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, stride, (const void *)(uintptr_t)offsetof(GpuVert, rad));
+    g->glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, stride,
+                             (const void *)(uintptr_t)offsetof(GpuVert, rad));
     g->glEnableVertexAttribArray(4);
-    g->glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, stride, (const void *)(uintptr_t)offsetof(GpuVert, r));
+    g->glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, stride,
+                             (const void *)(uintptr_t)offsetof(GpuVert, r));
     g->glEnableVertexAttribArray(5);
-    g->glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, stride, (const void *)(uintptr_t)offsetof(GpuVert, br));
+    g->glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, stride,
+                             (const void *)(uintptr_t)offsetof(GpuVert, br));
 
     glGenTextures(1, &g->atlas_tex);
     glBindTexture(GL_TEXTURE_2D, g->atlas_tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, GPU_ATLAS_W, GPU_ATLAS_H, 0,
-                 GL_RED, GL_UNSIGNED_BYTE, NULL);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, GPU_ATLAS_W, GPU_ATLAS_H, 0, GL_RED, GL_UNSIGNED_BYTE,
+                 NULL);
 
     SDL_GL_GetDrawableSize(win, &g->phys_w, &g->phys_h);
     g->backend.user = g;

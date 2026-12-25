@@ -1,19 +1,22 @@
 /* demo_list.c - TAG_LIST virtualized multi-column sortable table. */
 #include "demo_common.h"
 
-static const char *const k_headers[3] = { "ID", "Sensor", "Value" };
-static const uint16_t k_widths[3] = { 50, 150, 100 };
+static const char *const k_headers[3] = {"ID", "Sensor", "Value"};
+static const uint16_t k_widths[3] = {50, 150, 100};
 static bool g_desc = false;
 
-static void get_list_cell(GuiIdx node, uint32_t row, uint8_t col,
-                          char *buf, uint16_t cap, void *u)
+static void get_list_cell(GuiIdx node, uint32_t row, uint8_t col, char *buf, uint16_t cap, void *u)
 {
-    (void)node; (void)u;
-    static const char *const k_names[4] = { "Temp", "Humid", "Press", "Volt" };
+    (void)node;
+    (void)u;
+    static const char *const k_names[4] = {"Temp", "Humid", "Press", "Volt"};
     uint32_t r = g_desc ? (19u - row) : row;
-    if (col == 0u) snprintf(buf, cap, "#%02u", (unsigned)(r + 1u));
-    else if (col == 1u) snprintf(buf, cap, "%s_%u", k_names[r % 4u], (unsigned)(r / 4u + 1u));
-    else snprintf(buf, cap, "%u.%u", (unsigned)(20u + (r * 3u) % 60u), (unsigned)(r % 10u));
+    if (col == 0u)
+        snprintf(buf, cap, "#%02u", (unsigned)(r + 1u));
+    else if (col == 1u)
+        snprintf(buf, cap, "%s_%u", k_names[r % 4u], (unsigned)(r / 4u + 1u));
+    else
+        snprintf(buf, cap, "%u.%u", (unsigned)(20u + (r * 3u) % 60u), (unsigned)(r % 10u));
 }
 
 static void on_row_sel(GuiIdx n, uint32_t row, void *u)

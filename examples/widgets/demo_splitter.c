@@ -5,13 +5,15 @@ static GuiIdx g_split = EGUI_NULL_IDX;
 
 static void on_split_change(GuiIdx n, int16_t ratio, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     demo_status("Split ratio: %d.%d%%", (int)(ratio / 10), (int)(ratio % 10));
 }
 
 static void on_reset_split(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     egui_splitter_reset(&g_ctx, g_split);
     demo_status("Reset split ratio to 50.0%%");
 }

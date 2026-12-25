@@ -45,7 +45,7 @@ static bool overlay_is_active(const GuiCtx *ctx, GuiIdx idx)
            || (egui_popover_is_open(ctx) && ctx->popover.node == idx) ||
            (egui_drawer_is_open(ctx) && ctx->drawer.node == idx)
 #endif
-           ;
+        ;
 }
 
 /**
@@ -145,10 +145,11 @@ typedef struct {
  * Intrinsic size callback for single-line text input controls.
  * Enforces minimum editable width (`120` desktop / `96` MCU) and font line height.
  */
-static bool measure_input(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                          int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_input(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                          int32_t *cw, int32_t *ch)
 {
-    (void)idx; (void)avail_w;
+    (void)idx;
+    (void)avail_w;
     int16_t lh = egui_font_line_height(ctx, st->font_size);
     int32_t min_w = EGUI_DESKTOP ? 120 : 96;
     if (*ch < lh) *ch = lh;
@@ -163,7 +164,8 @@ static bool measure_input(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
 static bool measure_check_radio(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                                 int16_t avail_w, int32_t *cw, int32_t *ch)
 {
-    (void)idx; (void)avail_w;
+    (void)idx;
+    (void)avail_w;
     int16_t lh = egui_font_line_height(ctx, st->font_size);
     int16_t ind = (lh >= 16) ? 18 : 14;
     *cw = ind + (*cw > 0 ? 8 + *cw : 0);
@@ -174,10 +176,11 @@ static bool measure_check_radio(const GuiCtx *ctx, GuiIdx idx, const CssComputed
 /**
  * Intrinsic size callback for toggle switches (`38x20` desktop / `28x16` MCU track + label).
  */
-static bool measure_switch(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                           int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_switch(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                           int32_t *cw, int32_t *ch)
 {
-    (void)idx; (void)avail_w;
+    (void)idx;
+    (void)avail_w;
     int16_t lh = egui_font_line_height(ctx, st->font_size);
     int16_t sw = (lh >= 16) ? 38 : 28;
     int16_t sh = (lh >= 16) ? 20 : 16;
@@ -191,8 +194,8 @@ static bool measure_switch(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
  * Measures the selected option label, reserves 24px for the chevron indicator, and clamps
  * to a minimum width of 72px before chevron.
  */
-static bool measure_select(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                           int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_select(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                           int32_t *cw, int32_t *ch)
 {
     (void)avail_w;
     int16_t lh = egui_font_line_height(ctx, st->font_size);
@@ -200,8 +203,8 @@ static bool measure_select(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
         if (ctx->selects[i].node == idx && ctx->selects[i].options &&
             ctx->selects[i].selected < ctx->selects[i].count) {
             int16_t ow = 0, oh = 0;
-            egui_measure_text(ctx, ctx->selects[i].options[ctx->selects[i].selected],
-                              st->font_size, &ow, &oh);
+            egui_measure_text(ctx, ctx->selects[i].options[ctx->selects[i].selected], st->font_size,
+                              &ow, &oh);
             if (ow > *cw) *cw = ow;
             if (oh > *ch) *ch = oh;
             break;
@@ -216,10 +219,11 @@ static bool measure_select(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
 /**
  * Intrinsic size callback for bitmap images (`TAG_IMAGE`), reporting native image dimensions.
  */
-static bool measure_image(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                          int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_image(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                          int32_t *cw, int32_t *ch)
 {
-    (void)st; (void)avail_w;
+    (void)st;
+    (void)avail_w;
     const GuiImage *img = egui_image_get(ctx, idx);
     if (img) {
         *cw = (int32_t)img->w;
@@ -233,8 +237,8 @@ static bool measure_image(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
  * Intrinsic size callback for horizontal or vertical tab bars (`TAG_TABS`),
  * summing tab labels plus per-tab padding and optional close-button widths.
  */
-static bool measure_tabs(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                         int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_tabs(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                         int32_t *cw, int32_t *ch)
 {
     (void)avail_w;
     int16_t lh = egui_font_line_height(ctx, st->font_size);
@@ -282,10 +286,11 @@ static bool measure_tabs(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
 /**
  * Intrinsic size callback for numeric spinboxes (`TAG_SPINBOX`).
  */
-static bool measure_spinbox(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                            int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_spinbox(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                            int32_t *cw, int32_t *ch)
 {
-    (void)idx; (void)avail_w;
+    (void)idx;
+    (void)avail_w;
     int16_t lh = egui_font_line_height(ctx, st->font_size);
     int32_t min_w = EGUI_DESKTOP ? 116 : 96;
     int32_t min_h = EGUI_DESKTOP ? 30 : 24;
@@ -299,8 +304,8 @@ static bool measure_spinbox(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st
 /**
  * Intrinsic size callback for horizontal menu bars (`TAG_MENUBAR`), totaling top-level menu labels.
  */
-static bool measure_menubar(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                            int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_menubar(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                            int32_t *cw, int32_t *ch)
 {
     (void)avail_w;
     int16_t lh = egui_font_line_height(ctx, st->font_size);
@@ -310,8 +315,8 @@ static bool measure_menubar(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st
             for (uint16_t m = 0; m < ctx->menubars[i].count; m++) {
                 int16_t tw = 0, th = 0;
                 if (ctx->menubars[i].menus && ctx->menubars[i].menus[m].label) {
-                    egui_measure_text(ctx, ctx->menubars[i].menus[m].label, st->font_size,
-                                      &tw, &th);
+                    egui_measure_text(ctx, ctx->menubars[i].menus[m].label, st->font_size, &tw,
+                                      &th);
                 }
                 sum_w += (int32_t)tw + (EGUI_DESKTOP ? 20 : 14);
                 if (th > *ch) *ch = th;
@@ -334,8 +339,8 @@ static bool measure_menubar(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st
  * Intrinsic size callback for `TAG_ACCORDION`; delegates to widget measure and returns true
  * so flex children are not re-measured via the generic container pass.
  */
-static bool measure_accordion(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                              int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_accordion(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                              int32_t *cw, int32_t *ch)
 {
     egui__accordion_measure(ctx, idx, st, avail_w, cw, ch);
     return true;
@@ -347,8 +352,8 @@ static bool measure_accordion(const GuiCtx *ctx, GuiIdx idx, const CssComputed *
  * Intrinsic size callback for multi-line `TAG_TEXTAREA`, enforcing default minimum dimensions
  * when content is smaller or unbound.
  */
-static bool measure_textarea(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                             int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_textarea(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                             int32_t *cw, int32_t *ch)
 {
     if (egui__textarea_measure(ctx, idx, st, avail_w, cw, ch)) return true;
     int32_t min_w = EGUI_DESKTOP ? 220 : 140;
@@ -363,8 +368,8 @@ static bool measure_textarea(const GuiCtx *ctx, GuiIdx idx, const CssComputed *s
 /**
  * Intrinsic size callback for `TAG_PAGEVIEW` carousel container (handled widget-internally).
  */
-static bool measure_pageview(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                             int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_pageview(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                             int32_t *cw, int32_t *ch)
 {
     egui__pageview_measure(ctx, idx, st, avail_w, cw, ch);
     return true;
@@ -375,8 +380,8 @@ static bool measure_pageview(const GuiCtx *ctx, GuiIdx idx, const CssComputed *s
 /**
  * Intrinsic size callback for wheel-style `TAG_ROLLER` picker.
  */
-static bool measure_roller(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                           int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_roller(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                           int32_t *cw, int32_t *ch)
 {
     (void)avail_w;
     int32_t rw = 0, rh = 0;
@@ -389,8 +394,8 @@ static bool measure_roller(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
 
 #if EGUI_USE_NAV
 /** Intrinsic size callback for `TAG_SEGMENTED` pill control. */
-static bool measure_segmented(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                              int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_segmented(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                              int32_t *cw, int32_t *ch)
 {
     (void)avail_w;
     int32_t sw = 0, sh = 0;
@@ -401,8 +406,8 @@ static bool measure_segmented(const GuiCtx *ctx, GuiIdx idx, const CssComputed *
 }
 
 /** Intrinsic size callback for `TAG_CHIP` tag/pill badge. */
-static bool measure_chip(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                         int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_chip(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                         int32_t *cw, int32_t *ch)
 {
     (void)avail_w;
     int32_t sw = 0, sh = 0;
@@ -439,8 +444,8 @@ static bool measure_pagination(const GuiCtx *ctx, GuiIdx idx, const CssComputed 
 
 #if EGUI_USE_RICHTEXT
 /** Intrinsic size callback for styled `TAG_RICHTEXT` wrapping within `avail_w`. */
-static bool measure_richtext(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                             int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_richtext(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                             int32_t *cw, int32_t *ch)
 {
     int32_t rw = 0, rh = 0;
     egui__richtext_measure(ctx, idx, st, avail_w, &rw, &rh);
@@ -452,8 +457,8 @@ static bool measure_richtext(const GuiCtx *ctx, GuiIdx idx, const CssComputed *s
 
 #if EGUI_USE_CUSTOM_WIDGETS
 /** Intrinsic size callback delegating `TAG_CUSTOM` measurement to user ops->measure. */
-static bool measure_custom(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                           int16_t avail_w, int32_t *cw, int32_t *ch)
+static bool measure_custom(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                           int32_t *cw, int32_t *ch)
 {
     egui__custom_measure(ctx, idx, st, avail_w, cw, ch);
     return false;
@@ -462,67 +467,69 @@ static bool measure_custom(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
 
 /* O(1) intrinsic-size spec table indexed by GuiTag. */
 static const LayoutTagSpec k_layout_specs[TAG_CUSTOM + 1u] = {
-    [TAG_INPUT]       = {   0,   0, measure_input       },
-    [TAG_CHECKBOX]    = {   0,   0, measure_check_radio },
-    [TAG_RADIO]       = {   0,   0, measure_check_radio },
-    [TAG_SWITCH]      = {   0,   0, measure_switch      },
-    [TAG_PROGRESS]    = { 120,  10, (LayoutMeasureFn)0  },
-    [TAG_SLIDER]      = { 140,  22, (LayoutMeasureFn)0  },
-    [TAG_SELECT]      = {   0,   0, measure_select      },
-    [TAG_DIVIDER]     = {   1,   1, (LayoutMeasureFn)0  },
-    [TAG_IMAGE]       = {   0,   0, measure_image       },
+    [TAG_INPUT] = {0, 0, measure_input},
+    [TAG_CHECKBOX] = {0, 0, measure_check_radio},
+    [TAG_RADIO] = {0, 0, measure_check_radio},
+    [TAG_SWITCH] = {0, 0, measure_switch},
+    [TAG_PROGRESS] = {120, 10, (LayoutMeasureFn)0},
+    [TAG_SLIDER] = {140, 22, (LayoutMeasureFn)0},
+    [TAG_SELECT] = {0, 0, measure_select},
+    [TAG_DIVIDER] = {1, 1, (LayoutMeasureFn)0},
+    [TAG_IMAGE] = {0, 0, measure_image},
 #if EGUI_USE_TABS
-    [TAG_TABS]        = {   0,   0, measure_tabs        },
+    [TAG_TABS] = {0, 0, measure_tabs},
 #endif
-    [TAG_SPINBOX]     = {   0,   0, measure_spinbox     },
-    [TAG_CANVAS]      = { 120,  80, (LayoutMeasureFn)0  },
-    [TAG_SPINNER]     = { EGUI_DESKTOP ? 28 : 24, EGUI_DESKTOP ? 28 : 24, (LayoutMeasureFn)0 },
-    [TAG_LIST]        = { EGUI_DESKTOP ? 240 : 160, EGUI_DESKTOP ? 160 : 100, (LayoutMeasureFn)0 },
+    [TAG_SPINBOX] = {0, 0, measure_spinbox},
+    [TAG_CANVAS] = {120, 80, (LayoutMeasureFn)0},
+    [TAG_SPINNER] = {EGUI_DESKTOP ? 28 : 24, EGUI_DESKTOP ? 28 : 24, (LayoutMeasureFn)0},
+    [TAG_LIST] = {EGUI_DESKTOP ? 240 : 160, EGUI_DESKTOP ? 160 : 100, (LayoutMeasureFn)0},
 #if EGUI_USE_MENU
-    [TAG_MENUBAR]     = {   0,   0, measure_menubar     },
+    [TAG_MENUBAR] = {0, 0, measure_menubar},
 #endif
-    [TAG_SPLITTER]    = { EGUI_DESKTOP ? 200 : 140, EGUI_DESKTOP ? 120 : 80, (LayoutMeasureFn)0 },
+    [TAG_SPLITTER] = {EGUI_DESKTOP ? 200 : 140, EGUI_DESKTOP ? 120 : 80, (LayoutMeasureFn)0},
 #if EGUI_USE_ACCORDION
-    [TAG_ACCORDION]   = {   0,   0, measure_accordion   },
+    [TAG_ACCORDION] = {0, 0, measure_accordion},
 #endif
-    [TAG_TREE]        = { EGUI_DESKTOP ? 220 : 150, EGUI_DESKTOP ? 160 : 100, (LayoutMeasureFn)0 },
+    [TAG_TREE] = {EGUI_DESKTOP ? 220 : 150, EGUI_DESKTOP ? 160 : 100, (LayoutMeasureFn)0},
 #if EGUI_USE_TEXTAREA
-    [TAG_TEXTAREA]    = {   0,   0, measure_textarea    },
+    [TAG_TEXTAREA] = {0, 0, measure_textarea},
 #endif
-    [TAG_KEYBOARD]    = { EGUI_DESKTOP ? 320 : 220, EGUI_DESKTOP ? 160 : 108, (LayoutMeasureFn)0 },
+    [TAG_KEYBOARD] = {EGUI_DESKTOP ? 320 : 220, EGUI_DESKTOP ? 160 : 108, (LayoutMeasureFn)0},
 #if EGUI_USE_ROLLER
-    [TAG_ROLLER]      = {   0,   0, measure_roller      },
+    [TAG_ROLLER] = {0, 0, measure_roller},
 #endif
 #if EGUI_USE_PAGEVIEW
-    [TAG_PAGEVIEW]    = {   0,   0, measure_pageview    },
+    [TAG_PAGEVIEW] = {0, 0, measure_pageview},
 #endif
-    [TAG_ARC]         = { EGUI_DESKTOP ? 88 : 68, EGUI_DESKTOP ? 88 : 68, (LayoutMeasureFn)0 },
-    [TAG_LED]         = { EGUI_DESKTOP ? 18 : 14, EGUI_DESKTOP ? 18 : 14, (LayoutMeasureFn)0 },
-    [TAG_CHART]       = { EGUI_DESKTOP ? 260 : 180, EGUI_DESKTOP ? 160 : 110, (LayoutMeasureFn)0 },
-    [TAG_GAUGE]       = { EGUI_DESKTOP ? 140 : 100, EGUI_DESKTOP ? 140 : 100, (LayoutMeasureFn)0 },
-    [TAG_COMBOBOX]    = { EGUI_DESKTOP ? 180 : 130, EGUI_DESKTOP ? 32 : 26, (LayoutMeasureFn)0 },
-    [TAG_DATEPICKER]  = { EGUI_DESKTOP ? 238 : 182, EGUI_DESKTOP ? 210 : 156, (LayoutMeasureFn)0 },
-    [TAG_COLORPICKER] = { EGUI_DESKTOP ? 200 : 150, EGUI_DESKTOP ? 190 : 146, (LayoutMeasureFn)0 },
+    [TAG_ARC] = {EGUI_DESKTOP ? 88 : 68, EGUI_DESKTOP ? 88 : 68, (LayoutMeasureFn)0},
+    [TAG_LED] = {EGUI_DESKTOP ? 18 : 14, EGUI_DESKTOP ? 18 : 14, (LayoutMeasureFn)0},
+    [TAG_CHART] = {EGUI_DESKTOP ? 260 : 180, EGUI_DESKTOP ? 160 : 110, (LayoutMeasureFn)0},
+    [TAG_GAUGE] = {EGUI_DESKTOP ? 140 : 100, EGUI_DESKTOP ? 140 : 100, (LayoutMeasureFn)0},
+    [TAG_COMBOBOX] = {EGUI_DESKTOP ? 180 : 130, EGUI_DESKTOP ? 32 : 26, (LayoutMeasureFn)0},
+    [TAG_DATEPICKER] = {EGUI_DESKTOP ? 238 : 182, EGUI_DESKTOP ? 210 : 156, (LayoutMeasureFn)0},
+    [TAG_COLORPICKER] = {EGUI_DESKTOP ? 200 : 150, EGUI_DESKTOP ? 190 : 146, (LayoutMeasureFn)0},
 #if EGUI_USE_NAV
-    [TAG_SEGMENTED]   = {   0,   0, measure_segmented   },
-    [TAG_CHIP]        = {   0,   0, measure_chip        },
-    [TAG_BREADCRUMB]  = {   0,   0, measure_breadcrumb  },
-    [TAG_PAGINATION]  = {   0,   0, measure_pagination  },
+    [TAG_SEGMENTED] = {0, 0, measure_segmented},
+    [TAG_CHIP] = {0, 0, measure_chip},
+    [TAG_BREADCRUMB] = {0, 0, measure_breadcrumb},
+    [TAG_PAGINATION] = {0, 0, measure_pagination},
 #endif
-    [TAG_GRIDVIEW]    = { EGUI_DESKTOP ? 260 : 180, EGUI_DESKTOP ? 180 : 120, (LayoutMeasureFn)0 },
+    [TAG_GRIDVIEW] = {EGUI_DESKTOP ? 260 : 180, EGUI_DESKTOP ? 180 : 120, (LayoutMeasureFn)0},
 #if EGUI_USE_RICHTEXT
-    [TAG_RICHTEXT]    = {   0,   0, measure_richtext    },
+    [TAG_RICHTEXT] = {0, 0, measure_richtext},
 #endif
-    [TAG_DOCVIEW]     = { EGUI_DESKTOP ? 320 : 180, EGUI_DESKTOP ? 200 : 120, (LayoutMeasureFn)0 },
+    [TAG_DOCVIEW] = {EGUI_DESKTOP ? 320 : 180, EGUI_DESKTOP ? 200 : 120, (LayoutMeasureFn)0},
 #if EGUI_USE_CUSTOM_WIDGETS
-    [TAG_CUSTOM]      = {   0,   0, measure_custom      },
+    [TAG_CUSTOM] = {0, 0, measure_custom},
 #endif
 };
 
-EGUI_STATIC_ASSERT(TAG_CUSTOM + 1u == TAG_COUNT,
-                   "TAG_CUSTOM must remain the last tag or update k_layout_specs");
-EGUI_STATIC_ASSERT(sizeof(k_layout_specs) / sizeof(k_layout_specs[0]) == TAG_COUNT,
-                   "k_layout_specs size must match TAG_COUNT");
+EGUI_STATIC_ASSERT(TAG_CUSTOM + 1u == TAG_COUNT, "TAG_CUSTOM must remain the last tag or update "
+                                                 "k_layout_specs");
+EGUI_STATIC_ASSERT(sizeof(k_layout_specs) / sizeof(k_layout_specs[0]) == TAG_COUNT, "k_layout_"
+                                                                                    "specs size "
+                                                                                    "must match "
+                                                                                    "TAG_COUNT");
 
 /**
  * Measure total border-box `(w, h)` of node `idx` under an optional `known_w` width constraint.
@@ -534,8 +541,8 @@ EGUI_STATIC_ASSERT(sizeof(k_layout_specs) / sizeof(k_layout_specs[0]) == TAG_COU
  * @param known_w  Known outer box width in pixels if constrained by parent, or `-1` if free.
  * @param w, h     Outputs receiving computed pixel width and height.
  */
-static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
-                               int16_t *w, int16_t *h)
+static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w, int16_t *w,
+                               int16_t *h)
 {
     const GuiNode *n = &ctx->nodes[idx];
     CssComputed st;
@@ -614,12 +621,16 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
         int16_t mw = 0, mh = 0;
         if (cn->reserved & EGUI_SIZE_PINNED) {
             /* the application has pinned this node's size; use it verbatim */
-            mw = cn->w; mh = cn->h;
+            mw = cn->w;
+            mh = cn->h;
         } else {
             int16_t c_known_w = -1;
-            if (cst.w_unit == UNIT_PX) c_known_w = cst.w;
-            else if (cst.w_unit == UNIT_PCT && avail_w >= 0) c_known_w = pct_of(avail_w, cst.w);
-            else if (cst.w_unit == UNIT_AUTO && !is_row && st.align == ALIGN_STRETCH && avail_w >= 0) {
+            if (cst.w_unit == UNIT_PX)
+                c_known_w = cst.w;
+            else if (cst.w_unit == UNIT_PCT && avail_w >= 0)
+                c_known_w = pct_of(avail_w, cst.w);
+            else if (cst.w_unit == UNIT_AUTO && !is_row && st.align == ALIGN_STRETCH &&
+                     avail_w >= 0) {
                 /* stretch in a column: the child's width is the available
                  * content width minus its horizontal margins */
                 int32_t sw_c = (int32_t)avail_w - cst.margin_x * 2;
@@ -637,15 +648,13 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
                 if (do_wrap && avail_w >= 0) {
                     int16_t pw = pct_of(avail_w, cst.w);
                     if (cst.max_w > 0) {
-                        int16_t max_cw = (cst.max_w_unit == UNIT_PCT)
-                                             ? pct_of(avail_w, cst.max_w)
-                                             : cst.max_w;
+                        int16_t max_cw =
+                            (cst.max_w_unit == UNIT_PCT) ? pct_of(avail_w, cst.max_w) : cst.max_w;
                         if (max_cw >= 0 && pw > max_cw) pw = max_cw;
                     }
                     if (cst.min_w > 0) {
-                        int16_t min_cw = (cst.min_w_unit == UNIT_PCT)
-                                             ? pct_of(avail_w, cst.min_w)
-                                             : cst.min_w;
+                        int16_t min_cw =
+                            (cst.min_w_unit == UNIT_PCT) ? pct_of(avail_w, cst.min_w) : cst.min_w;
                         if (min_cw > 0 && pw < min_cw) pw = min_cw;
                     }
                     mw = pw;
@@ -653,7 +662,10 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
                     mw = 0;
                 }
             }
-            if (cst.h_unit == UNIT_PX) mh = cst.h; else if (cst.h_unit == UNIT_PCT) mh = 0;
+            if (cst.h_unit == UNIT_PX)
+                mh = cst.h;
+            else if (cst.h_unit == UNIT_PCT)
+                mh = 0;
         }
         /* cm/cc: main/cross extent including the child's axis margins */
         int32_t cm = is_row ? ((int32_t)mw + cst.margin_x * 2) : ((int32_t)mh + cst.margin * 2);
@@ -715,8 +727,8 @@ static void measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
  * Thin wrapper around the static `measure_with_width` so the component
  * subsystems can call it through the internal API.
  */
-void egui__measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
-                              int16_t *w, int16_t *h)
+void egui__measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w, int16_t *w,
+                              int16_t *h)
 {
     measure_with_width(ctx, idx, known_w, w, h);
 }
@@ -774,7 +786,8 @@ static void child_size(const GuiCtx *ctx, GuiIdx c, const CssComputed *cst, int1
 {
     const GuiNode *cn = &ctx->nodes[c];
     if (cn->reserved & EGUI_SIZE_PINNED) { /* the app owns this size */
-        *cw = cn->w; *ch = cn->h;
+        *cw = cn->w;
+        *ch = cn->h;
         return;
     }
     /* known_cw: the width to feed `measure_with_width` when the child's
@@ -791,8 +804,10 @@ static void child_size(const GuiCtx *ctx, GuiIdx c, const CssComputed *cst, int1
     }
 
     int16_t known_cw = -1;
-    if (cst->w_unit == UNIT_PX) known_cw = cst->w;
-    else if (cst->w_unit == UNIT_PCT) known_cw = pct_of(inner_w, cst->w);
+    if (cst->w_unit == UNIT_PX)
+        known_cw = cst->w;
+    else if (cst->w_unit == UNIT_PCT)
+        known_cw = pct_of(inner_w, cst->w);
     else if (!is_row && align == ALIGN_STRETCH) {
         int32_t sw_c = (int32_t)inner_w - cst->margin_x * 2;
         known_cw = (sw_c > 0) ? clamp16(sw_c) : 0;
@@ -812,14 +827,20 @@ static void child_size(const GuiCtx *ctx, GuiIdx c, const CssComputed *cst, int1
 
     /* resolve each axis independently; a negative result (e.g. a huge
      * percentage of a small box) is clamped to 0 below */
-    if (cst->w_unit == UNIT_PX) *cw = cst->w;
-    else if (cst->w_unit == UNIT_PCT) *cw = pct_of(inner_w, cst->w);
-    else *cw = (!is_row && align == ALIGN_STRETCH) ? (int16_t)(inner_w - cst->margin_x * 2) : mw;
+    if (cst->w_unit == UNIT_PX)
+        *cw = cst->w;
+    else if (cst->w_unit == UNIT_PCT)
+        *cw = pct_of(inner_w, cst->w);
+    else
+        *cw = (!is_row && align == ALIGN_STRETCH) ? (int16_t)(inner_w - cst->margin_x * 2) : mw;
     if (max_cw >= 0 && *cw > max_cw) *cw = max_cw;
     if (*cw < min_cw) *cw = min_cw;
-    if (cst->h_unit == UNIT_PX) *ch = cst->h;
-    else if (cst->h_unit == UNIT_PCT) *ch = pct_of(inner_h, cst->h);
-    else *ch = (is_row && align == ALIGN_STRETCH) ? (int16_t)(inner_h - cst->margin * 2) : mh;
+    if (cst->h_unit == UNIT_PX)
+        *ch = cst->h;
+    else if (cst->h_unit == UNIT_PCT)
+        *ch = pct_of(inner_h, cst->h);
+    else
+        *ch = (is_row && align == ALIGN_STRETCH) ? (int16_t)(inner_h - cst->margin * 2) : mh;
 
     if (*cw < 0) *cw = 0;
     if (*ch < 0) *ch = 0;
@@ -842,7 +863,8 @@ static void hide_subtree(GuiCtx *ctx, GuiIdx idx)
 {
     GuiNode *n = &ctx->nodes[idx];
     if (!(n->reserved & EGUI_SIZE_PINNED)) {
-        n->w = 0; n->h = 0;
+        n->w = 0;
+        n->h = 0;
     }
     for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
         hide_subtree(ctx, c);
@@ -908,9 +930,9 @@ void egui__layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w,
  * Side effects: none.
  */
 static GuiIdx scan_wrap_line(const GuiCtx *ctx, GuiIdx start, int16_t inner_w, int16_t inner_h,
-                             bool is_row, uint8_t gap, int16_t main_avail,
-                             int32_t *out_main, int32_t *out_cross,
-                             int32_t *out_total_grow, GuiIdx *out_last_grow, int16_t *out_cnt)
+                             bool is_row, uint8_t gap, int16_t main_avail, int32_t *out_main,
+                             int32_t *out_cross, int32_t *out_total_grow, GuiIdx *out_last_grow,
+                             int16_t *out_cnt)
 {
     int32_t line_main = 0, line_cross = 0, total_grow = 0;
     GuiIdx last_grow = EGUI_NULL_IDX;
@@ -967,8 +989,8 @@ static GuiIdx scan_wrap_line(const GuiCtx *ctx, GuiIdx start, int16_t inner_w, i
  * Side effects: writes positions/sizes of descendants, hides subtrees,
  * and (desktop) updates n->content_w/h and n->scroll_x/y.
  */
-static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                                    int16_t inset_x, int16_t inset_y, int16_t inner_w, int16_t inner_h)
+static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t inset_x,
+                                    int16_t inset_y, int16_t inner_w, int16_t inner_h)
 {
     GuiNode *n = &ctx->nodes[idx];
     bool is_row = (st->flex_dir == FLEX_ROW);
@@ -1046,8 +1068,10 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
         int32_t cursor = is_row ? ((int32_t)n->x + inset_x) : ((int32_t)n->y + inset_y);
         int32_t step_gap = st->gap;
         /* space-between spreads the free space evenly between children */
-        if (st->justify == ALIGN_CENTER) cursor += free_space / 2;
-        else if (st->justify == ALIGN_END) cursor += free_space;
+        if (st->justify == ALIGN_CENTER)
+            cursor += free_space / 2;
+        else if (st->justify == ALIGN_END)
+            cursor += free_space;
         else if (st->justify == ALIGN_BETWEEN && cnt > 1) {
             step_gap += free_space / (cnt - 1);
         }
@@ -1061,13 +1085,16 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
             child_size(ctx, c, &cst, inner_w, inner_h, is_row, ALIGN_START, &cw, &ch);
             /* flex-grow: the last grow child absorbs the leftover space so
              * integer division does not lose pixels */
-            if (grow_space > 0 && cst.flex_grow > 0 && !(ctx->nodes[c].reserved & EGUI_SIZE_PINNED)) {
+            if (grow_space > 0 && cst.flex_grow > 0 &&
+                !(ctx->nodes[c].reserved & EGUI_SIZE_PINNED)) {
                 int32_t extra = (c == last_grow)
                                     ? (grow_space - grow_used)
                                     : (grow_space * (int32_t)cst.flex_grow / total_grow);
                 grow_used += extra;
-                if (is_row) cw = clamp16((int32_t)cw + extra);
-                else ch = clamp16((int32_t)ch + extra);
+                if (is_row)
+                    cw = clamp16((int32_t)cw + extra);
+                else
+                    ch = clamp16((int32_t)ch + extra);
             }
             /* align-items: stretch fills the line's cross extent (margins
              * deducted) for auto-sized cross dimensions */
@@ -1087,8 +1114,10 @@ static void layout_wrapped_children(GuiCtx *ctx, GuiIdx idx, const CssComputed *
             int32_t cross_size = (is_row ? ch : cw) + m_cross * 2;
             int32_t cross_pos = cross_cursor;
             int32_t slack = lc - cross_size;
-            if (st->align == ALIGN_CENTER && slack > 0) cross_pos += slack / 2;
-            else if (st->align == ALIGN_END && slack > 0) cross_pos += slack;
+            if (st->align == ALIGN_CENTER && slack > 0)
+                cross_pos += slack / 2;
+            else if (st->align == ALIGN_END && slack > 0)
+                cross_pos += slack;
             cross_pos += m_cross;
 
             cursor += m_main;
@@ -1143,7 +1172,8 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
 
     /* negative inputs can only come from pathological percentage math;
      * clamping keeps the paint path safe */
-    n->x = x; n->y = y;
+    n->x = x;
+    n->y = y;
     n->w = w < 0 ? 0 : w;
     n->h = h < 0 ? 0 : h;
 #if EGUI_USE_DOCVIEW
@@ -1168,7 +1198,7 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
         GuiRect ra, rs, rb;
         bool ok = egui__splitter_compute_rects(ctx, idx, &ra, &rs, &rb);
         (void)rs;
-        GuiIdx panes[2] = { EGUI_NULL_IDX, EGUI_NULL_IDX };
+        GuiIdx panes[2] = {EGUI_NULL_IDX, EGUI_NULL_IDX};
         uint8_t pcnt = 0u;
         for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
             if (is_overlay_tag(ctx->nodes[c].tag)) {
@@ -1177,10 +1207,15 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
             }
             CssComputed cst;
             egui_resolve_style(ctx, &ctx->nodes[c], &cst);
-            if (cst.display == 1) { hide_subtree(ctx, c); continue; }
+            if (cst.display == 1) {
+                hide_subtree(ctx, c);
+                continue;
+            }
             if (cst.position == POS_ABSOLUTE) continue;
-            if (pcnt < 2u && ok) panes[pcnt++] = c;
-            else hide_subtree(ctx, c);
+            if (pcnt < 2u && ok)
+                panes[pcnt++] = c;
+            else
+                hide_subtree(ctx, c);
         }
         if (ok) {
             if (panes[0] != EGUI_NULL_IDX) {
@@ -1203,137 +1238,149 @@ static void layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w
     } else
 #endif
 #if EGUI_USE_ACCORDION
-    if (n->tag == TAG_ACCORDION) {
+        if (n->tag == TAG_ACCORDION) {
         egui__accordion_layout(ctx, idx, &st, inset_x, inset_y, inner_w, inner_h);
     } else
 #endif
 #if EGUI_USE_PAGEVIEW
-    if (n->tag == TAG_PAGEVIEW) {
+        if (n->tag == TAG_PAGEVIEW) {
         egui__pageview_layout(ctx, idx, &st, inset_x, inset_y, inner_w, inner_h);
     } else
 #endif
-    if (st.flex_wrap == FLEX_WRAP) {
+        if (st.flex_wrap == FLEX_WRAP) {
         layout_wrapped_children(ctx, idx, &st, inset_x, inset_y, inner_w, inner_h);
     } else {
 
-    /* pass 1: size every in-flow child once, sum the main axis.
-     * Inactive overlays are hidden here; absolute children are deferred
-     * to the out-of-flow pass below. */
-    int32_t total_main = 0;
-    int32_t max_cross = 0;
-    int32_t total_grow = 0;
-    GuiIdx last_grow = EGUI_NULL_IDX;
-    int16_t child_cnt = 0;
-    for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
-        if (is_overlay_tag(ctx->nodes[c].tag)) {
-            if (!overlay_is_active(ctx, c)) hide_subtree(ctx, c);
-            continue;
-        }
-        CssComputed cst;
-        egui_resolve_style(ctx, &ctx->nodes[c], &cst);
-        if (cst.display == 1) { hide_subtree(ctx, c); continue; }
-        if (cst.position == POS_ABSOLUTE) continue;
-        int16_t cw, ch;
-        child_size(ctx, c, &cst, inner_w, inner_h, is_row, st.align, &cw, &ch);
-        total_main += is_row ? ((int32_t)cw + cst.margin_x * 2) : ((int32_t)ch + cst.margin * 2);
-        int32_t c_cross = is_row ? ((int32_t)ch + cst.margin * 2) : ((int32_t)cw + cst.margin_x * 2);
-        if (c_cross > max_cross) max_cross = c_cross;
-        if (cst.flex_grow > 0 && !(ctx->nodes[c].reserved & EGUI_SIZE_PINNED)) {
-            total_grow += cst.flex_grow;
-            last_grow = c;
-        }
-        child_cnt++;
-    }
-
-#if EGUI_DESKTOP
-    /* desktop profile: derive the scrollable content extent and clamp the
-     * user's scroll offsets into the valid range before placement */
-    int32_t main_content = total_main + (child_cnt > 1 ? (int32_t)st.gap * (child_cnt - 1) : 0);
-    n->content_w = clamp16(is_row ? main_content : max_cross);
-    n->content_h = clamp16(is_row ? max_cross : main_content);
-    if (st.overflow == OVERFLOW_SCROLL || st.overflow == OVERFLOW_AUTO) {
-        int16_t max_sx = (n->content_w > inner_w) ? (int16_t)(n->content_w - inner_w) : 0;
-        int16_t max_sy = (n->content_h > inner_h) ? (int16_t)(n->content_h - inner_h) : 0;
-        if (n->scroll_x < 0) n->scroll_x = 0;
-        if (n->scroll_x > max_sx) n->scroll_x = max_sx;
-        if (n->scroll_y < 0) n->scroll_y = 0;
-        if (n->scroll_y > max_sy) n->scroll_y = max_sy;
-    } else {
-        n->scroll_x = 0;
-        n->scroll_y = 0;
-    }
-#endif
-
-    if (child_cnt > 0) {
-        /* leftover main-axis space after children and gaps; negative values
-         * (content overflow) count as 0 free space */
-        int16_t main_avail = is_row ? inner_w : inner_h;
-        int32_t free_space = main_avail - total_main - (int32_t)st.gap * (child_cnt - 1);
-        if (free_space < 0) free_space = 0;
-        int32_t grow_space = 0;
-        int32_t grow_used = 0;
-        /* flex-grow has priority: when weights exist, the entire free
-         * space becomes grow space and nothing is left for justify */
-        if (free_space > 0 && total_grow > 0) {
-            grow_space = free_space;
-            free_space = 0;
-        }
-
-        /* cursor starts at the content origin, offset by the justify
-         * rule; space-between instead folds the free space into the
-         * effective gap between children */
-        int32_t cursor = is_row ? ((int32_t)n->x + inset_x) : ((int32_t)n->y + inset_y);
-        int32_t step_gap = st.gap;
-        if (st.justify == ALIGN_CENTER) cursor += free_space / 2;
-        else if (st.justify == ALIGN_END) cursor += free_space;
-        else if (st.justify == ALIGN_BETWEEN && child_cnt > 1) {
-            step_gap += free_space / (child_cnt - 1);
-        }
-
-        /* pass 2: place. A child larger than the cross axis starts at the
-         * content origin and overflows instead of being centred backwards.
-         * The last grow child absorbs division residue so the pixels add
-         * up exactly. */
-        int32_t cross_avail = is_row ? inner_h : inner_w;
+        /* pass 1: size every in-flow child once, sum the main axis.
+         * Inactive overlays are hidden here; absolute children are deferred
+         * to the out-of-flow pass below. */
+        int32_t total_main = 0;
+        int32_t max_cross = 0;
+        int32_t total_grow = 0;
+        GuiIdx last_grow = EGUI_NULL_IDX;
+        int16_t child_cnt = 0;
         for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
-            if (is_overlay_tag(ctx->nodes[c].tag)) continue;
+            if (is_overlay_tag(ctx->nodes[c].tag)) {
+                if (!overlay_is_active(ctx, c)) hide_subtree(ctx, c);
+                continue;
+            }
             CssComputed cst;
             egui_resolve_style(ctx, &ctx->nodes[c], &cst);
-            if (!in_flow(&cst)) continue;
+            if (cst.display == 1) {
+                hide_subtree(ctx, c);
+                continue;
+            }
+            if (cst.position == POS_ABSOLUTE) continue;
             int16_t cw, ch;
             child_size(ctx, c, &cst, inner_w, inner_h, is_row, st.align, &cw, &ch);
-            if (grow_space > 0 && cst.flex_grow > 0 && !(ctx->nodes[c].reserved & EGUI_SIZE_PINNED)) {
-                int32_t extra = (c == last_grow)
-                                    ? (grow_space - grow_used)
-                                    : (grow_space * (int32_t)cst.flex_grow / total_grow);
-                grow_used += extra;
-                if (is_row) cw = clamp16((int32_t)cw + extra);
-                else ch = clamp16((int32_t)ch + extra);
+            total_main +=
+                is_row ? ((int32_t)cw + cst.margin_x * 2) : ((int32_t)ch + cst.margin * 2);
+            int32_t c_cross =
+                is_row ? ((int32_t)ch + cst.margin * 2) : ((int32_t)cw + cst.margin_x * 2);
+            if (c_cross > max_cross) max_cross = c_cross;
+            if (cst.flex_grow > 0 && !(ctx->nodes[c].reserved & EGUI_SIZE_PINNED)) {
+                total_grow += cst.flex_grow;
+                last_grow = c;
+            }
+            child_cnt++;
+        }
+
+#if EGUI_DESKTOP
+        /* desktop profile: derive the scrollable content extent and clamp the
+         * user's scroll offsets into the valid range before placement */
+        int32_t main_content = total_main + (child_cnt > 1 ? (int32_t)st.gap * (child_cnt - 1) : 0);
+        n->content_w = clamp16(is_row ? main_content : max_cross);
+        n->content_h = clamp16(is_row ? max_cross : main_content);
+        if (st.overflow == OVERFLOW_SCROLL || st.overflow == OVERFLOW_AUTO) {
+            int16_t max_sx = (n->content_w > inner_w) ? (int16_t)(n->content_w - inner_w) : 0;
+            int16_t max_sy = (n->content_h > inner_h) ? (int16_t)(n->content_h - inner_h) : 0;
+            if (n->scroll_x < 0) n->scroll_x = 0;
+            if (n->scroll_x > max_sx) n->scroll_x = max_sx;
+            if (n->scroll_y < 0) n->scroll_y = 0;
+            if (n->scroll_y > max_sy) n->scroll_y = max_sy;
+        } else {
+            n->scroll_x = 0;
+            n->scroll_y = 0;
+        }
+#endif
+
+        if (child_cnt > 0) {
+            /* leftover main-axis space after children and gaps; negative values
+             * (content overflow) count as 0 free space */
+            int16_t main_avail = is_row ? inner_w : inner_h;
+            int32_t free_space = main_avail - total_main - (int32_t)st.gap * (child_cnt - 1);
+            if (free_space < 0) free_space = 0;
+            int32_t grow_space = 0;
+            int32_t grow_used = 0;
+            /* flex-grow has priority: when weights exist, the entire free
+             * space becomes grow space and nothing is left for justify */
+            if (free_space > 0 && total_grow > 0) {
+                grow_space = free_space;
+                free_space = 0;
             }
 
-            /* cross-axis placement: slack is only positive when the child
-             * is smaller than the cross axis; overflow goes forward */
-            int32_t m_main = is_row ? cst.margin_x : cst.margin;
-            int32_t m_cross = is_row ? cst.margin : cst.margin_x;
-            int32_t cross_size = (is_row ? ch : cw) + m_cross * 2;
-            int32_t cross_pos = is_row ? ((int32_t)n->y + inset_y) : ((int32_t)n->x + inset_x);
-            int32_t slack = cross_avail - cross_size;
-            if (st.align == ALIGN_CENTER && slack > 0) cross_pos += slack / 2;
-            else if (st.align == ALIGN_END && slack > 0) cross_pos += slack;
-            cross_pos += m_cross;
+            /* cursor starts at the content origin, offset by the justify
+             * rule; space-between instead folds the free space into the
+             * effective gap between children */
+            int32_t cursor = is_row ? ((int32_t)n->x + inset_x) : ((int32_t)n->y + inset_y);
+            int32_t step_gap = st.gap;
+            if (st.justify == ALIGN_CENTER)
+                cursor += free_space / 2;
+            else if (st.justify == ALIGN_END)
+                cursor += free_space;
+            else if (st.justify == ALIGN_BETWEEN && child_cnt > 1) {
+                step_gap += free_space / (child_cnt - 1);
+            }
 
-            cursor += m_main;
-            int32_t cx = is_row ? cursor : cross_pos;
-            int32_t cy = is_row ? cross_pos : cursor;
+            /* pass 2: place. A child larger than the cross axis starts at the
+             * content origin and overflows instead of being centred backwards.
+             * The last grow child absorbs division residue so the pixels add
+             * up exactly. */
+            int32_t cross_avail = is_row ? inner_h : inner_w;
+            for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+                if (is_overlay_tag(ctx->nodes[c].tag)) continue;
+                CssComputed cst;
+                egui_resolve_style(ctx, &ctx->nodes[c], &cst);
+                if (!in_flow(&cst)) continue;
+                int16_t cw, ch;
+                child_size(ctx, c, &cst, inner_w, inner_h, is_row, st.align, &cw, &ch);
+                if (grow_space > 0 && cst.flex_grow > 0 &&
+                    !(ctx->nodes[c].reserved & EGUI_SIZE_PINNED)) {
+                    int32_t extra = (c == last_grow)
+                                        ? (grow_space - grow_used)
+                                        : (grow_space * (int32_t)cst.flex_grow / total_grow);
+                    grow_used += extra;
+                    if (is_row)
+                        cw = clamp16((int32_t)cw + extra);
+                    else
+                        ch = clamp16((int32_t)ch + extra);
+                }
+
+                /* cross-axis placement: slack is only positive when the child
+                 * is smaller than the cross axis; overflow goes forward */
+                int32_t m_main = is_row ? cst.margin_x : cst.margin;
+                int32_t m_cross = is_row ? cst.margin : cst.margin_x;
+                int32_t cross_size = (is_row ? ch : cw) + m_cross * 2;
+                int32_t cross_pos = is_row ? ((int32_t)n->y + inset_y) : ((int32_t)n->x + inset_x);
+                int32_t slack = cross_avail - cross_size;
+                if (st.align == ALIGN_CENTER && slack > 0)
+                    cross_pos += slack / 2;
+                else if (st.align == ALIGN_END && slack > 0)
+                    cross_pos += slack;
+                cross_pos += m_cross;
+
+                cursor += m_main;
+                int32_t cx = is_row ? cursor : cross_pos;
+                int32_t cy = is_row ? cross_pos : cursor;
 #if EGUI_DESKTOP
-            /* apply the scroll offset so children scroll with the container */
-            cx -= n->scroll_x;
-            cy -= n->scroll_y;
+                /* apply the scroll offset so children scroll with the container */
+                cx -= n->scroll_x;
+                cy -= n->scroll_y;
 #endif
-            layout_node(ctx, c, clamp16(cx), clamp16(cy), cw, ch);
-            cursor += (is_row ? cw : ch) + m_main + step_gap;
+                layout_node(ctx, c, clamp16(cx), clamp16(cy), cw, ch);
+                cursor += (is_row ? cw : ch) + m_main + step_gap;
+            }
         }
-    }
     } /* end FLEX_NOWRAP */
 
     /* out-of-flow children: sized against the parent's box, offset by left/top.
@@ -1383,13 +1430,22 @@ void egui_layout(GuiCtx *ctx)
     /* default: fill the screen; a pinned or styled root shrinks it */
     int16_t w = sw, h = sh;
     if (r->reserved & EGUI_SIZE_PINNED) {
-        w = r->w; h = r->h;
+        w = r->w;
+        h = r->h;
     } else {
-        if (st.w_unit == UNIT_PX) w = st.w; else if (st.w_unit == UNIT_PCT) w = pct_of(sw, st.w);
-        if (st.h_unit == UNIT_PX) h = st.h; else if (st.h_unit == UNIT_PCT) h = pct_of(sh, st.h);
+        if (st.w_unit == UNIT_PX)
+            w = st.w;
+        else if (st.w_unit == UNIT_PCT)
+            w = pct_of(sw, st.w);
+        if (st.h_unit == UNIT_PX)
+            h = st.h;
+        else if (st.h_unit == UNIT_PCT)
+            h = pct_of(sh, st.h);
     }
-    if (st.display == 1) hide_subtree(ctx, ctx->root);
-    else layout_node(ctx, ctx->root, 0, 0, w, h);
+    if (st.display == 1)
+        hide_subtree(ctx, ctx->root);
+    else
+        layout_node(ctx, ctx->root, 0, 0, w, h);
 
     for (uint8_t mi = 0u; mi < ctx->modal_depth && mi < (uint8_t)EGUI_MODAL_MAX_DEPTH; mi++) {
         GuiIdx m = ctx->modal_stack[mi].node;
@@ -1405,8 +1461,10 @@ void egui_layout(GuiCtx *ctx)
                 mw = mn->w;
                 mh = mn->h;
             } else {
-                if (mst.w_unit == UNIT_PX) mw = mst.w;
-                else if (mst.w_unit == UNIT_PCT) mw = pct_of(sw, mst.w);
+                if (mst.w_unit == UNIT_PX)
+                    mw = mst.w;
+                else if (mst.w_unit == UNIT_PCT)
+                    mw = pct_of(sw, mst.w);
                 else {
                     measure_with_width(ctx, m, -1, &mmw, &mmh);
                     mw = mmw;
@@ -1415,8 +1473,10 @@ void egui_layout(GuiCtx *ctx)
                 if (sw > 16 && mw > sw - 16) mw = (int16_t)(sw - 16);
                 if (mw < 0) mw = 0;
 
-                if (mst.h_unit == UNIT_PX) mh = mst.h;
-                else if (mst.h_unit == UNIT_PCT) mh = pct_of(sh, mst.h);
+                if (mst.h_unit == UNIT_PX)
+                    mh = mst.h;
+                else if (mst.h_unit == UNIT_PCT)
+                    mh = pct_of(sh, mst.h);
                 else {
                     measure_with_width(ctx, m, mw, &mmw, &mmh);
                     mh = mmh;
@@ -1437,14 +1497,15 @@ void egui_layout(GuiCtx *ctx)
 #endif
 
     /* the layout pass consumed every pending dirty mark */
-    for (GuiIdx i = 0; i < ctx->node_count; i++) ctx->nodes[i].dirty = 0;
+    for (GuiIdx i = 0; i < ctx->node_count; i++)
+        ctx->nodes[i].dirty = 0;
     /* drop focus from nodes that no longer exist, vanished, or are
      * disabled (e.g. an input the app just freed) */
     if (ctx->focused_node != EGUI_NULL_IDX) {
         GuiIdx f = ctx->focused_node;
         const GuiNode *fn = &ctx->nodes[f];
-        if (!egui__node_alive(ctx, f) || fn->w <= 0 || fn->h <= 0 ||
-            (fn->state & ST_DISABLED) || egui__ancestor_hidden_in_overlay(ctx, f)) {
+        if (!egui__node_alive(ctx, f) || fn->w <= 0 || fn->h <= 0 || (fn->state & ST_DISABLED) ||
+            egui__ancestor_hidden_in_overlay(ctx, f)) {
             egui__set_focus(ctx, EGUI_NULL_IDX);
         }
     }
@@ -1467,9 +1528,8 @@ void egui_layout(GuiCtx *ctx)
     if (ctx->open_select != EGUI_NULL_IDX) {
         GuiIdx os = ctx->open_select;
         const GuiNode *sn = &ctx->nodes[os];
-        if (os >= ctx->node_count || (sn->reserved & EGUI_NODE_FREE) ||
-            sn->w <= 0 || sn->h <= 0 || (sn->state & ST_DISABLED) ||
-            egui__ancestor_hidden_in_overlay(ctx, os)) {
+        if (os >= ctx->node_count || (sn->reserved & EGUI_NODE_FREE) || sn->w <= 0 || sn->h <= 0 ||
+            (sn->state & ST_DISABLED) || egui__ancestor_hidden_in_overlay(ctx, os)) {
             ctx->open_select = EGUI_NULL_IDX;
             ctx->select_hover_item = -1;
         }
@@ -1478,9 +1538,8 @@ void egui_layout(GuiCtx *ctx)
     if (ctx->open_combo != EGUI_NULL_IDX) {
         GuiIdx oc = ctx->open_combo;
         const GuiNode *cn = &ctx->nodes[oc];
-        if (oc >= ctx->node_count || (cn->reserved & EGUI_NODE_FREE) ||
-            cn->w <= 0 || cn->h <= 0 || (cn->state & ST_DISABLED) ||
-            egui__ancestor_hidden_in_overlay(ctx, oc)) {
+        if (oc >= ctx->node_count || (cn->reserved & EGUI_NODE_FREE) || cn->w <= 0 || cn->h <= 0 ||
+            (cn->state & ST_DISABLED) || egui__ancestor_hidden_in_overlay(ctx, oc)) {
             egui_combobox_close(ctx);
         }
     }

@@ -7,12 +7,12 @@ static void grid_label(uint32_t item_idx, char *buf, uint16_t cap, void *u)
     snprintf(buf, cap, "Tile %u", (unsigned)(item_idx + 1u));
 }
 
-static bool grid_draw_cell(const GuiCtx *ctx, GuiIdx node, uint32_t item_idx,
-                           GuiRect cell_rect, const GuiRect *tile, const GuiRect *clip,
-                           GuiColor *buf, int16_t stride, bool selected, bool hovered,
-                           void *u)
+static bool grid_draw_cell(const GuiCtx *ctx, GuiIdx node, uint32_t item_idx, GuiRect cell_rect,
+                           const GuiRect *tile, const GuiRect *clip, GuiColor *buf, int16_t stride,
+                           bool selected, bool hovered, void *u)
 {
-    (void)node; (void)u;
+    (void)node;
+    (void)u;
     static const GuiColor k_pal[4] = {
         EGUI_COL_RGB(0x3B, 0x82, 0xF6),
         EGUI_COL_RGB(0x10, 0xB9, 0x81),
@@ -27,14 +27,15 @@ static bool grid_draw_cell(const GuiCtx *ctx, GuiIdx node, uint32_t item_idx,
     }
     char lbl[16];
     snprintf(lbl, sizeof(lbl), "#%u", (unsigned)(item_idx + 1u));
-    egui_paint_str_in_rect(ctx, buf, stride, tile, clip, cell_rect, lbl, 12,
-                           EGUI_COLOR_WHITE, TEXT_ALIGN_CENTER);
+    egui_paint_str_in_rect(ctx, buf, stride, tile, clip, cell_rect, lbl, 12, EGUI_COLOR_WHITE,
+                           TEXT_ALIGN_CENTER);
     return true;
 }
 
 static void on_grid_sel(GuiIdx n, uint32_t idx, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     demo_status("Selected tile #%u", (unsigned)(idx + 1u));
 }
 

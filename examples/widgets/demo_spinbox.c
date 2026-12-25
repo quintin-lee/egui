@@ -6,10 +6,10 @@ static GuiIdx g_sp2 = EGUI_NULL_IDX;
 
 static void on_spin_change(GuiIdx n, int16_t val, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     (void)val;
-    demo_status("Speed:%d  Temp:%dC",
-                (int)egui_get_value(&g_ctx, g_sp1),
+    demo_status("Speed:%d  Temp:%dC", (int)egui_get_value(&g_ctx, g_sp1),
                 (int)egui_get_value(&g_ctx, g_sp2));
 }
 

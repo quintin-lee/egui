@@ -1,11 +1,12 @@
 /* demo_tabs.c - TAG_TABS tab strip bound to 3 content panels. */
 #include "demo_common.h"
 
-static const char *const k_tab_labels[3] = { "Overview", "Sensors", "Logs" };
+static const char *const k_tab_labels[3] = {"Overview", "Sensors", "Logs"};
 
 static void on_tab_change(GuiIdx n, uint16_t idx, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     demo_status("Active tab: %s (#%u)", k_tab_labels[idx], (unsigned)idx);
 }
 

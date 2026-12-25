@@ -7,7 +7,9 @@ static uint16_t g_angle = 0;
 static void draw_radar(const GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t stride,
                        const GuiRect *tile, const GuiRect *clip, GuiRect bounds, void *u)
 {
-    (void)ctx; (void)node; (void)u;
+    (void)ctx;
+    (void)node;
+    (void)u;
     egui_draw_rrect(buf, stride, tile, clip, bounds, 8, EGUI_COL_RGB(0x0F, 0x17, 0x2A));
     int16_t cx = (int16_t)((bounds.x1 + bounds.x2) / 2);
     int16_t cy = (int16_t)((bounds.y1 + bounds.y2) / 2);
@@ -17,13 +19,17 @@ static void draw_radar(const GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t st
     if (r < 12) return;
 
     egui_draw_circle(buf, stride, tile, clip, cx, cy, r, EGUI_COL_RGB(0x1E, 0x3A, 0x5F), false);
-    egui_draw_circle(buf, stride, tile, clip, cx, cy, (int16_t)(r * 2 / 3), EGUI_COL_RGB(0x1E, 0x3A, 0x5F), false);
-    egui_draw_circle(buf, stride, tile, clip, cx, cy, (int16_t)(r / 3), EGUI_COL_RGB(0x1E, 0x3A, 0x5F), false);
-    egui_draw_line(buf, stride, tile, clip, (int16_t)(cx - r), cy, (int16_t)(cx + r), cy, 1, EGUI_COL_RGB(0x1E, 0x29, 0x3B));
-    egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(cy - r), cx, (int16_t)(cy + r), 1, EGUI_COL_RGB(0x1E, 0x29, 0x3B));
+    egui_draw_circle(buf, stride, tile, clip, cx, cy, (int16_t)(r * 2 / 3),
+                     EGUI_COL_RGB(0x1E, 0x3A, 0x5F), false);
+    egui_draw_circle(buf, stride, tile, clip, cx, cy, (int16_t)(r / 3),
+                     EGUI_COL_RGB(0x1E, 0x3A, 0x5F), false);
+    egui_draw_line(buf, stride, tile, clip, (int16_t)(cx - r), cy, (int16_t)(cx + r), cy, 1,
+                   EGUI_COL_RGB(0x1E, 0x29, 0x3B));
+    egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(cy - r), cx, (int16_t)(cy + r), 1,
+                   EGUI_COL_RGB(0x1E, 0x29, 0x3B));
 
-    egui_draw_arc(buf, stride, tile, clip, cx, cy, (int16_t)(r - 4), 4,
-                  (int16_t)g_angle, 75, EGUI_COL_RGB(0x22, 0xC5, 0x5E));
+    egui_draw_arc(buf, stride, tile, clip, cx, cy, (int16_t)(r - 4), 4, (int16_t)g_angle, 75,
+                  EGUI_COL_RGB(0x22, 0xC5, 0x5E));
     egui_draw_arc(buf, stride, tile, clip, cx, cy, (int16_t)(r / 2), 3,
                   (int16_t)((360u - g_angle) % 360u), 110, EGUI_COL_RGB(0x3B, 0x82, 0xF6));
     egui_draw_circle(buf, stride, tile, clip, cx, cy, 4, EGUI_COL_RGB(0x22, 0xC5, 0x5E), true);

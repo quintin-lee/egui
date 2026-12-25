@@ -101,7 +101,7 @@ using ValueChangeFn = void (*)(GuiIdx node, int16_t val, void *user);
  * no-op when `!valid()`.
  */
 class Node {
-public:
+  public:
     /** Constructs an invalid/empty handle (`kNullIdx`). */
     constexpr Node() noexcept = default;
     /** Binds a handle to an existing pool entry `(ctx_ptr, idx)`. */
@@ -120,7 +120,8 @@ public:
     /** Returns the owning `GuiCtx` pointer (may be `nullptr`). */
     [[nodiscard]] constexpr GuiCtx *ctx() const noexcept { return ctx_; }
 
-    /** Returns read-only access to the backing `GuiNode`, or `nullptr` if out of bounds or freed. */
+    /** Returns read-only access to the backing `GuiNode`, or `nullptr` if out of bounds or freed.
+     */
     [[nodiscard]] const GuiNode *raw() const noexcept
     {
         if (!valid() || idx_ >= ctx_->node_count) return nullptr;
@@ -259,11 +260,17 @@ public:
     /** Convenience helper: appends a `Tag::Label` child text label. */
     [[nodiscard]] Node label(GuiClassMask cls = 0u) const noexcept { return add(Tag::Label, cls); }
     /** Convenience helper: appends a `Tag::Checkbox` child. */
-    [[nodiscard]] Node checkbox(GuiClassMask cls = 0u) const noexcept { return add(Tag::Checkbox, cls); }
+    [[nodiscard]] Node checkbox(GuiClassMask cls = 0u) const noexcept
+    {
+        return add(Tag::Checkbox, cls);
+    }
     /** Convenience helper: appends a `Tag::Slider` child. */
-    [[nodiscard]] Node slider(GuiClassMask cls = 0u) const noexcept { return add(Tag::Slider, cls); }
+    [[nodiscard]] Node slider(GuiClassMask cls = 0u) const noexcept
+    {
+        return add(Tag::Slider, cls);
+    }
 
-private:
+  private:
     GuiCtx *ctx_{nullptr};
     GuiIdx idx_{kNullIdx};
 };
@@ -275,7 +282,7 @@ private:
  * temporary dialogs/overlays cannot leak pool slots. Must not outlive its `Context`.
  */
 class ScopedNode {
-public:
+  public:
     /** Constructs an empty scoped handle owning no node. */
     constexpr ScopedNode() noexcept = default;
     /** Takes ownership of `node` and removes it on scope exit. */
@@ -319,7 +326,8 @@ public:
         return tmp;
     }
 
-    /** Removes the currently owned node (if valid and distinct) and optionally adopts `replacement`. */
+    /** Removes the currently owned node (if valid and distinct) and optionally adopts
+     * `replacement`. */
     void reset(Node replacement = Node{}) noexcept
     {
         if (node_.valid() &&
@@ -329,7 +337,7 @@ public:
         node_ = replacement;
     }
 
-private:
+  private:
     Node node_{};
 };
 
@@ -340,7 +348,7 @@ private:
  * parity between the C++ caller and the linked C library (`abi_ok()`).
  */
 class Context {
-public:
+  public:
     /** Constructs and ABI-checks the underlying `GuiCtx` with `hal` and `sheet`. */
     Context(GuiHal hal, const GuiStylesheet *sheet) noexcept
     {
@@ -366,15 +374,30 @@ public:
     [[nodiscard]] const GuiCtx *raw() const noexcept { return &ctx_; }
 
     /** Removes all nodes while preserving HAL, stylesheet, and font bindings. */
-    void clear() noexcept { if (abi_ok_) egui_clear(&ctx_); }
+    void clear() noexcept
+    {
+        if (abi_ok_) egui_clear(&ctx_);
+    }
     /** Updates the viewport pixel dimensions and requests full relayout/repaint. */
-    void resize(int16_t w, int16_t h) noexcept { if (abi_ok_) egui_resize(&ctx_, w, h); }
+    void resize(int16_t w, int16_t h) noexcept
+    {
+        if (abi_ok_) egui_resize(&ctx_, w, h);
+    }
     /** Swaps the active stylesheet and triggers style/layout refresh. */
-    void set_theme(const GuiStylesheet *sheet) noexcept { if (abi_ok_) egui_set_theme(&ctx_, sheet); }
+    void set_theme(const GuiStylesheet *sheet) noexcept
+    {
+        if (abi_ok_) egui_set_theme(&ctx_, sheet);
+    }
     /** Selects the active static bitmap font atlas. */
-    void set_font(const GuiFont *font) noexcept { if (abi_ok_) egui_set_font(&ctx_, font); }
+    void set_font(const GuiFont *font) noexcept
+    {
+        if (abi_ok_) egui_set_font(&ctx_, font);
+    }
     /** Sets the opaque user pointer passed to widget callbacks. */
-    void set_user_data(void *user) noexcept { if (abi_ok_) egui_set_user_data(&ctx_, user); }
+    void set_user_data(void *user) noexcept
+    {
+        if (abi_ok_) egui_set_user_data(&ctx_, user);
+    }
 
     /** Allocates a node under `parent` (pass `kNullIdx` for root) with `tag` and `cls`. */
     [[nodiscard]] Node add(GuiIdx parent, Tag tag, GuiClassMask cls = 0u) noexcept
@@ -396,11 +419,20 @@ public:
     }
 
     /** Removes a node and its subtree by pool index. */
-    void remove(GuiIdx idx) noexcept { if (abi_ok_) egui_remove_node(&ctx_, idx); }
+    void remove(GuiIdx idx) noexcept
+    {
+        if (abi_ok_) egui_remove_node(&ctx_, idx);
+    }
     /** Runs stylesheet resolution and box-model layout if needed. */
-    void layout() noexcept { if (abi_ok_) egui_layout(&ctx_); }
+    void layout() noexcept
+    {
+        if (abi_ok_) egui_layout(&ctx_);
+    }
     /** Renders pending dirty rectangles into caller ping-pong `tile_bufs`. */
-    void render_frame(GuiColor *tile_bufs[2]) noexcept { if (abi_ok_) egui_render_frame(&ctx_, tile_bufs); }
+    void render_frame(GuiColor *tile_bufs[2]) noexcept
+    {
+        if (abi_ok_) egui_render_frame(&ctx_, tile_bufs);
+    }
     /** Advances animations/timers by `dt_ms`; returns true if a repaint is needed. */
     bool tick(uint32_t dt_ms) noexcept { return abi_ok_ ? egui_tick(&ctx_, dt_ms) : false; }
 
@@ -442,7 +474,7 @@ public:
     }
 #endif
 
-private:
+  private:
     GuiCtx ctx_{};
     bool abi_ok_{false};
 };

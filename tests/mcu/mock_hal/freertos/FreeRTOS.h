@@ -6,8 +6,8 @@
 
 typedef int BaseType_t;
 
-#define pdFALSE       0
-#define pdTRUE        1
+#define pdFALSE 0
+#define pdTRUE 1
 #define portMAX_DELAY 0xFFFFFFFFu
 #define IRAM_ATTR
 

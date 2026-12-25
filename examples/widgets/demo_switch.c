@@ -13,13 +13,14 @@ static void update_sw_status(void)
 
 static void on_sw_click(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     update_sw_status();
 }
 
 static void build_demo(GuiIdx body)
 {
-    static const char *const k_names[3] = { "Wi-Fi Radio", "Bluetooth LE", "Buzzer Sound" };
+    static const char *const k_names[3] = {"Wi-Fi Radio", "Bluetooth LE", "Buzzer Sound"};
     GuiIdx card = demo_node(body, TAG_BOX, CLS_CARD | CLS_GROW);
     for (int i = 0; i < 3; i++) {
         GuiIdx row = demo_node(card, TAG_BOX, CLS_ROW);

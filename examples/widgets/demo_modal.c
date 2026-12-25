@@ -6,27 +6,31 @@ static GuiIdx g_m2 = EGUI_NULL_IDX;
 
 static void on_modal_closed(GuiIdx modal, void *u)
 {
-    (void)modal; (void)u;
+    (void)modal;
+    (void)u;
     demo_status("Modal depth: %u", (unsigned)egui_modal_depth(&g_ctx));
 }
 
 static void on_open_m1(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     egui_modal_open(&g_ctx, g_m1, true, on_modal_closed);
     demo_status("Opened Modal #1 (depth=%u)", (unsigned)egui_modal_depth(&g_ctx));
 }
 
 static void on_open_m2(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     egui_modal_open(&g_ctx, g_m2, true, on_modal_closed);
     demo_status("Opened Nested Modal #2 (depth=%u)", (unsigned)egui_modal_depth(&g_ctx));
 }
 
 static void on_close_top(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     egui_modal_close(&g_ctx);
 }
 

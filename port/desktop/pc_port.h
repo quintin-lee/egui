@@ -64,7 +64,8 @@ EGUI_PORT_API uint16_t pc_port_dpi_scale_q8(const PcPort *port);
 /** Bind @p ctx/@p ft to @p port, install borderless hit-testing, and sync HiDPI + GPU backend. */
 EGUI_PORT_API void pc_port_sync_dpi(PcPort *port, GuiCtx *ctx, EguiFtEngine *ft);
 /** Show a native OS open-file dialog (zenity/kdialog/osascript/Win32) and write the chosen path. */
-EGUI_PORT_API bool pc_port_open_file_dialog(const PcPort *port, const char *title, char *out_path, size_t cap);
+EGUI_PORT_API bool pc_port_open_file_dialog(const PcPort *port, const char *title, char *out_path,
+                                            size_t cap);
 /** Minimize the OS window for @p port. */
 EGUI_PORT_API void pc_port_window_minimize(const PcPort *port);
 /** Toggle maximized state of @p port's OS window. */
@@ -78,8 +79,8 @@ EGUI_PORT_API uint32_t pc_port_window_id(const PcPort *port);
 /** Return true if @p port is NULL or its window has been closed. */
 EGUI_PORT_API bool pc_port_is_closed(const PcPort *port);
 /** Poll SDL events once and dispatch per window across an array of open ports/contexts. */
-EGUI_PORT_API int pc_port_poll_multi(PcPort * const *ports, GuiCtx * const *ctxs,
-                                     int *redraws, int count, int wait_ms);
+EGUI_PORT_API int pc_port_poll_multi(PcPort *const *ports, GuiCtx *const *ctxs, int *redraws,
+                                     int count, int wait_ms);
 
 /* Legacy single-instance wrappers operating on the default port. */
 EGUI_PORT_API int pc_init(const PcPortConfig *cfg);

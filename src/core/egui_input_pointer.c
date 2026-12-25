@@ -21,8 +21,8 @@ static void dnd_reset(GuiCtx *ctx)
 static void dnd_invalidate_all(GuiCtx *ctx)
 {
     if (!ctx || ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) return;
-    egui_invalidate(ctx, (GuiRect){ 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                    (int16_t)(ctx->hal.screen_h - 1) });
+    egui_invalidate(
+        ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1)});
 }
 
 /**
@@ -79,15 +79,14 @@ bool egui_dnd_begin(GuiCtx *ctx, GuiIdx source, uint32_t payload_id, void *paylo
         ctx->dnd.active = true;
         ctx->dnd.pending = false;
         if (ctx->dnd.on_dnd) {
-            (void)ctx->dnd.on_dnd(source, EGUI_NULL_IDX, EGUI_DND_START,
-                                  ctx->dnd.cur_x, ctx->dnd.cur_y,
-                                  payload_id, payload_ptr, ctx->user_data);
+            (void)ctx->dnd.on_dnd(source, EGUI_NULL_IDX, EGUI_DND_START, ctx->dnd.cur_x,
+                                  ctx->dnd.cur_y, payload_id, payload_ptr, ctx->user_data);
             if (ctx->dnd.active && ctx->dnd.on_dnd) {
                 GuiIdx tgt = egui_hit_test(ctx, ctx->dnd.cur_x, ctx->dnd.cur_y);
                 ctx->dnd.target = tgt;
-                ctx->dnd.accepted = ctx->dnd.on_dnd(source, tgt, EGUI_DND_MOVE,
-                                                    ctx->dnd.cur_x, ctx->dnd.cur_y,
-                                                    payload_id, payload_ptr, ctx->user_data);
+                ctx->dnd.accepted =
+                    ctx->dnd.on_dnd(source, tgt, EGUI_DND_MOVE, ctx->dnd.cur_x, ctx->dnd.cur_y,
+                                    payload_id, payload_ptr, ctx->user_data);
             }
         }
         dnd_invalidate_all(ctx);
@@ -221,7 +220,8 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
         bool in_any = false;
         for (int16_t lv = (int16_t)depth - 1; lv >= 0; lv--) {
             GuiRect mr;
-            if (!egui_menu_level_rect(ctx, (uint8_t)lv, &mr) || !egui__pt_in_rect(mr, x, y)) continue;
+            if (!egui_menu_level_rect(ctx, (uint8_t)lv, &mr) || !egui__pt_in_rect(mr, x, y))
+                continue;
             in_any = true;
             int16_t item = egui__menu_item_at_level(ctx, (uint8_t)lv, mr, y);
             int16_t *hp = egui__menu_level_hover_ptr(ctx, (uint8_t)lv);
@@ -306,7 +306,7 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
             !(ctx->nodes[ctx->sb_drag_node].state & ST_DISABLED) &&
             !egui__ancestor_hidden_in_overlay(ctx, ctx->sb_drag_node)) {
             egui__scrollbar_apply_pos(ctx, ctx->sb_drag_node, ctx->sb_drag_axis,
-                                ctx->sb_drag_axis ? x : y, ctx->sb_drag_offset);
+                                      ctx->sb_drag_axis ? x : y, ctx->sb_drag_offset);
             return;
         }
         egui__cancel_active_drags(ctx);
@@ -351,7 +351,8 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
     egui__set_sb_hover(ctx, sb_h, sb_axis);
     GuiIdx leaf_hit = egui_hit_test(ctx, x, y);
 #if EGUI_USE_SPLITTER
-    GuiIdx sp_h = (sb_h == EGUI_NULL_IDX) ? egui__splitter_hit_sash(ctx, leaf_hit, x, y) : EGUI_NULL_IDX;
+    GuiIdx sp_h =
+        (sb_h == EGUI_NULL_IDX) ? egui__splitter_hit_sash(ctx, leaf_hit, x, y) : EGUI_NULL_IDX;
 #endif
     GuiIdx hit = egui__pressable_from(ctx, leaf_hit);
     egui__set_hover(ctx, hit);
@@ -453,15 +454,15 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
 #if EGUI_USE_SPLITTER
     if (ctx->split_drag_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->split_drag_node)) {
         uint8_t orient = EGUI_SPLIT_HORIZONTAL;
-        egui__splitter_defaults(ctx, ctx->split_drag_node, &orient, (int16_t *)0,
-                                (int16_t *)0, (int16_t *)0, (int16_t *)0);
+        egui__splitter_defaults(ctx, ctx->split_drag_node, &orient, (int16_t *)0, (int16_t *)0,
+                                (int16_t *)0, (int16_t *)0);
         return (orient == EGUI_SPLIT_VERTICAL) ? EGUI_CURSOR_RESIZE_V : EGUI_CURSOR_RESIZE_H;
     }
     if (ctx->split_hover_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->split_hover_node) &&
         !(ctx->nodes[ctx->split_hover_node].state & ST_DISABLED)) {
         uint8_t orient = EGUI_SPLIT_HORIZONTAL;
-        egui__splitter_defaults(ctx, ctx->split_hover_node, &orient, (int16_t *)0,
-                                (int16_t *)0, (int16_t *)0, (int16_t *)0);
+        egui__splitter_defaults(ctx, ctx->split_hover_node, &orient, (int16_t *)0, (int16_t *)0,
+                                (int16_t *)0, (int16_t *)0);
         return (orient == EGUI_SPLIT_VERTICAL) ? EGUI_CURSOR_RESIZE_V : EGUI_CURSOR_RESIZE_H;
     }
 #endif
@@ -498,5 +499,3 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
     if ((ops && ops->interactive) || n->on_click) return EGUI_CURSOR_POINTER;
     return EGUI_CURSOR_DEFAULT;
 }
-
-

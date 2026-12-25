@@ -51,7 +51,8 @@ static void nav_fmt_uint(uint16_t v, char *buf, uint16_t cap)
         }
     }
     uint16_t p = 0u;
-    while (rn > 0u && p + 1u < cap) buf[p++] = rev[--rn];
+    while (rn > 0u && p + 1u < cap)
+        buf[p++] = rev[--rn];
     buf[p] = '\0';
 }
 
@@ -98,8 +99,8 @@ EGUI_DECLARE_SLOT(seg, GuiSegmentedSlot, segmenteds, TAG_SEGMENTED, EGUI_MAX_SEG
  * Side effects: requests a relayout (option labels change the preferred
  *          width) and invalidates the node.
  */
-bool egui_segmented_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options,
-                                uint16_t count, uint16_t selected)
+bool egui_segmented_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options, uint16_t count,
+                                uint16_t selected)
 {
     GuiSegmentedSlot *s = ensure_seg(ctx, idx);
     if (!s) return false;
@@ -198,7 +199,7 @@ bool egui_segmented_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t item_idx, 
     int16_t sx1 = (int16_t)(ix1 + ((int32_t)item_idx * iw) / s->count);
     int16_t sx2 = (int16_t)(ix1 + (((int32_t)item_idx + 1) * iw) / s->count - 1);
     if (sx2 < sx1) sx2 = sx1;
-    if (out_rect) *out_rect = (GuiRect) { sx1, iy1, sx2, iy2 };
+    if (out_rect) *out_rect = (GuiRect){sx1, iy1, sx2, iy2};
     return true;
 }
 
@@ -209,8 +210,8 @@ bool egui_segmented_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t item_idx, 
  * option label (+ 20 px padding, minimum 64 / 44 px per cell) times the
  * option count (+ 8 px total).  With no options a 2-cell default is used.
  */
-void egui__segmented_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                             int32_t *out_w, int32_t *out_h)
+void egui__segmented_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int32_t *out_w,
+                             int32_t *out_h)
 {
     const GuiSegmentedSlot *s = find_seg_c(ctx, idx);
     int16_t lh = egui_font_line_height(ctx, st->font_size);
@@ -317,24 +318,24 @@ void egui__segmented_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
  * when the node has ST_FOCUSED.
  */
 void egui__segmented_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                           const GuiRect *tile, const GuiRect *clip,
-                           const GuiNode *n, const CssComputed *st)
+                           const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                           const CssComputed *st)
 {
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     uint8_t rad = st->radius ? st->radius : (EGUI_DESKTOP ? 8u : 6u);
     GuiColor track_c = st->has_bg ? st->bg_color : EGUI_COL(0xE2, 0xE8, 0xF0);
     GuiColor border_c = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
     egui_draw_rrect(buf, stride, tile, clip, nb, rad, track_c);
-    egui_draw_rrect_border(buf, stride, tile, clip, nb, rad, st->border_w ? st->border_w : 1u, border_c);
+    egui_draw_rrect_border(buf, stride, tile, clip, nb, rad, st->border_w ? st->border_w : 1u,
+                           border_c);
 
     const GuiSegmentedSlot *s = find_seg_c(ctx, idx);
     if (!s || s->count == 0u) return;
 
     GuiColor pill_sel = EGUI_COL(0x25, 0x63, 0xEB);
     GuiColor pill_hov = EGUI_COL(0xF1, 0xF5, 0xF9);
-    GuiColor fg_norm = (st->text_color != EGUI_COLOR_WHITE)
-                           ? st->text_color
-                           : EGUI_COL(0x33, 0x41, 0x55);
+    GuiColor fg_norm =
+        (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : EGUI_COL(0x33, 0x41, 0x55);
     GuiColor fg_sel = EGUI_COLOR_WHITE;
     uint8_t irad = (rad > 2u) ? (uint8_t)(rad - 2u) : 2u;
 
@@ -447,7 +448,7 @@ bool egui_chip_close_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect)
     int16_t rx1 = (int16_t)(rx2 - sz + 1);
     int16_t ry1 = (int16_t)(n->y + (n->h - sz) / 2);
     int16_t ry2 = (int16_t)(ry1 + sz - 1);
-    if (out_rect) *out_rect = (GuiRect) { rx1, ry1, rx2, ry2 };
+    if (out_rect) *out_rect = (GuiRect){rx1, ry1, rx2, ry2};
     return true;
 }
 
@@ -458,8 +459,8 @@ bool egui_chip_close_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect)
  * padding, + 20/16 px more for the close button when the chip is
  * closable, with an absolute minimum width of 36 px.
  */
-void egui__chip_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                        int32_t *out_w, int32_t *out_h)
+void egui__chip_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int32_t *out_w,
+                        int32_t *out_h)
 {
     const GuiNode *n = &ctx->nodes[idx];
     const GuiChipSlot *s = find_chip_c(ctx, idx);
@@ -539,8 +540,8 @@ void egui__chip_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     if (key == EGUI_KEY_ENTER || key == EGUI_KEY_SPACE) {
         if (s && (s->flags & EGUI_CHIP_CHECKABLE)) egui_toggle_state(ctx, idx, ST_CHECKED);
         if (ctx->nodes[idx].on_click) ctx->nodes[idx].on_click(idx, ctx->user_data);
-    } else if ((key == EGUI_KEY_BACKSPACE || key == EGUI_KEY_DELETE) &&
-               s && (s->flags & EGUI_CHIP_CLOSABLE) && s->on_close) {
+    } else if ((key == EGUI_KEY_BACKSPACE || key == EGUI_KEY_DELETE) && s &&
+               (s->flags & EGUI_CHIP_CLOSABLE) && s->on_close) {
         s->on_close(idx, ctx->user_data);
     }
 }
@@ -557,13 +558,13 @@ void egui__chip_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
  * circle (#94A3B8) on hover.  A blue focus ring is drawn on ST_FOCUSED.
  */
 void egui__chip_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                      const GuiRect *tile, const GuiRect *clip,
-                      const GuiNode *n, const CssComputed *st)
+                      const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                      const CssComputed *st)
 {
     const GuiChipSlot *s = find_chip_c(ctx, idx);
     bool checked = (n->state & ST_CHECKED) != 0u;
     bool hovered = (n->state & ST_HOVERED) != 0u;
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     int16_t half_h = (int16_t)(n->h / 2);
     uint8_t rad = st->radius ? st->radius : (uint8_t)(half_h > 255 ? 255 : half_h);
 
@@ -573,9 +574,8 @@ void egui__chip_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
     GuiColor bd = checked ? EGUI_COL(0x25, 0x63, 0xEB)
                           : (st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1));
     GuiColor fg = checked ? EGUI_COL(0x1D, 0x4E, 0xD8)
-                          : ((st->text_color != EGUI_COLOR_WHITE)
-                                 ? st->text_color
-                                 : EGUI_COL(0x0F, 0x17, 0x2A));
+                          : ((st->text_color != EGUI_COLOR_WHITE) ? st->text_color
+                                                                  : EGUI_COL(0x0F, 0x17, 0x2A));
 
     egui_draw_rrect(buf, stride, tile, clip, nb, rad, bg);
     egui_draw_rrect_border(buf, stride, tile, clip, nb, rad, st->border_w ? st->border_w : 1u, bd);
@@ -585,7 +585,7 @@ void egui__chip_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
     int16_t text_x1 = (int16_t)(n->x + 10);
     int16_t text_x2 = has_close ? (int16_t)(cr.x1 - 4) : (int16_t)(n->x + n->w - 1 - 10);
     if (text_x2 >= text_x1 && n->text) {
-        GuiRect tb = { text_x1, n->y, text_x2, (int16_t)(n->y + n->h - 1) };
+        GuiRect tb = {text_x1, n->y, text_x2, (int16_t)(n->y + n->h - 1)};
         egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tb, n->text, st->font_size, fg,
                                has_close ? TEXT_ALIGN_LEFT : TEXT_ALIGN_CENTER);
     }
@@ -594,8 +594,8 @@ void egui__chip_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
         if (s->hover_close) {
             int16_t cr_r = (int16_t)((cr.x2 - cr.x1 + 1) / 2);
             egui_draw_circle(buf, stride, tile, clip, (int16_t)((cr.x1 + cr.x2) / 2),
-                             (int16_t)((cr.y1 + cr.y2) / 2), cr_r,
-                             EGUI_COL(0x94, 0xA3, 0xB8), true);
+                             (int16_t)((cr.y1 + cr.y2) / 2), cr_r, EGUI_COL(0x94, 0xA3, 0xB8),
+                             true);
         }
         int16_t pad = 3;
         int16_t x1 = (int16_t)(cr.x1 + pad), y1 = (int16_t)(cr.y1 + pad);
@@ -627,7 +627,8 @@ static void bc_reset(GuiBreadcrumbSlot *s)
     s->on_select = (void (*)(GuiIdx, uint16_t, void *))0;
 }
 
-EGUI_DECLARE_SLOT(bc, GuiBreadcrumbSlot, breadcrumbs, TAG_BREADCRUMB, EGUI_MAX_BREADCRUMBS, bc_reset)
+EGUI_DECLARE_SLOT(bc, GuiBreadcrumbSlot, breadcrumbs, TAG_BREADCRUMB, EGUI_MAX_BREADCRUMBS,
+                  bc_reset)
 
 /*
  * Set the breadcrumb path items.
@@ -708,15 +709,15 @@ static bool bc_compute_item(const GuiCtx *ctx, const GuiBreadcrumbSlot *s, const
         if (i == target_idx) {
             if (x2 < cur_x) return false;
             if (out_item) {
-                *out_item = (GuiRect) { cur_x, (int16_t)(n->y + inset), x2,
-                                        (int16_t)(n->y + n->h - 1 - inset) };
+                *out_item = (GuiRect){cur_x, (int16_t)(n->y + inset), x2,
+                                      (int16_t)(n->y + n->h - 1 - inset)};
             }
             if (out_sep) {
                 int16_t sx1 = (int16_t)(x2 + 1);
                 int16_t sx2 = (int16_t)(sx1 + sep_w - 1);
                 if (sx2 > max_x) sx2 = max_x;
-                *out_sep = (GuiRect) { sx1, (int16_t)(n->y + inset), sx2,
-                                       (int16_t)(n->y + n->h - 1 - inset) };
+                *out_sep = (GuiRect){sx1, (int16_t)(n->y + inset), sx2,
+                                     (int16_t)(n->y + n->h - 1 - inset)};
             }
             return true;
         }
@@ -751,8 +752,8 @@ bool egui_breadcrumb_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t item_idx,
  * (+ 8 px, min 12 px), with an absolute minimum width of 80 px.  With no
  * items the 16 px fallback is raised to that minimum.
  */
-void egui__breadcrumb_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                              int32_t *out_w, int32_t *out_h)
+void egui__breadcrumb_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int32_t *out_w,
+                              int32_t *out_h)
 {
     const GuiBreadcrumbSlot *s = find_bc_c(ctx, idx);
     int16_t lh = egui_font_line_height(ctx, st->font_size);
@@ -844,12 +845,16 @@ void egui__breadcrumb_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     if (!s || s->count <= 1u) return;
     int16_t max_i = (int16_t)(s->count - 2u);
     if (key == EGUI_KEY_LEFT) {
-        if (s->hover_idx < 0) s->hover_idx = max_i;
-        else if (s->hover_idx > 0) s->hover_idx--;
+        if (s->hover_idx < 0)
+            s->hover_idx = max_i;
+        else if (s->hover_idx > 0)
+            s->hover_idx--;
         egui_invalidate_node(ctx, idx);
     } else if (key == EGUI_KEY_RIGHT) {
-        if (s->hover_idx < 0) s->hover_idx = 0;
-        else if (s->hover_idx < max_i) s->hover_idx++;
+        if (s->hover_idx < 0)
+            s->hover_idx = 0;
+        else if (s->hover_idx < max_i)
+            s->hover_idx++;
         egui_invalidate_node(ctx, idx);
     } else if (key == EGUI_KEY_ENTER || key == EGUI_KEY_SPACE) {
         if (s->hover_idx >= 0 && (uint16_t)s->hover_idx + 1u < s->count && s->on_select) {
@@ -867,13 +872,14 @@ void egui__breadcrumb_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
  * inside its rect.  A blue focus ring is drawn on ST_FOCUSED.
  */
 void egui__breadcrumb_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                            const GuiRect *tile, const GuiRect *clip,
-                            const GuiNode *n, const CssComputed *st)
+                            const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                            const CssComputed *st)
 {
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     if (st->has_bg) egui_draw_rrect(buf, stride, tile, clip, nb, st->radius, st->bg_color);
     if (st->border_w) {
-        egui_draw_rrect_border(buf, stride, tile, clip, nb, st->radius, st->border_w, st->border_color);
+        egui_draw_rrect_border(buf, stride, tile, clip, nb, st->radius, st->border_w,
+                               st->border_color);
     }
 
     const GuiBreadcrumbSlot *s = find_bc_c(ctx, idx);
@@ -882,9 +888,8 @@ void egui__breadcrumb_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
     const char *sep = (s->separator && s->separator[0]) ? s->separator : "/";
     GuiColor link_c = EGUI_COL(0x25, 0x63, 0xEB);
     GuiColor sep_c = EGUI_COL(0x94, 0xA3, 0xB8);
-    GuiColor leaf_c = (st->text_color != EGUI_COLOR_WHITE)
-                          ? st->text_color
-                          : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor leaf_c =
+        (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : EGUI_COL(0x0F, 0x17, 0x2A);
 
     for (uint16_t i = 0u; i < s->count; i++) {
         GuiRect ir, sr;
@@ -897,7 +902,7 @@ void egui__breadcrumb_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
         if (is_hov) {
             int16_t uy = (int16_t)(ir.y2 - 2);
             egui_draw_rect(buf, stride, tile, clip,
-                           (GuiRect) { (int16_t)(ir.x1 + 3), uy, (int16_t)(ir.x2 - 3), uy }, fg);
+                           (GuiRect){(int16_t)(ir.x1 + 3), uy, (int16_t)(ir.x2 - 3), uy}, fg);
         }
         if (!is_last && sr.x2 >= sr.x1) {
             egui_paint_str_in_rect(ctx, buf, stride, tile, clip, sr, sep, st->font_size, sep_c,
@@ -925,7 +930,8 @@ static void pg_reset(GuiPaginationSlot *s)
     s->on_change = (void (*)(GuiIdx, uint16_t, void *))0;
 }
 
-EGUI_DECLARE_SLOT(pg, GuiPaginationSlot, paginations, TAG_PAGINATION, EGUI_MAX_PAGINATIONS, pg_reset)
+EGUI_DECLARE_SLOT(pg, GuiPaginationSlot, paginations, TAG_PAGINATION, EGUI_MAX_PAGINATIONS,
+                  pg_reset)
 
 /*
  * Build the list of up to 9 buttons that make up the pagination row.
@@ -953,15 +959,18 @@ static uint8_t pg_build_slots(uint16_t total, uint16_t cur, int32_t out_ids[9])
     uint8_t n = 0u;
     out_ids[n++] = -1; /* prev */
     if (total <= 7u) {
-        for (uint16_t p = 1u; p <= total; p++) out_ids[n++] = (int32_t)p;
+        for (uint16_t p = 1u; p <= total; p++)
+            out_ids[n++] = (int32_t)p;
     } else if (cur <= 4u) {
-        for (uint16_t p = 1u; p <= 5u; p++) out_ids[n++] = (int32_t)p;
+        for (uint16_t p = 1u; p <= 5u; p++)
+            out_ids[n++] = (int32_t)p;
         out_ids[n++] = 0; /* ellipsis */
         out_ids[n++] = (int32_t)total;
     } else if (cur >= (uint16_t)(total - 3u)) {
         out_ids[n++] = 1;
         out_ids[n++] = 0;
-        for (uint32_t p = (uint32_t)total - 4u; p <= (uint32_t)total; p++) out_ids[n++] = (int32_t)p;
+        for (uint32_t p = (uint32_t)total - 4u; p <= (uint32_t)total; p++)
+            out_ids[n++] = (int32_t)p;
     } else {
         out_ids[n++] = 1;
         out_ids[n++] = 0;
@@ -990,7 +999,8 @@ static uint8_t pg_build_slots(uint16_t total, uint16_t cur, int32_t out_ids[9])
  * Returns: the number of buttons written (0 when the node is dead or its
  *          inner box is empty).
  */
-static uint8_t pg_slot_rects(const GuiCtx *ctx, GuiIdx idx, int32_t out_ids[9], GuiRect out_rects[9])
+static uint8_t pg_slot_rects(const GuiCtx *ctx, GuiIdx idx, int32_t out_ids[9],
+                             GuiRect out_rects[9])
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_PAGINATION) return 0u;
     const GuiPaginationSlot *s = find_pg_c(ctx, idx);
@@ -1021,7 +1031,7 @@ static uint8_t pg_slot_rects(const GuiCtx *ctx, GuiIdx idx, int32_t out_ids[9], 
     for (uint8_t i = 0u; i < cnt; i++) {
         int16_t x1 = (int16_t)(start_x + (int32_t)i * (bw + gap));
         int16_t x2 = (int16_t)(x1 + bw - 1);
-        out_rects[i] = (GuiRect) { x1, y1, x2, y2 };
+        out_rects[i] = (GuiRect){x1, y1, x2, y2};
     }
     return cnt;
 }
@@ -1143,8 +1153,8 @@ bool egui_pagination_btn_rect(const GuiCtx *ctx, GuiIdx idx, int32_t btn_id, Gui
  * depends on the current window, so the layout is stable as the user
  * pages within the same window.
  */
-void egui__pagination_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                              int32_t *out_w, int32_t *out_h)
+void egui__pagination_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int32_t *out_w,
+                              int32_t *out_h)
 {
     const GuiPaginationSlot *s = find_pg_c(ctx, idx);
     uint16_t total = s ? s->total_pages : 1u;
@@ -1264,13 +1274,14 @@ void egui__pagination_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
  * A blue focus ring is drawn on ST_FOCUSED.
  */
 void egui__pagination_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                            const GuiRect *tile, const GuiRect *clip,
-                            const GuiNode *n, const CssComputed *st)
+                            const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                            const CssComputed *st)
 {
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     if (st->has_bg) egui_draw_rrect(buf, stride, tile, clip, nb, st->radius, st->bg_color);
     if (st->border_w) {
-        egui_draw_rrect_border(buf, stride, tile, clip, nb, st->radius, st->border_w, st->border_color);
+        egui_draw_rrect_border(buf, stride, tile, clip, nb, st->radius, st->border_w,
+                               st->border_color);
     }
 
     const GuiPaginationSlot *s = find_pg_c(ctx, idx);
@@ -1284,9 +1295,8 @@ void egui__pagination_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
     GuiColor btn_hov = EGUI_COL(0xE2, 0xE8, 0xF0);
     GuiColor btn_act = EGUI_COL(0x25, 0x63, 0xEB);
     GuiColor bd_c = EGUI_COL(0xCB, 0xD5, 0xE1);
-    GuiColor fg_c = (st->text_color != EGUI_COLOR_WHITE)
-                        ? st->text_color
-                        : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor fg_c =
+        (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : EGUI_COL(0x0F, 0x17, 0x2A);
     GuiColor dis_c = EGUI_COL(0x94, 0xA3, 0xB8);
     uint8_t rad = EGUI_DESKTOP ? 6u : 4u;
 
@@ -1335,10 +1345,14 @@ void egui__pagination_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
  */
 void egui__nav_init(GuiCtx *ctx)
 {
-    for (uint16_t i = 0u; i < EGUI_MAX_SEGMENTEDS; i++) seg_reset(&ctx->segmenteds[i]);
-    for (uint16_t i = 0u; i < EGUI_MAX_CHIPS; i++) chip_reset(&ctx->chips[i]);
-    for (uint16_t i = 0u; i < EGUI_MAX_BREADCRUMBS; i++) bc_reset(&ctx->breadcrumbs[i]);
-    for (uint16_t i = 0u; i < EGUI_MAX_PAGINATIONS; i++) pg_reset(&ctx->paginations[i]);
+    for (uint16_t i = 0u; i < EGUI_MAX_SEGMENTEDS; i++)
+        seg_reset(&ctx->segmenteds[i]);
+    for (uint16_t i = 0u; i < EGUI_MAX_CHIPS; i++)
+        chip_reset(&ctx->chips[i]);
+    for (uint16_t i = 0u; i < EGUI_MAX_BREADCRUMBS; i++)
+        bc_reset(&ctx->breadcrumbs[i]);
+    for (uint16_t i = 0u; i < EGUI_MAX_PAGINATIONS; i++)
+        pg_reset(&ctx->paginations[i]);
 }
 
 /*

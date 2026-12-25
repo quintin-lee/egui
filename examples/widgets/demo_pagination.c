@@ -6,9 +6,10 @@ static DemoText g_pg_slot;
 
 static void on_page_change(GuiIdx n, uint16_t page, void *u)
 {
-    (void)n; (void)u;
-    demo_set_text_fmt(g_pg_lbl, &g_pg_slot, "Showing records %u .. %u",
-                      (unsigned)(page * 10u + 1u), (unsigned)((page + 1u) * 10u));
+    (void)n;
+    (void)u;
+    demo_set_text_fmt(g_pg_lbl, &g_pg_slot, "Showing records %u .. %u", (unsigned)(page * 10u + 1u),
+                      (unsigned)((page + 1u) * 10u));
     demo_status("Page %u / 12", (unsigned)(page + 1u));
 }
 

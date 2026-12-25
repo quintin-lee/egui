@@ -13,7 +13,7 @@
 #define MIN_H 240
 
 static GuiColor s_tiles[2][MIN_W * EGUI_TILE_H];
-static GuiColor *s_tile_ptrs[2] = { s_tiles[0], s_tiles[1] };
+static GuiColor *s_tile_ptrs[2] = {s_tiles[0], s_tiles[1]};
 static int s_flushed;
 static int s_clicks;
 static int s_submits;
@@ -44,8 +44,7 @@ static void on_inp_submit(GuiIdx node, const char *text, void *user)
 }
 
 static void on_min_canvas_draw(const GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t stride,
-                               const GuiRect *tile, const GuiRect *clip, GuiRect bounds,
-                               void *user)
+                               const GuiRect *tile, const GuiRect *clip, GuiRect bounds, void *user)
 {
     (void)ctx;
     (void)node;
@@ -54,12 +53,13 @@ static void on_min_canvas_draw(const GuiCtx *ctx, GuiIdx node, GuiColor *buf, in
     egui_draw_rect(buf, stride, tile, clip, bounds, EGUI_COL(20u, 120u, 220u));
 }
 
-#define MIN_CHECK(cond) do { \
-    if (!(cond)) { \
-        fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-        return 1; \
-    } \
-} while (0)
+#define MIN_CHECK(cond)                                                     \
+    do {                                                                    \
+        if (!(cond)) {                                                      \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            return 1;                                                       \
+        }                                                                   \
+    } while (0)
 
 int main(void)
 {
@@ -70,7 +70,7 @@ int main(void)
     GuiCtx ctx;
     /* Poison stack GuiCtx to verify egui_init clears tile_buf_idx and all state */
     memset(&ctx, 0xA5, sizeof(ctx));
-    GuiHal hal = { MIN_W, MIN_H, min_flush, NULL };
+    GuiHal hal = {MIN_W, MIN_H, min_flush, NULL};
     egui_init(&ctx, hal, &g_ui_sheet);
     egui_set_font(&ctx, &g_font_ui);
     MIN_CHECK(ctx.tile_buf_idx == 0u);
@@ -110,7 +110,7 @@ int main(void)
     MIN_CHECK(egui_input_bind(&ctx, inp, in_buf, (uint16_t)sizeof(in_buf), "ph"));
     egui_input_set_callbacks(&ctx, inp, NULL, on_inp_submit);
 
-    static const char *const opts[] = { "A", "B", "C" };
+    static const char *const opts[] = {"A", "B", "C"};
     GuiIdx sel = egui_add_node(&ctx, root, TAG_SELECT, 0);
     egui_set_size(&ctx, sel, 90, 20);
     MIN_CHECK(egui_select_set_options(&ctx, sel, opts, 3u, 0u));
@@ -134,13 +134,13 @@ int main(void)
 
     /* Ping-pong buffer verification on consecutive 1-tile renders */
     s_track_cnt = 0;
-    GuiRect one_tile = { 0, 0, 15, 7 };
+    GuiRect one_tile = {0, 0, 15, 7};
     egui_render_rect(&ctx, one_tile, s_tile_ptrs);
     egui_render_rect(&ctx, one_tile, s_tile_ptrs);
     MIN_CHECK(s_track_cnt == 2);
     MIN_CHECK(s_track_ptrs[0] == s_tile_ptrs[0] && s_track_ptrs[1] == s_tile_ptrs[1]);
 
-    egui_invalidate(&ctx, (GuiRect){ 0, 0, MIN_W - 1, MIN_H - 1 });
+    egui_invalidate(&ctx, (GuiRect){0, 0, MIN_W - 1, MIN_H - 1});
     egui_render_frame(&ctx, s_tile_ptrs);
     MIN_CHECK(s_flushed > 0);
     MIN_CHECK(s_canvas_draws > 0);

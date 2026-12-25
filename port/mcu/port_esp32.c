@@ -11,12 +11,15 @@
 #ifdef EGUI_PORT_ESP32_STUB
 static GuiColor s_stub_tile0[320 * EGUI_TILE_H];
 static GuiColor s_stub_tile1[320 * EGUI_TILE_H];
-static GuiColor *s_stub_ptrs[2] = { s_stub_tile0, s_stub_tile1 };
+static GuiColor *s_stub_ptrs[2] = {s_stub_tile0, s_stub_tile1};
 
 /** Syntax-only fill_rect stub for ESP32 stub builds. */
 static void stub_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor c)
 {
-    (void)buf; (void)stride; (void)r; (void)c;
+    (void)buf;
+    (void)stride;
+    (void)r;
+    (void)c;
 }
 /** Syntax-only tile flush stub for ESP32 stub builds. */
 static void stub_flush(const GuiRect *area, const GuiColor *pixels)
@@ -69,8 +72,7 @@ int egui_port_main(void);
 
 /** ESP-IDF panel I/O DMA completion callback signaling the binary semaphore from ISR. */
 bool IRAM_ATTR egui_port_on_color_trans_done(esp_lcd_panel_io_handle_t panel_io,
-                                             esp_lcd_panel_io_event_data_t *edata,
-                                             void *user_ctx)
+                                             esp_lcd_panel_io_event_data_t *edata, void *user_ctx)
 {
     (void)panel_io;
     (void)edata;
@@ -96,8 +98,8 @@ void egui_port_init(void)
     size_t tile_bytes = (size_t)ESP32_LCD_W * (size_t)EGUI_TILE_H * sizeof(GuiColor);
     for (int i = 0; i < 2; i++) {
         if (!s_dma_tiles[i]) {
-            s_dma_tiles[i] = (GuiColor *)heap_caps_malloc(
-                tile_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+            s_dma_tiles[i] =
+                (GuiColor *)heap_caps_malloc(tile_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
             if (!s_dma_tiles[i]) {
                 for (int j = 0; j < i; j++) {
                     heap_caps_free(s_dma_tiles[j]);
@@ -149,8 +151,8 @@ static void panel_flush_tile(const GuiRect *area, const GuiColor *pixels)
         return;
     }
     s_dma_inflight = true;
-    if (esp_lcd_panel_draw_bitmap(g_panel, area->x1, area->y1,
-                                  area->x2 + 1, area->y2 + 1, pixels) != ESP_OK) {
+    if (esp_lcd_panel_draw_bitmap(g_panel, area->x1, area->y1, area->x2 + 1, area->y2 + 1,
+                                  pixels) != ESP_OK) {
         s_dma_inflight = false;
         (void)xSemaphoreGive(s_flush_done);
     }

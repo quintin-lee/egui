@@ -69,86 +69,146 @@ typedef struct {
 
 /* Every layout has exactly 4 rows; up to 10 columns (lower/symbol row 0). */
 #define KB_ROW_COUNT 4u
-#define KB_MAX_COLS  10u
+#define KB_MAX_COLS 10u
 
 /* Lower (QWERTY) layout, one row per table entry.
  * Row 0: QWERTYUIOP, row 1: ASDFGHJKL,
  * row 2: shift + ZXCVBNM + backspace,
  * row 3: "123" mode key, wide space, ".", "OK" submit.
  */
-static const KbKeyDef k_kb_lower[KB_ROW_COUNT][KB_MAX_COLS] = {
-    { { "q", 2u, KB_KEY_CHAR }, { "w", 2u, KB_KEY_CHAR }, { "e", 2u, KB_KEY_CHAR },
-      { "r", 2u, KB_KEY_CHAR }, { "t", 2u, KB_KEY_CHAR }, { "y", 2u, KB_KEY_CHAR },
-      { "u", 2u, KB_KEY_CHAR }, { "i", 2u, KB_KEY_CHAR }, { "o", 2u, KB_KEY_CHAR },
-      { "p", 2u, KB_KEY_CHAR } },
-    { { "a", 2u, KB_KEY_CHAR }, { "s", 2u, KB_KEY_CHAR }, { "d", 2u, KB_KEY_CHAR },
-      { "f", 2u, KB_KEY_CHAR }, { "g", 2u, KB_KEY_CHAR }, { "h", 2u, KB_KEY_CHAR },
-      { "j", 2u, KB_KEY_CHAR }, { "k", 2u, KB_KEY_CHAR }, { "l", 2u, KB_KEY_CHAR } },
-    { { "SH", 3u, KB_KEY_SHIFT }, { "z", 2u, KB_KEY_CHAR }, { "x", 2u, KB_KEY_CHAR },
-      { "c", 2u, KB_KEY_CHAR },  { "v", 2u, KB_KEY_CHAR }, { "b", 2u, KB_KEY_CHAR },
-      { "n", 2u, KB_KEY_CHAR },  { "m", 2u, KB_KEY_CHAR }, { "<-", 3u, KB_KEY_BKSP } },
-    { { "123", 4u, KB_KEY_MODE_SYM }, { "Space", 10u, KB_KEY_SPACE },
-      { ".", 2u, KB_KEY_CHAR },       { "OK", 4u, KB_KEY_ENTER } }
-};
+static const KbKeyDef k_kb_lower[KB_ROW_COUNT][KB_MAX_COLS] = {{{"q", 2u, KB_KEY_CHAR},
+                                                                {"w", 2u, KB_KEY_CHAR},
+                                                                {"e", 2u, KB_KEY_CHAR},
+                                                                {"r", 2u, KB_KEY_CHAR},
+                                                                {"t", 2u, KB_KEY_CHAR},
+                                                                {"y", 2u, KB_KEY_CHAR},
+                                                                {"u", 2u, KB_KEY_CHAR},
+                                                                {"i", 2u, KB_KEY_CHAR},
+                                                                {"o", 2u, KB_KEY_CHAR},
+                                                                {"p", 2u, KB_KEY_CHAR}},
+                                                               {{"a", 2u, KB_KEY_CHAR},
+                                                                {"s", 2u, KB_KEY_CHAR},
+                                                                {"d", 2u, KB_KEY_CHAR},
+                                                                {"f", 2u, KB_KEY_CHAR},
+                                                                {"g", 2u, KB_KEY_CHAR},
+                                                                {"h", 2u, KB_KEY_CHAR},
+                                                                {"j", 2u, KB_KEY_CHAR},
+                                                                {"k", 2u, KB_KEY_CHAR},
+                                                                {"l", 2u, KB_KEY_CHAR}},
+                                                               {{"SH", 3u, KB_KEY_SHIFT},
+                                                                {"z", 2u, KB_KEY_CHAR},
+                                                                {"x", 2u, KB_KEY_CHAR},
+                                                                {"c", 2u, KB_KEY_CHAR},
+                                                                {"v", 2u, KB_KEY_CHAR},
+                                                                {"b", 2u, KB_KEY_CHAR},
+                                                                {"n", 2u, KB_KEY_CHAR},
+                                                                {"m", 2u, KB_KEY_CHAR},
+                                                                {"<-", 3u, KB_KEY_BKSP}},
+                                                               {{"123", 4u, KB_KEY_MODE_SYM},
+                                                                {"Space", 10u, KB_KEY_SPACE},
+                                                                {".", 2u, KB_KEY_CHAR},
+                                                                {"OK", 4u, KB_KEY_ENTER}}};
 /* Number of valid columns per row of the lower layout (10, 9, 9, 4). */
-static const uint8_t k_kb_lower_cols[KB_ROW_COUNT] = { 10u, 9u, 9u, 4u };
+static const uint8_t k_kb_lower_cols[KB_ROW_COUNT] = {10u, 9u, 9u, 4u};
 
 /* Upper-case variant of the lower layout: identical geometry, capitalized
  * labels, and the shift key shows "sh" instead of "SH".  The per-row
  * column counts are the same, so k_kb_lower_cols is reused for it.
  */
-static const KbKeyDef k_kb_upper[KB_ROW_COUNT][KB_MAX_COLS] = {
-    { { "Q", 2u, KB_KEY_CHAR }, { "W", 2u, KB_KEY_CHAR }, { "E", 2u, KB_KEY_CHAR },
-      { "R", 2u, KB_KEY_CHAR }, { "T", 2u, KB_KEY_CHAR }, { "Y", 2u, KB_KEY_CHAR },
-      { "U", 2u, KB_KEY_CHAR }, { "I", 2u, KB_KEY_CHAR }, { "O", 2u, KB_KEY_CHAR },
-      { "P", 2u, KB_KEY_CHAR } },
-    { { "A", 2u, KB_KEY_CHAR }, { "S", 2u, KB_KEY_CHAR }, { "D", 2u, KB_KEY_CHAR },
-      { "F", 2u, KB_KEY_CHAR }, { "G", 2u, KB_KEY_CHAR }, { "H", 2u, KB_KEY_CHAR },
-      { "J", 2u, KB_KEY_CHAR }, { "K", 2u, KB_KEY_CHAR }, { "L", 2u, KB_KEY_CHAR } },
-    { { "sh", 3u, KB_KEY_SHIFT }, { "Z", 2u, KB_KEY_CHAR }, { "X", 2u, KB_KEY_CHAR },
-      { "C", 2u, KB_KEY_CHAR },  { "V", 2u, KB_KEY_CHAR }, { "B", 2u, KB_KEY_CHAR },
-      { "N", 2u, KB_KEY_CHAR },  { "M", 2u, KB_KEY_CHAR }, { "<-", 3u, KB_KEY_BKSP } },
-    { { "123", 4u, KB_KEY_MODE_SYM }, { "Space", 10u, KB_KEY_SPACE },
-      { ".", 2u, KB_KEY_CHAR },       { "OK", 4u, KB_KEY_ENTER } }
-};
+static const KbKeyDef k_kb_upper[KB_ROW_COUNT][KB_MAX_COLS] = {{{"Q", 2u, KB_KEY_CHAR},
+                                                                {"W", 2u, KB_KEY_CHAR},
+                                                                {"E", 2u, KB_KEY_CHAR},
+                                                                {"R", 2u, KB_KEY_CHAR},
+                                                                {"T", 2u, KB_KEY_CHAR},
+                                                                {"Y", 2u, KB_KEY_CHAR},
+                                                                {"U", 2u, KB_KEY_CHAR},
+                                                                {"I", 2u, KB_KEY_CHAR},
+                                                                {"O", 2u, KB_KEY_CHAR},
+                                                                {"P", 2u, KB_KEY_CHAR}},
+                                                               {{"A", 2u, KB_KEY_CHAR},
+                                                                {"S", 2u, KB_KEY_CHAR},
+                                                                {"D", 2u, KB_KEY_CHAR},
+                                                                {"F", 2u, KB_KEY_CHAR},
+                                                                {"G", 2u, KB_KEY_CHAR},
+                                                                {"H", 2u, KB_KEY_CHAR},
+                                                                {"J", 2u, KB_KEY_CHAR},
+                                                                {"K", 2u, KB_KEY_CHAR},
+                                                                {"L", 2u, KB_KEY_CHAR}},
+                                                               {{"sh", 3u, KB_KEY_SHIFT},
+                                                                {"Z", 2u, KB_KEY_CHAR},
+                                                                {"X", 2u, KB_KEY_CHAR},
+                                                                {"C", 2u, KB_KEY_CHAR},
+                                                                {"V", 2u, KB_KEY_CHAR},
+                                                                {"B", 2u, KB_KEY_CHAR},
+                                                                {"N", 2u, KB_KEY_CHAR},
+                                                                {"M", 2u, KB_KEY_CHAR},
+                                                                {"<-", 3u, KB_KEY_BKSP}},
+                                                               {{"123", 4u, KB_KEY_MODE_SYM},
+                                                                {"Space", 10u, KB_KEY_SPACE},
+                                                                {".", 2u, KB_KEY_CHAR},
+                                                                {"OK", 4u, KB_KEY_ENTER}}};
 
 /* Symbols layout.  Row 0: 0-9, row 1: common punctuation,
  * row 2: NUM mode key + more punctuation + backspace,
  * row 3: "ABC" back-to-letters key, space, ".", "OK".
  */
-static const KbKeyDef k_kb_symbols[KB_ROW_COUNT][KB_MAX_COLS] = {
-    { { "1", 2u, KB_KEY_CHAR }, { "2", 2u, KB_KEY_CHAR }, { "3", 2u, KB_KEY_CHAR },
-      { "4", 2u, KB_KEY_CHAR }, { "5", 2u, KB_KEY_CHAR }, { "6", 2u, KB_KEY_CHAR },
-      { "7", 2u, KB_KEY_CHAR }, { "8", 2u, KB_KEY_CHAR }, { "9", 2u, KB_KEY_CHAR },
-      { "0", 2u, KB_KEY_CHAR } },
-    { { "-", 2u, KB_KEY_CHAR }, { "/", 2u, KB_KEY_CHAR }, { ":", 2u, KB_KEY_CHAR },
-      { ";", 2u, KB_KEY_CHAR }, { "(", 2u, KB_KEY_CHAR }, { ")", 2u, KB_KEY_CHAR },
-      { "$", 2u, KB_KEY_CHAR }, { "&", 2u, KB_KEY_CHAR }, { "@", 2u, KB_KEY_CHAR },
-      { "\"", 2u, KB_KEY_CHAR } },
-    { { "NUM", 3u, KB_KEY_MODE_NUM }, { ",", 2u, KB_KEY_CHAR }, { "?", 2u, KB_KEY_CHAR },
-      { "!", 2u, KB_KEY_CHAR },       { "'", 2u, KB_KEY_CHAR }, { "_", 2u, KB_KEY_CHAR },
-      { "+", 2u, KB_KEY_CHAR },       { "=", 2u, KB_KEY_CHAR }, { "<-", 3u, KB_KEY_BKSP } },
-    { { "ABC", 4u, KB_KEY_MODE_ABC }, { "Space", 10u, KB_KEY_SPACE },
-      { ".", 2u, KB_KEY_CHAR },       { "OK", 4u, KB_KEY_ENTER } }
-};
+static const KbKeyDef k_kb_symbols[KB_ROW_COUNT][KB_MAX_COLS] = {{{"1", 2u, KB_KEY_CHAR},
+                                                                  {"2", 2u, KB_KEY_CHAR},
+                                                                  {"3", 2u, KB_KEY_CHAR},
+                                                                  {"4", 2u, KB_KEY_CHAR},
+                                                                  {"5", 2u, KB_KEY_CHAR},
+                                                                  {"6", 2u, KB_KEY_CHAR},
+                                                                  {"7", 2u, KB_KEY_CHAR},
+                                                                  {"8", 2u, KB_KEY_CHAR},
+                                                                  {"9", 2u, KB_KEY_CHAR},
+                                                                  {"0", 2u, KB_KEY_CHAR}},
+                                                                 {{"-", 2u, KB_KEY_CHAR},
+                                                                  {"/", 2u, KB_KEY_CHAR},
+                                                                  {":", 2u, KB_KEY_CHAR},
+                                                                  {";", 2u, KB_KEY_CHAR},
+                                                                  {"(", 2u, KB_KEY_CHAR},
+                                                                  {")", 2u, KB_KEY_CHAR},
+                                                                  {"$", 2u, KB_KEY_CHAR},
+                                                                  {"&", 2u, KB_KEY_CHAR},
+                                                                  {"@", 2u, KB_KEY_CHAR},
+                                                                  {"\"", 2u, KB_KEY_CHAR}},
+                                                                 {{"NUM", 3u, KB_KEY_MODE_NUM},
+                                                                  {",", 2u, KB_KEY_CHAR},
+                                                                  {"?", 2u, KB_KEY_CHAR},
+                                                                  {"!", 2u, KB_KEY_CHAR},
+                                                                  {"'", 2u, KB_KEY_CHAR},
+                                                                  {"_", 2u, KB_KEY_CHAR},
+                                                                  {"+", 2u, KB_KEY_CHAR},
+                                                                  {"=", 2u, KB_KEY_CHAR},
+                                                                  {"<-", 3u, KB_KEY_BKSP}},
+                                                                 {{"ABC", 4u, KB_KEY_MODE_ABC},
+                                                                  {"Space", 10u, KB_KEY_SPACE},
+                                                                  {".", 2u, KB_KEY_CHAR},
+                                                                  {"OK", 4u, KB_KEY_ENTER}}};
 /* Per-row column counts of the symbols layout (10, 10, 9, 4). */
-static const uint8_t k_kb_symbols_cols[KB_ROW_COUNT] = { 10u, 10u, 9u, 4u };
+static const uint8_t k_kb_symbols_cols[KB_ROW_COUNT] = {10u, 10u, 9u, 4u};
 
 /* 4x4 numpad layout: calculator-style digit grid with "-" and "." operators,
  * an "ABC" key back to letters and an "OK" submit key.
  */
-static const KbKeyDef k_kb_numpad[KB_ROW_COUNT][KB_MAX_COLS] = {
-    { { "7", 2u, KB_KEY_CHAR }, { "8", 2u, KB_KEY_CHAR },
-      { "9", 2u, KB_KEY_CHAR }, { "<-", 2u, KB_KEY_BKSP } },
-    { { "4", 2u, KB_KEY_CHAR }, { "5", 2u, KB_KEY_CHAR },
-      { "6", 2u, KB_KEY_CHAR }, { "-", 2u, KB_KEY_CHAR } },
-    { { "1", 2u, KB_KEY_CHAR }, { "2", 2u, KB_KEY_CHAR },
-      { "3", 2u, KB_KEY_CHAR }, { ".", 2u, KB_KEY_CHAR } },
-    { { "ABC", 2u, KB_KEY_MODE_ABC }, { "0", 2u, KB_KEY_CHAR },
-      { "+", 2u, KB_KEY_CHAR },       { "OK", 2u, KB_KEY_ENTER } }
-};
+static const KbKeyDef k_kb_numpad[KB_ROW_COUNT][KB_MAX_COLS] = {{{"7", 2u, KB_KEY_CHAR},
+                                                                 {"8", 2u, KB_KEY_CHAR},
+                                                                 {"9", 2u, KB_KEY_CHAR},
+                                                                 {"<-", 2u, KB_KEY_BKSP}},
+                                                                {{"4", 2u, KB_KEY_CHAR},
+                                                                 {"5", 2u, KB_KEY_CHAR},
+                                                                 {"6", 2u, KB_KEY_CHAR},
+                                                                 {"-", 2u, KB_KEY_CHAR}},
+                                                                {{"1", 2u, KB_KEY_CHAR},
+                                                                 {"2", 2u, KB_KEY_CHAR},
+                                                                 {"3", 2u, KB_KEY_CHAR},
+                                                                 {".", 2u, KB_KEY_CHAR}},
+                                                                {{"ABC", 2u, KB_KEY_MODE_ABC},
+                                                                 {"0", 2u, KB_KEY_CHAR},
+                                                                 {"+", 2u, KB_KEY_CHAR},
+                                                                 {"OK", 2u, KB_KEY_ENTER}}};
 /* Per-row column counts of the numpad layout (4 for every row). */
-static const uint8_t k_kb_numpad_cols[KB_ROW_COUNT] = { 4u, 4u, 4u, 4u };
+static const uint8_t k_kb_numpad_cols[KB_ROW_COUNT] = {4u, 4u, 4u, 4u};
 
 /* ----- Color helper ----- */
 
@@ -176,7 +236,8 @@ static void kb_reset_slot(GuiKeyboardSlot *s)
     s->on_submit = (void (*)(GuiIdx, GuiIdx, void *))0;
 }
 
-EGUI_DECLARE_SLOT(kb_slot, GuiKeyboardSlot, keyboards, TAG_KEYBOARD, EGUI_MAX_KEYBOARDS, kb_reset_slot)
+EGUI_DECLARE_SLOT(kb_slot, GuiKeyboardSlot, keyboards, TAG_KEYBOARD, EGUI_MAX_KEYBOARDS,
+                  kb_reset_slot)
 
 /*
  * Resolve the key table of one row of a layout mode.
@@ -219,8 +280,8 @@ static const KbKeyDef *kb_row_defs(GuiKeyboardMode mode, uint8_t row, uint8_t *o
  * Iterates the live geometry via egui_keyboard_key_rect() so it always
  * agrees with what is painted.
  */
-static void kb_hit_key(const GuiCtx *ctx, GuiIdx idx, GuiKeyboardMode mode,
-                       int16_t x, int16_t y, int8_t *out_row, int8_t *out_col)
+static void kb_hit_key(const GuiCtx *ctx, GuiIdx idx, GuiKeyboardMode mode, int16_t x, int16_t y,
+                       int8_t *out_row, int8_t *out_col)
 {
     *out_row = -1;
     *out_col = -1;
@@ -296,8 +357,8 @@ static void kb_activate_key(GuiCtx *ctx, GuiIdx idx, GuiKeyboardSlot *s, uint8_t
 
     switch (kd->kind) {
     case KB_KEY_SHIFT:
-        s->mode = (s->mode == (uint8_t)EGUI_KB_UPPER) ? (uint8_t)EGUI_KB_LOWER
-                                                      : (uint8_t)EGUI_KB_UPPER;
+        s->mode =
+            (s->mode == (uint8_t)EGUI_KB_UPPER) ? (uint8_t)EGUI_KB_LOWER : (uint8_t)EGUI_KB_UPPER;
         egui_invalidate_node(ctx, idx);
         break;
     case KB_KEY_MODE_SYM:
@@ -511,8 +572,8 @@ void egui__keyboard_touch_up(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, bool
  * The label font size is st->font_size (0 = default).
  */
 void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          const GuiNode *n, const CssComputed *st)
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st)
 {
     const GuiKeyboardSlot *s = find_kb_slot_c(ctx, idx);
     GuiKeyboardMode mode = s ? (GuiKeyboardMode)s->mode : EGUI_KB_LOWER;
@@ -520,7 +581,7 @@ void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     // Panel chrome: use CSS values when present, otherwise built-in defaults.
     GuiColor panel_bg = st->has_bg ? st->bg_color : EGUI_COL(0xE2, 0xE8, 0xF0);
     GuiColor panel_bd = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     egui_draw_rrect(buf, stride, tile, clip, nb, st->radius ? st->radius : 4u, panel_bg);
     egui_draw_rrect_border(buf, stride, tile, clip, nb, st->radius ? st->radius : 4u,
                            st->border_w ? st->border_w : 1u, panel_bd);
@@ -533,9 +594,8 @@ void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     GuiColor key_ok = EGUI_COL(0x25, 0x63, 0xEB);
     GuiColor key_ok_press = EGUI_COL(0x1D, 0x4E, 0xD8);
     GuiColor key_bd = EGUI_COL(0x94, 0xA3, 0xB8);
-    GuiColor fg_norm = (st->text_color != EGUI_COLOR_WHITE)
-                           ? st->text_color
-                           : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor fg_norm =
+        (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : EGUI_COL(0x0F, 0x17, 0x2A);
     GuiColor fg_inv = EGUI_COL(0xFF, 0xFF, 0xFF);
 
     uint8_t fs = st->font_size ? st->font_size : 0u;
@@ -550,7 +610,8 @@ void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
             GuiRect kr;
             if (!egui_keyboard_key_rect(ctx, idx, r, c, &kr)) continue;
             bool is_press = (s && s->pressed_row == (int8_t)r && s->pressed_col == (int8_t)c);
-            bool is_hover = (!is_press && s && s->hover_row == (int8_t)r && s->hover_col == (int8_t)c);
+            bool is_hover =
+                (!is_press && s && s->hover_row == (int8_t)r && s->hover_col == (int8_t)c);
             uint8_t kind = defs[c].kind;
             bool is_ok = (kind == KB_KEY_ENTER);
             // "function" keys: everything that is neither a plain letter nor space,
@@ -561,17 +622,17 @@ void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
 
             // Fill priority: OK (blue, darker when pressed) > pressed/active-shift >
             // hover > function-gray > white.  Labels on blue fills use inverted fg.
-            GuiColor fill = is_ok ? (is_press ? key_ok_press : key_ok)
-                          : (is_press || shift_active) ? key_press
-                          : is_hover ? key_hover
-                          : is_fn ? key_fn
-                          : key_bg;
+            GuiColor fill = is_ok                        ? (is_press ? key_ok_press : key_ok)
+                            : (is_press || shift_active) ? key_press
+                            : is_hover                   ? key_hover
+                            : is_fn                      ? key_fn
+                                                         : key_bg;
             GuiColor txt_c = (is_ok || is_press || shift_active) ? fg_inv : fg_norm;
 
             egui_draw_rrect(buf, stride, tile, clip, kr, kr_rad, fill);
             egui_draw_rrect_border(buf, stride, tile, clip, kr, kr_rad, 1u, key_bd);
-            egui_paint_str_in_rect(ctx, buf, stride, tile, clip, kr,
-                                   defs[c].label, fs, txt_c, TEXT_ALIGN_CENTER);
+            egui_paint_str_in_rect(ctx, buf, stride, tile, clip, kr, defs[c].label, fs, txt_c,
+                                   TEXT_ALIGN_CENTER);
         }
     }
 }
@@ -777,10 +838,11 @@ bool egui_keyboard_key_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t row, uint8_t 
     int32_t row_avail_h = (int32_t)inner_h - (int32_t)(KB_ROW_COUNT - 1u) * gap;
     int32_t y1 = (int32_t)n->y + inset + (int32_t)row * row_avail_h / (int32_t)KB_ROW_COUNT +
                  (int32_t)row * gap;
-    int32_t y2 = (row + 1u == KB_ROW_COUNT)
-                     ? ((int32_t)n->y + n->h - 1 - inset)
-                     : ((int32_t)n->y + inset + (int32_t)(row + 1u) * row_avail_h / (int32_t)KB_ROW_COUNT +
-                        (int32_t)row * gap - 1);
+    int32_t y2 =
+        (row + 1u == KB_ROW_COUNT)
+            ? ((int32_t)n->y + n->h - 1 - inset)
+            : ((int32_t)n->y + inset + (int32_t)(row + 1u) * row_avail_h / (int32_t)KB_ROW_COUNT +
+               (int32_t)row * gap - 1);
 
     // Columns: width share of each key is weight / row_weight_sum.
     int32_t sum_w = 0;
@@ -796,10 +858,10 @@ bool egui_keyboard_key_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t row, uint8_t 
     int32_t x1 = x_base + pref_w * row_avail_w / sum_w + (int32_t)col * gap;
     // The last column is extended to the inner right edge to absorb
     // rounding so the row always fills the available width exactly.
-    int32_t x2 = (col + 1u == cols)
-                     ? ((int32_t)n->x + n->w - 1 - inset)
-                     : (x_base + (pref_w + defs[col].weight) * row_avail_w / sum_w +
-                        (int32_t)col * gap - 1);
+    int32_t x2 =
+        (col + 1u == cols)
+            ? ((int32_t)n->x + n->w - 1 - inset)
+            : (x_base + (pref_w + defs[col].weight) * row_avail_w / sum_w + (int32_t)col * gap - 1);
     if (x2 < x1 || y2 < y1) return false;
 
     out_rect->x1 = (int16_t)x1;

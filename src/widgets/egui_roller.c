@@ -116,7 +116,8 @@ static void roller_reset_slot(GuiRollerSlot *s)
  *         live roller node or no slot has been claimed for it yet.
  * Side effects: none.
  */
-EGUI_DECLARE_SLOT(roller_slot, GuiRollerSlot, rollers, TAG_ROLLER, EGUI_MAX_ROLLERS, roller_reset_slot)
+EGUI_DECLARE_SLOT(roller_slot, GuiRollerSlot, rollers, TAG_ROLLER, EGUI_MAX_ROLLERS,
+                  roller_reset_slot)
 
 /*
  * Normalize the visible-rows count to the valid range and force it odd.
@@ -153,8 +154,8 @@ static uint8_t roller_vis_rows(const GuiRollerSlot *s)
  * border; row height divides the inner height by the visible-row count and
  * is floored at 12 px.
  */
-static bool roller_geom(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_inner,
-                        int16_t *out_rh, int16_t *out_cy, uint8_t *out_vr)
+static bool roller_geom(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_inner, int16_t *out_rh,
+                        int16_t *out_cy, uint8_t *out_vr)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_ROLLER) return false;
     const GuiNode *n = &ctx->nodes[idx];
@@ -180,7 +181,7 @@ static bool roller_geom(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_inner,
     if (rh < 12) rh = 12;
     int16_t cy = (int16_t)((y1 + y2 + 1) / 2);
 
-    if (out_inner) *out_inner = (GuiRect){ x1, y1, x2, y2 };
+    if (out_inner) *out_inner = (GuiRect){x1, y1, x2, y2};
     if (out_rh) *out_rh = rh;
     if (out_cy) *out_cy = cy;
     if (out_vr) *out_vr = vr;
@@ -315,8 +316,8 @@ void egui__roller_free(GuiCtx *ctx, GuiIdx idx)
  * width is the widest option string plus 24 (desktop) / 16 (MCU) px of
  * horizontal padding, floored at 96 (desktop) / 68 (MCU).
  */
-void egui__roller_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                         int32_t *out_w, int32_t *out_h)
+void egui__roller_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int32_t *out_w,
+                          int32_t *out_h)
 {
     const GuiRollerSlot *s = find_roller_slot_c(ctx, idx);
     uint8_t vr = roller_vis_rows(s);
@@ -484,8 +485,8 @@ void egui__roller_touch_up(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, bool i
 
     s->selected = new_sel;
     if (residual != 0) {
-        if (!egui_anim_start(ctx, idx, EGUI_ROLLER_ANIM_TAG, residual, 0, 120u,
-                             EGUI_EASE_OUT_QUAD, roller_anim_step, (GuiAnimDoneFn)0)) {
+        if (!egui_anim_start(ctx, idx, EGUI_ROLLER_ANIM_TAG, residual, 0, 120u, EGUI_EASE_OUT_QUAD,
+                             roller_anim_step, (GuiAnimDoneFn)0)) {
             s->drag_offset = 0;
         } else {
             s->drag_offset = residual;
@@ -591,8 +592,8 @@ void egui__roller_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
  * are drawn dimmed).
  */
 void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                        const GuiRect *tile, const GuiRect *clip,
-                        const GuiNode *n, const CssComputed *st)
+                        const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                        const CssComputed *st)
 {
     // Background: CSS bg or white; border: CSS border, or the neutral
     // grey, or blue when the node holds keyboard focus.
@@ -600,11 +601,10 @@ void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
     GuiColor bd = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
     if (n->state & ST_FOCUSED) bd = EGUI_COL(0x25, 0x63, 0xEB);
 
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     uint8_t rad = st->radius ? st->radius : (EGUI_DESKTOP ? 6u : 4u);
     egui_draw_rrect(buf, stride, tile, clip, nb, rad, bg);
-    egui_draw_rrect_border(buf, stride, tile, clip, nb, rad,
-                           st->border_w ? st->border_w : 1u, bd);
+    egui_draw_rrect_border(buf, stride, tile, clip, nb, rad, st->border_w ? st->border_w : 1u, bd);
 
     GuiRect inner;
     int16_t rh = 0, cy = 0;
@@ -618,12 +618,14 @@ void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
     // with 1-px guide lines on its top and bottom edges.
     GuiColor sel_band = EGUI_COL(0xEF, 0xF6, 0xFF);
     GuiColor sel_line = EGUI_COL(0x25, 0x63, 0xEB);
-    GuiRect band = { inner.x1, (int16_t)(cy - rh / 2), inner.x2, (int16_t)(cy - rh / 2 + rh - 1) };
+    GuiRect band = {inner.x1, (int16_t)(cy - rh / 2), inner.x2, (int16_t)(cy - rh / 2 + rh - 1)};
     GuiRect band_draw;
     if (egui__rect_intersect(band, body_clip, &band_draw)) {
         egui_draw_rect(buf, stride, tile, &body_clip, band_draw, sel_band);
-        egui_draw_line(buf, stride, tile, &body_clip, band.x1, band.y1, band.x2, band.y1, 1u, sel_line);
-        egui_draw_line(buf, stride, tile, &body_clip, band.x1, band.y2, band.x2, band.y2, 1u, sel_line);
+        egui_draw_line(buf, stride, tile, &body_clip, band.x1, band.y1, band.x2, band.y1, 1u,
+                       sel_line);
+        egui_draw_line(buf, stride, tile, &body_clip, band.x1, band.y2, band.x2, band.y2, 1u,
+                       sel_line);
     }
 
     const GuiRollerSlot *s = find_roller_slot_c(ctx, idx);
@@ -640,9 +642,8 @@ void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
     }
 
     int32_t half_rows = (int32_t)(vr / 2u) + 1;
-    GuiColor fg_base = (st->text_color != EGUI_COLOR_WHITE)
-                           ? st->text_color
-                           : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor fg_base =
+        (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : EGUI_COL(0x0F, 0x17, 0x2A);
     GuiColor fg_dim = roller_blend(fg_base, bg, 110u);
     uint8_t fs = st->font_size ? st->font_size : 0u;
 
@@ -660,8 +661,8 @@ void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
         if (!label || !label[0]) continue;
 
         int32_t row_cy = (int32_t)cy + k * (int32_t)rh + sub_off;
-        GuiRect rr = { inner.x1, (int16_t)(row_cy - rh / 2), inner.x2,
-                       (int16_t)(row_cy - rh / 2 + rh - 1) };
+        GuiRect rr = {inner.x1, (int16_t)(row_cy - rh / 2), inner.x2,
+                      (int16_t)(row_cy - rh / 2 + rh - 1)};
         if (rr.y2 < body_clip.y1 || rr.y1 > body_clip.y2) continue;
 
         // Rows closer to the center than one third of a row get full-
@@ -669,8 +670,8 @@ void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
         int32_t dist = row_cy - (int32_t)cy;
         if (dist < 0) dist = -dist;
         GuiColor col = (dist <= rh / 3) ? fg_base : fg_dim;
-        egui_paint_str_in_rect(ctx, buf, stride, tile, &body_clip, rr,
-                               label, fs, col, TEXT_ALIGN_CENTER);
+        egui_paint_str_in_rect(ctx, buf, stride, tile, &body_clip, rr, label, fs, col,
+                               TEXT_ALIGN_CENTER);
     }
 }
 
@@ -692,8 +693,8 @@ void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
  *               (option labels change the measured width), invalidates the
  *               node.
  */
-bool egui_roller_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options,
-                             uint16_t count, uint16_t selected)
+bool egui_roller_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options, uint16_t count,
+                             uint16_t selected)
 {
     GuiRollerSlot *s = ensure_roller_slot(ctx, idx);
     if (!s) return false;

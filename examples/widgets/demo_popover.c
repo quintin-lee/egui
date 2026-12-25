@@ -6,7 +6,8 @@ static GuiIdx g_anchor = EGUI_NULL_IDX;
 
 static void on_pop_closed(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     demo_status("Popover closed");
 }
 
@@ -16,10 +17,30 @@ static void open_with_place(GuiPopoverPlacement p, const char *name)
     demo_status("Popover opened (%s)", name);
 }
 
-static void on_bottom(GuiIdx n, void *u) { (void)n; (void)u; open_with_place(EGUI_POPOVER_BOTTOM, "Bottom"); }
-static void on_top(GuiIdx n, void *u)    { (void)n; (void)u; open_with_place(EGUI_POPOVER_TOP,    "Top");    }
-static void on_auto(GuiIdx n, void *u)   { (void)n; (void)u; open_with_place(EGUI_POPOVER_AUTO,   "Auto");   }
-static void on_pop_ok(GuiIdx n, void *u) { (void)n; (void)u; egui_popover_close(&g_ctx); }
+static void on_bottom(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    open_with_place(EGUI_POPOVER_BOTTOM, "Bottom");
+}
+static void on_top(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    open_with_place(EGUI_POPOVER_TOP, "Top");
+}
+static void on_auto(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    open_with_place(EGUI_POPOVER_AUTO, "Auto");
+}
+static void on_pop_ok(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    egui_popover_close(&g_ctx);
+}
 
 static void build_demo(GuiIdx body)
 {

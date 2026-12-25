@@ -104,8 +104,8 @@ static void test_keyboard_mcu(void)
     egui_render_frame(&ctx, g_tile_ptrs);
     GuiRect ok_rect;
     CHECK(egui_keyboard_key_rect(&ctx, kb, 3u, 3u, &ok_rect));
-    CHECK(px((int16_t)((ok_rect.x1 + ok_rect.x2) / 2),
-             (int16_t)((ok_rect.y1 + ok_rect.y2) / 2)) != 0u);
+    CHECK(px((int16_t)((ok_rect.x1 + ok_rect.x2) / 2), (int16_t)((ok_rect.y1 + ok_rect.y2) / 2)) !=
+          0u);
 }
 
 static int g_mcu_rl_changes;
@@ -128,7 +128,7 @@ static void test_roller_mcu(void)
     GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
     egui_set_size(&ctx, root, CAP_W, CAP_H);
 
-    static const char *const k_months[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun" };
+    static const char *const k_months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun"};
     GuiIdx rl = egui_add_node(&ctx, root, TAG_ROLLER, 0);
     egui_set_size(&ctx, rl, 120, 96);
     CHECK(egui_roller_set_options(&ctx, rl, k_months, 6u, 1u));
@@ -271,10 +271,8 @@ static void test_pageview_mcu(void)
     /* Indicator dot tap jumps to page 2 */
     GuiRect d2;
     CHECK(egui_pageview_dot_rect(&ctx, pv, 2u, &d2));
-    egui_input_touch(&ctx, (int16_t)((d2.x1 + d2.x2) / 2),
-                     (int16_t)((d2.y1 + d2.y2) / 2), true);
-    egui_input_touch(&ctx, (int16_t)((d2.x1 + d2.x2) / 2),
-                     (int16_t)((d2.y1 + d2.y2) / 2), false);
+    egui_input_touch(&ctx, (int16_t)((d2.x1 + d2.x2) / 2), (int16_t)((d2.y1 + d2.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((d2.x1 + d2.x2) / 2), (int16_t)((d2.y1 + d2.y2) / 2), false);
     CHECK(egui_pageview_get_page(&ctx, pv) == 2u);
     (void)egui_tick(&ctx, 200u);
 
@@ -298,11 +296,12 @@ static void test_pageview_mcu(void)
     egui_render_frame(&ctx, g_tile_ptrs);
     GuiRect d1;
     CHECK(egui_pageview_dot_rect(&ctx, pv, 1u, &d1));
-    CHECK(px((int16_t)((d1.x1 + d1.x2) / 2), (int16_t)((d1.y1 + d1.y2) / 2)) == EGUI_COL(0x25, 0x63, 0xEB));
+    CHECK(px((int16_t)((d1.x1 + d1.x2) / 2), (int16_t)((d1.y1 + d1.y2) / 2)) ==
+          EGUI_COL(0x25, 0x63, 0xEB));
     /* Off-screen pages clipped at pageview right edge (matches CLS_SCREEN background) */
     GuiColor scr_bg = px(300, 20);
-    CHECK(px((int16_t)(ctx.nodes[pv].x + ctx.nodes[pv].w + 8),
-             (int16_t)(ctx.nodes[pv].y + 20)) == scr_bg);
+    CHECK(px((int16_t)(ctx.nodes[pv].x + ctx.nodes[pv].w + 8), (int16_t)(ctx.nodes[pv].y + 20)) ==
+          scr_bg);
 
     /* Switching to page 2 reveals b2 inside pageview with distinct primary color */
     egui_pageview_set_page(&ctx, pv, 2u);
@@ -353,7 +352,8 @@ static void test_arc_led_mcu(void)
     CHECK(egui_arc_get_value(&ctx, arc) == 50);
     CHECK(g_mcu_arc_changes == 1 && g_mcu_arc_last == 50);
 
-    /* Drag right (3 o'clock = 0/360 deg -> ~83, step 5 -> 85), left (9 o'clock -> 15), deadzone clamp */
+    /* Drag right (3 o'clock = 0/360 deg -> ~83, step 5 -> 85), left (9 o'clock -> 15), deadzone
+     * clamp */
     egui_input_touch(&ctx, (int16_t)(cx + rad), cy, true);
     CHECK(egui_arc_get_value(&ctx, arc) == 85);
     egui_input_touch(&ctx, (int16_t)(cx - rad), cy, true);
@@ -430,8 +430,8 @@ static void on_mcu_chart_sel(GuiIdx node, uint16_t pt, void *user)
 
 static void test_chart_mcu(void)
 {
-    static const int16_t s0[5] = { 10, 40, 20, 80, 60 };
-    static const int16_t s1[5] = { 25, 15, 50, 35, 90 };
+    static const int16_t s0[5] = {10, 40, 20, 80, 60};
+    static const int16_t s1[5] = {25, 15, 50, 35, 90};
 
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &g_ui_sheet);
@@ -439,8 +439,9 @@ static void test_chart_mcu(void)
     GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
     GuiIdx chart = egui_add_node(&ctx, root, TAG_CHART, 0);
     egui_set_size(&ctx, chart, 220, 130);
-    CHECK(egui_chart_configure(&ctx, chart, EGUI_CHART_LINE, 0, 100,
-                               EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_POINTS | EGUI_CHART_SHOW_AXES));
+    CHECK(
+        egui_chart_configure(&ctx, chart, EGUI_CHART_LINE, 0, 100,
+                             EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_POINTS | EGUI_CHART_SHOW_AXES));
     CHECK(egui_chart_set_series(&ctx, chart, 0u, s0, 5u, 0xF800u));
     CHECK(egui_chart_set_series(&ctx, chart, 1u, s1, 5u, 0x07E0u));
     egui_chart_set_grid(&ctx, chart, 4u, 4u);
@@ -484,7 +485,7 @@ static void test_chart_mcu(void)
 
     /* Auto-range recalculates from series extrema */
     egui_chart_set_flags(&ctx, chart,
-                           EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES | EGUI_CHART_AUTO_RANGE);
+                         EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES | EGUI_CHART_AUTO_RANGE);
     CHECK(egui_chart_plot_rect(&ctx, chart, &plot, &emin, &emax));
     CHECK(emin == 0 && emax == 90);
 
@@ -584,7 +585,7 @@ static void on_mcu_combo_chg(GuiIdx node, const char *text, void *user)
 
 static void test_combobox_mcu(void)
 {
-    static const char *const opts[5] = { "Apple", "Apricot", "Banana", "Cherry", "Grape" };
+    static const char *const opts[5] = {"Apple", "Apricot", "Banana", "Cherry", "Grape"};
     char buf[32] = "";
 
     GuiCtx ctx;
@@ -758,13 +759,17 @@ static void test_pickers_mcu(void)
     CHECK(egui_datepicker_nav_rect(&ctx, dp, true, &nxt_r));
 
     /* Clicking out-of-bounds Feb 5 is ignored */
-    egui_input_touch(&ctx, (int16_t)((d05.x1 + d05.x2) / 2), (int16_t)((d05.y1 + d05.y2) / 2), true);
-    egui_input_touch(&ctx, (int16_t)((d05.x1 + d05.x2) / 2), (int16_t)((d05.y1 + d05.y2) / 2), false);
+    egui_input_touch(&ctx, (int16_t)((d05.x1 + d05.x2) / 2), (int16_t)((d05.y1 + d05.y2) / 2),
+                     true);
+    egui_input_touch(&ctx, (int16_t)((d05.x1 + d05.x2) / 2), (int16_t)((d05.y1 + d05.y2) / 2),
+                     false);
     CHECK(g_mcu_dp_cnt == 0);
 
     /* Clicking valid Feb 29 selects leap day */
-    egui_input_touch(&ctx, (int16_t)((d29.x1 + d29.x2) / 2), (int16_t)((d29.y1 + d29.y2) / 2), true);
-    egui_input_touch(&ctx, (int16_t)((d29.x1 + d29.x2) / 2), (int16_t)((d29.y1 + d29.y2) / 2), false);
+    egui_input_touch(&ctx, (int16_t)((d29.x1 + d29.x2) / 2), (int16_t)((d29.y1 + d29.y2) / 2),
+                     true);
+    egui_input_touch(&ctx, (int16_t)((d29.x1 + d29.x2) / 2), (int16_t)((d29.y1 + d29.y2) / 2),
+                     false);
     CHECK(g_mcu_dp_cnt == 1 && g_mcu_dp_y == 2024 && g_mcu_dp_m == 2 && g_mcu_dp_d == 29);
 
     /* Keyboard RIGHT rolls 2024-02-29 -> 2024-03-01 and syncs view month */
@@ -784,8 +789,8 @@ static void test_pickers_mcu(void)
     /* 3. Integer ColorPicker */
     GuiIdx cp = egui_add_node(&ctx, root, TAG_COLORPICKER, 0);
     egui_set_size(&ctx, cp, 150, 146);
-    CHECK(egui_colorpicker_configure(&ctx, cp, 0xF800u,
-                                     EGUI_COLORPICKER_SHOW_SWATCHES | EGUI_COLORPICKER_SHOW_PREVIEW));
+    CHECK(egui_colorpicker_configure(
+        &ctx, cp, 0xF800u, EGUI_COLORPICKER_SHOW_SWATCHES | EGUI_COLORPICKER_SHOW_PREVIEW));
     g_mcu_cp_cnt = 0;
     egui_colorpicker_set_on_change(&ctx, cp, on_mcu_cp_chg);
     egui_layout(&ctx);
@@ -794,8 +799,10 @@ static void test_pickers_mcu(void)
     GuiRect sv, hue_r, sw1;
     CHECK(egui_colorpicker_rects(&ctx, cp, &sv, &hue_r, (GuiRect *)0));
     CHECK(egui_colorpicker_swatch_rect(&ctx, cp, 3u, &sw1)); /* green swatch */
-    egui_input_touch(&ctx, (int16_t)((sw1.x1 + sw1.x2) / 2), (int16_t)((sw1.y1 + sw1.y2) / 2), true);
-    egui_input_touch(&ctx, (int16_t)((sw1.x1 + sw1.x2) / 2), (int16_t)((sw1.y1 + sw1.y2) / 2), false);
+    egui_input_touch(&ctx, (int16_t)((sw1.x1 + sw1.x2) / 2), (int16_t)((sw1.y1 + sw1.y2) / 2),
+                     true);
+    egui_input_touch(&ctx, (int16_t)((sw1.x1 + sw1.x2) / 2), (int16_t)((sw1.y1 + sw1.y2) / 2),
+                     false);
     CHECK(g_mcu_cp_cnt == 1 && g_mcu_cp_col != 0xF800u);
 
     egui_input_touch(&ctx, (int16_t)(hue_r.x1 + 2), (int16_t)((hue_r.y1 + hue_r.y2) / 2), true);
@@ -1012,8 +1019,8 @@ static void on_mcu_pg_chg(GuiIdx node, uint16_t page, void *user)
 
 static void test_nav_widgets_mcu(void)
 {
-    static const char *const seg_opts[3] = { "Day", "Week", "Month" };
-    static const char *const bc_items[3] = { "Home", "Sys", "Logs" };
+    static const char *const seg_opts[3] = {"Day", "Week", "Month"};
+    static const char *const bc_items[3] = {"Home", "Sys", "Logs"};
 
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &g_ui_sheet);
@@ -1053,11 +1060,15 @@ static void test_nav_widgets_mcu(void)
     /* Segmented: touch item 2 + key LEFT -> item 1 */
     GuiRect sr2;
     CHECK(egui_segmented_item_rect(&ctx, seg, 2u, &sr2));
-    egui_input_touch(&ctx, (int16_t)((sr2.x1 + sr2.x2) / 2), (int16_t)((sr2.y1 + sr2.y2) / 2), true);
-    egui_input_touch(&ctx, (int16_t)((sr2.x1 + sr2.x2) / 2), (int16_t)((sr2.y1 + sr2.y2) / 2), false);
-    CHECK(egui_segmented_get_selected(&ctx, seg) == 2u && g_mcu_seg_cnt == 1 && g_mcu_seg_idx == 2u);
+    egui_input_touch(&ctx, (int16_t)((sr2.x1 + sr2.x2) / 2), (int16_t)((sr2.y1 + sr2.y2) / 2),
+                     true);
+    egui_input_touch(&ctx, (int16_t)((sr2.x1 + sr2.x2) / 2), (int16_t)((sr2.y1 + sr2.y2) / 2),
+                     false);
+    CHECK(egui_segmented_get_selected(&ctx, seg) == 2u && g_mcu_seg_cnt == 1 &&
+          g_mcu_seg_idx == 2u);
     egui_input_key(&ctx, EGUI_KEY_LEFT, true);
-    CHECK(egui_segmented_get_selected(&ctx, seg) == 1u && g_mcu_seg_cnt == 2 && g_mcu_seg_idx == 1u);
+    CHECK(egui_segmented_get_selected(&ctx, seg) == 1u && g_mcu_seg_cnt == 2 &&
+          g_mcu_seg_idx == 1u);
 
     /* Chip: body toggle checks chip, close x fires on_close only */
     GuiRect ccr;
@@ -1067,8 +1078,10 @@ static void test_nav_widgets_mcu(void)
     egui_input_touch(&ctx, cbx, cby, true);
     egui_input_touch(&ctx, cbx, cby, false);
     CHECK(egui_chip_is_checked(&ctx, chip) && g_mcu_chip_clicks == 1 && g_mcu_chip_closes == 0);
-    egui_input_touch(&ctx, (int16_t)((ccr.x1 + ccr.x2) / 2), (int16_t)((ccr.y1 + ccr.y2) / 2), true);
-    egui_input_touch(&ctx, (int16_t)((ccr.x1 + ccr.x2) / 2), (int16_t)((ccr.y1 + ccr.y2) / 2), false);
+    egui_input_touch(&ctx, (int16_t)((ccr.x1 + ccr.x2) / 2), (int16_t)((ccr.y1 + ccr.y2) / 2),
+                     true);
+    egui_input_touch(&ctx, (int16_t)((ccr.x1 + ccr.x2) / 2), (int16_t)((ccr.y1 + ccr.y2) / 2),
+                     false);
     CHECK(g_mcu_chip_closes == 1 && g_mcu_chip_clicks == 1 && egui_chip_is_checked(&ctx, chip));
 
     /* Breadcrumb: click ancestor item 1 fires callback; clicking last item does not */
@@ -1112,8 +1125,8 @@ static int g_mcu_gv_act_cnt;
 static uint32_t g_mcu_gv_act_idx;
 
 static bool on_mcu_gv_draw(const GuiCtx *ctx, GuiIdx node, uint32_t item_idx, GuiRect cell_rect,
-                           const GuiRect *tile, const GuiRect *clip, GuiColor *buf,
-                           int16_t stride, bool selected, bool hovered, void *user)
+                           const GuiRect *tile, const GuiRect *clip, GuiColor *buf, int16_t stride,
+                           bool selected, bool hovered, void *user)
 {
     (void)ctx;
     (void)node;
@@ -1178,7 +1191,8 @@ static void test_gridview_mcu(void)
     CHECK(egui_gridview_item_rect(&ctx, gv, 4u, &r4));
     egui_input_touch(&ctx, (int16_t)((r4.x1 + r4.x2) / 2), (int16_t)((r4.y1 + r4.y2) / 2), true);
     egui_input_touch(&ctx, (int16_t)((r4.x1 + r4.x2) / 2), (int16_t)((r4.y1 + r4.y2) / 2), false);
-    CHECK(egui_gridview_get_selected(&ctx, gv) == 4 && g_mcu_gv_sel_cnt == 1 && g_mcu_gv_sel_idx == 4u);
+    CHECK(egui_gridview_get_selected(&ctx, gv) == 4 && g_mcu_gv_sel_cnt == 1 &&
+          g_mcu_gv_sel_idx == 4u);
     egui_input_touch(&ctx, (int16_t)((r4.x1 + r4.x2) / 2), (int16_t)((r4.y1 + r4.y2) / 2), true);
     egui_input_touch(&ctx, (int16_t)((r4.x1 + r4.x2) / 2), (int16_t)((r4.y1 + r4.y2) / 2), false);
     CHECK(g_mcu_gv_act_cnt == 1 && g_mcu_gv_act_idx == 4u);
@@ -1217,7 +1231,8 @@ static void on_mcu_mb_reenter(uint8_t button, void *user)
     g_mcu_mb_cnt++;
     g_mcu_mb_btn = button;
     if (g_mcu_mb_cnt == 1 && g_mcu_mb_ctx) {
-        egui_msgbox_open(g_mcu_mb_ctx, "Next", "Confirmed", EGUI_MSGBOX_OK, (void (*)(uint8_t, void *))0);
+        egui_msgbox_open(g_mcu_mb_ctx, "Next", "Confirmed", EGUI_MSGBOX_OK,
+                         (void (*)(uint8_t, void *))0);
     }
 }
 
@@ -1226,26 +1241,26 @@ static bool mock_mcu_fd(const GuiFileDialogOpts *opts, char *out_path, uint16_t 
     (void)user;
     if (!opts || opts->mode != EGUI_FILE_OPEN || out_cap < 12u) return false;
     static const char k_p[] = "cfg.ini";
-    for (uint16_t i = 0u; i < (uint16_t)sizeof(k_p); i++) out_path[i] = k_p[i];
+    for (uint16_t i = 0u; i < (uint16_t)sizeof(k_p); i++)
+        out_path[i] = k_p[i];
     return true;
 }
 
 static void test_richtext_dialogs_mcu(void)
 {
     static const GuiRichSpan k_spans[4] = {
-        { "Hello ", 0u, EGUI_RICH_BOLD, 0u },
-        { "World wrapping test ", 0xF800u, EGUI_RICH_HAS_COLOR, 0u },
-        { "Docs", 0u, EGUI_RICH_LINK | EGUI_RICH_UNDERLINE, 7u },
-        { " End", 0u, 0u, 0u }
-    };
+        {"Hello ", 0u, EGUI_RICH_BOLD, 0u},
+        {"World wrapping test ", 0xF800u, EGUI_RICH_HAS_COLOR, 0u},
+        {"Docs", 0u, EGUI_RICH_LINK | EGUI_RICH_UNDERLINE, 7u},
+        {" End", 0u, 0u, 0u}};
     static const CssProp rt_w_props[] = {
-        { PROP_WIDTH, 0, { .i16 = 100 } },
-        { PROP_PAD, 0, { .i16 = 4 } },
+        {PROP_WIDTH, 0, {.i16 = 100}},
+        {PROP_PAD, 0, {.i16 = 4}},
     };
     static const CssRule rt_w_rules[] = {
-        { (0u << 8) | 0u, TAG_RICHTEXT, 0, 0, 0, 2 },
+        {(0u << 8) | 0u, TAG_RICHTEXT, 0, 0, 0, 2},
     };
-    static const GuiStylesheet rt_w_sheet = { rt_w_rules, 1u, rt_w_props };
+    static const GuiStylesheet rt_w_sheet = {rt_w_rules, 1u, rt_w_props};
 
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &rt_w_sheet);
@@ -1254,7 +1269,8 @@ static void test_richtext_dialogs_mcu(void)
     GuiIdx rt_wrap = egui_add_node(&ctx, wroot, TAG_RICHTEXT, 0);
     CHECK(egui_richtext_set_spans(&ctx, rt_wrap, k_spans, 4u));
     egui_layout(&ctx);
-    CHECK(ctx.nodes[rt_wrap].w == 100 && ctx.nodes[rt_wrap].h >= egui_font_line_height(&ctx, 12u) * 2);
+    CHECK(ctx.nodes[rt_wrap].w == 100 &&
+          ctx.nodes[rt_wrap].h >= egui_font_line_height(&ctx, 12u) * 2);
 
     egui_init(&ctx, cap_hal(), &g_ui_sheet);
     egui_set_font(&ctx, &g_font_ui);
@@ -1303,7 +1319,7 @@ static void test_richtext_dialogs_mcu(void)
     CHECK(!egui_msgbox_is_open(&ctx));
 
     /* File dialog hook */
-    GuiFileDialogOpts fdo = { EGUI_FILE_OPEN, "Open", (const char *)0, "*.ini" };
+    GuiFileDialogOpts fdo = {EGUI_FILE_OPEN, "Open", (const char *)0, "*.ini"};
     char fbuf[32];
     CHECK(!egui_open_file_dialog(&ctx, &fdo, fbuf, (uint16_t)sizeof(fbuf)));
     CHECK(fbuf[0] == '\0');
@@ -1323,8 +1339,8 @@ static void test_chart_legend_labels_tooltip_mcu(void)
     GuiIdx ch = egui_add_node(&ctx, root, TAG_CHART, 0);
     egui_set_size(&ctx, ch, 240, 140);
 
-    static const int16_t v0[3] = { 12, 48, 30 };
-    static const char *const xl[3] = { "T0", "T1", "T2" };
+    static const int16_t v0[3] = {12, 48, 30};
+    static const char *const xl[3] = {"T0", "T1", "T2"};
     CHECK(egui_chart_configure(&ctx, ch, EGUI_CHART_BAR, 0, 60,
                                EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES));
     CHECK(egui_chart_set_series(&ctx, ch, 0u, v0, 3u, EGUI_COL(0x25, 0x63, 0xEB)));
@@ -1337,8 +1353,8 @@ static void test_chart_legend_labels_tooltip_mcu(void)
     egui_chart_set_series_name(&ctx, ch, 0u, "Rate");
     egui_chart_set_x_labels(&ctx, ch, xl, 3u);
     egui_chart_set_flags(&ctx, ch,
-                         EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES |
-                         EGUI_CHART_SHOW_LEGEND | EGUI_CHART_SHOW_TOOLTIP);
+                         EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES | EGUI_CHART_SHOW_LEGEND |
+                             EGUI_CHART_SHOW_TOOLTIP);
     CHECK(egui_chart_plot_rect(&ctx, ch, &p1, &emin, &emax));
     CHECK(p1.y1 > p0.y1 && p1.y2 < p0.y2);
 

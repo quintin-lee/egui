@@ -2,7 +2,7 @@
 #include "demo_common.h"
 
 static GuiIdx g_bc = EGUI_NULL_IDX;
-static const char *const k_full_path[4] = { "Root", "Drivers", "SPI", "Flash" };
+static const char *const k_full_path[4] = {"Root", "Drivers", "SPI", "Flash"};
 
 static void on_bc_select(GuiIdx n, uint16_t idx, void *u)
 {
@@ -15,7 +15,8 @@ static void on_bc_select(GuiIdx n, uint16_t idx, void *u)
 
 static void on_bc_reset(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     egui_breadcrumb_set_items(&g_ctx, g_bc, k_full_path, 4);
     demo_status("Path reset to Root / Drivers / SPI / Flash");
 }

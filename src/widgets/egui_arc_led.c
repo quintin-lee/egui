@@ -95,11 +95,10 @@ static GuiColor al_darken_half(GuiColor c)
 static int32_t arc_atan2_deg(int32_t dy, int32_t dx)
 {
     /* atan(i / 32) in tenths of a degree for i = 0..32 */
-    static const uint16_t k_atan_q10[33] = {
-          0u,  18u,  36u,  54u,  71u,  89u, 106u, 123u, 140u, 157u, 174u,
-        190u, 206u, 221u, 236u, 251u, 266u, 280u, 294u, 307u, 320u, 333u,
-        345u, 357u, 369u, 380u, 391u, 402u, 412u, 422u, 432u, 441u, 450u
-    };
+    static const uint16_t k_atan_q10[33] = {0u,   18u,  36u,  54u,  71u,  89u,  106u, 123u, 140u,
+                                            157u, 174u, 190u, 206u, 221u, 236u, 251u, 266u, 280u,
+                                            294u, 307u, 320u, 333u, 345u, 357u, 369u, 380u, 391u,
+                                            402u, 412u, 422u, 432u, 441u, 450u};
     int32_t ax = dx < 0 ? -dx : dx;
     int32_t ay = dy < 0 ? -dy : dy;
     if (ax == 0 && ay == 0) return 0;
@@ -124,10 +123,14 @@ static int32_t arc_atan2_deg(int32_t dy, int32_t dx)
 
     /* Fold the first-quadrant angle back into all four quadrants */
     int32_t deg = 0;
-    if (dx >= 0 && dy >= 0) deg = q1;
-    else if (dx < 0 && dy >= 0) deg = 180 - q1;
-    else if (dx < 0 && dy < 0) deg = 180 + q1;
-    else deg = 360 - q1;
+    if (dx >= 0 && dy >= 0)
+        deg = q1;
+    else if (dx < 0 && dy >= 0)
+        deg = 180 - q1;
+    else if (dx < 0 && dy < 0)
+        deg = 180 + q1;
+    else
+        deg = 360 - q1;
     deg %= 360;
     if (deg < 0) deg += 360;
     return deg;
@@ -178,9 +181,9 @@ EGUI_DECLARE_SLOT(led_slot, GuiLedSlot, leds, TAG_LED, EGUI_MAX_LEDS, led_reset_
  * node has no slot yet. Guarantees step > 0 and a positive thickness so
  * callers can divide/scale without re-checking.
  */
-static void arc_eff_params(const GuiArcSlot *s, int16_t *min_v, int16_t *max_v,
-                           int16_t *val, int16_t *step, int16_t *start_deg,
-                           int16_t *sweep_deg, uint8_t *thick, uint8_t *flags)
+static void arc_eff_params(const GuiArcSlot *s, int16_t *min_v, int16_t *max_v, int16_t *val,
+                           int16_t *step, int16_t *start_deg, int16_t *sweep_deg, uint8_t *thick,
+                           uint8_t *flags)
 {
     *min_v = s ? s->min_val : 0;
     *max_v = s ? s->max_val : 100;
@@ -427,16 +430,17 @@ void egui__arc_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
  *    content box.
  */
 void egui__arc_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                      const GuiRect *tile, const GuiRect *clip,
-                      const GuiNode *n, const CssComputed *st)
+                     const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                     const CssComputed *st)
 {
     if (st->has_bg) {
-        GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+        GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
         egui_draw_rrect(buf, stride, tile, clip, nb, st->radius, st->bg_color);
     }
     if (st->border_w) {
-        GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
-        egui_draw_rrect_border(buf, stride, tile, clip, nb, st->radius, st->border_w, st->border_color);
+        GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
+        egui_draw_rrect_border(buf, stride, tile, clip, nb, st->radius, st->border_w,
+                               st->border_color);
     }
 
     int16_t cx = 0, cy = 0, rad = 0, tx = 0, ty = 0;
@@ -450,9 +454,9 @@ void egui__arc_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t strid
 
     /* Track = a CSS border color when available, else the neutral grey */
     GuiColor track_c = st->border_w ? st->border_color : EGUI_COL(0xE2, 0xE8, 0xF0);
-    GuiColor active_c = (n->state & ST_DISABLED) ? EGUI_COL(0x94, 0xA3, 0xB8)
-                      : (st->text_color != EGUI_COLOR_WHITE) ? st->text_color
-                      : EGUI_COL(0x25, 0x63, 0xEB);
+    GuiColor active_c = (n->state & ST_DISABLED)               ? EGUI_COL(0x94, 0xA3, 0xB8)
+                        : (st->text_color != EGUI_COLOR_WHITE) ? st->text_color
+                                                               : EGUI_COL(0x25, 0x63, 0xEB);
 
     egui_draw_arc(buf, stride, tile, clip, cx, cy, rad, thick, start_deg, sweep_deg, track_c);
     int16_t sw = arc_active_sweep(min_v, max_v, val, sweep_deg);
@@ -480,13 +484,12 @@ void egui__arc_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t strid
     }
     if (label && label[0]) {
         int16_t inset = (int16_t)(st->pad + st->border_w);
-        GuiRect tb = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
-                       (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
-        GuiColor fg = (st->text_color != EGUI_COLOR_WHITE)
-                          ? st->text_color
-                          : EGUI_COL(0x0F, 0x17, 0x2A);
-        egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tb, label,
-                               st->font_size, fg, TEXT_ALIGN_CENTER);
+        GuiRect tb = {(int16_t)(n->x + inset), (int16_t)(n->y + inset),
+                      (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset)};
+        GuiColor fg =
+            (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : EGUI_COL(0x0F, 0x17, 0x2A);
+        egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tb, label, st->font_size, fg,
+                               TEXT_ALIGN_CENTER);
     }
 }
 
@@ -516,12 +519,11 @@ bool egui__led_is_blinking(const GuiCtx *ctx, GuiIdx idx)
  * small white specular highlight offset up-left.
  */
 void egui__led_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                      const GuiRect *tile, const GuiRect *clip,
-                      const GuiNode *n, const CssComputed *st)
+                     const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                     const CssComputed *st)
 {
     const GuiLedSlot *s = find_led_slot_c(ctx, idx);
-    GuiColor base_c = s ? s->color
-                        : (st->has_bg ? st->bg_color : EGUI_COL(0x22, 0xC5, 0x5E));
+    GuiColor base_c = s ? s->color : (st->has_bg ? st->bg_color : EGUI_COL(0x22, 0xC5, 0x5E));
     uint8_t bri = s ? s->brightness : 255u;
     bool on = s ? s->on : true;
     uint16_t blink_ms = s ? s->blink_ms : 0u;
@@ -547,8 +549,8 @@ void egui__led_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t strid
     int16_t max_d = (iw > ih) ? iw : ih;
     /* Clearly non-square: draw a rounded rectangle filling the box */
     if (max_d - min_d > min_d / 2) {
-        GuiRect pb = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
-                       (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
+        GuiRect pb = {(int16_t)(n->x + inset), (int16_t)(n->y + inset),
+                      (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset)};
         uint8_t rad = (uint8_t)(min_d / 2 > 255 ? 255 : min_d / 2);
         egui_draw_rrect(buf, stride, tile, clip, pb, rad, fill);
         egui_draw_rrect_border(buf, stride, tile, clip, pb, rad, 1u, rim);
@@ -575,8 +577,8 @@ void egui__led_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t strid
  * cannot be obtained or when max_val <= min_val or step <= 0 (invalid
  * range). `value` is clamped into the range before storing.
  */
-bool egui_arc_configure(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_val,
-                        int16_t value, int16_t step)
+bool egui_arc_configure(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_val, int16_t value,
+                        int16_t step)
 {
     GuiArcSlot *s = ensure_arc_slot(ctx, idx);
     if (!s || max_val <= min_val || step <= 0) return false;

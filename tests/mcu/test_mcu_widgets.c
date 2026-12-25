@@ -36,25 +36,25 @@ static bool filter_digits_only(uint32_t cp, void *user)
 static void test_input_mcu(void)
 {
     static const CssProp props[] = {
-        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
-        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
-        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0xFFFFu} },
-        { PROP_PAD, UNIT_PX, {.i16 = 8} },
-        { PROP_GAP, UNIT_PX, {.i16 = 6} },
+        {PROP_WIDTH, UNIT_PCT, {.i16 = 100}},
+        {PROP_HEIGHT, UNIT_PCT, {.i16 = 100}},
+        {PROP_BG_COLOR, UNIT_RAW, {.u16 = 0xFFFFu}},
+        {PROP_PAD, UNIT_PX, {.i16 = 8}},
+        {PROP_GAP, UNIT_PX, {.i16 = 6}},
 
-        { PROP_WIDTH, UNIT_PX, {.i16 = 160} },
-        { PROP_HEIGHT, UNIT_PX, {.i16 = 28} },
-        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0xFFFFu} },
-        { PROP_TEXT_COLOR, UNIT_RAW, {.u16 = 0x0000u} },
-        { PROP_BORDER_COLOR, UNIT_RAW, {.u16 = 0x8410u} },
-        { PROP_BORDER_W, UNIT_PX, {.i16 = 1} },
-        { PROP_PAD, UNIT_PX, {.i16 = 4} },
+        {PROP_WIDTH, UNIT_PX, {.i16 = 160}},
+        {PROP_HEIGHT, UNIT_PX, {.i16 = 28}},
+        {PROP_BG_COLOR, UNIT_RAW, {.u16 = 0xFFFFu}},
+        {PROP_TEXT_COLOR, UNIT_RAW, {.u16 = 0x0000u}},
+        {PROP_BORDER_COLOR, UNIT_RAW, {.u16 = 0x8410u}},
+        {PROP_BORDER_W, UNIT_PX, {.i16 = 1}},
+        {PROP_PAD, UNIT_PX, {.i16 = 4}},
     };
     static const CssRule rules[] = {
-        { 0x0100u, TAG_BOX, 0u, 0x0001u, 0, 5 },
-        { 0x0101u, TAG_INPUT, 0u, 0x0002u, 5, 7 },
+        {0x0100u, TAG_BOX, 0u, 0x0001u, 0, 5},
+        {0x0101u, TAG_INPUT, 0u, 0x0002u, 5, 7},
     };
-    static const GuiStylesheet sheet = { rules, 2, props };
+    static const GuiStylesheet sheet = {rules, 2, props};
 
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &sheet);
@@ -62,7 +62,7 @@ static void test_input_mcu(void)
     GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x0001u);
     GuiIdx inp_plain = egui_add_node(&ctx, root, TAG_INPUT, 0x0002u);
     GuiIdx inp_pw = egui_add_node(&ctx, root, TAG_INPUT, 0x0002u);
-    char buf1[32] = { 0 };
+    char buf1[32] = {0};
     char buf2[32] = "abc";
     CHECK(egui_input_bind(&ctx, inp_plain, buf1, sizeof(buf1), "PIN"));
     CHECK(egui_input_bind(&ctx, inp_pw, buf2, sizeof(buf2), "Pass"));
@@ -118,7 +118,8 @@ static void test_input_mcu(void)
     CHECK(black_masked > 0);
     GuiColor row_snap[32];
     int mid_y = ctx.nodes[inp_pw].y + ctx.nodes[inp_pw].h / 2;
-    for (int i = 0; i < 32; i++) row_snap[i] = px(ctx.nodes[inp_pw].x + 5 + i, mid_y);
+    for (int i = 0; i < 32; i++)
+        row_snap[i] = px(ctx.nodes[inp_pw].x + 5 + i, mid_y);
     egui_input_set_flags(&ctx, inp_pw, 0u);
     egui_render_frame(&ctx, g_tile_ptrs);
     int diffs = 0;
@@ -148,8 +149,8 @@ static void on_mcu_hdr_click(GuiIdx node, uint8_t col, void *user)
     g_mcu_last_hdr_col = col;
 }
 
-static void mcu_table_cell(GuiIdx node, uint32_t row, uint8_t col,
-                           char *buf, uint16_t cap, void *user)
+static void mcu_table_cell(GuiIdx node, uint32_t row, uint8_t col, char *buf, uint16_t cap,
+                           void *user)
 {
     (void)node;
     (void)row;
@@ -159,10 +160,9 @@ static void mcu_table_cell(GuiIdx node, uint32_t row, uint8_t col,
     buf[1] = '\0';
 }
 
-static bool mcu_draw_custom_cell(const GuiCtx *ctx, GuiIdx node, uint32_t row,
-                                 uint8_t col, GuiColor *buf, int16_t stride,
-                                 const GuiRect *tile, const GuiRect *clip, GuiRect cell_rect,
-                                 bool selected, void *user)
+static bool mcu_draw_custom_cell(const GuiCtx *ctx, GuiIdx node, uint32_t row, uint8_t col,
+                                 GuiColor *buf, int16_t stride, const GuiRect *tile,
+                                 const GuiRect *clip, GuiRect cell_rect, bool selected, void *user)
 {
     (void)ctx;
     (void)node;
@@ -176,8 +176,8 @@ static bool mcu_draw_custom_cell(const GuiCtx *ctx, GuiIdx node, uint32_t row,
 
 static void test_list_enhancements_mcu(void)
 {
-    static const char *const hdrs[2] = { "Name", "Val" };
-    static const uint16_t widths[2] = { 80u, 80u };
+    static const char *const hdrs[2] = {"Name", "Val"};
+    static const uint16_t widths[2] = {80u, 80u};
 
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &g_ui_sheet);
@@ -258,7 +258,7 @@ static void on_mcu_tab_close(GuiIdx node, uint16_t index, void *user)
 
 static void test_tabs_enhancements_mcu(void)
 {
-    static const char *const labels[5] = { "Tab0", "Tab1", "Tab2", "Tab3", "Tab4" };
+    static const char *const labels[5] = {"Tab0", "Tab1", "Tab2", "Tab3", "Tab4"};
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &g_ui_sheet);
     egui_set_font(&ctx, &g_font_ui);
@@ -327,15 +327,16 @@ static uint16_t g_mcu_mb_menu;
 static uint8_t g_mcu_mb_depth;
 static uint16_t g_mcu_mb_path[EGUI_MENU_MAX_DEPTH];
 
-static void on_mcu_menubar_pick(GuiIdx node, uint16_t menu_idx,
-                                const uint16_t *path, uint8_t depth, void *user)
+static void on_mcu_menubar_pick(GuiIdx node, uint16_t menu_idx, const uint16_t *path, uint8_t depth,
+                                void *user)
 {
     (void)node;
     (void)user;
     g_mcu_mb_picks++;
     g_mcu_mb_menu = menu_idx;
     g_mcu_mb_depth = depth;
-    for (uint8_t i = 0u; i < depth && i < EGUI_MENU_MAX_DEPTH; i++) g_mcu_mb_path[i] = path[i];
+    for (uint8_t i = 0u; i < depth && i < EGUI_MENU_MAX_DEPTH; i++)
+        g_mcu_mb_path[i] = path[i];
 }
 
 static void on_mcu_menu_path(const uint16_t *path, uint8_t depth, void *user)
@@ -343,30 +344,31 @@ static void on_mcu_menu_path(const uint16_t *path, uint8_t depth, void *user)
     (void)user;
     g_mcu_mb_picks++;
     g_mcu_mb_depth = depth;
-    for (uint8_t i = 0u; i < depth && i < EGUI_MENU_MAX_DEPTH; i++) g_mcu_mb_path[i] = path[i];
+    for (uint8_t i = 0u; i < depth && i < EGUI_MENU_MAX_DEPTH; i++)
+        g_mcu_mb_path[i] = path[i];
 }
 
 static void test_menu_and_menubar_mcu(void)
 {
     static const GuiMenuItem leaf_items[2] = {
-        { .label = "Dark", .flags = EGUI_MENU_CHECKED },
-        { .label = "Light", .flags = 0u },
+        {.label = "Dark", .flags = EGUI_MENU_CHECKED},
+        {.label = "Light", .flags = 0u},
     };
     static const GuiMenuItem sub_items[2] = {
-        { .label = "Theme", .flags = 0u, .submenu = leaf_items, .submenu_count = 2u },
-        { .label = "Save", .flags = 0u, .shortcut = "Ctrl+S" },
+        {.label = "Theme", .flags = 0u, .submenu = leaf_items, .submenu_count = 2u},
+        {.label = "Save", .flags = 0u, .shortcut = "Ctrl+S"},
     };
     static const GuiMenuItem file_items[2] = {
-        { .label = "New", .flags = 0u, .shortcut = "Ctrl+N" },
-        { .label = "Export", .flags = 0u, .submenu = sub_items, .submenu_count = 2u },
+        {.label = "New", .flags = 0u, .shortcut = "Ctrl+N"},
+        {.label = "Export", .flags = 0u, .submenu = sub_items, .submenu_count = 2u},
     };
     static const GuiMenuItem view_items[2] = {
-        { .label = "Grid", .flags = EGUI_MENU_CHECKED },
-        { .label = "Ruler", .flags = 0u },
+        {.label = "Grid", .flags = EGUI_MENU_CHECKED},
+        {.label = "Ruler", .flags = 0u},
     };
     static const GuiMenubarMenu bar_menus[2] = {
-        { "File", file_items, 2u },
-        { "View", view_items, 2u },
+        {"File", file_items, 2u},
+        {"View", view_items, 2u},
     };
 
     GuiCtx ctx;
@@ -393,7 +395,8 @@ static void test_menu_and_menubar_mcu(void)
                             (int16_t)((r_view.y1 + r_view.y2) / 2));
     CHECK(egui_menu_is_open(&ctx) && ctx.menu.owner_bar_idx == 1);
 
-    /* keyboard LEFT switches back to File; navigate DOWN, DOWN -> Export, RIGHT -> Theme, RIGHT -> Dark */
+    /* keyboard LEFT switches back to File; navigate DOWN, DOWN -> Export, RIGHT -> Theme, RIGHT ->
+     * Dark */
     egui_input_key(&ctx, EGUI_KEY_LEFT, true);
     CHECK(ctx.menu.owner_bar_idx == 0);
     egui_input_key(&ctx, EGUI_KEY_DOWN, true);
@@ -546,8 +549,8 @@ static void test_accordion_mcu(void)
     GuiIdx p2 = egui_add_node(&ctx, acc, TAG_BOX, CLS_CARD);
     egui_set_size(&ctx, p2, 180, 30);
 
-    static const char *const titles[3] = { "General", "Network", "About" };
-    GuiIdx panels[3] = { p0, p1, p2 };
+    static const char *const titles[3] = {"General", "Network", "About"};
+    GuiIdx panels[3] = {p0, p1, p2};
     CHECK(egui_accordion_set_sections(&ctx, acc, titles, panels, 3u));
     egui_layout(&ctx);
 
@@ -640,14 +643,12 @@ static void test_tree_mcu(void)
     GuiIdx tr = egui_add_node(&ctx, root, TAG_TREE, 0);
     egui_set_size(&ctx, tr, 180, 62); /* ~3 rows visible at rh=20 -> scrollbar active */
 
-    GuiTreeItem items[6] = {
-        { "src", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u },
-        { "core.c", 1u, 0u, NULL, 0u },
-        { "tree.c", 1u, 0u, NULL, 0u },
-        { "docs", 0u, EGUI_TREE_HAS_CHILDREN, NULL, 0u },
-        { "readme.md", 1u, 0u, NULL, 0u },
-        { "build", 0u, 0u, NULL, 0u }
-    };
+    GuiTreeItem items[6] = {{"src", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u},
+                            {"core.c", 1u, 0u, NULL, 0u},
+                            {"tree.c", 1u, 0u, NULL, 0u},
+                            {"docs", 0u, EGUI_TREE_HAS_CHILDREN, NULL, 0u},
+                            {"readme.md", 1u, 0u, NULL, 0u},
+                            {"build", 0u, 0u, NULL, 0u}};
     CHECK(egui_tree_set_items(&ctx, tr, items, 6u));
     egui_tree_set_row_height(&ctx, tr, 20);
     egui_tree_set_callbacks(&ctx, tr, on_mcu_tree_sel, on_mcu_tree_tog, on_mcu_tree_act);
@@ -784,7 +785,8 @@ static void test_textarea_mcu(void)
 
     /* Add multiple lines -> vertical scroll & scrollbar activate; soft wrap long line */
     egui_textarea_set_text(&ctx, ta,
-        "alpha beta gamma delta epsilon\nline two\nline three\nline four\nline five");
+                           "alpha beta gamma delta epsilon\nline two\nline three\nline four\nline "
+                           "five");
     CHECK(egui_textarea_viewport(&ctx, ta, &body, &max_s) && max_s > 0);
     GuiRect sb_tr, sb_th;
     int32_t sb_ms = 0;
@@ -814,8 +816,8 @@ static void on_mcu_mc_list_act(GuiIdx node, uint32_t row, void *user)
     g_mcu_mc_list_row = row;
 }
 
-static void mcu_mc_list_cell(GuiIdx node, uint32_t row, uint8_t col,
-                             char *buf, uint16_t cap, void *user)
+static void mcu_mc_list_cell(GuiIdx node, uint32_t row, uint8_t col, char *buf, uint16_t cap,
+                             void *user)
 {
     (void)node;
     (void)col;
@@ -826,22 +828,22 @@ static void mcu_mc_list_cell(GuiIdx node, uint32_t row, uint8_t col,
 static void test_multi_click_mcu(void)
 {
     static const CssProp props[] = {
-        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
-        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
-        { PROP_FLEX_DIR, UNIT_RAW, {.i16 = FLEX_COL} },
-        { PROP_GAP, UNIT_PX, {.i16 = 4} },
-        { PROP_WIDTH, UNIT_PX, {.i16 = 200} },
-        { PROP_HEIGHT, UNIT_PX, {.i16 = 28} },
-        { PROP_PAD, UNIT_PX, {.i16 = 4} },
-        { PROP_WIDTH, UNIT_PX, {.i16 = 200} },
-        { PROP_HEIGHT, UNIT_PX, {.i16 = 80} },
+        {PROP_WIDTH, UNIT_PCT, {.i16 = 100}},
+        {PROP_HEIGHT, UNIT_PCT, {.i16 = 100}},
+        {PROP_FLEX_DIR, UNIT_RAW, {.i16 = FLEX_COL}},
+        {PROP_GAP, UNIT_PX, {.i16 = 4}},
+        {PROP_WIDTH, UNIT_PX, {.i16 = 200}},
+        {PROP_HEIGHT, UNIT_PX, {.i16 = 28}},
+        {PROP_PAD, UNIT_PX, {.i16 = 4}},
+        {PROP_WIDTH, UNIT_PX, {.i16 = 200}},
+        {PROP_HEIGHT, UNIT_PX, {.i16 = 80}},
     };
     static const CssRule rules[] = {
-        { 0x0100u, TAG_BOX, 0u, 0x0001u, 0, 4 },
-        { 0x0101u, TAG_INPUT, 0u, 0x0002u, 4, 3 },
-        { 0x0102u, TAG_LIST, 0u, 0x0004u, 7, 2 },
+        {0x0100u, TAG_BOX, 0u, 0x0001u, 0, 4},
+        {0x0101u, TAG_INPUT, 0u, 0x0002u, 4, 3},
+        {0x0102u, TAG_LIST, 0u, 0x0004u, 7, 2},
     };
-    static const GuiStylesheet sheet = { rules, 3, props };
+    static const GuiStylesheet sheet = {rules, 3, props};
 
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &sheet);
@@ -885,23 +887,23 @@ static void test_multi_click_mcu(void)
 static void test_text_editing_baseline_mcu(void)
 {
     static const CssProp props[] = {
-        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
-        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
-        { PROP_FLEX_DIR, UNIT_RAW, {.i16 = FLEX_COL} },
-        { PROP_GAP, UNIT_PX, {.i16 = 4} },
-        { PROP_WIDTH, UNIT_PX, {.i16 = 200} },
-        { PROP_HEIGHT, UNIT_PX, {.i16 = 28} },
-        { PROP_PAD, UNIT_PX, {.i16 = 4} },
-        { PROP_WIDTH, UNIT_PX, {.i16 = 140} },
-        { PROP_HEIGHT, UNIT_PX, {.i16 = 56} },
+        {PROP_WIDTH, UNIT_PCT, {.i16 = 100}},
+        {PROP_HEIGHT, UNIT_PCT, {.i16 = 100}},
+        {PROP_FLEX_DIR, UNIT_RAW, {.i16 = FLEX_COL}},
+        {PROP_GAP, UNIT_PX, {.i16 = 4}},
+        {PROP_WIDTH, UNIT_PX, {.i16 = 200}},
+        {PROP_HEIGHT, UNIT_PX, {.i16 = 28}},
+        {PROP_PAD, UNIT_PX, {.i16 = 4}},
+        {PROP_WIDTH, UNIT_PX, {.i16 = 140}},
+        {PROP_HEIGHT, UNIT_PX, {.i16 = 56}},
     };
     static const CssRule rules[] = {
-        { 0x0100u, TAG_BOX, 0u, 0x0001u, 0, 4 },
-        { 0x0101u, TAG_INPUT, 0u, 0x0002u, 4, 3 },
-        { 0x0102u, TAG_COMBOBOX, 0u, 0x0004u, 4, 3 },
-        { 0x0103u, TAG_TEXTAREA, 0u, 0x0008u, 7, 2 },
+        {0x0100u, TAG_BOX, 0u, 0x0001u, 0, 4},
+        {0x0101u, TAG_INPUT, 0u, 0x0002u, 4, 3},
+        {0x0102u, TAG_COMBOBOX, 0u, 0x0004u, 4, 3},
+        {0x0103u, TAG_TEXTAREA, 0u, 0x0008u, 7, 2},
     };
-    static const GuiStylesheet sheet = { rules, 4, props };
+    static const GuiStylesheet sheet = {rules, 4, props};
 
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &sheet);
@@ -911,7 +913,7 @@ static void test_text_editing_baseline_mcu(void)
     char ibuf[48] = "";
     CHECK(egui_input_bind(&ctx, inp, ibuf, sizeof(ibuf), "in"));
 
-    static const char *const c_items[2] = { "one", "two" };
+    static const char *const c_items[2] = {"one", "two"};
     GuiIdx cb = egui_add_node(&ctx, root, TAG_COMBOBOX, 0x0004u);
     char cbuf[48] = "abc def";
     CHECK(egui_combobox_bind(&ctx, cb, cbuf, sizeof(cbuf), "cb"));
@@ -949,8 +951,8 @@ static void test_text_editing_baseline_mcu(void)
     CHECK(egui_textarea_get_scroll_x(&ctx, ta) == 0);
 }
 
-static void mcu_sx_list_cell(GuiIdx node, uint32_t row, uint8_t col,
-                             char *buf, uint16_t cap, void *user)
+static void mcu_sx_list_cell(GuiIdx node, uint32_t row, uint8_t col, char *buf, uint16_t cap,
+                             void *user)
 {
     (void)node;
     (void)user;
@@ -960,25 +962,23 @@ static void mcu_sx_list_cell(GuiIdx node, uint32_t row, uint8_t col,
 static void test_list_tree_scroll_x_and_badges_mcu(void)
 {
     static const CssProp props[] = {
-        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
-        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
-        { PROP_FLEX_DIR, UNIT_RAW, {.i16 = FLEX_COL} },
-        { PROP_WIDTH, UNIT_PX, {.i16 = 160} },
-        { PROP_HEIGHT, UNIT_PX, {.i16 = 70} },
+        {PROP_WIDTH, UNIT_PCT, {.i16 = 100}},         {PROP_HEIGHT, UNIT_PCT, {.i16 = 100}},
+        {PROP_FLEX_DIR, UNIT_RAW, {.i16 = FLEX_COL}}, {PROP_WIDTH, UNIT_PX, {.i16 = 160}},
+        {PROP_HEIGHT, UNIT_PX, {.i16 = 70}},
     };
     static const CssRule rules[] = {
-        { 0x0100u, TAG_BOX, 0u, 0x0001u, 0, 3 },
-        { 0x0101u, TAG_LIST, 0u, 0x0002u, 3, 2 },
-        { 0x0102u, TAG_TREE, 0u, 0x0004u, 3, 2 },
+        {0x0100u, TAG_BOX, 0u, 0x0001u, 0, 3},
+        {0x0101u, TAG_LIST, 0u, 0x0002u, 3, 2},
+        {0x0102u, TAG_TREE, 0u, 0x0004u, 3, 2},
     };
-    static const GuiStylesheet sheet = { rules, 3, props };
+    static const GuiStylesheet sheet = {rules, 3, props};
 
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &sheet);
     egui_set_font(&ctx, &g_font_ui);
     GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x0001u);
 
-    static const uint16_t kw[3] = { 100u, 100u, 100u };
+    static const uint16_t kw[3] = {100u, 100u, 100u};
     GuiIdx list = egui_add_node(&ctx, root, TAG_LIST, 0x0002u);
     CHECK(egui_list_configure(&ctx, list, 2u, 20, mcu_sx_list_cell));
     CHECK(egui_list_set_columns(&ctx, list, 3u, (const char *const *)0, kw, 0));
@@ -1037,8 +1037,8 @@ typedef struct {
     bool consume_up;
 } McuCustomState;
 
-static void mcu_cw_measure(const GuiCtx *ctx, GuiIdx node, const CssComputed *st,
-                           int16_t avail_w, int32_t *out_w, int32_t *out_h, void *wuser)
+static void mcu_cw_measure(const GuiCtx *ctx, GuiIdx node, const CssComputed *st, int16_t avail_w,
+                           int32_t *out_w, int32_t *out_h, void *wuser)
 {
     (void)ctx;
     (void)node;
@@ -1068,14 +1068,13 @@ static void mcu_cw_paint(const GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t 
     if (tile->x2 < r.x2) r.x2 = tile->x2;
     if (tile->y2 < r.y2) r.y2 = tile->y2;
     if (r.x1 <= r.x2 && r.y1 <= r.y2) {
-        GuiRect lr = { (int16_t)(r.x1 - tile->x1), (int16_t)(r.y1 - tile->y1),
-                       (int16_t)(r.x2 - tile->x1), (int16_t)(r.y2 - tile->y1) };
+        GuiRect lr = {(int16_t)(r.x1 - tile->x1), (int16_t)(r.y1 - tile->y1),
+                      (int16_t)(r.x2 - tile->x1), (int16_t)(r.y2 - tile->y1)};
         egui_hal_fill_rect(buf, stride, lr, (GuiColor)0xF800u);
     }
 }
 
-static bool mcu_cw_touch(GuiCtx *ctx, GuiIdx node, int16_t x, int16_t y, uint8_t phase,
-                         void *wuser)
+static bool mcu_cw_touch(GuiCtx *ctx, GuiIdx node, int16_t x, int16_t y, uint8_t phase, void *wuser)
 {
     (void)ctx;
     (void)node;
@@ -1146,10 +1145,8 @@ static void mcu_cw_on_destroy(GuiIdx node, void *wuser, void *ctx_user)
     cs->destroys++;
     if (cs->destroy_ctx && cs->destroy_ctx->root != EGUI_NULL_IDX &&
         cs->rebind_tid != EGUI_CUSTOM_TYPE_INVALID) {
-        cs->destroy_reused_node = egui_add_custom_node(cs->destroy_ctx,
-                                                       cs->destroy_ctx->root,
-                                                       cs->rebind_tid, 0u,
-                                                       "reborn", cs);
+        cs->destroy_reused_node = egui_add_custom_node(cs->destroy_ctx, cs->destroy_ctx->root,
+                                                       cs->rebind_tid, 0u, "reborn", cs);
     }
 }
 
@@ -1178,8 +1175,8 @@ static void mcu_disp_paint(const GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_
     if (tile->x2 < r.x2) r.x2 = tile->x2;
     if (tile->y2 < r.y2) r.y2 = tile->y2;
     if (r.x1 <= r.x2 && r.y1 <= r.y2) {
-        GuiRect lr = { (int16_t)(r.x1 - tile->x1), (int16_t)(r.y1 - tile->y1),
-                       (int16_t)(r.x2 - tile->x1), (int16_t)(r.y2 - tile->y1) };
+        GuiRect lr = {(int16_t)(r.x1 - tile->x1), (int16_t)(r.y1 - tile->y1),
+                      (int16_t)(r.x2 - tile->x1), (int16_t)(r.y2 - tile->y1)};
         egui_hal_fill_rect(buf, stride, lr, (GuiColor)0x07E0u);
     }
 }
@@ -1194,22 +1191,22 @@ static void mcu_parent_click(GuiIdx node, void *user)
 static void test_custom_widget_mcu(void)
 {
     static const CssProp props[] = {
-        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
-        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
-        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0xFFFFu} },
-        { PROP_PAD, UNIT_PX, {.i16 = 6} },
-        { PROP_GAP, UNIT_PX, {.i16 = 4} },
+        {PROP_WIDTH, UNIT_PCT, {.i16 = 100}},
+        {PROP_HEIGHT, UNIT_PCT, {.i16 = 100}},
+        {PROP_BG_COLOR, UNIT_RAW, {.u16 = 0xFFFFu}},
+        {PROP_PAD, UNIT_PX, {.i16 = 6}},
+        {PROP_GAP, UNIT_PX, {.i16 = 4}},
 
-        { PROP_BG_COLOR, UNIT_RAW, {.u16 = 0x001Fu} },
-        { PROP_PAD, UNIT_PX, {.i16 = 2} },
-        { PROP_BORDER_W, UNIT_PX, {.i16 = 1} },
-        { PROP_BORDER_COLOR, UNIT_RAW, {.u16 = 0x0000u} },
+        {PROP_BG_COLOR, UNIT_RAW, {.u16 = 0x001Fu}},
+        {PROP_PAD, UNIT_PX, {.i16 = 2}},
+        {PROP_BORDER_W, UNIT_PX, {.i16 = 1}},
+        {PROP_BORDER_COLOR, UNIT_RAW, {.u16 = 0x0000u}},
     };
     static const CssRule rules[] = {
-        { (0u << 8) | 0u, TAG_BOX,    0u, 0u, 0u, 5u },
-        { (1u << 8) | 1u, TAG_CUSTOM, 0u, 0u, 5u, 4u },
+        {(0u << 8) | 0u, TAG_BOX, 0u, 0u, 0u, 5u},
+        {(1u << 8) | 1u, TAG_CUSTOM, 0u, 0u, 5u, 4u},
     };
-    static const GuiStylesheet sheet = { rules, 2u, props };
+    static const GuiStylesheet sheet = {rules, 2u, props};
 
     static const GuiCustomWidgetOps k_interactive_ops = {
         .name = "knob",
@@ -1232,8 +1229,8 @@ static void test_custom_widget_mcu(void)
         .default_h = 18,
         .interactive = false,
         .focusable = false,
-        .measure = (void (*)(const struct GuiCtx *, GuiIdx, const CssComputed *,
-                             int16_t, int32_t *, int32_t *, void *))0,
+        .measure = (void (*)(const struct GuiCtx *, GuiIdx, const CssComputed *, int16_t, int32_t *,
+                             int32_t *, void *))0,
         .paint = mcu_disp_paint,
     };
 
@@ -1336,8 +1333,10 @@ static void test_custom_widget_mcu(void)
         pool_nodes[n_extra++] = extra;
     }
     CHECK(n_extra == (uint16_t)(EGUI_MAX_CUSTOM_NODES - 2u));
-    CHECK(egui_add_custom_node(&ctx, root, disp_tid, 0u, (const char *)0, (void *)0) == EGUI_NULL_IDX);
-    for (uint16_t i = 0u; i < n_extra; i++) egui_remove_node(&ctx, pool_nodes[i]);
+    CHECK(egui_add_custom_node(&ctx, root, disp_tid, 0u, (const char *)0, (void *)0) ==
+          EGUI_NULL_IDX);
+    for (uint16_t i = 0u; i < n_extra; i++)
+        egui_remove_node(&ctx, pool_nodes[i]);
 
     /* Deferred on_destroy runs after slot release so on_destroy can allocate immediately */
     destroy_total = 0;
@@ -1407,8 +1406,10 @@ static void test_review_regressions_mcu_widgets(void)
     CHECK(egui_input_bind(&ctx, inp, ibuf, sizeof(ibuf), "p"));
     egui_set_size(&ctx, inp, 120, 24);
     egui_layout(&ctx);
-    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 10), (int16_t)(ctx.nodes[inp].y + 10), true);
-    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 10), (int16_t)(ctx.nodes[inp].y + 10), false);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 10), (int16_t)(ctx.nodes[inp].y + 10),
+                     true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 10), (int16_t)(ctx.nodes[inp].y + 10),
+                     false);
     egui_msgbox_open(&ctx, "Hold", "Blocked", EGUI_MSGBOX_OK, NULL);
     egui_input_text(&ctx, "Z");
     CHECK(strcmp(ibuf, "a") == 0);
@@ -1417,11 +1418,11 @@ static void test_review_regressions_mcu_widgets(void)
     /* 2. Combobox re-entrancy & 0-match filter closes popup. */
     GuiIdx cb = egui_add_node(&ctx, root, TAG_COMBOBOX, 0u);
     static char cbuf[32] = "";
-    static const char *const k_items[] = { "Alpha", "Beta" };
+    static const char *const k_items[] = {"Alpha", "Beta"};
     CHECK(egui_combobox_bind(&ctx, cb, cbuf, sizeof(cbuf), "cb"));
     CHECK(egui_combobox_set_items(&ctx, cb, k_items, 2u));
     egui_set_size(&ctx, cb, 160, 28);
-    RegCbState cbs = { &ctx, cb, 0, true };
+    RegCbState cbs = {&ctx, cb, 0, true};
     egui_set_user_data(&ctx, &cbs);
     egui_combobox_set_callbacks(&ctx, cb, reg_cb_on_change, NULL);
     egui_layout(&ctx);
@@ -1435,16 +1436,16 @@ static void test_review_regressions_mcu_widgets(void)
     /* 3. Tree multi-select + on_toggle re-entrancy. */
     GuiIdx tr = egui_add_node(&ctx, root, TAG_TREE, 0u);
     static GuiTreeItem t_items[3] = {
-        { .label = "Root", .depth = 0u, .flags = EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED },
-        { .label = "ChildA", .depth = 1u, .flags = 0u },
-        { .label = "ChildB", .depth = 1u, .flags = 0u },
+        {.label = "Root", .depth = 0u, .flags = EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED},
+        {.label = "ChildA", .depth = 1u, .flags = 0u},
+        {.label = "ChildB", .depth = 1u, .flags = 0u},
     };
     CHECK(egui_tree_set_items(&ctx, tr, t_items, 3u));
     egui_tree_set_multi_select(&ctx, tr, true);
     egui_tree_toggle_item_selected(&ctx, tr, 1u);
     egui_tree_toggle_item_selected(&ctx, tr, 2u);
     CHECK(egui_tree_get_selected_count(&ctx, tr) == 2u);
-    RegTreeState ts = { &ctx, tr, 0 };
+    RegTreeState ts = {&ctx, tr, 0};
     egui_set_user_data(&ctx, &ts);
     egui_tree_set_callbacks(&ctx, tr, NULL, reg_tree_on_toggle, NULL);
     egui_tree_toggle(&ctx, tr, 0u);
@@ -1490,7 +1491,9 @@ static void test_review_regressions_mcu_widgets(void)
     CHECK(cn > 0u && cn < 9u);
     /* Truncation must not split a 3-byte UTF-8 character. */
     CHECK(copied[cn] == '\0');
-    if (cn > 0u) CHECK(((uint8_t)copied[cn - 1u] & 0xC0u) != 0x80u || (cn >= 3u && ((uint8_t)copied[cn - 3u] & 0xF0u) == 0xE0u));
+    if (cn > 0u)
+        CHECK(((uint8_t)copied[cn - 1u] & 0xC0u) != 0x80u ||
+              (cn >= 3u && ((uint8_t)copied[cn - 3u] & 0xF0u) == 0xE0u));
     egui_docview_set_flags(&ctx, dv, (uint8_t)(EGUI_DOCVIEW_SELECTABLE | EGUI_DOCVIEW_PLAIN_TEXT));
     egui_render_frame(&ctx, g_tile_ptrs);
 }

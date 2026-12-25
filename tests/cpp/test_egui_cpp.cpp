@@ -12,14 +12,13 @@ namespace {
 int g_fail = 0;
 int g_checks = 0;
 
-#define CHECK(cond)                                                          \
-    do {                                                                     \
-        g_checks++;                                                          \
-        if (!(cond)) {                                                       \
-            g_fail++;                                                        \
-            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__,     \
-                         #cond);                                             \
-        }                                                                    \
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        g_checks++;                                                              \
+        if (!(cond)) {                                                           \
+            g_fail++;                                                            \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+        }                                                                        \
     } while (0)
 
 #if EGUI_DESKTOP
@@ -46,9 +45,8 @@ GuiHal make_hal() noexcept
 }
 
 #if EGUI_USE_CUSTOM_WIDGETS
-void custom_paint(const GuiCtx *, GuiIdx, GuiColor *, int16_t,
-                  const GuiRect *, const GuiRect *, GuiRect,
-                  const CssComputed *, void *) noexcept
+void custom_paint(const GuiCtx *, GuiIdx, GuiColor *, int16_t, const GuiRect *, const GuiRect *,
+                  GuiRect, const CssComputed *, void *) noexcept
 {
 }
 #endif
@@ -81,9 +79,7 @@ int main()
                    .text("OK")
                    .size(100, 32)
                    .state(egui::State::Checked, true)
-                   .on_click([](GuiIdx node, void *user) {
-                       *static_cast<GuiIdx *>(user) = node;
-                   });
+                   .on_click([](GuiIdx node, void *user) { *static_cast<GuiIdx *>(user) = node; });
     CHECK(btn.valid());
 
     auto sl = root.slider().size(160, 24).range(10, 50, 25, 5);

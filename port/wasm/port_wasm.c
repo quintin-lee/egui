@@ -138,8 +138,8 @@ void wasm_port_destroy(WasmPort *p)
 GuiHal wasm_port_hal(WasmPort *p)
 {
     g_active_wasm = p;
-    if (!p) return (GuiHal){ 0, 0, NULL, NULL };
-    return (GuiHal){ (int16_t)p->width, (int16_t)p->height, wasm_flush, NULL };
+    if (!p) return (GuiHal){0, 0, NULL, NULL};
+    return (GuiHal){(int16_t)p->width, (int16_t)p->height, wasm_flush, NULL};
 }
 
 /** Return the double-buffered tile scratch buffers for @p p. */
@@ -173,15 +173,15 @@ EM_JS(void, egui_wasm_blit_canvas, (const char *canvas_id, const uint32_t *ptr, 
     var sel = canvas_id ? UTF8ToString(canvas_id) : "egui-canvas";
     var el = document.getElementById(sel) || document.querySelector("canvas");
     if (!el) return;
-    if (el.width !== w) el.width = w;
-    if (el.height !== h) el.height = h;
+    if (el.width != = w) el.width = w;
+    if (el.height != = h) el.height = h;
     var ctx = el.getContext("2d");
     if (!ctx) return;
     var p = ptr >>> 0;
     var len = w * h * 4;
     var view = new Uint8ClampedArray(HEAPU8.buffer, p, len);
     var img;
-    if (typeof SharedArrayBuffer !== "undefined" && HEAPU8.buffer instanceof SharedArrayBuffer) {
+    if (typeof SharedArrayBuffer != = "undefined" && HEAPU8.buffer instanceof SharedArrayBuffer) {
         img = ctx.createImageData(w, h);
         img.data.set(view);
     } else {
@@ -252,30 +252,68 @@ static bool dom_key_to_egui(uint32_t dom_code, uint8_t mods, GuiKey *out_key)
 {
     bool ctrl = (mods & (EGUI_MOD_CTRL | EGUI_MOD_META)) != 0u;
     if (ctrl) {
-        if (dom_code == 65u) { *out_key = EGUI_KEY_SELECT_ALL; return true; }
-        if (dom_code == 89u) { *out_key = EGUI_KEY_REDO; return true; }
+        if (dom_code == 65u) {
+            *out_key = EGUI_KEY_SELECT_ALL;
+            return true;
+        }
+        if (dom_code == 89u) {
+            *out_key = EGUI_KEY_REDO;
+            return true;
+        }
         if (dom_code == 90u) {
             *out_key = (mods & EGUI_MOD_SHIFT) ? EGUI_KEY_REDO : EGUI_KEY_UNDO;
             return true;
         }
-        if (dom_code == 75u) { *out_key = EGUI_KEY_CMD_PALETTE; return true; }
+        if (dom_code == 75u) {
+            *out_key = EGUI_KEY_CMD_PALETTE;
+            return true;
+        }
     }
     switch (dom_code) {
-    case 8u:  *out_key = EGUI_KEY_BACKSPACE; return true;
-    case 9u:  *out_key = (mods & EGUI_MOD_SHIFT) ? EGUI_KEY_SHIFT_TAB : EGUI_KEY_TAB; return true;
-    case 13u: *out_key = EGUI_KEY_ENTER; return true;
-    case 27u: *out_key = EGUI_KEY_ESCAPE; return true;
-    case 32u: *out_key = EGUI_KEY_SPACE; return true;
-    case 33u: *out_key = EGUI_KEY_PAGE_UP; return true;
-    case 34u: *out_key = EGUI_KEY_PAGE_DOWN; return true;
-    case 35u: *out_key = EGUI_KEY_END; return true;
-    case 36u: *out_key = EGUI_KEY_HOME; return true;
-    case 37u: *out_key = EGUI_KEY_LEFT; return true;
-    case 38u: *out_key = EGUI_KEY_UP; return true;
-    case 39u: *out_key = EGUI_KEY_RIGHT; return true;
-    case 40u: *out_key = EGUI_KEY_DOWN; return true;
-    case 46u: *out_key = EGUI_KEY_DELETE; return true;
-    default:  return false;
+    case 8u:
+        *out_key = EGUI_KEY_BACKSPACE;
+        return true;
+    case 9u:
+        *out_key = (mods & EGUI_MOD_SHIFT) ? EGUI_KEY_SHIFT_TAB : EGUI_KEY_TAB;
+        return true;
+    case 13u:
+        *out_key = EGUI_KEY_ENTER;
+        return true;
+    case 27u:
+        *out_key = EGUI_KEY_ESCAPE;
+        return true;
+    case 32u:
+        *out_key = EGUI_KEY_SPACE;
+        return true;
+    case 33u:
+        *out_key = EGUI_KEY_PAGE_UP;
+        return true;
+    case 34u:
+        *out_key = EGUI_KEY_PAGE_DOWN;
+        return true;
+    case 35u:
+        *out_key = EGUI_KEY_END;
+        return true;
+    case 36u:
+        *out_key = EGUI_KEY_HOME;
+        return true;
+    case 37u:
+        *out_key = EGUI_KEY_LEFT;
+        return true;
+    case 38u:
+        *out_key = EGUI_KEY_UP;
+        return true;
+    case 39u:
+        *out_key = EGUI_KEY_RIGHT;
+        return true;
+    case 40u:
+        *out_key = EGUI_KEY_DOWN;
+        return true;
+    case 46u:
+        *out_key = EGUI_KEY_DELETE;
+        return true;
+    default:
+        return false;
     }
 }
 

@@ -7,8 +7,7 @@ static GuiIdx g_tchips[3];
 static void on_filter_click(GuiIdx n, void *u)
 {
     (void)u;
-    demo_status("Filter '%s': %s",
-                g_ctx.nodes[n].text ? g_ctx.nodes[n].text : "",
+    demo_status("Filter '%s': %s", g_ctx.nodes[n].text ? g_ctx.nodes[n].text : "",
                 egui_chip_is_checked(&g_ctx, n) ? "ON" : "OFF");
 }
 
@@ -21,15 +20,17 @@ static void on_chip_close(GuiIdx n, void *u)
 
 static void on_restore(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
-    for (int i = 0; i < 3; i++) egui_set_visible(&g_ctx, g_tchips[i], true);
+    (void)n;
+    (void)u;
+    for (int i = 0; i < 3; i++)
+        egui_set_visible(&g_ctx, g_tchips[i], true);
     demo_status("Restored all tags");
 }
 
 static void build_demo(GuiIdx body)
 {
-    static const char *const k_filters[3] = { "SPI", "I2C", "DMA" };
-    static const char *const k_tags[3] = { "v1.2", "C11", "RGB565" };
+    static const char *const k_filters[3] = {"SPI", "I2C", "DMA"};
+    static const char *const k_tags[3] = {"v1.2", "C11", "RGB565"};
 
     GuiIdx card = demo_node(body, TAG_BOX, CLS_CARD | CLS_GROW);
     demo_label(card, CLS_DIM, "Checkable Filter Chips:");

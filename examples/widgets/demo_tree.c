@@ -2,25 +2,28 @@
 #include "demo_common.h"
 
 static GuiTreeItem g_items[8] = {
-    { "MCU Board",   0, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, "OK",   EGUI_COL_RGB(0x16, 0xA3, 0x4A) },
-    { "Core",        1, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL,   0 },
-    { "SysTick",     2, 0,                                           "1ms",  EGUI_COL_RGB(0x25, 0x63, 0xEB) },
-    { "DMA2D",       2, 0,                                           "IDLE", EGUI_COL_RGB(0x64, 0x74, 0x8B) },
-    { "Peripherals", 1, EGUI_TREE_HAS_CHILDREN,                      "3",    EGUI_COL_RGB(0x0E, 0xA5, 0xE9) },
-    { "SPI1 Flash",  2, 0,                                           NULL,   0 },
-    { "I2C1 Sensor", 2, 0,                                           NULL,   0 },
-    { "UART1 Debug", 2, EGUI_TREE_DISABLED,                          "OFF",  EGUI_COL_RGB(0xDC, 0x26, 0x26) },
+    {"MCU Board", 0, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, "OK",
+     EGUI_COL_RGB(0x16, 0xA3, 0x4A)},
+    {"Core", 1, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0},
+    {"SysTick", 2, 0, "1ms", EGUI_COL_RGB(0x25, 0x63, 0xEB)},
+    {"DMA2D", 2, 0, "IDLE", EGUI_COL_RGB(0x64, 0x74, 0x8B)},
+    {"Peripherals", 1, EGUI_TREE_HAS_CHILDREN, "3", EGUI_COL_RGB(0x0E, 0xA5, 0xE9)},
+    {"SPI1 Flash", 2, 0, NULL, 0},
+    {"I2C1 Sensor", 2, 0, NULL, 0},
+    {"UART1 Debug", 2, EGUI_TREE_DISABLED, "OFF", EGUI_COL_RGB(0xDC, 0x26, 0x26)},
 };
 
 static void on_tree_sel(GuiIdx n, uint16_t idx, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     if (idx < 8u) demo_status("Selected: %s", g_items[idx].label);
 }
 
 static void on_tree_toggle(GuiIdx n, uint16_t idx, bool expanded, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     if (idx < 8u) demo_status("%s: %s", g_items[idx].label, expanded ? "expanded" : "collapsed");
 }
 

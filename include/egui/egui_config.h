@@ -159,7 +159,7 @@
 
 /* Shared layout / row-height defaults (px). */
 #ifndef EGUI_LAYOUT_ROW_H
-#define EGUI_LAYOUT_ROW_H      (EGUI_DESKTOP ? 26 : 20)
+#define EGUI_LAYOUT_ROW_H (EGUI_DESKTOP ? 26 : 20)
 #endif
 #ifndef EGUI_LAYOUT_LIST_ROW_H
 #define EGUI_LAYOUT_LIST_ROW_H (EGUI_DESKTOP ? 28 : 20)
@@ -361,8 +361,8 @@
 #define EGUI_MAX_ACCORDIONS 4
 #endif
 #endif
-#define EGUI_ACCORDION_MAX_SECTIONS 16  /* max sections per accordion */
-#define EGUI_ACCORDION_MULTI        0x01u /* flags: 0x01 allow multiple sections open */
+#define EGUI_ACCORDION_MAX_SECTIONS 16 /* max sections per accordion */
+#define EGUI_ACCORDION_MULTI 0x01u     /* flags: 0x01 allow multiple sections open */
 
 #ifndef EGUI_MAX_TREES
 #if EGUI_DESKTOP
@@ -372,8 +372,8 @@
 #endif
 #endif
 #define EGUI_TREE_HAS_CHILDREN 0x01u /* flags (GuiTreeItem.flags): item has children */
-#define EGUI_TREE_EXPANDED     0x02u /* flags: subtree currently expanded */
-#define EGUI_TREE_DISABLED     0x04u /* flags: item greyed out, not selectable */
+#define EGUI_TREE_EXPANDED 0x02u     /* flags: subtree currently expanded */
+#define EGUI_TREE_DISABLED 0x04u     /* flags: item greyed out, not selectable */
 
 #ifndef EGUI_TREE_MAX_MULTI
 #if EGUI_DESKTOP
@@ -390,11 +390,12 @@
 #define EGUI_MAX_TEXTAREAS 4
 #endif
 #endif
-#define EGUI_TEXTAREA_READONLY     0x01u /* flags: buffer must not be edited */
-#define EGUI_TEXTAREA_NOWRAP       0x02u /* flags: single-line, no wrap (horizontal scroll) */
-#define EGUI_TEXTAREA_ENTER_SUBMIT 0x04u /* flags: Enter fires on_submit; Shift+Enter inserts '\n' */
-#define EGUI_TEXTAREA_MONO         0x08u /* flags: render text using monospace face */
-#define EGUI_TEXTAREA_AUTO_GROW    0x10u /* flags: auto-grow height between min_rows..max_rows */
+#define EGUI_TEXTAREA_READONLY 0x01u /* flags: buffer must not be edited */
+#define EGUI_TEXTAREA_NOWRAP 0x02u   /* flags: single-line, no wrap (horizontal scroll) */
+#define EGUI_TEXTAREA_ENTER_SUBMIT \
+    0x04u                             /* flags: Enter fires on_submit; Shift+Enter inserts '\n' */
+#define EGUI_TEXTAREA_MONO 0x08u      /* flags: render text using monospace face */
+#define EGUI_TEXTAREA_AUTO_GROW 0x10u /* flags: auto-grow height between min_rows..max_rows */
 
 #ifndef EGUI_TEXTAREA_UNDO_MAX
 #if EGUI_DESKTOP
@@ -438,8 +439,8 @@
 #endif
 #endif
 #define EGUI_PAGEVIEW_INDICATORS 0x01u /* flags: show page dots */
-#define EGUI_PAGEVIEW_LOOP       0x02u /* flags: looping carousel */
-#define EGUI_PAGEVIEW_NO_SWIPE   0x04u /* flags: disable swipe gesture (scroll only) */
+#define EGUI_PAGEVIEW_LOOP 0x02u       /* flags: looping carousel */
+#define EGUI_PAGEVIEW_NO_SWIPE 0x04u   /* flags: disable swipe gesture (scroll only) */
 
 #ifndef EGUI_MAX_ARCS
 #if EGUI_DESKTOP
@@ -448,7 +449,7 @@
 #define EGUI_MAX_ARCS 6
 #endif
 #endif
-#define EGUI_ARC_READONLY   0x01u /* flags: value cannot be changed by user */
+#define EGUI_ARC_READONLY 0x01u   /* flags: value cannot be changed by user */
 #define EGUI_ARC_SHOW_VALUE 0x02u /* flags: draw the numeric value under the dial */
 
 #ifndef EGUI_MAX_LEDS
@@ -466,12 +467,12 @@
 #define EGUI_MAX_CHARTS 4
 #endif
 #endif
-#define EGUI_CHART_MAX_SERIES  4 /* max data series per chart */
-#define EGUI_CHART_SHOW_GRID    0x01u /* flags: draw grid lines */
-#define EGUI_CHART_SHOW_POINTS  0x02u /* flags: draw point markers */
-#define EGUI_CHART_SHOW_AXES    0x04u /* flags: draw X/Y axes */
-#define EGUI_CHART_AUTO_RANGE   0x08u /* flags: ignore min_y/max_y, fit to data */
-#define EGUI_CHART_SHOW_LEGEND  0x10u /* flags: draw top legend strip for named series */
+#define EGUI_CHART_MAX_SERIES 4       /* max data series per chart */
+#define EGUI_CHART_SHOW_GRID 0x01u    /* flags: draw grid lines */
+#define EGUI_CHART_SHOW_POINTS 0x02u  /* flags: draw point markers */
+#define EGUI_CHART_SHOW_AXES 0x04u    /* flags: draw X/Y axes */
+#define EGUI_CHART_AUTO_RANGE 0x08u   /* flags: ignore min_y/max_y, fit to data */
+#define EGUI_CHART_SHOW_LEGEND 0x10u  /* flags: draw top legend strip for named series */
 #define EGUI_CHART_SHOW_TOOLTIP 0x20u /* flags: draw built-in hover tooltip */
 
 #ifndef EGUI_MAX_GAUGES
@@ -481,9 +482,9 @@
 #define EGUI_MAX_GAUGES 4
 #endif
 #endif
-#define EGUI_GAUGE_MAX_ZONES   3 /* max colored zones (segments) per gauge */
-#define EGUI_GAUGE_SHOW_VALUE  0x01u /* flags: draw the numeric value at dial center */
-#define EGUI_GAUGE_SHOW_TICKS  0x02u /* flags: draw major/minor tick marks */
+#define EGUI_GAUGE_MAX_ZONES 3      /* max colored zones (segments) per gauge */
+#define EGUI_GAUGE_SHOW_VALUE 0x01u /* flags: draw the numeric value at dial center */
+#define EGUI_GAUGE_SHOW_TICKS 0x02u /* flags: draw major/minor tick marks */
 
 #ifndef EGUI_MAX_COMBOBOXES
 #if EGUI_DESKTOP
@@ -499,8 +500,8 @@
 #define EGUI_COMBO_MAX_VISIBLE 4
 #endif
 #endif
-#define EGUI_COMBO_STRICT       0x01u /* flags: text must match an item exactly */
-#define EGUI_COMBO_READONLY     0x02u /* flags: dropdown only, text field not editable */
+#define EGUI_COMBO_STRICT 0x01u       /* flags: text must match an item exactly */
+#define EGUI_COMBO_READONLY 0x02u     /* flags: dropdown only, text field not editable */
 #define EGUI_COMBO_OPEN_ON_TYPE 0x04u /* flags: open the popup automatically while typing */
 
 #ifndef EGUI_MAX_DATEPICKERS
@@ -519,7 +520,7 @@
 #endif
 #endif
 #define EGUI_COLORPICKER_SHOW_SWATCHES 0x01u /* flags: draw the preset swatch row */
-#define EGUI_COLORPICKER_SHOW_PREVIEW  0x02u /* flags: draw the preview / current color box */
+#define EGUI_COLORPICKER_SHOW_PREVIEW 0x02u  /* flags: draw the preview / current color box */
 
 #ifndef EGUI_MAX_SEGMENTEDS
 #if EGUI_DESKTOP
@@ -537,7 +538,7 @@
 #endif
 #endif
 #define EGUI_CHIP_CHECKABLE 0x01u /* flags: chip toggles checked state on click */
-#define EGUI_CHIP_CLOSABLE  0x02u /* flags: chip shows a close button */
+#define EGUI_CHIP_CLOSABLE 0x02u  /* flags: chip shows a close button */
 
 #ifndef EGUI_MAX_BREADCRUMBS
 #if EGUI_DESKTOP
@@ -570,14 +571,14 @@
 #define EGUI_MAX_RICHTEXTS 6
 #endif
 #endif
-#define EGUI_RICH_BOLD      0x01u /* GuiRichSpan.flags: render this span bold */
-#define EGUI_RICH_UNDERLINE 0x02u /* GuiRichSpan.flags: underline this span */
-#define EGUI_RICH_LINK      0x04u /* GuiRichSpan.flags: span is a link (link_id valid) */
-#define EGUI_RICH_HAS_COLOR 0x08u /* GuiRichSpan.flags: span.color overrides text color */
-#define EGUI_RICH_NEWLINE   0x10u /* GuiRichSpan.flags: span starts on a new line */
-#define EGUI_RICH_MONO      0x20u /* GuiRichSpan.flags: render this span in monospace */
-#define EGUI_RICH_CODE      0x40u /* GuiRichSpan.flags: inline code pill (mono + subtle bg) */
-#define EGUI_RICH_STRIKE    0x80u /* GuiRichSpan.flags: strikethrough line */
+#define EGUI_RICH_BOLD 0x01u           /* GuiRichSpan.flags: render this span bold */
+#define EGUI_RICH_UNDERLINE 0x02u      /* GuiRichSpan.flags: underline this span */
+#define EGUI_RICH_LINK 0x04u           /* GuiRichSpan.flags: span is a link (link_id valid) */
+#define EGUI_RICH_HAS_COLOR 0x08u      /* GuiRichSpan.flags: span.color overrides text color */
+#define EGUI_RICH_NEWLINE 0x10u        /* GuiRichSpan.flags: span starts on a new line */
+#define EGUI_RICH_MONO 0x20u           /* GuiRichSpan.flags: render this span in monospace */
+#define EGUI_RICH_CODE 0x40u           /* GuiRichSpan.flags: inline code pill (mono + subtle bg) */
+#define EGUI_RICH_STRIKE 0x80u         /* GuiRichSpan.flags: strikethrough line */
 #define EGUI_RICHTEXT_SELECTABLE 0x01u /* GuiRichTextSlot.flags: mouse drag selection & Ctrl+A */
 
 #ifndef EGUI_MAX_DOCVIEWS
@@ -609,31 +610,32 @@
 #endif
 #endif
 
-#define EGUI_DOC_HEADING_MASK   0x0003u /* heading level 1..3 */
-#define EGUI_DOC_COLLAPSED      0x0004u /* tool-call block starts collapsed */
-#define EGUI_DOC_ROLE_USER      0x0010u /* user prompt bubble tint */
+#define EGUI_DOC_HEADING_MASK 0x0003u   /* heading level 1..3 */
+#define EGUI_DOC_COLLAPSED 0x0004u      /* tool-call block starts collapsed */
+#define EGUI_DOC_ROLE_USER 0x0010u      /* user prompt bubble tint */
 #define EGUI_DOC_ROLE_ASSISTANT 0x0020u /* assistant role marker */
 #define EGUI_DOC_STATUS_RUNNING 0x0040u /* tool-call status: running */
-#define EGUI_DOC_STATUS_OK      0x0080u /* tool-call status: ok */
-#define EGUI_DOC_STATUS_ERR     0x0100u /* tool-call status: error */
-#define EGUI_DOC_PLAIN_TEXT     0x0200u /* render prose block literally without inline Markdown */
-#define EGUI_DOC_ANSI           0x0400u /* interpret ANSI SGR color escape sequences (\x1b[...m) */
+#define EGUI_DOC_STATUS_OK 0x0080u      /* tool-call status: ok */
+#define EGUI_DOC_STATUS_ERR 0x0100u     /* tool-call status: error */
+#define EGUI_DOC_PLAIN_TEXT 0x0200u     /* render prose block literally without inline Markdown */
+#define EGUI_DOC_ANSI 0x0400u           /* interpret ANSI SGR color escape sequences (\x1b[...m) */
 
 /* Action button styles for GuiDocAction (inline block footer buttons). */
-#define EGUI_DOC_MAX_ACTIONS    3u
-#define EGUI_DOC_ACT_DEFAULT    0u
-#define EGUI_DOC_ACT_PRIMARY    1u
-#define EGUI_DOC_ACT_DANGER     2u
+#define EGUI_DOC_MAX_ACTIONS 3u
+#define EGUI_DOC_ACT_DEFAULT 0u
+#define EGUI_DOC_ACT_PRIMARY 1u
+#define EGUI_DOC_ACT_DANGER 2u
 
-#define EGUI_DOCVIEW_SELECTABLE    0x01u /* GuiDocViewSlot.flags: cross-block selection & Ctrl+A */
-#define EGUI_DOCVIEW_FOLLOW_BOTTOM 0x02u /* GuiDocViewSlot.flags: auto-stick to bottom on stream updates */
-#define EGUI_DOCVIEW_PLAIN_TEXT    0x04u /* GuiDocViewSlot.flags: disable inline Markdown parsing */
+#define EGUI_DOCVIEW_SELECTABLE 0x01u /* GuiDocViewSlot.flags: cross-block selection & Ctrl+A */
+#define EGUI_DOCVIEW_FOLLOW_BOTTOM \
+    0x02u /* GuiDocViewSlot.flags: auto-stick to bottom on stream updates */
+#define EGUI_DOCVIEW_PLAIN_TEXT 0x04u    /* GuiDocViewSlot.flags: disable inline Markdown parsing */
 #define EGUI_DOCVIEW_SMOOTH_SCROLL 0x08u /* GuiDocViewSlot.flags: ease scroll_y via egui_anim */
 
-#define EGUI_MSGBOX_OK     0x01u /* button mask: OK button */
+#define EGUI_MSGBOX_OK 0x01u     /* button mask: OK button */
 #define EGUI_MSGBOX_CANCEL 0x02u /* button mask: Cancel button */
-#define EGUI_MSGBOX_YES    0x04u /* button mask: Yes button */
-#define EGUI_MSGBOX_NO     0x08u /* button mask: No button */
+#define EGUI_MSGBOX_YES 0x04u    /* button mask: Yes button */
+#define EGUI_MSGBOX_NO 0x08u     /* button mask: No button */
 
 #define EGUI_MENU_MAX_DEPTH 3 /* maximum cascade depth of context menus */
 

@@ -12,10 +12,10 @@
 
 #if EGUI_USE_OVERLAYS
 
-EGUI_STATIC_ASSERT(sizeof(((GuiCmdPaletteState *)0)->scores) <= 128u,
-                   "cmd palette scores exceeds 128B budget");
-EGUI_STATIC_ASSERT(sizeof(((GuiAutoCompleteState *)0)->scores) <= 64u,
-                   "autocomplete scores exceeds 64B budget");
+EGUI_STATIC_ASSERT(sizeof(((GuiCmdPaletteState *)0)->scores) <= 128u, "cmd palette scores exceeds "
+                                                                      "128B budget");
+EGUI_STATIC_ASSERT(sizeof(((GuiAutoCompleteState *)0)->scores) <= 64u, "autocomplete scores "
+                                                                       "exceeds 64B budget");
 
 /**
  * Return true if `c` has perceptual RGB sum `< 384` (average channel `< 128`), indicating a
@@ -66,7 +66,8 @@ static uint16_t pal_cstr_len_cap(const char *s, uint16_t cap)
 {
     if (!s) return 0u;
     uint16_t n = 0u;
-    while (n < cap && s[n] != '\0') n++;
+    while (n < cap && s[n] != '\0')
+        n++;
     return n;
 }
 
@@ -100,7 +101,8 @@ static void pal_fmt_u16(char *out, uint16_t v)
         tmp[n++] = (char)('0' + (v % 10u));
         v = (uint16_t)(v / 10u);
     }
-    for (uint8_t i = 0u; i < n; i++) out[i] = tmp[n - 1u - i];
+    for (uint8_t i = 0u; i < n; i++)
+        out[i] = tmp[n - 1u - i];
     out[n] = '\0';
 }
 
@@ -119,8 +121,8 @@ static void pal_fmt_ratio(char *out, uint16_t a, uint16_t b)
 static void pal_invalidate_full(GuiCtx *ctx)
 {
     if (!ctx || ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) return;
-    egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                     (int16_t)(ctx->hal.screen_h - 1) });
+    egui_invalidate(
+        ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1)});
 }
 
 /*
@@ -186,7 +188,8 @@ static void pal_insert_match(uint16_t *matches, uint16_t *scores, uint16_t *matc
 {
     uint16_t cnt = *match_count;
     uint16_t pos = cnt;
-    while (pos > 0u && scores[pos - 1u] < score) pos--;
+    while (pos > 0u && scores[pos - 1u] < score)
+        pos--;
     if (cnt < max_matches) {
         for (uint16_t k = cnt; k > pos; k--) {
             matches[k] = matches[k - 1u];
@@ -228,7 +231,7 @@ void egui__palette_init(GuiCtx *ctx)
     GuiAutoCompleteState *ac = &ctx->autocomplete;
     ac->open = false;
     ac->owner_node = EGUI_NULL_IDX;
-    ac->anchor = (GuiRect) { 0, 0, -1, -1 };
+    ac->anchor = (GuiRect){0, 0, -1, -1};
     ac->items = (const GuiAutoItem *)0;
     ac->count = 0u;
     ac->match_count = 0u;
@@ -284,7 +287,8 @@ static void cp_rebuild_matches(GuiCmdPaletteState *cp)
             const GuiCmdItem *it = &cp->items[i];
             if (!it->label) continue;
             uint16_t s_lbl = pal_score_text(it->label, cp->query, cp->query_len);
-            uint16_t s_cat = (uint16_t)(pal_score_text(it->category, cp->query, cp->query_len) / 3u);
+            uint16_t s_cat =
+                (uint16_t)(pal_score_text(it->category, cp->query, cp->query_len) / 3u);
             uint16_t s_sc = (uint16_t)(pal_score_text(it->shortcut, cp->query, cp->query_len) / 4u);
             uint16_t best = s_lbl;
             if (s_cat > best) best = s_cat;
@@ -306,9 +310,8 @@ static void cp_rebuild_matches(GuiCmdPaletteState *cp)
  * Compute top-centered modal layout rectangles (outer box, query input, scrollable result list,
  * and optional desktop match-count footer) for the active Command Palette.
  */
-static bool cp_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_input,
-                    GuiRect *out_list, GuiRect *out_footer,
-                    int16_t *out_row_h, uint16_t *out_vis_rows)
+static bool cp_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_input, GuiRect *out_list,
+                    GuiRect *out_footer, int16_t *out_row_h, uint16_t *out_vis_rows)
 {
     if (!ctx || !ctx->cmdpalette.open) return false;
     int16_t sw = ctx->hal.screen_w;
@@ -337,8 +340,8 @@ static bool cp_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_input,
     if (mv < 1) mv = 1;
     if (mv > 8) mv = 8;
     uint16_t max_vis = (uint16_t)mv;
-    uint16_t vis = (cp->match_count == 0u) ? 1u
-                   : (cp->match_count < max_vis ? cp->match_count : max_vis);
+    uint16_t vis =
+        (cp->match_count == 0u) ? 1u : (cp->match_count < max_vis ? cp->match_count : max_vis);
     int16_t list_h = (int16_t)((int32_t)vis * row_h);
     int16_t box_h = (int16_t)(input_h + 4 + list_h + 4 + footer_h);
     if (y1 + box_h - 1 > sh - 4) {
@@ -347,21 +350,21 @@ static bool cp_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_input,
     }
 
     int16_t x1 = (int16_t)((sw - w) / 2);
-    GuiRect box = { x1, y1, (int16_t)(x1 + w - 1), (int16_t)(y1 + box_h - 1) };
+    GuiRect box = {x1, y1, (int16_t)(x1 + w - 1), (int16_t)(y1 + box_h - 1)};
     if (out_box) *out_box = box;
     if (out_input) {
-        *out_input = (GuiRect) { (int16_t)(x1 + pad), (int16_t)(y1 + 2),
-                                 (int16_t)(box.x2 - pad), (int16_t)(y1 + input_h - 1) };
+        *out_input = (GuiRect){(int16_t)(x1 + pad), (int16_t)(y1 + 2), (int16_t)(box.x2 - pad),
+                               (int16_t)(y1 + input_h - 1)};
     }
     if (out_list) {
-        *out_list = (GuiRect) { (int16_t)(x1 + 4), (int16_t)(y1 + input_h + 3),
-                                (int16_t)(box.x2 - 4), (int16_t)(y1 + input_h + 2 + list_h) };
+        *out_list = (GuiRect){(int16_t)(x1 + 4), (int16_t)(y1 + input_h + 3), (int16_t)(box.x2 - 4),
+                              (int16_t)(y1 + input_h + 2 + list_h)};
     }
     if (out_footer) {
         if (footer_h > 0) {
-            *out_footer = (GuiRect) { x1, (int16_t)(box.y2 - footer_h + 1), box.x2, box.y2 };
+            *out_footer = (GuiRect){x1, (int16_t)(box.y2 - footer_h + 1), box.x2, box.y2};
         } else {
-            *out_footer = (GuiRect) { 0, 0, -1, -1 };
+            *out_footer = (GuiRect){0, 0, -1, -1};
         }
     }
     if (out_row_h) *out_row_h = row_h;
@@ -500,8 +503,7 @@ void egui_cmdpalette_set_query(GuiCtx *ctx, const char *query)
     cp->query_len = pal_cstr_len_cap(cp->query, (uint16_t)(EGUI_CMDPALETTE_QUERY_CAP - 1u));
     cp_rebuild_matches(cp);
     GuiRect box;
-    if (cp_geom(ctx, &box, (GuiRect *)0, (GuiRect *)0, (GuiRect *)0, (int16_t *)0,
-                (uint16_t *)0)) {
+    if (cp_geom(ctx, &box, (GuiRect *)0, (GuiRect *)0, (GuiRect *)0, (int16_t *)0, (uint16_t *)0)) {
         egui_invalidate(ctx, box);
     }
 }
@@ -530,8 +532,8 @@ int16_t egui_cmdpalette_selected_item(const GuiCtx *ctx)
 /** Compute the outer screen-space bounding rectangle of the open Command Palette. */
 bool egui_cmdpalette_rect(const GuiCtx *ctx, GuiRect *out_rect)
 {
-    return cp_geom(ctx, out_rect, (GuiRect *)0, (GuiRect *)0, (GuiRect *)0,
-                   (int16_t *)0, (uint16_t *)0);
+    return cp_geom(ctx, out_rect, (GuiRect *)0, (GuiRect *)0, (GuiRect *)0, (int16_t *)0,
+                   (uint16_t *)0);
 }
 
 /** Compute the screen-space rect of visible result row `visible_row` (0 = top visible row). */
@@ -549,7 +551,7 @@ bool egui_cmdpalette_item_rect(const GuiCtx *ctx, uint16_t visible_row, GuiRect 
     }
     if (out_rect) {
         int16_t ry1 = (int16_t)(list_r.y1 + (int16_t)visible_row * row_h);
-        *out_rect = (GuiRect) { list_r.x1, ry1, list_r.x2, (int16_t)(ry1 + row_h - 1) };
+        *out_rect = (GuiRect){list_r.x1, ry1, list_r.x2, (int16_t)(ry1 + row_h - 1)};
     }
     return true;
 }
@@ -562,8 +564,8 @@ bool egui__cmdpalette_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
     if (!ctx || !ctx->cmdpalette.open) return false;
     GuiRect box;
-    if (!cp_geom(ctx, &box, (GuiRect *)0, (GuiRect *)0, (GuiRect *)0,
-                 (int16_t *)0, (uint16_t *)0)) {
+    if (!cp_geom(ctx, &box, (GuiRect *)0, (GuiRect *)0, (GuiRect *)0, (int16_t *)0,
+                 (uint16_t *)0)) {
         return false;
     }
     int16_t hit = cp_hit_row(ctx, x, y);
@@ -604,8 +606,8 @@ bool egui__cmdpalette_move(GuiCtx *ctx, int16_t x, int16_t y)
         ctx->cmdpalette.hover_row = nh;
         if (nh >= 0) ctx->cmdpalette.selected = nh;
         GuiRect box;
-        if (cp_geom(ctx, &box, (GuiRect *)0, (GuiRect *)0, (GuiRect *)0,
-                    (int16_t *)0, (uint16_t *)0)) {
+        if (cp_geom(ctx, &box, (GuiRect *)0, (GuiRect *)0, (GuiRect *)0, (int16_t *)0,
+                    (uint16_t *)0)) {
             egui_invalidate(ctx, box);
         }
     }
@@ -632,18 +634,17 @@ bool egui__cmdpalette_key(GuiCtx *ctx, GuiKey key, bool pressed)
 
     if (key == EGUI_KEY_DOWN || key == EGUI_KEY_TAB) {
         if (cp->match_count > 0u) {
-            cp->selected = (int16_t)((cp->selected < 0)
-                                         ? 0
-                                         : ((cp->selected + 1) % (int16_t)cp->match_count));
+            cp->selected =
+                (int16_t)((cp->selected < 0) ? 0 : ((cp->selected + 1) % (int16_t)cp->match_count));
             cp_ensure_visible(ctx, vis);
             egui_invalidate(ctx, box);
         }
     } else if (key == EGUI_KEY_UP || key == EGUI_KEY_SHIFT_TAB) {
         if (cp->match_count > 0u) {
-            cp->selected = (int16_t)((cp->selected < 0)
-                                         ? (int16_t)(cp->match_count - 1u)
-                                         : ((cp->selected + (int16_t)cp->match_count - 1) %
-                                            (int16_t)cp->match_count));
+            cp->selected =
+                (int16_t)((cp->selected < 0) ? (int16_t)(cp->match_count - 1u)
+                                             : ((cp->selected + (int16_t)cp->match_count - 1) %
+                                                (int16_t)cp->match_count));
             cp_ensure_visible(ctx, vis);
             egui_invalidate(ctx, box);
         }
@@ -733,8 +734,8 @@ bool egui__cmdpalette_text(GuiCtx *ctx, const char *utf8)
 #endif
         cp_rebuild_matches(cp);
         GuiRect box;
-        if (cp_geom(ctx, &box, (GuiRect *)0, (GuiRect *)0, (GuiRect *)0,
-                    (int16_t *)0, (uint16_t *)0)) {
+        if (cp_geom(ctx, &box, (GuiRect *)0, (GuiRect *)0, (GuiRect *)0, (int16_t *)0,
+                    (uint16_t *)0)) {
             egui_invalidate(ctx, box);
         }
     }
@@ -771,8 +772,8 @@ GuiCursor egui__cmdpalette_cursor(const GuiCtx *ctx)
 {
     if (!ctx || !ctx->cmdpalette.open) return EGUI_CURSOR_DEFAULT;
     GuiRect input_r;
-    if (cp_geom(ctx, (GuiRect *)0, &input_r, (GuiRect *)0, (GuiRect *)0,
-                (int16_t *)0, (uint16_t *)0)) {
+    if (cp_geom(ctx, (GuiRect *)0, &input_r, (GuiRect *)0, (GuiRect *)0, (int16_t *)0,
+                (uint16_t *)0)) {
         if (egui__pt_in_rect(input_r, ctx->pointer_x, ctx->pointer_y)) {
             return EGUI_CURSOR_TEXT;
         }
@@ -788,8 +789,8 @@ bool egui__cmdpalette_ime_rect(const GuiCtx *ctx, GuiRect *out)
 {
     if (!ctx || !out || !ctx->cmdpalette.open) return false;
     GuiRect input_r;
-    if (!cp_geom(ctx, (GuiRect *)0, &input_r, (GuiRect *)0, (GuiRect *)0,
-                 (int16_t *)0, (uint16_t *)0)) {
+    if (!cp_geom(ctx, (GuiRect *)0, &input_r, (GuiRect *)0, (GuiRect *)0, (int16_t *)0,
+                 (uint16_t *)0)) {
         return false;
     }
     uint8_t fs = EGUI_DESKTOP ? 14u : 12u;
@@ -822,8 +823,7 @@ void egui__cmdpalette_invalidate(GuiCtx *ctx)
 {
     if (!ctx || !ctx->cmdpalette.open) return;
     GuiRect box;
-    if (cp_geom(ctx, &box, (GuiRect *)0, (GuiRect *)0, (GuiRect *)0,
-                (int16_t *)0, (uint16_t *)0)) {
+    if (cp_geom(ctx, &box, (GuiRect *)0, (GuiRect *)0, (GuiRect *)0, (int16_t *)0, (uint16_t *)0)) {
         egui_invalidate(ctx, box);
     }
 }
@@ -865,19 +865,19 @@ void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int1
     egui_draw_rrect(buf, stride, &tile, &bclip, box, rad, bg);
 
     /* Query input header band */
-    GuiRect hdr_bg = { (int16_t)(box.x1 + 1), (int16_t)(box.y1 + 1),
-                       (int16_t)(box.x2 - 1), (int16_t)(list_r.y1 - 2) };
+    GuiRect hdr_bg = {(int16_t)(box.x1 + 1), (int16_t)(box.y1 + 1), (int16_t)(box.x2 - 1),
+                      (int16_t)(list_r.y1 - 2)};
     egui_draw_rrect(buf, stride, &tile, &bclip, hdr_bg, (uint8_t)(rad > 2u ? rad - 2u : 2u), in_bg);
 
     uint8_t in_fs = EGUI_DESKTOP ? 14u : 12u;
     int16_t pw = 0, ph = 0;
     egui_measure_text(ctx, ">", in_fs, &pw, &ph);
-    GuiRect prompt_r = { input_r.x1, input_r.y1, (int16_t)(input_r.x1 + pw + 4), input_r.y2 };
+    GuiRect prompt_r = {input_r.x1, input_r.y1, (int16_t)(input_r.x1 + pw + 4), input_r.y2};
     egui_paint_str_in_rect(ctx, buf, stride, &tile, &bclip, prompt_r, ">", in_fs, accent,
                            TEXT_ALIGN_LEFT);
 
-    GuiRect text_r = { (int16_t)(prompt_r.x2 + 2), input_r.y1, (int16_t)(input_r.x2 - 4),
-                       input_r.y2 };
+    GuiRect text_r = {(int16_t)(prompt_r.x2 + 2), input_r.y1, (int16_t)(input_r.x2 - 4),
+                      input_r.y2};
 #if EGUI_DESKTOP
     bool has_ime = (ctx->ime_comp[0] != '\0');
 #else
@@ -899,8 +899,8 @@ void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int1
             GuiRect tclip;
             int16_t ime_w = 0, ime_caret_x = caret_x;
             if (egui__rect_intersect(text_r, bclip, &tclip)) {
-                egui__paint_ime_comp(ctx, buf, stride, &tile, &tclip, caret_x, pen_y, lh, in_fs,
-                                     fg, accent, &ime_w, &ime_caret_x);
+                egui__paint_ime_comp(ctx, buf, stride, &tile, &tclip, caret_x, pen_y, lh, in_fs, fg,
+                                     accent, &ime_w, &ime_caret_x);
             }
             caret_x = ime_caret_x;
         }
@@ -910,20 +910,19 @@ void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int1
                                muted, TEXT_ALIGN_LEFT);
     }
     if (caret_x > text_r.x2 - 1) caret_x = (int16_t)(text_r.x2 - 1);
-    GuiRect caret_r = { caret_x, pen_y, (int16_t)(caret_x + 1), (int16_t)(pen_y + lh - 1) };
+    GuiRect caret_r = {caret_x, pen_y, (int16_t)(caret_x + 1), (int16_t)(pen_y + lh - 1)};
     egui_draw_rect(buf, stride, &tile, &bclip, caret_r, accent);
 
     int16_t div_y = (int16_t)(list_r.y1 - 2);
     egui_draw_rect(buf, stride, &tile, &bclip,
-                   (GuiRect) { (int16_t)(box.x1 + 1), div_y, (int16_t)(box.x2 - 1), div_y },
-                   div_c);
+                   (GuiRect){(int16_t)(box.x1 + 1), div_y, (int16_t)(box.x2 - 1), div_y}, div_c);
 
     /* Rows */
     uint8_t row_fs = EGUI_DESKTOP ? 13u : 12u;
     uint8_t meta_fs = EGUI_DESKTOP ? 11u : 12u;
     if (cp->match_count == 0u) {
-        GuiRect empty_r = { (int16_t)(list_r.x1 + 8), list_r.y1,
-                            (int16_t)(list_r.x2 - 8), (int16_t)(list_r.y1 + row_h - 1) };
+        GuiRect empty_r = {(int16_t)(list_r.x1 + 8), list_r.y1, (int16_t)(list_r.x2 - 8),
+                           (int16_t)(list_r.y1 + row_h - 1)};
         egui_paint_str_in_rect(ctx, buf, stride, &tile, &bclip, empty_r, "No matching commands",
                                row_fs, muted, TEXT_ALIGN_CENTER);
     } else {
@@ -934,13 +933,13 @@ void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int1
             const GuiCmdItem *it = &cp->items[orig];
             int16_t ry1 = (int16_t)(list_r.y1 + (int16_t)r * row_h);
             int16_t ry2 = (int16_t)(ry1 + row_h - 1);
-            GuiRect rr = { list_r.x1, ry1, list_r.x2, ry2 };
+            GuiRect rr = {list_r.x1, ry1, list_r.x2, ry2};
             bool is_sel = ((int16_t)mpos == cp->selected);
             bool is_hov = ((int16_t)mpos == cp->hover_row);
             if (is_sel) {
                 egui_draw_rrect(buf, stride, &tile, &bclip, rr, 6u, sel_bg);
-                GuiRect bar = { (int16_t)(rr.x1 + 1), (int16_t)(rr.y1 + 4),
-                                (int16_t)(rr.x1 + 3), (int16_t)(rr.y2 - 4) };
+                GuiRect bar = {(int16_t)(rr.x1 + 1), (int16_t)(rr.y1 + 4), (int16_t)(rr.x1 + 3),
+                               (int16_t)(rr.y2 - 4)};
                 egui_draw_rect(buf, stride, &tile, &bclip, bar, accent);
             } else if (is_hov) {
                 egui_draw_rrect(buf, stride, &tile, &bclip, rr, 6u, hov_bg);
@@ -955,8 +954,8 @@ void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int1
                 int16_t pill_h = (int16_t)(row_h - 10);
                 if (pill_h < 14) pill_h = (int16_t)(row_h - 4);
                 int16_t py1 = (int16_t)(ry1 + (row_h - pill_h) / 2);
-                GuiRect pr = { (int16_t)(right_edge - pill_w + 1), py1, right_edge,
-                               (int16_t)(py1 + pill_h - 1) };
+                GuiRect pr = {(int16_t)(right_edge - pill_w + 1), py1, right_edge,
+                              (int16_t)(py1 + pill_h - 1)};
                 if (pr.x1 > rr.x1 + 60) {
                     egui_draw_rrect(buf, stride, &tile, &bclip, pr, 4u, pill_bg);
                     egui_paint_str_in_rect(ctx, buf, stride, &tile, &bclip, pr, it->shortcut,
@@ -970,14 +969,14 @@ void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int1
                 int16_t cw = 0, ch = 0;
                 egui_measure_text(ctx, it->category, meta_fs, &cw, &ch);
                 if (cw > 84) cw = 84;
-                GuiRect cr = { (int16_t)(right_edge - cw + 1), ry1, right_edge, ry2 };
-                egui_paint_str_in_rect(ctx, buf, stride, &tile, &bclip, cr, it->category,
-                                       meta_fs, muted, TEXT_ALIGN_RIGHT);
+                GuiRect cr = {(int16_t)(right_edge - cw + 1), ry1, right_edge, ry2};
+                egui_paint_str_in_rect(ctx, buf, stride, &tile, &bclip, cr, it->category, meta_fs,
+                                       muted, TEXT_ALIGN_RIGHT);
                 right_edge = (int16_t)(cr.x1 - 8);
             }
 
             if (right_edge > lx1 && it->label) {
-                GuiRect lr = { lx1, ry1, right_edge, ry2 };
+                GuiRect lr = {lx1, ry1, right_edge, ry2};
                 egui_paint_str_in_rect(ctx, buf, stride, &tile, &bclip, lr, it->label, row_fs, fg,
                                        TEXT_ALIGN_LEFT);
             }
@@ -989,37 +988,36 @@ void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int1
             if (thumb_h < 10) thumb_h = 10;
             int16_t max_sc = (int16_t)(cp->match_count - vis);
             int16_t travel = (int16_t)(lh_px - thumb_h);
-            int16_t ty = (int16_t)((max_sc > 0)
-                                       ? (list_r.y1 + (int32_t)travel * (int32_t)cp->scroll_row /
+            int16_t ty =
+                (int16_t)((max_sc > 0) ? (list_r.y1 + (int32_t)travel * (int32_t)cp->scroll_row /
                                                           (int32_t)max_sc)
                                        : list_r.y1);
-            GuiRect sb = { (int16_t)(box.x2 - 4), ty, (int16_t)(box.x2 - 2),
-                           (int16_t)(ty + thumb_h - 1) };
+            GuiRect sb = {(int16_t)(box.x2 - 4), ty, (int16_t)(box.x2 - 2),
+                          (int16_t)(ty + thumb_h - 1)};
             egui_draw_rect(buf, stride, &tile, &bclip, sb, muted);
         }
     }
 
     if (footer_r.y1 <= footer_r.y2) {
-        egui_draw_rect(buf, stride, &tile, &bclip,
-                       (GuiRect) { (int16_t)(box.x1 + 1), footer_r.y1, (int16_t)(box.x2 - 1),
-                                   footer_r.y1 },
-                       div_c);
-        GuiRect ffill = { (int16_t)(footer_r.x1 + 1), (int16_t)(footer_r.y1 + 1),
-                          (int16_t)(footer_r.x2 - 1), (int16_t)(footer_r.y2 - 1) };
+        egui_draw_rect(
+            buf, stride, &tile, &bclip,
+            (GuiRect){(int16_t)(box.x1 + 1), footer_r.y1, (int16_t)(box.x2 - 1), footer_r.y1},
+            div_c);
+        GuiRect ffill = {(int16_t)(footer_r.x1 + 1), (int16_t)(footer_r.y1 + 1),
+                         (int16_t)(footer_r.x2 - 1), (int16_t)(footer_r.y2 - 1)};
         egui_draw_rrect(buf, stride, &tile, &bclip, ffill, (uint8_t)(rad > 2u ? rad - 2u : 2u),
                         in_bg);
-        GuiRect fl = { (int16_t)(footer_r.x1 + 10), (int16_t)(footer_r.y1 + 1),
-                       (int16_t)(footer_r.x2 - 70), footer_r.y2 };
+        GuiRect fl = {(int16_t)(footer_r.x1 + 10), (int16_t)(footer_r.y1 + 1),
+                      (int16_t)(footer_r.x2 - 70), footer_r.y2};
         egui_paint_str_in_rect(ctx, buf, stride, &tile, &bclip, fl,
                                "Up/Down Navigate  Enter Run  Esc Close", 11u, muted,
                                TEXT_ALIGN_LEFT);
         char cnt_buf[20];
-        uint16_t cur_num = (cp->match_count > 0u && cp->selected >= 0)
-                               ? (uint16_t)(cp->selected + 1)
-                               : 0u;
+        uint16_t cur_num =
+            (cp->match_count > 0u && cp->selected >= 0) ? (uint16_t)(cp->selected + 1) : 0u;
         pal_fmt_ratio(cnt_buf, cur_num, cp->match_count);
-        GuiRect fr = { (int16_t)(footer_r.x2 - 68), (int16_t)(footer_r.y1 + 1),
-                       (int16_t)(footer_r.x2 - 10), footer_r.y2 };
+        GuiRect fr = {(int16_t)(footer_r.x2 - 68), (int16_t)(footer_r.y1 + 1),
+                      (int16_t)(footer_r.x2 - 10), footer_r.y2};
         egui_paint_str_in_rect(ctx, buf, stride, &tile, &bclip, fr, cnt_buf, 11u, muted,
                                TEXT_ALIGN_RIGHT);
     }
@@ -1032,9 +1030,10 @@ void egui__cmdpalette_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int1
 static void ac_rebuild_matches(GuiAutoCompleteState *ac, const char *filter, bool preserve_sel)
 {
     uint16_t flen = pal_cstr_len_cap(filter, 128u);
-    int32_t prev_orig = (preserve_sel && ac->selected >= 0 && (uint16_t)ac->selected < ac->match_count)
-                            ? (int32_t)ac->matches[ac->selected]
-                            : -1;
+    int32_t prev_orig =
+        (preserve_sel && ac->selected >= 0 && (uint16_t)ac->selected < ac->match_count)
+            ? (int32_t)ac->matches[ac->selected]
+            : -1;
     ac->match_count = 0u;
     if (!ac->items || ac->count == 0u) {
         ac->selected = -1;
@@ -1088,8 +1087,8 @@ static void ac_rebuild_matches(GuiAutoCompleteState *ac, const char *filter, boo
  * Compute anchored popup layout for autocomplete: prefers placing above `ac->anchor`, falls
  * back below if clipped at top, otherwise picks the side with greater remaining viewport space.
  */
-static bool ac_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_hdr,
-                    GuiRect *out_list, int16_t *out_row_h, uint16_t *out_vis_rows)
+static bool ac_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_hdr, GuiRect *out_list,
+                    int16_t *out_row_h, uint16_t *out_vis_rows)
 {
     if (!ctx || !ctx->autocomplete.open || ctx->autocomplete.match_count == 0u) return false;
     int16_t sw = ctx->hal.screen_w;
@@ -1106,9 +1105,8 @@ static bool ac_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_hdr,
     int16_t max_rows_fit = (int16_t)((sh - 16 - hdr_h - 8) / row_h);
     if (max_rows_fit < 1) max_rows_fit = 1;
     if (max_rows_fit > 6) max_rows_fit = 6;
-    uint16_t vis = (ac->match_count < (uint16_t)max_rows_fit)
-                       ? ac->match_count
-                       : (uint16_t)max_rows_fit;
+    uint16_t vis =
+        (ac->match_count < (uint16_t)max_rows_fit) ? ac->match_count : (uint16_t)max_rows_fit;
     if (vis == 0u) vis = 1u;
 
     int16_t list_h = (int16_t)((int32_t)vis * row_h);
@@ -1140,20 +1138,20 @@ static bool ac_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_hdr,
     if (x1 + w - 1 > sw - 4) x1 = (int16_t)(sw - 4 - w + 1);
     if (x1 < 4) x1 = 4;
 
-    GuiRect box = { x1, y1, (int16_t)(x1 + w - 1), (int16_t)(y1 + box_h - 1) };
+    GuiRect box = {x1, y1, (int16_t)(x1 + w - 1), (int16_t)(y1 + box_h - 1)};
     if (out_box) *out_box = box;
     if (out_hdr) {
         if (hdr_h > 0) {
-            *out_hdr = (GuiRect) { (int16_t)(x1 + 8), (int16_t)(y1 + 2),
-                                   (int16_t)(box.x2 - 8), (int16_t)(y1 + 2 + hdr_h - 1) };
+            *out_hdr = (GuiRect){(int16_t)(x1 + 8), (int16_t)(y1 + 2), (int16_t)(box.x2 - 8),
+                                 (int16_t)(y1 + 2 + hdr_h - 1)};
         } else {
-            *out_hdr = (GuiRect) { 0, 0, -1, -1 };
+            *out_hdr = (GuiRect){0, 0, -1, -1};
         }
     }
     int16_t ly1 = (int16_t)(y1 + 4 + hdr_h);
     if (out_list) {
-        *out_list = (GuiRect) { (int16_t)(x1 + 4), ly1, (int16_t)(box.x2 - 4),
-                                (int16_t)(ly1 + list_h - 1) };
+        *out_list =
+            (GuiRect){(int16_t)(x1 + 4), ly1, (int16_t)(box.x2 - 4), (int16_t)(ly1 + list_h - 1)};
     }
     if (out_row_h) *out_row_h = row_h;
     if (out_vis_rows) *out_vis_rows = vis;
@@ -1220,8 +1218,8 @@ static void ac_commit(GuiCtx *ctx, uint16_t match_pos)
     GuiAutoCompleteState *ac = &ctx->autocomplete;
     if (!ctx || !ac->open || match_pos >= ac->match_count) return;
     uint16_t orig_idx = ac->matches[match_pos];
-    const GuiAutoItem *item = (ac->items && orig_idx < ac->count) ? &ac->items[orig_idx]
-                                                                  : (const GuiAutoItem *)0;
+    const GuiAutoItem *item =
+        (ac->items && orig_idx < ac->count) ? &ac->items[orig_idx] : (const GuiAutoItem *)0;
     GuiAutoSelectFn cb = ac->on_select;
     ac_close_internal(ctx, false);
     if (cb && item) cb(orig_idx, item, ctx->user_data);
@@ -1246,10 +1244,9 @@ static int16_t ac_hit_row(const GuiCtx *ctx, int16_t x, int16_t y)
  * Open or refresh the anchored autocomplete popup for `owner_node` using `items[0..count)`
  * filtered by `filter`. Closes immediately if zero candidates match.
  */
-void egui_autocomplete_open(GuiCtx *ctx, GuiIdx owner_node, GuiRect anchor,
-                            const char *header, const GuiAutoItem *items, uint16_t count,
-                            const char *filter, GuiAutoSelectFn on_select,
-                            void (*on_close)(void *user))
+void egui_autocomplete_open(GuiCtx *ctx, GuiIdx owner_node, GuiRect anchor, const char *header,
+                            const GuiAutoItem *items, uint16_t count, const char *filter,
+                            GuiAutoSelectFn on_select, void (*on_close)(void *user))
 {
     if (!ctx) return;
     GuiRect old_r;
@@ -1355,7 +1352,7 @@ bool egui_autocomplete_item_rect(const GuiCtx *ctx, uint16_t visible_row, GuiRec
     }
     if (out_rect) {
         int16_t ry1 = (int16_t)(list_r.y1 + (int16_t)visible_row * row_h);
-        *out_rect = (GuiRect) { list_r.x1, ry1, list_r.x2, (int16_t)(ry1 + row_h - 1) };
+        *out_rect = (GuiRect){list_r.x1, ry1, list_r.x2, (int16_t)(ry1 + row_h - 1)};
     }
     return true;
 }
@@ -1438,21 +1435,20 @@ bool egui__autocomplete_key(GuiCtx *ctx, GuiKey key, bool pressed)
         if (pressed) ac_close_internal(ctx, true);
         return true;
     }
-    if (key == EGUI_KEY_UP || key == EGUI_KEY_DOWN ||
-        key == EGUI_KEY_PAGE_UP || key == EGUI_KEY_PAGE_DOWN) {
+    if (key == EGUI_KEY_UP || key == EGUI_KEY_DOWN || key == EGUI_KEY_PAGE_UP ||
+        key == EGUI_KEY_PAGE_DOWN) {
         if (!pressed) return true;
         GuiRect box;
         uint16_t vis = 1u;
         if (!ac_geom(ctx, &box, (GuiRect *)0, (GuiRect *)0, (int16_t *)0, &vis)) return true;
         if (key == EGUI_KEY_DOWN) {
-            ac->selected = (int16_t)((ac->selected < 0)
-                                         ? 0
-                                         : ((ac->selected + 1) % (int16_t)ac->match_count));
+            ac->selected =
+                (int16_t)((ac->selected < 0) ? 0 : ((ac->selected + 1) % (int16_t)ac->match_count));
         } else if (key == EGUI_KEY_UP) {
-            ac->selected = (int16_t)((ac->selected < 0)
-                                         ? (int16_t)(ac->match_count - 1u)
-                                         : ((ac->selected + (int16_t)ac->match_count - 1) %
-                                            (int16_t)ac->match_count));
+            ac->selected =
+                (int16_t)((ac->selected < 0) ? (int16_t)(ac->match_count - 1u)
+                                             : ((ac->selected + (int16_t)ac->match_count - 1) %
+                                                (int16_t)ac->match_count));
         } else if (key == EGUI_KEY_PAGE_DOWN) {
             int32_t nxt = (int32_t)ac->selected + (int32_t)vis;
             if (nxt >= (int32_t)ac->match_count) nxt = (int32_t)ac->match_count - 1;
@@ -1545,8 +1541,7 @@ void egui__autocomplete_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, in
                                TEXT_ALIGN_LEFT);
         int16_t dy = (int16_t)(list_r.y1 - 1);
         egui_draw_rect(buf, stride, &tile, &bclip,
-                       (GuiRect) { (int16_t)(box.x1 + 1), dy, (int16_t)(box.x2 - 1), dy },
-                       div_c);
+                       (GuiRect){(int16_t)(box.x1 + 1), dy, (int16_t)(box.x2 - 1), dy}, div_c);
     }
 
     uint8_t row_fs = 12u;
@@ -1558,13 +1553,13 @@ void egui__autocomplete_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, in
         const GuiAutoItem *it = &ac->items[orig];
         int16_t ry1 = (int16_t)(list_r.y1 + (int16_t)r * row_h);
         int16_t ry2 = (int16_t)(ry1 + row_h - 1);
-        GuiRect rr = { list_r.x1, ry1, list_r.x2, ry2 };
+        GuiRect rr = {list_r.x1, ry1, list_r.x2, ry2};
         bool is_sel = ((int16_t)mpos == ac->selected);
         bool is_hov = ((int16_t)mpos == ac->hover_row);
         if (is_sel) {
             egui_draw_rrect(buf, stride, &tile, &bclip, rr, 4u, sel_bg);
-            GuiRect bar = { (int16_t)(rr.x1 + 1), (int16_t)(rr.y1 + 3),
-                            (int16_t)(rr.x1 + 3), (int16_t)(rr.y2 - 3) };
+            GuiRect bar = {(int16_t)(rr.x1 + 1), (int16_t)(rr.y1 + 3), (int16_t)(rr.x1 + 3),
+                           (int16_t)(rr.y2 - 3)};
             egui_draw_rect(buf, stride, &tile, &bclip, bar, accent);
         } else if (is_hov) {
             egui_draw_rrect(buf, stride, &tile, &bclip, rr, 4u, hov_bg);
@@ -1578,13 +1573,13 @@ void egui__autocomplete_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, in
             egui_measure_text(ctx, it->detail, det_fs, &dw, &dh);
             int16_t max_dw = (int16_t)((avail * 45) / 100);
             if (dw > max_dw) dw = max_dw;
-            GuiRect dr = { (int16_t)(rx2 - dw + 1), ry1, rx2, ry2 };
-            egui_paint_str_in_rect(ctx, buf, stride, &tile, &bclip, dr, it->detail, det_fs,
-                                   muted, TEXT_ALIGN_RIGHT);
+            GuiRect dr = {(int16_t)(rx2 - dw + 1), ry1, rx2, ry2};
+            egui_paint_str_in_rect(ctx, buf, stride, &tile, &bclip, dr, it->detail, det_fs, muted,
+                                   TEXT_ALIGN_RIGHT);
             rx2 = (int16_t)(dr.x1 - 8);
         }
         if (rx2 > lx1 && it->label) {
-            GuiRect lr = { lx1, ry1, rx2, ry2 };
+            GuiRect lr = {lx1, ry1, rx2, ry2};
             egui_paint_str_in_rect(ctx, buf, stride, &tile, &bclip, lr, it->label, row_fs, fg,
                                    TEXT_ALIGN_LEFT);
         }
@@ -1596,13 +1591,13 @@ void egui__autocomplete_paint(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, in
         if (thumb_h < 8) thumb_h = 8;
         int16_t max_sc = (int16_t)(ac->match_count - vis);
         int16_t travel = (int16_t)(lh_px - thumb_h);
-        int16_t ty = (int16_t)((max_sc > 0)
-                                   ? (list_r.y1 + (int32_t)travel * (int32_t)ac->scroll_row /
-                                                      (int32_t)max_sc)
+        int16_t ty =
+            (int16_t)((max_sc > 0) ? (list_r.y1 +
+                                      (int32_t)travel * (int32_t)ac->scroll_row / (int32_t)max_sc)
                                    : list_r.y1);
         egui_draw_rect(buf, stride, &tile, &bclip,
-                       (GuiRect) { (int16_t)(box.x2 - 4), ty, (int16_t)(box.x2 - 2),
-                                   (int16_t)(ty + thumb_h - 1) },
+                       (GuiRect){(int16_t)(box.x2 - 4), ty, (int16_t)(box.x2 - 2),
+                                 (int16_t)(ty + thumb_h - 1)},
                        muted);
     }
 

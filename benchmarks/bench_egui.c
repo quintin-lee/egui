@@ -28,20 +28,20 @@
 #endif
 
 #if EGUI_DESKTOP
-#define BENCH_W       960
-#define BENCH_H       640
+#define BENCH_W 960
+#define BENCH_H 640
 #define BENCH_PROFILE "desktop"
-#define BENCH_SHEET   (&g_pc_light_sheet)
+#define BENCH_SHEET (&g_pc_light_sheet)
 #else
-#define BENCH_W       320
-#define BENCH_H       240
+#define BENCH_W 320
+#define BENCH_H 240
 #define BENCH_PROFILE "mcu"
-#define BENCH_SHEET   (&g_ui_sheet)
+#define BENCH_SHEET (&g_ui_sheet)
 #endif
 
 static GuiColor g_tile0[BENCH_W * EGUI_TILE_H];
 static GuiColor g_tile1[BENCH_W * EGUI_TILE_H];
-static GuiColor *g_tile_ptrs[2] = { g_tile0, g_tile1 };
+static GuiColor *g_tile_ptrs[2] = {g_tile0, g_tile1};
 static volatile uint32_t g_bench_sink = 0u;
 
 /** Summary timings recorded for a single micro-benchmark phase. */
@@ -99,8 +99,8 @@ typedef struct {
 } BenchTree;
 
 /** Add a widget node with optional text and record its handle inside @p t. */
-static GuiIdx push_node(BenchTree *t, GuiCtx *ctx, GuiIdx parent,
-                        uint8_t tag, GuiClassMask cls, const char *txt)
+static GuiIdx push_node(BenchTree *t, GuiCtx *ctx, GuiIdx parent, uint8_t tag, GuiClassMask cls,
+                        const char *txt)
 {
     GuiIdx id = egui_add_node(ctx, parent, tag, cls);
     if (id != EGUI_NULL_IDX) {
@@ -211,7 +211,7 @@ int main(int argc, char **argv)
 
     /* 3. Full-screen tile rasterization */
     t0 = now_us();
-    GuiRect full_r = { 0, 0, (int16_t)(BENCH_W - 1), (int16_t)(BENCH_H - 1) };
+    GuiRect full_r = {0, 0, (int16_t)(BENCH_W - 1), (int16_t)(BENCH_H - 1)};
     for (uint32_t it = 0u; it < iters; it++) {
         egui_invalidate(&ctx, full_r);
         egui_render_frame(&ctx, g_tile_ptrs);
@@ -250,20 +250,18 @@ int main(int argc, char **argv)
         for (size_t i = 0u; i < 5u; i++) {
             printf("    {\"name\": \"%s\", \"iters\": %" PRIu32 ", \"total_us\": %.2f, "
                    "\"us_per_op\": %.3f, \"ops_per_sec\": %.1f}%s\n",
-                   results[i].name, results[i].iters, results[i].total_us,
-                   results[i].us_per_op, results[i].ops_per_sec,
-                   (i + 1u < 5u) ? "," : "");
+                   results[i].name, results[i].iters, results[i].total_us, results[i].us_per_op,
+                   results[i].ops_per_sec, (i + 1u < 5u) ? "," : "");
         }
         printf("  ]\n");
         printf("}\n");
     } else {
         printf("eGUI bench (%s %dx%d, nodes=%u, GuiCtx=%zuB, GuiNode=%zuB, CssComputed=%zuB):\n",
-               BENCH_PROFILE, BENCH_W, BENCH_H, (unsigned)tree.count,
-               sizeof(GuiCtx), sizeof(GuiNode), sizeof(CssComputed));
+               BENCH_PROFILE, BENCH_W, BENCH_H, (unsigned)tree.count, sizeof(GuiCtx),
+               sizeof(GuiNode), sizeof(CssComputed));
         for (size_t i = 0u; i < 5u; i++) {
-            printf("  %-22s %10.2f us/op  (%10.1f ops/s, %" PRIu32 " iters)\n",
-                   results[i].name, results[i].us_per_op,
-                   results[i].ops_per_sec, results[i].iters);
+            printf("  %-22s %10.2f us/op  (%10.1f ops/s, %" PRIu32 " iters)\n", results[i].name,
+                   results[i].us_per_op, results[i].ops_per_sec, results[i].iters);
         }
     }
 

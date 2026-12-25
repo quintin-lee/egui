@@ -98,8 +98,7 @@ static bool tree_has_children(const GuiTreeSlot *ts, uint16_t i)
  *
  * @return number of visible rows (0 when there are no items).
  */
-static uint16_t tree_walk_visible(const GuiTreeSlot *ts, uint16_t target_item,
-                                  int32_t *out_vis_row)
+static uint16_t tree_walk_visible(const GuiTreeSlot *ts, uint16_t target_item, int32_t *out_vis_row)
 {
     if (out_vis_row) *out_vis_row = -1;
     if (!ts || !ts->items || ts->count == 0u) return 0u;
@@ -291,8 +290,7 @@ void egui__tree_free(GuiCtx *ctx, GuiIdx idx)
  *         out_* may be 0 to skip individual values.
  */
 bool egui__tree_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
-                               int32_t *out_max_scroll, int64_t *out_total_h,
-                               int32_t *out_scroll_y)
+                               int32_t *out_max_scroll, int64_t *out_total_h, int32_t *out_scroll_y)
 {
     const GuiTreeSlot *ts = find_tree_slot_c(ctx, idx);
     if (!ts) return false;
@@ -319,8 +317,8 @@ bool egui__tree_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
  * so clicks on the scrollbar never select a row. -1 is also returned for
  * points outside the body or on a row that is hidden (collapsed ancestor).
  */
-static int32_t tree_hit_item_y(const GuiCtx *ctx, GuiIdx idx, const GuiTreeSlot *ts,
-                               int16_t x, int16_t y)
+static int32_t tree_hit_item_y(const GuiCtx *ctx, GuiIdx idx, const GuiTreeSlot *ts, int16_t x,
+                               int16_t y)
 {
     GuiRect body;
     int32_t max_s = 0;
@@ -423,21 +421,26 @@ void egui__tree_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
             } else {
                 ts->multi_count = 1u;
                 ts->multi_items[0] = uidx;
-                if (ts->selected_item == (int32_t)uidx) egui_invalidate_node(ctx, idx);
-                else tree_commit_select(ctx, idx, ts, uidx);
+                if (ts->selected_item == (int32_t)uidx)
+                    egui_invalidate_node(ctx, idx);
+                else
+                    tree_commit_select(ctx, idx, ts, uidx);
             }
         } else {
             ts->multi_count = 1u;
             ts->multi_items[0] = uidx;
-            if (ts->selected_item == (int32_t)uidx) egui_invalidate_node(ctx, idx);
-            else tree_commit_select(ctx, idx, ts, uidx);
+            if (ts->selected_item == (int32_t)uidx)
+                egui_invalidate_node(ctx, idx);
+            else
+                tree_commit_select(ctx, idx, ts, uidx);
         }
     } else {
         tree_commit_select(ctx, idx, ts, uidx);
     }
     if (ctx->click_count == 2u) {
         ts = find_tree_slot(ctx, idx);
-        if (!ts || !ts->items || uidx >= ts->count || (ts->items[uidx].flags & EGUI_TREE_DISABLED)) {
+        if (!ts || !ts->items || uidx >= ts->count ||
+            (ts->items[uidx].flags & EGUI_TREE_DISABLED)) {
             return;
         }
         if (tree_has_children(ts, uidx)) {
@@ -518,9 +521,8 @@ void egui__tree_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     if (!ts || !ts->items || ts->count == 0u) return;
 
     int32_t cur = ts->selected_item;
-    if (key == EGUI_KEY_UP || key == EGUI_KEY_DOWN ||
-        key == EGUI_KEY_PAGE_UP || key == EGUI_KEY_PAGE_DOWN ||
-        key == EGUI_KEY_HOME || key == EGUI_KEY_END) {
+    if (key == EGUI_KEY_UP || key == EGUI_KEY_DOWN || key == EGUI_KEY_PAGE_UP ||
+        key == EGUI_KEY_PAGE_DOWN || key == EGUI_KEY_HOME || key == EGUI_KEY_END) {
         // Page size in rows, derived from the body height when known.
         int32_t page = 5;
         GuiRect body;
@@ -550,10 +552,14 @@ void egui__tree_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
             }
         } else {
             int32_t d = 0;
-            if (key == EGUI_KEY_UP) d = -1;
-            else if (key == EGUI_KEY_DOWN) d = 1;
-            else if (key == EGUI_KEY_PAGE_UP) d = -page;
-            else if (key == EGUI_KEY_PAGE_DOWN) d = page;
+            if (key == EGUI_KEY_UP)
+                d = -1;
+            else if (key == EGUI_KEY_DOWN)
+                d = 1;
+            else if (key == EGUI_KEY_PAGE_UP)
+                d = -page;
+            else if (key == EGUI_KEY_PAGE_DOWN)
+                d = page;
             next = tree_step_visible(ts, cur, d);
         }
         if (next >= 0) {
@@ -597,11 +603,15 @@ void egui__tree_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
             }
         }
     } else if (key == EGUI_KEY_SPACE) {
-        if (tree_has_children(ts, uidx)) egui_tree_toggle(ctx, idx, uidx);
-        else if (ts->on_activate) ts->on_activate(idx, uidx, ctx->user_data);
+        if (tree_has_children(ts, uidx))
+            egui_tree_toggle(ctx, idx, uidx);
+        else if (ts->on_activate)
+            ts->on_activate(idx, uidx, ctx->user_data);
     } else if (key == EGUI_KEY_ENTER) {
-        if (ts->on_activate) ts->on_activate(idx, uidx, ctx->user_data);
-        else if (tree_has_children(ts, uidx)) egui_tree_toggle(ctx, idx, uidx);
+        if (ts->on_activate)
+            ts->on_activate(idx, uidx, ctx->user_data);
+        else if (tree_has_children(ts, uidx))
+            egui_tree_toggle(ctx, idx, uidx);
     }
 }
 
@@ -626,8 +636,10 @@ static bool tree_ends_with(const char *s, const char *suf)
 {
     if (!s || !suf) return false;
     uint32_t sl = 0u, fl = 0u;
-    while (s[sl] != '\0') sl++;
-    while (suf[fl] != '\0') fl++;
+    while (s[sl] != '\0')
+        sl++;
+    while (suf[fl] != '\0')
+        fl++;
     if (sl < fl) return false;
     for (uint32_t i = 0u; i < fl; i++) {
         char a = s[sl - fl + i];
@@ -661,27 +673,24 @@ static GuiColor tree_file_accent(const char *label, bool dark)
 }
 
 /** Draw a compact 9x9 folder or document glyph at (@p ix, @p cy) for a tree row. */
-static void tree_paint_icon(GuiColor *buf, int16_t stride, const GuiRect *tile,
-                            const GuiRect *clip, int16_t ix, int16_t cy,
-                            bool is_dir, bool expanded, const char *label,
+static void tree_paint_icon(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                            int16_t ix, int16_t cy, bool is_dir, bool expanded, const char *label,
                             bool dark, bool is_dis)
 {
     if (is_dir) {
-        GuiColor fc = is_dis ? (dark ? EGUI_COL(0x47, 0x55, 0x69)
-                                     : EGUI_COL(0x94, 0xA3, 0xB8))
-                             : (dark ? (expanded ? EGUI_COL(0xFB, 0xBF, 0x24)
-                                                 : EGUI_COL(0xF5, 0x9E, 0x0B))
-                                     : (expanded ? EGUI_COL(0xD9, 0x77, 0x06)
-                                                 : EGUI_COL(0xF5, 0x9E, 0x0B)));
-        GuiRect tab = { ix, (int16_t)(cy - 4), (int16_t)(ix + 3), (int16_t)(cy - 3) };
-        GuiRect body = { ix, (int16_t)(cy - 2), (int16_t)(ix + 8), (int16_t)(cy + 3) };
+        GuiColor fc =
+            is_dis ? (dark ? EGUI_COL(0x47, 0x55, 0x69) : EGUI_COL(0x94, 0xA3, 0xB8))
+                   : (dark ? (expanded ? EGUI_COL(0xFB, 0xBF, 0x24) : EGUI_COL(0xF5, 0x9E, 0x0B))
+                           : (expanded ? EGUI_COL(0xD9, 0x77, 0x06) : EGUI_COL(0xF5, 0x9E, 0x0B)));
+        GuiRect tab = {ix, (int16_t)(cy - 4), (int16_t)(ix + 3), (int16_t)(cy - 3)};
+        GuiRect body = {ix, (int16_t)(cy - 2), (int16_t)(ix + 8), (int16_t)(cy + 3)};
         egui_draw_rect(buf, stride, tile, clip, tab, fc);
         egui_draw_rrect(buf, stride, tile, clip, body, 1u, fc);
     } else {
         GuiColor doc_bd = dark ? EGUI_COL(0x47, 0x55, 0x69) : EGUI_COL(0x94, 0xA3, 0xB8);
         GuiColor acc = is_dis ? doc_bd : tree_file_accent(label, dark);
-        GuiRect doc = { (int16_t)(ix + 1), (int16_t)(cy - 4), (int16_t)(ix + 7), (int16_t)(cy + 4) };
-        GuiRect dot = { (int16_t)(ix + 3), (int16_t)(cy - 1), (int16_t)(ix + 5), (int16_t)(cy + 1) };
+        GuiRect doc = {(int16_t)(ix + 1), (int16_t)(cy - 4), (int16_t)(ix + 7), (int16_t)(cy + 4)};
+        GuiRect dot = {(int16_t)(ix + 3), (int16_t)(cy - 1), (int16_t)(ix + 5), (int16_t)(cy + 1)};
         egui_draw_rrect_border(buf, stride, tile, clip, doc, 1u, 1u, doc_bd);
         egui_draw_rect(buf, stride, tile, clip, dot, acc);
     }
@@ -689,10 +698,10 @@ static void tree_paint_icon(GuiColor *buf, int16_t stride, const GuiRect *tile,
 
 /** Internal node paint hook for TAG_TREE (chrome, visible rows, badges, scrollbars). */
 void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                      const GuiRect *tile, const GuiRect *clip,
-                      const GuiNode *n, const CssComputed *st)
+                      const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                      const CssComputed *st)
 {
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     GuiColor bg = st->has_bg ? st->bg_color : EGUI_COLOR_WHITE;
     GuiColor edge = st->border_w ? st->border_color
                                  : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFCBD5E1u : 0xCE79u);
@@ -708,8 +717,7 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
     const GuiTreeSlot *ts = find_tree_slot_c(ctx, idx);
     GuiRect body;
     int32_t max_scroll = 0;
-    if (!ts || !ts->items || ts->count == 0u ||
-        !egui_tree_viewport(ctx, idx, &body, &max_scroll)) {
+    if (!ts || !ts->items || ts->count == 0u || !egui_tree_viewport(ctx, idx, &body, &max_scroll)) {
         return;
     }
 
@@ -734,8 +742,7 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
     GuiColor hov_bg = dark ? EGUI_COL(0x1E, 0x29, 0x3B) : EGUI_COL(0xF1, 0xF5, 0xF9);
     GuiColor fg_norm = (st->text_color != EGUI_COLOR_WHITE)
                            ? st->text_color
-                           : (dark ? EGUI_COL(0xE2, 0xE8, 0xF0)
-                                   : EGUI_COL(0x0F, 0x17, 0x2A));
+                           : (dark ? EGUI_COL(0xE2, 0xE8, 0xF0) : EGUI_COL(0x0F, 0x17, 0x2A));
     GuiColor fg_sel = dark ? EGUI_COL(0x93, 0xC5, 0xFD) : EGUI_COL(0x1E, 0x3A, 0x8A);
     GuiColor fg_dis = dark ? EGUI_COL(0x47, 0x55, 0x69) : EGUI_COL(0x94, 0xA3, 0xB8);
     GuiColor chev_c = dark ? EGUI_COL(0x94, 0xA3, 0xB8) : EGUI_COL(0x64, 0x74, 0x8B);
@@ -768,7 +775,7 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
         if (ry2 < bclip.y1) continue;
         if (ry1 > bclip.y2) break;
 
-        GuiRect rbox = { body.x1, (int16_t)ry1, bg_x2, (int16_t)ry2 };
+        GuiRect rbox = {body.x1, (int16_t)ry1, bg_x2, (int16_t)ry2};
         GuiRect rclip;
         if (rbox.x1 > rbox.x2 || !egui__rect_intersect(rbox, bclip, &rclip)) continue;
 
@@ -777,8 +784,8 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
                                                    : (ts->selected_item == (int32_t)i));
         bool is_hov = !is_dis && !is_sel && (ts->hover_item == (int32_t)i);
         if (is_sel || is_hov) {
-            GuiRect hbox = { (int16_t)(body.x1 + 2), (int16_t)ry1,
-                             (int16_t)(bg_x2 - 2), (int16_t)ry2 };
+            GuiRect hbox = {(int16_t)(body.x1 + 2), (int16_t)ry1, (int16_t)(bg_x2 - 2),
+                            (int16_t)ry2};
             if (hbox.x1 <= hbox.x2) {
                 egui_draw_rrect(buf, stride, tile, &rclip, hbox, 4u, is_sel ? sel_bg : hov_bg);
             }
@@ -798,18 +805,18 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
                 int16_t by2 = (int16_t)(by1 + pill_h - 1);
                 if (by1 < (int16_t)ry1) by1 = (int16_t)ry1;
                 if (by2 > (int16_t)ry2) by2 = (int16_t)ry2;
-                GuiRect bpill = { bx1, by1, bx2, by2 };
+                GuiRect bpill = {bx1, by1, bx2, by2};
                 GuiColor bcol = ts->items[i].badge_color;
                 if (bcol == 0u) {
                     bcol = dark ? EGUI_COL(0x38, 0xBD, 0xF8) : EGUI_COL(0x25, 0x63, 0xEB);
                 }
                 egui_draw_rrect(buf, stride, tile, &rclip, bpill, 4u, bcol);
-                GuiRect btr = { (int16_t)(bx1 + 3), by1, (int16_t)(bx2 - 3), by2 };
+                GuiRect btr = {(int16_t)(bx1 + 3), by1, (int16_t)(bx2 - 3), by2};
                 GuiRect bclip_txt;
                 if (btr.x1 <= btr.x2 && egui__rect_intersect(btr, rclip, &bclip_txt)) {
                     egui_paint_str_in_rect(ctx, buf, stride, tile, &bclip_txt, btr,
-                                           ts->items[i].badge, st->font_size,
-                                           EGUI_COLOR_WHITE, TEXT_ALIGN_CENTER);
+                                           ts->items[i].badge, st->font_size, EGUI_COLOR_WHITE,
+                                           TEXT_ALIGN_CENTER);
                 }
                 row_text_x2 = (int16_t)(bx1 - 6);
             }
@@ -825,7 +832,7 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
                 int32_t gx32 = (int32_t)body.x1 + 12 + (int32_t)d * indent - eff_sx;
                 if (gx32 >= row_content_clip.x1 && gx32 <= row_content_clip.x2) {
                     int16_t gx = (int16_t)gx32;
-                    GuiRect gr = { gx, (int16_t)ry1, gx, (int16_t)ry2 };
+                    GuiRect gr = {gx, (int16_t)ry1, gx, (int16_t)ry2};
                     egui_draw_rect(buf, stride, tile, &row_content_clip, gr, guide_c);
                 }
             }
@@ -839,32 +846,32 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
             int16_t cx = tree_clamp_i16(cx1_32 + 6);
             GuiColor cc = is_dis ? fg_dis : chev_c;
             if (is_exp) {
-                egui_draw_line(buf, stride, tile, &row_content_clip,
-                               (int16_t)(cx - 3), (int16_t)(cy - 2), cx, (int16_t)(cy + 2), 1u, cc);
-                egui_draw_line(buf, stride, tile, &row_content_clip,
-                               cx, (int16_t)(cy + 2), (int16_t)(cx + 3), (int16_t)(cy - 2), 1u, cc);
+                egui_draw_line(buf, stride, tile, &row_content_clip, (int16_t)(cx - 3),
+                               (int16_t)(cy - 2), cx, (int16_t)(cy + 2), 1u, cc);
+                egui_draw_line(buf, stride, tile, &row_content_clip, cx, (int16_t)(cy + 2),
+                               (int16_t)(cx + 3), (int16_t)(cy - 2), 1u, cc);
             } else {
-                egui_draw_line(buf, stride, tile, &row_content_clip,
-                               (int16_t)(cx - 2), (int16_t)(cy - 3), (int16_t)(cx + 2), cy, 1u, cc);
-                egui_draw_line(buf, stride, tile, &row_content_clip,
-                               (int16_t)(cx + 2), cy, (int16_t)(cx - 2), (int16_t)(cy + 3), 1u, cc);
+                egui_draw_line(buf, stride, tile, &row_content_clip, (int16_t)(cx - 2),
+                               (int16_t)(cy - 3), (int16_t)(cx + 2), cy, 1u, cc);
+                egui_draw_line(buf, stride, tile, &row_content_clip, (int16_t)(cx + 2), cy,
+                               (int16_t)(cx - 2), (int16_t)(cy + 3), 1u, cc);
             }
         }
 
         int32_t ix32 = cx1_32 + 14;
         if (has_content_clip && ix32 + 8 >= row_content_clip.x1 && ix32 <= row_text_x2) {
-            tree_paint_icon(buf, stride, tile, &row_content_clip, tree_clamp_i16(ix32), cy,
-                            is_dir, is_exp, ts->items[i].label, dark, is_dis);
+            tree_paint_icon(buf, stride, tile, &row_content_clip, tree_clamp_i16(ix32), cy, is_dir,
+                            is_exp, ts->items[i].label, dark, is_dis);
         }
 
         if (ts->items[i].label && has_content_clip) {
             int16_t lx1 = tree_clamp_i16(cx1_32 + 26);
-            GuiRect tr = { lx1, (int16_t)ry1, row_text_x2, (int16_t)ry2 };
+            GuiRect tr = {lx1, (int16_t)ry1, row_text_x2, (int16_t)ry2};
             GuiRect tclip;
             if (tr.x1 <= tr.x2 && egui__rect_intersect(tr, row_content_clip, &tclip)) {
                 GuiColor fg = is_dis ? fg_dis : (is_sel ? fg_sel : fg_norm);
-                egui_paint_str_in_rect(ctx, buf, stride, tile, &tclip, tr,
-                                       ts->items[i].label, st->font_size, fg, TEXT_ALIGN_LEFT);
+                egui_paint_str_in_rect(ctx, buf, stride, tile, &tclip, tr, ts->items[i].label,
+                                       st->font_size, fg, TEXT_ALIGN_LEFT);
             }
         }
     }
@@ -890,8 +897,8 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
             if (track_w > thumb_w) {
                 thumb_x = htx1 + (int32_t)((int64_t)(track_w - thumb_w) * eff_sx / max_sx);
             }
-            GuiRect htr = { htx1, hty1, htx2, hty2 };
-            GuiRect hth = { (int16_t)thumb_x, hty1, (int16_t)(thumb_x + thumb_w - 1), hty2 };
+            GuiRect htr = {htx1, hty1, htx2, hty2};
+            GuiRect hth = {(int16_t)thumb_x, hty1, (int16_t)(thumb_x + thumb_w - 1), hty2};
             egui__paint_scrollbar_box(ctx, idx, buf, stride, tile, clip, htr, hth, 1u);
         }
     }
@@ -1000,7 +1007,8 @@ void egui_tree_set_expanded(GuiCtx *ctx, GuiIdx idx, uint16_t item_index, bool e
     if (expanded) {
         ts->items[item_index].flags = (uint8_t)(ts->items[item_index].flags | EGUI_TREE_EXPANDED);
     } else {
-        ts->items[item_index].flags = (uint8_t)(ts->items[item_index].flags & (uint8_t)~EGUI_TREE_EXPANDED);
+        ts->items[item_index].flags =
+            (uint8_t)(ts->items[item_index].flags & (uint8_t)~EGUI_TREE_EXPANDED);
     }
 
     // If the selected row lived inside the subtree being hidden, hoist the
@@ -1009,7 +1017,8 @@ void egui_tree_set_expanded(GuiCtx *ctx, GuiIdx idx, uint16_t item_index, bool e
     if (!expanded) {
         uint8_t parent_d = ts->items[item_index].depth;
         uint16_t sub_end = (uint16_t)(item_index + 1u);
-        while (sub_end < ts->count && ts->items[sub_end].depth > parent_d) sub_end++;
+        while (sub_end < ts->count && ts->items[sub_end].depth > parent_d)
+            sub_end++;
         if (ts->selected_item > (int32_t)item_index && ts->selected_item < (int32_t)sub_end) {
             if (ts->items[item_index].flags & EGUI_TREE_DISABLED) {
                 ts->selected_item = -1;
@@ -1185,8 +1194,10 @@ void egui_tree_scroll_to_item(GuiCtx *ctx, GuiIdx idx, uint16_t item_index)
     int32_t top = vis_row * rh;
     int32_t bot = top + rh;
     int32_t next = ts->scroll_y;
-    if (top < next) next = top;
-    else if (bot > next + body_h) next = bot - body_h;
+    if (top < next)
+        next = top;
+    else if (bot > next + body_h)
+        next = bot - body_h;
     egui_tree_set_scroll(ctx, idx, next);
 }
 
@@ -1208,8 +1219,8 @@ uint16_t egui_tree_visible_count(const GuiCtx *ctx, GuiIdx idx)
  */
 void egui_tree_set_callbacks(GuiCtx *ctx, GuiIdx idx,
                              void (*on_select)(GuiIdx node, uint16_t item_index, void *user),
-                             void (*on_toggle)(GuiIdx node, uint16_t item_index,
-                                               bool expanded, void *user),
+                             void (*on_toggle)(GuiIdx node, uint16_t item_index, bool expanded,
+                                               void *user),
                              void (*on_activate)(GuiIdx node, uint16_t item_index, void *user))
 {
     GuiTreeSlot *ts = ensure_tree_slot(ctx, idx);
@@ -1227,8 +1238,7 @@ void egui_tree_set_callbacks(GuiCtx *ctx, GuiIdx idx,
  * @return false when the slot is unbound, the node has no area, or an
  *         ancestor is hidden; out_* may be 0 to skip.
  */
-bool egui_tree_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
-                        int32_t *out_max_scroll)
+bool egui_tree_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body, int32_t *out_max_scroll)
 {
     const GuiTreeSlot *ts = find_tree_slot_c(ctx, idx);
     if (!ts) return false;
@@ -1251,7 +1261,7 @@ bool egui_tree_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
     int32_t body_h = (int32_t)y2 - y1 + 1;
     int64_t max_s = (total_h > body_h) ? (total_h - body_h) : 0;
     if (max_s > 0x7FFFFFFF) max_s = 0x7FFFFFFF;
-    if (out_body) *out_body = (GuiRect){ x1, y1, x2, y2 };
+    if (out_body) *out_body = (GuiRect){x1, y1, x2, y2};
     if (out_max_scroll) *out_max_scroll = (int32_t)max_s;
     return true;
 }
@@ -1268,8 +1278,8 @@ bool egui_tree_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
  * @return false when the slot is unbound, the item is out of range, hidden
  *         (collapsed ancestor), or the viewport cannot be computed.
  */
-bool egui_tree_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t item_index,
-                         GuiRect *out_row, GuiRect *out_chevron)
+bool egui_tree_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t item_index, GuiRect *out_row,
+                         GuiRect *out_chevron)
 {
     const GuiTreeSlot *ts = find_tree_slot_c(ctx, idx);
     if (!ts || !ts->items || item_index >= ts->count) return false;
@@ -1291,16 +1301,17 @@ bool egui_tree_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t item_index,
     if (ry1 < -32000) ry1 = -32000;
     if (ry2 > 32000) ry2 = 32000;
     int16_t rx2 = (max_s > 0) ? (int16_t)(body.x2 - 8) : body.x2;
-    if (out_row) *out_row = (GuiRect){ body.x1, (int16_t)ry1, rx2, (int16_t)ry2 };
+    if (out_row) *out_row = (GuiRect){body.x1, (int16_t)ry1, rx2, (int16_t)ry2};
     if (out_chevron) {
         int32_t max_sx = tree_max_scroll_x(ctx, idx, ts);
         int32_t eff_sx = ts->scroll_x;
         if (eff_sx < 0) eff_sx = 0;
         if (eff_sx > max_sx) eff_sx = max_sx;
-        int16_t cx1 = tree_clamp_i16((int32_t)body.x1 + 6 + (int32_t)ts->items[item_index].depth * indent - eff_sx);
+        int16_t cx1 = tree_clamp_i16((int32_t)body.x1 + 6 +
+                                     (int32_t)ts->items[item_index].depth * indent - eff_sx);
         int16_t cx2 = (int16_t)(cx1 + 13);
         if (cx2 > rx2) cx2 = rx2;
-        *out_chevron = (GuiRect){ cx1, (int16_t)ry1, cx2, (int16_t)ry2 };
+        *out_chevron = (GuiRect){cx1, (int16_t)ry1, cx2, (int16_t)ry2};
     }
     return true;
 }

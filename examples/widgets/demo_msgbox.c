@@ -5,29 +5,36 @@ static void on_msg_result(uint8_t button, void *u)
 {
     (void)u;
     const char *name = "Unknown";
-    if (button == EGUI_MSGBOX_OK) name = "OK";
-    else if (button == EGUI_MSGBOX_CANCEL) name = "Cancel";
-    else if (button == EGUI_MSGBOX_YES) name = "Yes";
-    else if (button == EGUI_MSGBOX_NO) name = "No";
+    if (button == EGUI_MSGBOX_OK)
+        name = "OK";
+    else if (button == EGUI_MSGBOX_CANCEL)
+        name = "Cancel";
+    else if (button == EGUI_MSGBOX_YES)
+        name = "Yes";
+    else if (button == EGUI_MSGBOX_NO)
+        name = "No";
     demo_status("MsgBox result: %s", name);
 }
 
 static void on_info(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     egui_msgbox_open(&g_ctx, "Info", "Calibration complete.", EGUI_MSGBOX_OK, on_msg_result);
 }
 
 static void on_confirm(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     egui_msgbox_open(&g_ctx, "Confirm", "Erase flash sector 4?",
                      EGUI_MSGBOX_OK | EGUI_MSGBOX_CANCEL, on_msg_result);
 }
 
 static void on_yesno(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     egui_msgbox_open(&g_ctx, "Reboot", "Apply settings & reboot now?",
                      EGUI_MSGBOX_YES | EGUI_MSGBOX_NO, on_msg_result);
 }

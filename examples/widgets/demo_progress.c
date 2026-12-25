@@ -15,12 +15,25 @@ static void sync_manual(void)
     demo_status("Manual: %d%%  Auto: %d%%", g_val, g_auto_val);
 }
 
-static void on_dec(GuiIdx n, void *u) { (void)n; (void)u; g_val = (g_val >= 10) ? g_val - 10 : 0; sync_manual(); }
-static void on_inc(GuiIdx n, void *u) { (void)n; (void)u; g_val = (g_val <= 90) ? g_val + 10 : 100; sync_manual(); }
+static void on_dec(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    g_val = (g_val >= 10) ? g_val - 10 : 0;
+    sync_manual();
+}
+static void on_inc(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    g_val = (g_val <= 90) ? g_val + 10 : 100;
+    sync_manual();
+}
 
 static void on_toggle_auto(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     g_auto_on = !g_auto_on;
     egui_set_text(&g_ctx, g_auto_btn, g_auto_on ? "Pause Auto" : "Resume Auto");
 }

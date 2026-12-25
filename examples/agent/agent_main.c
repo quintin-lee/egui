@@ -42,8 +42,8 @@
 #endif
 #endif
 
-#define AGENT_MODEL      "Nova-Pro"
-#define AGENT_WORKDIR    "~/workspace/source/c/egui"
+#define AGENT_MODEL "Nova-Pro"
+#define AGENT_WORKDIR "~/workspace/source/c/egui"
 
 static GuiCtx g_ctx;
 static EguiFtEngine *g_ft;
@@ -62,14 +62,13 @@ static uint32_t g_attach_count;
 static char g_mention_label[AGENT_MAX_ATTACH][72];
 static char g_mention_insert[AGENT_MAX_ATTACH][76];
 static char g_copy_buf[4096];
-static char g_status_buf[128] =
-    "Ready · / 斜杠 · @ 文件 · Ctrl+K 面板 · Ctrl+F 搜索 · Enter 发送";
+static char g_status_buf[128] = "Ready · / 斜杠 · @ 文件 · Ctrl+K 面板 · Ctrl+F 搜索 · Enter 发送";
 
 /* multi-session store + dynamic DocView block vector */
 typedef struct {
     uint32_t turn_idx;
     uint32_t tool_idx;
-    uint8_t  role; /* 0 = none, 1 = tool, 2 = thinking */
+    uint8_t role; /* 0 = none, 1 = tool, 2 = thinking */
 } AgentBlockMeta;
 
 static AgentStore g_store;
@@ -87,7 +86,7 @@ static char g_cjk_font_arg[256];
 static char g_mono_font_arg[256];
 
 /* prompt history & queued follow-up prompts */
-#define AGENT_HIST_MAX  32u
+#define AGENT_HIST_MAX 32u
 #define AGENT_QUEUE_MAX 4u
 static char g_prompt_hist[AGENT_HIST_MAX][512];
 static uint32_t g_prompt_hist_count;
@@ -99,9 +98,9 @@ static uint32_t g_prompt_queue_count;
 /* sidebar session history UI slots */
 #define AGENT_SESS_SLOTS 12u
 typedef struct {
-    GuiIdx   row;
+    GuiIdx row;
     uint32_t store_idx;
-    char     label[64];
+    char label[64];
 } AgentSessSlot;
 static AgentSessSlot g_sess_slots[AGENT_SESS_SLOTS];
 
@@ -228,7 +227,8 @@ static bool ensure_block_cap(uint32_t needed)
     if (needed <= g_block_cap) return true;
     if (needed > 0x10000000u) return false;
     uint32_t nc = (g_block_cap == 0u) ? 64u : g_block_cap;
-    while (nc < needed) nc = (nc > 0x08000000u) ? needed : (nc * 2u);
+    while (nc < needed)
+        nc = (nc > 0x08000000u) ? needed : (nc * 2u);
     GuiDocBlock *nb = (GuiDocBlock *)realloc(g_blocks, (size_t)nc * sizeof(*nb));
     if (!nb) return false;
     g_blocks = nb;
@@ -239,7 +239,8 @@ static bool ensure_block_cap(uint32_t needed)
     return true;
 }
 
-static bool push_doc_block(const GuiDocBlock *blk, uint32_t turn_idx, uint32_t tool_idx, uint8_t role)
+static bool push_doc_block(const GuiDocBlock *blk, uint32_t turn_idx, uint32_t tool_idx,
+                           uint8_t role)
 {
     if (!ensure_block_cap(g_block_count + 1u)) return false;
     g_blocks[g_block_count] = *blk;
@@ -260,11 +261,9 @@ static void rebuild_blocks(bool follow_bottom)
     g_block_count = 0u;
 
     if (sess) {
-        static const GuiDocAction k_appr_acts[3] = {
-            { "Reject",  2u, EGUI_DOC_ACT_DANGER,  0u },
-            { "Session", 3u, EGUI_DOC_ACT_DEFAULT, 0u },
-            { "Approve", 1u, EGUI_DOC_ACT_PRIMARY, 0u }
-        };
+        static const GuiDocAction k_appr_acts[3] = {{"Reject", 2u, EGUI_DOC_ACT_DANGER, 0u},
+                                                    {"Session", 3u, EGUI_DOC_ACT_DEFAULT, 0u},
+                                                    {"Approve", 1u, EGUI_DOC_ACT_PRIMARY, 0u}};
         for (uint32_t t = 0u; t < sess->turn_count; t++) {
             const AgentTurn *turn = &sess->turns[t];
             if (t > 0u) {
@@ -298,8 +297,8 @@ static void rebuild_blocks(bool follow_bottom)
                 GuiDocBlock b;
                 memset(&b, 0, sizeof(b));
                 b.kind = EGUI_DOC_TOOL_CALL;
-                uint16_t st = (sess->run_state == AGENT_RUN_STREAMING && t + 1u == sess->turn_count &&
-                               turn->reply_md.len == 0u)
+                uint16_t st = (sess->run_state == AGENT_RUN_STREAMING &&
+                               t + 1u == sess->turn_count && turn->reply_md.len == 0u)
                                   ? (uint16_t)EGUI_DOC_STATUS_RUNNING
                                   : (uint16_t)EGUI_DOC_STATUS_OK;
                 b.flags = (uint16_t)(st | EGUI_DOC_ROLE_ASSISTANT |
@@ -329,7 +328,7 @@ static void rebuild_blocks(bool follow_bottom)
                 memset(&b, 0, sizeof(b));
                 b.kind = EGUI_DOC_TOOL_CALL;
                 b.flags = (uint16_t)(tc->status | EGUI_DOC_ANSI | EGUI_DOC_ROLE_ASSISTANT |
-                                      (tc->collapsed ? EGUI_DOC_COLLAPSED : 0u));
+                                     (tc->collapsed ? EGUI_DOC_COLLAPSED : 0u));
                 b.title = tc->title;
                 b.title_len = (uint16_t)strlen(tc->title);
                 b.text = tc->output.data ? tc->output.data : "";
@@ -414,36 +413,40 @@ static void rebuild_blocks(bool follow_bottom)
 static void seed_welcome_into(AgentSession *sess)
 {
     if (!sess) return;
-    AgentTurn *t0 = agent_session_add_turn(
-        sess, "Explain this repository's zero-malloc architecture.");
+    AgentTurn *t0 = agent_session_add_turn(sess, "Explain this repository's zero-malloc "
+                                                 "architecture.");
     if (!t0) return;
-    AgentToolCall *tc = agent_turn_find_or_add_tool(
-        t0, 1, "apply_patch(\"src/core/egui_core.c\")");
+    AgentToolCall *tc = agent_turn_find_or_add_tool(t0, 1, "apply_patch(\"src/core/egui_core.c\")");
     if (tc) {
-        static const char k_out[] =
-            "\x1b[32mPASS\x1b[0m static node pool + O(1) free list verified\n"
-            "\x1b[36mINFO\x1b[0m Lines changed: +0 -0 · 0 malloc · 0 float\n"
-            "\x1b[33mBUDGET\x1b[0m GuiNode <= 40B, CssComputed <= 32B";
+        static const char k_out[] = "\x1b[32mPASS\x1b[0m static node pool + O(1) free list "
+                                    "verified\n"
+                                    "\x1b[36mINFO\x1b[0m Lines changed: +0 -0 · 0 malloc · 0 "
+                                    "float\n"
+                                    "\x1b[33mBUDGET\x1b[0m GuiNode <= 40B, CssComputed <= 32B";
         (void)agent_buf_set(&tc->output, k_out, (uint32_t)(sizeof(k_out) - 1u));
         tc->status = EGUI_DOC_STATUS_OK;
         tc->collapsed = false;
     }
-    static const char k_reply[] =
-        "# Nova · eGUI Session\n"
-        "Streaming through the **lock-free SPSC** ring, rendered with *incremental* Markdown.\n\n"
-        "> Tool cards support ANSI colors, real approval round-trips, and syntax highlighting.\n\n"
-        "- `src/core/egui_core.c`: static node pool, O(1) free list, zero heap\n"
-        "- `src/core/egui_layout.c`: integer flexbox, no float, auto-grow composer\n"
-        "- `src/async/egui_async.c`: `_Atomic` SPSC queue + cooperative cancel token\n\n"
-        "| Component | Allocation | Budget |\n"
-        "| :--- | :---: | :---: |\n"
-        "| `GuiNode` | static pool | <= 40 B |\n"
-        "| `CssComputed` | caller stack | <= 32 B |\n"
-        "| `SPSC ring` | caller slots | 0 malloc |\n\n"
-        "```c\n"
-        "/* Zero-malloc SPSC event drain on the GUI thread */\n"
-        "egui_worker_queue_poll(&w->queue, 32u, on_worker_event, ctx);\n"
-        "```";
+    static const char k_reply[] = "# Nova · eGUI Session\n"
+                                  "Streaming through the **lock-free SPSC** ring, rendered with "
+                                  "*incremental* Markdown.\n\n"
+                                  "> Tool cards support ANSI colors, real approval round-trips, "
+                                  "and syntax highlighting.\n\n"
+                                  "- `src/core/egui_core.c`: static node pool, O(1) free list, "
+                                  "zero heap\n"
+                                  "- `src/core/egui_layout.c`: integer flexbox, no float, "
+                                  "auto-grow composer\n"
+                                  "- `src/async/egui_async.c`: `_Atomic` SPSC queue + cooperative "
+                                  "cancel token\n\n"
+                                  "| Component | Allocation | Budget |\n"
+                                  "| :--- | :---: | :---: |\n"
+                                  "| `GuiNode` | static pool | <= 40 B |\n"
+                                  "| `CssComputed` | caller stack | <= 32 B |\n"
+                                  "| `SPSC ring` | caller slots | 0 malloc |\n\n"
+                                  "```c\n"
+                                  "/* Zero-malloc SPSC event drain on the GUI thread */\n"
+                                  "egui_worker_queue_poll(&w->queue, 32u, on_worker_event, ctx);\n"
+                                  "```";
     (void)agent_buf_set(&t0->reply_md, k_reply, (uint32_t)(sizeof(k_reply) - 1u));
     sess->run_state = AGENT_RUN_DONE;
 }
@@ -459,12 +462,12 @@ static void reset_to_welcome_session(void)
     g_demo_seq = 0u;
 
     const char *icwd = g_cwd_arg[0] ? g_cwd_arg : ".";
-    AgentSession *sess = agent_store_new_session(&g_store, "eGUI zero-malloc session", icwd, "master");
+    AgentSession *sess =
+        agent_store_new_session(&g_store, "eGUI zero-malloc session", icwd, "master");
     seed_welcome_into(sess);
     if (g_docview != EGUI_NULL_IDX) {
         egui_docview_set_flags(&g_ctx, g_docview,
-                               (uint8_t)(EGUI_DOCVIEW_SELECTABLE |
-                                         EGUI_DOCVIEW_FOLLOW_BOTTOM |
+                               (uint8_t)(EGUI_DOCVIEW_SELECTABLE | EGUI_DOCVIEW_FOLLOW_BOTTOM |
                                          EGUI_DOCVIEW_SMOOTH_SCROLL));
     }
     refresh_sessions_ui();
@@ -489,8 +492,7 @@ typedef struct {
 static void sync_streaming_from_active(void)
 {
     AgentSession *as = agent_store_active(&g_store);
-    bool st = (as && (as->run_state == AGENT_RUN_STREAMING ||
-                      as->run_state == AGENT_RUN_APPROVAL));
+    bool st = (as && (as->run_state == AGENT_RUN_STREAMING || as->run_state == AGENT_RUN_APPROVAL));
     set_streaming_ui(st);
 }
 
@@ -542,7 +544,8 @@ static void on_worker_event(const GuiWorkerEvent *ev, void *user)
     }
     case EGUI_WORKER_EV_APPROVAL_REQ: {
         int32_t tool_id = (ev->code != 0) ? ev->code : 2;
-        AgentToolCall *tc = agent_turn_find_or_add_tool(t, tool_id, ev->text[0] ? ev->text : "Approval required");
+        AgentToolCall *tc =
+            agent_turn_find_or_add_tool(t, tool_id, ev->text[0] ? ev->text : "Approval required");
         if (tc) {
             tc->awaiting_approval = true;
             tc->approval_req_id = ev->code;
@@ -653,7 +656,7 @@ static void on_worker_event(const GuiWorkerEvent *ev, void *user)
 
 static bool drain_worker_events(void)
 {
-    DrainCtx dc = { false, false };
+    DrainCtx dc = {false, false};
     uint32_t n = egui_worker_queue_poll(&g_worker.queue, 32u, on_worker_event, &dc);
     if (dc.refresh_sidebar) refresh_sessions_ui();
     if (dc.changed) {
@@ -680,11 +683,14 @@ static void refresh_sessions_ui(void)
             const AgentSession *s = &g_store.sessions[sidx];
             g_sess_slots[i].store_idx = sidx;
             const char *pfx = "";
-            if (s->run_state == AGENT_RUN_STREAMING) pfx = "* ";
-            else if (s->run_state == AGENT_RUN_APPROVAL) pfx = "! ";
-            else if (s->run_state == AGENT_RUN_ERROR) pfx = "x ";
-            snprintf(g_sess_slots[i].label, sizeof(g_sess_slots[i].label), "%s%.44s",
-                     pfx, s->title);
+            if (s->run_state == AGENT_RUN_STREAMING)
+                pfx = "* ";
+            else if (s->run_state == AGENT_RUN_APPROVAL)
+                pfx = "! ";
+            else if (s->run_state == AGENT_RUN_ERROR)
+                pfx = "x ";
+            snprintf(g_sess_slots[i].label, sizeof(g_sess_slots[i].label), "%s%.44s", pfx,
+                     s->title);
             egui_set_text(&g_ctx, g_sess_slots[i].row, g_sess_slots[i].label);
             egui_set_state(&g_ctx, g_sess_slots[i].row, ST_CHECKED, sidx == g_store.active);
         }
@@ -735,8 +741,7 @@ static void on_session_click(GuiIdx node, void *user)
 static void record_prompt_history(const char *trimmed)
 {
     if (!trimmed || !trimmed[0]) return;
-    if (g_prompt_hist_count > 0u &&
-        strcmp(g_prompt_hist[g_prompt_hist_count - 1u], trimmed) == 0) {
+    if (g_prompt_hist_count > 0u && strcmp(g_prompt_hist[g_prompt_hist_count - 1u], trimmed) == 0) {
         g_prompt_hist_pos = -1;
         return;
     }
@@ -767,20 +772,19 @@ static void dispatch_prompt_now(AgentSession *sess, const char *trimmed, const c
                 memcpy(one, p, seg);
                 one[seg] = '\0';
                 const char *bn = agent_basename(one);
-                int n = snprintf(att_summary + off, sizeof(att_summary) - off,
-                                 "%s%.48s", off > 0u ? ", " : "", bn);
+                int n = snprintf(att_summary + off, sizeof(att_summary) - off, "%s%.48s",
+                                 off > 0u ? ", " : "", bn);
                 if (n > 0) off += (size_t)n;
             }
             if (!nl) break;
             p = nl + 1;
         }
-        snprintf(prompt_full, sizeof(prompt_full), "%.500s\n[Attached: %.250s]",
-                 trimmed, att_summary);
+        snprintf(prompt_full, sizeof(prompt_full), "%.500s\n[Attached: %.250s]", trimmed,
+                 att_summary);
     } else {
         snprintf(prompt_full, sizeof(prompt_full), "%s", trimmed);
     }
-    if (sess->turn_count == 0u ||
-        strcmp(sess->title, "eGUI zero-malloc session") == 0 ||
+    if (sess->turn_count == 0u || strcmp(sess->title, "eGUI zero-malloc session") == 0 ||
         strcmp(sess->title, "New Task") == 0) {
         snprintf(sess->title, sizeof(sess->title), "%.48s", trimmed);
     }
@@ -797,8 +801,7 @@ static void dispatch_prompt_now(AgentSession *sess, const char *trimmed, const c
     bool is_active = (sess == agent_store_active(&g_store));
     if (is_active && g_docview != EGUI_NULL_IDX) {
         egui_docview_set_flags(&g_ctx, g_docview,
-                               (uint8_t)(EGUI_DOCVIEW_SELECTABLE |
-                                         EGUI_DOCVIEW_FOLLOW_BOTTOM |
+                               (uint8_t)(EGUI_DOCVIEW_SELECTABLE | EGUI_DOCVIEW_FOLLOW_BOTTOM |
                                          EGUI_DOCVIEW_SMOOTH_SCROLL));
     }
 
@@ -831,8 +834,10 @@ static void submit_prompt(const char *raw)
     char trimmed[512];
     size_t len = raw ? strlen(raw) : 0u;
     size_t start = 0u;
-    while (start < len && isspace((unsigned char)raw[start])) start++;
-    while (len > start && isspace((unsigned char)raw[len - 1u])) len--;
+    while (start < len && isspace((unsigned char)raw[start]))
+        start++;
+    while (len > start && isspace((unsigned char)raw[len - 1u]))
+        len--;
     size_t tlen = len - start;
     if (tlen >= sizeof(trimmed)) tlen = sizeof(trimmed) - 1u;
     if (tlen > 0u) memcpy(trimmed, raw + start, tlen);
@@ -858,7 +863,8 @@ static void submit_prompt(const char *raw)
     }
     if (strncmp(trimmed, "/cd ", 4) == 0) {
         const char *np = trimmed + 4;
-        while (*np == ' ') np++;
+        while (*np == ' ')
+            np++;
         struct stat st;
         if (np[0] && stat(np, &st) == 0 && S_ISDIR(st.st_mode)) {
             AgentSession *as = agent_store_active(&g_store);
@@ -935,8 +941,10 @@ static void on_action_btn_click(GuiIdx node, void *user)
 {
     (void)node;
     (void)user;
-    if (g_streaming) on_stop_click(EGUI_NULL_IDX, NULL);
-    else submit_prompt(egui_textarea_get_text(&g_ctx, g_prompt));
+    if (g_streaming)
+        on_stop_click(EGUI_NULL_IDX, NULL);
+    else
+        submit_prompt(egui_textarea_get_text(&g_ctx, g_prompt));
 }
 
 static void on_queue_btn_click(GuiIdx node, void *user)
@@ -986,7 +994,7 @@ static void on_model_select(GuiIdx node, uint16_t idx, void *user)
 {
     (void)node;
     (void)user;
-    static const char *names[3] = { "Nova-Pro", "Nova-Fast", "Nova-Mini" };
+    static const char *names[3] = {"Nova-Pro", "Nova-Fast", "Nova-Mini"};
     const char *m = names[idx < 3u ? idx : 0u];
     snprintf(g_store.model, sizeof(g_store.model), "%s", m);
     char msg[64];
@@ -999,7 +1007,7 @@ static void on_effort_select(GuiIdx node, uint16_t idx, void *user)
 {
     (void)node;
     (void)user;
-    static const char *effs[3] = { "low", "medium", "high" };
+    static const char *effs[3] = {"low", "medium", "high"};
     const char *e = effs[idx < 3u ? idx : 1u];
     snprintf(g_store.effort, sizeof(g_store.effort), "%s", e);
     char msg[64];
@@ -1058,26 +1066,23 @@ static void on_sandbox_toggle(GuiIdx node, void *user)
 
 /* ============================ autocomplete (/ @) ============================ */
 
-static const GuiAutoItem g_slash_items[] = {
-    { "/help",   "Show slash commands",   "/help ",   1u },
-    { "/diff",   "Preview unified diff",  "/diff ",   2u },
-    { "/table",  "Render Markdown table", "/table ", 3u },
-    { "/verify", "Run ASan/UBSan plan",   "/verify ", 4u },
-    { "/theme",  "Toggle light / dark",   "/theme",   5u },
-    { "/clear",  "New agent session",     "/clear",   6u }
-};
+static const GuiAutoItem g_slash_items[] = {{"/help", "Show slash commands", "/help ", 1u},
+                                            {"/diff", "Preview unified diff", "/diff ", 2u},
+                                            {"/table", "Render Markdown table", "/table ", 3u},
+                                            {"/verify", "Run ASan/UBSan plan", "/verify ", 4u},
+                                            {"/theme", "Toggle light / dark", "/theme", 5u},
+                                            {"/clear", "New agent session", "/clear", 6u}};
 
 static GuiAutoItem g_mention_items[5u + AGENT_MAX_ATTACH] = {
-    { "@src/core/egui_core.c",    "Node pool & tree",   "@src/core/egui_core.c ",    10u },
-    { "@src/core/egui_layout.c",  "Integer flexbox",    "@src/core/egui_layout.c ", 11u },
-    { "@src/async/egui_async.c",  "SPSC worker ring",   "@src/async/egui_async.c ", 12u },
-    { "@include/egui/egui.h",     "Public API & types", "@include/egui/egui.h ",    13u },
-    { "@CMakeLists.txt",          "Build & ctest",      "@CMakeLists.txt ",         14u },
-    { NULL, NULL, NULL, 0u },
-    { NULL, NULL, NULL, 0u },
-    { NULL, NULL, NULL, 0u },
-    { NULL, NULL, NULL, 0u }
-};
+    {"@src/core/egui_core.c", "Node pool & tree", "@src/core/egui_core.c ", 10u},
+    {"@src/core/egui_layout.c", "Integer flexbox", "@src/core/egui_layout.c ", 11u},
+    {"@src/async/egui_async.c", "SPSC worker ring", "@src/async/egui_async.c ", 12u},
+    {"@include/egui/egui.h", "Public API & types", "@include/egui/egui.h ", 13u},
+    {"@CMakeLists.txt", "Build & ctest", "@CMakeLists.txt ", 14u},
+    {NULL, NULL, NULL, 0u},
+    {NULL, NULL, NULL, 0u},
+    {NULL, NULL, NULL, 0u},
+    {NULL, NULL, NULL, 0u}};
 
 static void on_ac_close(void *user)
 {
@@ -1147,8 +1152,8 @@ static void on_prompt_change(GuiIdx node, const char *text, void *user)
                 g_mention_items[mcnt].id = (uint32_t)(15u + i);
                 mcnt++;
             }
-            egui_autocomplete_open(&g_ctx, node, anchor, "Context files (@)", g_mention_items,
-                                   mcnt, filter, on_ac_select, on_ac_close);
+            egui_autocomplete_open(&g_ctx, node, anchor, "Context files (@)", g_mention_items, mcnt,
+                                   filter, on_ac_select, on_ac_close);
         }
         if (!egui_autocomplete_is_open(&g_ctx)) g_ac_mode = AC_NONE;
     } else {
@@ -1205,8 +1210,10 @@ static bool agent_has_parent_traversal(const char *rel)
         if (p[0] == '.' && p[1] == '.' && (p[2] == '/' || p[2] == '\\' || p[2] == '\0')) {
             return true;
         }
-        while (*p && *p != '/' && *p != '\\') p++;
-        while (*p == '/' || *p == '\\') p++;
+        while (*p && *p != '/' && *p != '\\')
+            p++;
+        while (*p == '/' || *p == '\\')
+            p++;
     }
     return false;
 }
@@ -1272,7 +1279,8 @@ static void launch_url_external(const char *url)
         _exit(0);
     } else if (pid > 0) {
         int st = 0;
-        while (waitpid(pid, &st, 0) < 0 && errno == EINTR) { }
+        while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
+        }
     }
 #else
     (void)url;
@@ -1286,7 +1294,8 @@ static void on_link_click(GuiIdx node, uint32_t block_idx, const char *url, uint
     (void)block_idx;
     (void)user;
     char ubuf[320];
-    uint32_t ucopy = !url ? 0u : ((url_len < sizeof(ubuf)) ? url_len : (uint32_t)(sizeof(ubuf) - 1u));
+    uint32_t ucopy =
+        !url ? 0u : ((url_len < sizeof(ubuf)) ? url_len : (uint32_t)(sizeof(ubuf) - 1u));
     if (url && ucopy > 0u) memcpy(ubuf, url, ucopy);
     ubuf[ucopy] = '\0';
 
@@ -1305,14 +1314,13 @@ static void on_link_click(GuiIdx node, uint32_t block_idx, const char *url, uint
     int ln = (label && label_len > 0u) ? (int)(label_len > 24u ? 24u : label_len) : 0;
     int un = (url && url_len > 0u) ? (int)(url_len > 64u ? 64u : url_len) : 0;
     char msg[128];
-    snprintf(msg, sizeof(msg), "Link [%.*s] -> %.*s", ln, label ? label : "", un,
-             url ? url : "");
+    snprintf(msg, sizeof(msg), "Link [%.*s] -> %.*s", ln, label ? label : "", un, url ? url : "");
     set_status(msg);
     egui_toast_show(&g_ctx, msg, EGUI_TOAST_INFO, 1800u);
 }
 
-static void on_block_action(GuiIdx node, uint32_t block_idx, uint32_t block_id,
-                            uint32_t action_id, void *user)
+static void on_block_action(GuiIdx node, uint32_t block_idx, uint32_t block_id, uint32_t action_id,
+                            void *user)
 {
     (void)node;
     (void)block_idx;
@@ -1370,7 +1378,8 @@ static void sync_attach_ui(void)
 static void clear_attachments(void)
 {
     g_attach_count = 0u;
-    for (uint32_t i = 0u; i < AGENT_MAX_ATTACH; i++) g_attach_paths[i][0] = '\0';
+    for (uint32_t i = 0u; i < AGENT_MAX_ATTACH; i++)
+        g_attach_paths[i][0] = '\0';
     sync_attach_ui();
 }
 
@@ -1381,8 +1390,7 @@ static void join_attachments(char *out, size_t cap)
     size_t off = 0u;
     for (uint32_t i = 0u; i < g_attach_count; i++) {
         if (!g_attach_paths[i][0]) continue;
-        int n = snprintf(out + off, cap - off, "%s%s", (off > 0u) ? "\n" : "",
-                         g_attach_paths[i]);
+        int n = snprintf(out + off, cap - off, "%s%s", (off > 0u) ? "\n" : "", g_attach_paths[i]);
         if (n <= 0 || off + (size_t)n >= cap) {
             off = cap - 1u;
             break;
@@ -1429,8 +1437,8 @@ static void on_drop_file(const char *path, void *user)
     g_attach_count++;
     sync_attach_ui();
     char msg[128];
-    snprintf(msg, sizeof(msg), "已附加 %s (%u/%u) · 按 Enter 发送",
-             agent_basename(path), (unsigned)g_attach_count, (unsigned)AGENT_MAX_ATTACH);
+    snprintf(msg, sizeof(msg), "已附加 %s (%u/%u) · 按 Enter 发送", agent_basename(path),
+             (unsigned)g_attach_count, (unsigned)AGENT_MAX_ATTACH);
     set_status(msg);
     egui_toast_show(&g_ctx, "File attached to agent", EGUI_TOAST_INFO, 1600u);
     pc_wake();
@@ -1479,7 +1487,8 @@ static bool ci_contains(const char *hay, uint32_t hlen, const char *needle)
     if (hlen < nlen) return false;
     for (uint32_t i = 0u; i <= hlen - (uint32_t)nlen; i++) {
         size_t j = 0u;
-        while (j < nlen && tolower((unsigned char)hay[i + j]) == tolower((unsigned char)needle[j])) {
+        while (j < nlen &&
+               tolower((unsigned char)hay[i + j]) == tolower((unsigned char)needle[j])) {
             j++;
         }
         if (j == nlen) return true;
@@ -1500,8 +1509,8 @@ static void scroll_to_find_hit(uint32_t hit_idx)
         if (target < 0) target = 0;
         egui_docview_scroll_to(&g_ctx, g_docview, target);
     }
-    snprintf(g_find_cnt_text, sizeof(g_find_cnt_text), "%u / %u",
-             (unsigned)(g_find_hit_cur + 1u), (unsigned)g_find_hit_count);
+    snprintf(g_find_cnt_text, sizeof(g_find_cnt_text), "%u / %u", (unsigned)(g_find_hit_cur + 1u),
+             (unsigned)g_find_hit_count);
     if (g_find_cnt_lbl != EGUI_NULL_IDX) egui_set_text(&g_ctx, g_find_cnt_lbl, g_find_cnt_text);
     sync_jump_bar();
 }
@@ -1649,7 +1658,8 @@ static void on_more_menu_select(uint16_t index, void *user)
     } else if (index == 4u) {
         if (g_streaming) on_stop_click(EGUI_NULL_IDX, NULL);
         (void)agent_store_delete_session(&g_store, g_store.active);
-        if (g_store.count == 0u) reset_to_welcome_session();
+        if (g_store.count == 0u)
+            reset_to_welcome_session();
         else {
             g_blocks_bound = false;
             sync_streaming_from_active();
@@ -1664,13 +1674,11 @@ static void on_more_menu_select(uint16_t index, void *user)
 static void on_more_btn_click(GuiIdx node, void *user)
 {
     (void)user;
-    static const GuiMenuItem k_more_items[5] = {
-        { "Copy Last Reply",  0u, NULL, NULL, 0u },
-        { "Retry Last Turn",  0u, NULL, NULL, 0u },
-        { "Fork Session",     0u, NULL, NULL, 0u },
-        { "Export Markdown",  0u, NULL, NULL, 0u },
-        { "Delete Session",   0u, NULL, NULL, 0u }
-    };
+    static const GuiMenuItem k_more_items[5] = {{"Copy Last Reply", 0u, NULL, NULL, 0u},
+                                                {"Retry Last Turn", 0u, NULL, NULL, 0u},
+                                                {"Fork Session", 0u, NULL, NULL, 0u},
+                                                {"Export Markdown", 0u, NULL, NULL, 0u},
+                                                {"Delete Session", 0u, NULL, NULL, 0u}};
     int16_t mx = 700, my = 46;
     if (node != EGUI_NULL_IDX) {
         mx = (int16_t)(g_ctx.nodes[node].x - 110);
@@ -1683,24 +1691,31 @@ static void on_more_btn_click(GuiIdx node, void *user)
 /* ============================ command palette ============================ */
 
 enum {
-    CMD_THEME = 1, CMD_SUBMIT = 2, CMD_STOP = 3, CMD_BOTTOM = 4, CMD_CLEAR = 5,
-    CMD_HELP = 6, CMD_DIFF = 7, CMD_TABLE = 8, CMD_NEWTASK = 9,
-    CMD_INSPECTOR = 10, CMD_FIND = 11, CMD_FORK = 12
+    CMD_THEME = 1,
+    CMD_SUBMIT = 2,
+    CMD_STOP = 3,
+    CMD_BOTTOM = 4,
+    CMD_CLEAR = 5,
+    CMD_HELP = 6,
+    CMD_DIFF = 7,
+    CMD_TABLE = 8,
+    CMD_NEWTASK = 9,
+    CMD_INSPECTOR = 10,
+    CMD_FIND = 11,
+    CMD_FORK = 12
 };
 
-static const GuiCmdItem g_cmd_items[] = {
-    { "Toggle Light / Dark",  "Theme",     "Ctrl+D",  CMD_THEME     },
-    { "Toggle Inspector",     "Workspace", "Ctrl+I",  CMD_INSPECTOR },
-    { "Find in Conversation", "Agent",     "Ctrl+F",  CMD_FIND      },
-    { "New Task",             "Agent",     "Ctrl+N",  CMD_NEWTASK   },
-    { "Fork Session",         "Agent",     NULL,      CMD_FORK      },
-    { "Submit Prompt",        "Agent",     "Enter",   CMD_SUBMIT    },
-    { "Stop Generation",      "Agent",     "Esc",     CMD_STOP      },
-    { "Scroll to Bottom",     "Agent",     NULL,      CMD_BOTTOM    },
-    { "Show /help",           "Help",      NULL,      CMD_HELP      },
-    { "Preview /diff",        "Help",      NULL,      CMD_DIFF      },
-    { "Preview /table",       "Help",      NULL,      CMD_TABLE     }
-};
+static const GuiCmdItem g_cmd_items[] = {{"Toggle Light / Dark", "Theme", "Ctrl+D", CMD_THEME},
+                                         {"Toggle Inspector", "Workspace", "Ctrl+I", CMD_INSPECTOR},
+                                         {"Find in Conversation", "Agent", "Ctrl+F", CMD_FIND},
+                                         {"New Task", "Agent", "Ctrl+N", CMD_NEWTASK},
+                                         {"Fork Session", "Agent", NULL, CMD_FORK},
+                                         {"Submit Prompt", "Agent", "Enter", CMD_SUBMIT},
+                                         {"Stop Generation", "Agent", "Esc", CMD_STOP},
+                                         {"Scroll to Bottom", "Agent", NULL, CMD_BOTTOM},
+                                         {"Show /help", "Help", NULL, CMD_HELP},
+                                         {"Preview /diff", "Help", NULL, CMD_DIFF},
+                                         {"Preview /table", "Help", NULL, CMD_TABLE}};
 
 static void open_cmd_palette(void)
 {
@@ -1714,18 +1729,41 @@ static void on_cmd_select(uint16_t item_idx, uint32_t id, void *user)
     (void)item_idx;
     (void)user;
     switch (id) {
-    case CMD_THEME:     toggle_theme(); break;
-    case CMD_INSPECTOR: set_inspector_visible(!g_inspector_visible); break;
-    case CMD_FIND:      open_find_bar(); break;
-    case CMD_NEWTASK:   on_newtask_click(EGUI_NULL_IDX, NULL); break;
-    case CMD_FORK:      on_more_menu_select(2u, NULL); break;
-    case CMD_SUBMIT:    submit_prompt(egui_textarea_get_text(&g_ctx, g_prompt)); break;
-    case CMD_STOP:      on_stop_click(EGUI_NULL_IDX, NULL); break;
-    case CMD_BOTTOM:    on_bottom_click(EGUI_NULL_IDX, NULL); break;
-    case CMD_HELP:      submit_prompt("/help"); break;
-    case CMD_DIFF:      submit_prompt("/diff"); break;
-    case CMD_TABLE:     submit_prompt("/table"); break;
-    default: break;
+    case CMD_THEME:
+        toggle_theme();
+        break;
+    case CMD_INSPECTOR:
+        set_inspector_visible(!g_inspector_visible);
+        break;
+    case CMD_FIND:
+        open_find_bar();
+        break;
+    case CMD_NEWTASK:
+        on_newtask_click(EGUI_NULL_IDX, NULL);
+        break;
+    case CMD_FORK:
+        on_more_menu_select(2u, NULL);
+        break;
+    case CMD_SUBMIT:
+        submit_prompt(egui_textarea_get_text(&g_ctx, g_prompt));
+        break;
+    case CMD_STOP:
+        on_stop_click(EGUI_NULL_IDX, NULL);
+        break;
+    case CMD_BOTTOM:
+        on_bottom_click(EGUI_NULL_IDX, NULL);
+        break;
+    case CMD_HELP:
+        submit_prompt("/help");
+        break;
+    case CMD_DIFF:
+        submit_prompt("/diff");
+        break;
+    case CMD_TABLE:
+        submit_prompt("/table");
+        break;
+    default:
+        break;
     }
 }
 
@@ -1761,8 +1799,10 @@ static bool on_shortcut(GuiKey key, uint8_t mods, void *user)
         if ((key == EGUI_KEY_UP || key == EGUI_KEY_DOWN) && g_prompt != EGUI_NULL_IDX &&
             g_prompt_hist_count > 0u) {
             if (key == EGUI_KEY_UP) {
-                if (g_prompt_hist_pos < 0) g_prompt_hist_pos = (int32_t)g_prompt_hist_count - 1;
-                else if (g_prompt_hist_pos > 0) g_prompt_hist_pos--;
+                if (g_prompt_hist_pos < 0)
+                    g_prompt_hist_pos = (int32_t)g_prompt_hist_count - 1;
+                else if (g_prompt_hist_pos > 0)
+                    g_prompt_hist_pos--;
             } else {
                 if (g_prompt_hist_pos >= 0 &&
                     (uint32_t)(g_prompt_hist_pos + 1) < g_prompt_hist_count) {
@@ -1771,9 +1811,7 @@ static bool on_shortcut(GuiKey key, uint8_t mods, void *user)
                     g_prompt_hist_pos = -1;
                 }
             }
-            const char *htxt = (g_prompt_hist_pos >= 0)
-                                   ? g_prompt_hist[g_prompt_hist_pos]
-                                   : "";
+            const char *htxt = (g_prompt_hist_pos >= 0) ? g_prompt_hist[g_prompt_hist_pos] : "";
             g_ac_suppress = true;
             egui_textarea_set_text(&g_ctx, g_prompt, htxt);
             egui_textarea_set_caret(&g_ctx, g_prompt, (uint16_t)strlen(htxt));
@@ -1785,8 +1823,7 @@ static bool on_shortcut(GuiKey key, uint8_t mods, void *user)
             return true;
         }
         if ((int)key == '/') {
-            egui_toast_show(&g_ctx,
-                            "Ctrl+K 面板 · Ctrl+B 侧栏 · Ctrl+I 检查器 · Ctrl+F 搜索",
+            egui_toast_show(&g_ctx, "Ctrl+K 面板 · Ctrl+B 侧栏 · Ctrl+I 检查器 · Ctrl+F 搜索",
                             EGUI_TOAST_INFO, 2600u);
             return true;
         }
@@ -1810,19 +1847,22 @@ static void on_attach_btn(GuiIdx node, void *user)
 
 static void on_win_min_btn(GuiIdx node, void *user)
 {
-    (void)node; (void)user;
+    (void)node;
+    (void)user;
     pc_window_minimize();
 }
 
 static void on_win_max_btn(GuiIdx node, void *user)
 {
-    (void)node; (void)user;
+    (void)node;
+    (void)user;
     pc_window_toggle_max();
 }
 
 static void on_win_close_btn(GuiIdx node, void *user)
 {
-    (void)node; (void)user;
+    (void)node;
+    (void)user;
     g_quit_requested = true;
 }
 
@@ -1888,7 +1928,8 @@ static void on_sidebar_toggle(GuiIdx node, void *user)
     if (g_headless_mode) {
         egui_clear_size(&g_ctx, g_sidebar);
         egui_set_visible(&g_ctx, g_sidebar, g_sidebar_visible);
-        if (g_sidebar_div != EGUI_NULL_IDX) egui_set_visible(&g_ctx, g_sidebar_div, g_sidebar_visible);
+        if (g_sidebar_div != EGUI_NULL_IDX)
+            egui_set_visible(&g_ctx, g_sidebar_div, g_sidebar_visible);
         return;
     }
     if (g_sidebar_visible) {
@@ -1897,12 +1938,12 @@ static void on_sidebar_toggle(GuiIdx node, void *user)
         egui_set_size(&g_ctx, g_sidebar, cur_w, sidebar_target_h(&g_ctx, g_sidebar));
         egui_set_visible(&g_ctx, g_sidebar, true);
         if (g_sidebar_div != EGUI_NULL_IDX) egui_set_visible(&g_ctx, g_sidebar_div, true);
-        (void)egui_anim_start(&g_ctx, g_sidebar, 0x5B01u, cur_w, 244, 180u,
-                              EGUI_EASE_OUT_QUAD, on_sidebar_anim_step, on_sidebar_anim_done);
+        (void)egui_anim_start(&g_ctx, g_sidebar, 0x5B01u, cur_w, 244, 180u, EGUI_EASE_OUT_QUAD,
+                              on_sidebar_anim_step, on_sidebar_anim_done);
     } else {
         int16_t cur_w = g_ctx.nodes[g_sidebar].w > 0 ? g_ctx.nodes[g_sidebar].w : 244;
-        (void)egui_anim_start(&g_ctx, g_sidebar, 0x5B01u, cur_w, 0, 180u,
-                              EGUI_EASE_OUT_QUAD, on_sidebar_anim_step, on_sidebar_anim_done);
+        (void)egui_anim_start(&g_ctx, g_sidebar, 0x5B01u, cur_w, 0, 180u, EGUI_EASE_OUT_QUAD,
+                              on_sidebar_anim_step, on_sidebar_anim_done);
     }
 }
 
@@ -1957,22 +1998,21 @@ static void scan_dir_rec(const char *fs_path, const char *rel_prefix, uint8_t de
         uint16_t idx = g_tree_count++;
         snprintf(g_tree_labels[idx], sizeof(g_tree_labels[idx]), "%.47s", ents[i].name);
         if (rel_prefix && rel_prefix[0]) {
-            snprintf(g_tree_paths[idx], sizeof(g_tree_paths[idx]), "%.100s/%.47s",
-                     rel_prefix, ents[i].name);
+            snprintf(g_tree_paths[idx], sizeof(g_tree_paths[idx]), "%.100s/%.47s", rel_prefix,
+                     ents[i].name);
         } else {
             snprintf(g_tree_paths[idx], sizeof(g_tree_paths[idx]), "%.47s", ents[i].name);
         }
         g_tree_items[idx].label = g_tree_labels[idx];
         g_tree_items[idx].depth = depth;
-        g_tree_items[idx].flags = ents[i].is_dir
-                                      ? (uint8_t)(EGUI_TREE_HAS_CHILDREN |
-                                                  ((depth == 0u &&
-                                                    (strcmp(ents[i].name, "src") == 0 ||
-                                                     strcmp(ents[i].name, "examples") == 0 ||
-                                                     strcmp(ents[i].name, "include") == 0))
-                                                       ? EGUI_TREE_EXPANDED
-                                                       : 0u))
-                                      : 0u;
+        g_tree_items[idx].flags =
+            ents[i].is_dir ? (uint8_t)(EGUI_TREE_HAS_CHILDREN |
+                                       ((depth == 0u && (strcmp(ents[i].name, "src") == 0 ||
+                                                         strcmp(ents[i].name, "examples") == 0 ||
+                                                         strcmp(ents[i].name, "include") == 0))
+                                            ? EGUI_TREE_EXPANDED
+                                            : 0u))
+                           : 0u;
         if (ents[i].is_dir && depth < 2u) {
             char sub[512];
             snprintf(sub, sizeof(sub), "%.200s/%.47s", fs_path, ents[i].name);
@@ -2019,8 +2059,8 @@ static void refresh_git_inspector(bool reload_diff)
         as->removed_lines = g_git_info.total_removed;
     }
     if (g_dir_lbl != EGUI_NULL_IDX) {
-        snprintf(g_cwd_label, sizeof(g_cwd_label), "%.36s · %.32s",
-                 g_git_info.repo_name, g_git_info.branch);
+        snprintf(g_cwd_label, sizeof(g_cwd_label), "%.36s · %.32s", g_git_info.repo_name,
+                 g_git_info.branch);
         egui_set_text(&g_ctx, g_dir_lbl, g_cwd_label);
     }
     if (g_diff_toggle_btn != EGUI_NULL_IDX) {
@@ -2101,16 +2141,19 @@ static void on_split_change(GuiIdx node, int16_t ratio, void *user)
     if (g_inspector_visible && ratio >= 350 && ratio <= 820) g_insp_ratio = ratio;
 }
 
-static void get_diff_cell(GuiIdx node, uint32_t row, uint8_t col, char *out,
-                          uint16_t cap, void *user)
+static void get_diff_cell(GuiIdx node, uint32_t row, uint8_t col, char *out, uint16_t cap,
+                          void *user)
 {
     (void)node;
     (void)user;
     if (!out || cap == 0u || row >= g_git_info.file_count) return;
     const AgentGitFile *gf = &g_git_files[row];
-    if (col == 0u) snprintf(out, cap, "%s", gf->status);
-    else if (col == 1u) snprintf(out, cap, "%s", gf->path);
-    else snprintf(out, cap, "+%d -%d", (int)gf->added, (int)gf->removed);
+    if (col == 0u)
+        snprintf(out, cap, "%s", gf->status);
+    else if (col == 1u)
+        snprintf(out, cap, "%s", gf->path);
+    else
+        snprintf(out, cap, "+%d -%d", (int)gf->added, (int)gf->removed);
 }
 
 static void on_diff_select(GuiIdx node, uint32_t row, void *user)
@@ -2257,8 +2300,7 @@ static void run_terminal_input(void)
     char cmd_copy[256];
     snprintf(cmd_copy, sizeof(cmd_copy), "%s", g_term_cmd_buf);
     g_term_cmd_buf[0] = '\0';
-    (void)egui_input_bind(&g_ctx, g_term_in, g_term_cmd_buf,
-                          (uint16_t)sizeof(g_term_cmd_buf),
+    (void)egui_input_bind(&g_ctx, g_term_in, g_term_cmd_buf, (uint16_t)sizeof(g_term_cmd_buf),
                           "Run shell command in workspace...");
 
     append_term_log("$ ", 2u);
@@ -2266,7 +2308,8 @@ static void run_terminal_input(void)
     append_term_log("\n", 1u);
 
     if (strcmp(g_store.sandbox, "read-only") == 0) {
-        static const char k_ro_msg[] = "[blocked] Command execution disabled in read-only sandbox\n";
+        static const char k_ro_msg[] = "[blocked] Command execution disabled in read-only "
+                                       "sandbox\n";
         append_term_log(k_ro_msg, (uint32_t)(sizeof(k_ro_msg) - 1u));
         set_status("Terminal blocked in read-only sandbox");
         refresh_term_doc();
@@ -2304,8 +2347,10 @@ static void on_insp_tab_change(GuiIdx node, uint16_t index, void *user)
 {
     (void)node;
     (void)user;
-    if (index == 0u) refresh_git_inspector(true);
-    else if (index == 2u) refresh_term_doc();
+    if (index == 0u)
+        refresh_git_inspector(true);
+    else if (index == 2u)
+        refresh_term_doc();
 }
 
 static void init_workspace_tree(void)
@@ -2313,11 +2358,12 @@ static void init_workspace_tree(void)
     g_tree_count = 0u;
     scan_dir_rec(active_cwd(), "", 0u);
     if (g_tree_count == 0u) {
-        static const char *const fb_lbl[4] = { "include", "egui.h", "src", "CMakeLists.txt" };
-        static const char *const fb_pth[4] = { "include", "include/egui/egui.h", "src", "CMakeLists.txt" };
-        static const uint8_t fb_dep[4] = { 0u, 1u, 0u, 0u };
-        static const uint8_t fb_flg[4] = { EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, 0u,
-                                           EGUI_TREE_HAS_CHILDREN, 0u };
+        static const char *const fb_lbl[4] = {"include", "egui.h", "src", "CMakeLists.txt"};
+        static const char *const fb_pth[4] = {"include", "include/egui/egui.h", "src",
+                                              "CMakeLists.txt"};
+        static const uint8_t fb_dep[4] = {0u, 1u, 0u, 0u};
+        static const uint8_t fb_flg[4] = {EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, 0u,
+                                          EGUI_TREE_HAS_CHILDREN, 0u};
         for (uint16_t i = 0u; i < 4u; i++) {
             snprintf(g_tree_labels[i], sizeof(g_tree_labels[i]), "%s", fb_lbl[i]);
             snprintf(g_tree_paths[i], sizeof(g_tree_paths[i]), "%s", fb_pth[i]);
@@ -2354,11 +2400,16 @@ static void init_preview_image(void)
     for (uint32_t y = 0u; y < 24u; y++) {
         for (uint32_t x = 0u; x < 48u; x++) {
             uint32_t c = 0xFF1E293Bu;
-            if (x == 0u || x == 47u || y == 0u || y == 23u) c = 0xFF334155u;
-            else if (x < 12u && y > 2u && y < 21u) c = 0xFF0F172Au;
-            else if (y >= 4u && y <= 8u && x >= 15u && x <= 42u) c = 0xFF38BDF8u;
-            else if (y >= 11u && y <= 15u && x >= 15u && x <= 34u) c = 0xFF4ADE80u;
-            else if (y >= 18u && y <= 20u && x >= 15u && x <= 44u) c = 0xFF2563EBu;
+            if (x == 0u || x == 47u || y == 0u || y == 23u)
+                c = 0xFF334155u;
+            else if (x < 12u && y > 2u && y < 21u)
+                c = 0xFF0F172Au;
+            else if (y >= 4u && y <= 8u && x >= 15u && x <= 42u)
+                c = 0xFF38BDF8u;
+            else if (y >= 11u && y <= 15u && x >= 15u && x <= 34u)
+                c = 0xFF4ADE80u;
+            else if (y >= 18u && y <= 20u && x >= 15u && x <= 44u)
+                c = 0xFF2563EBu;
             g_preview_px[y * 48u + x] = c;
         }
     }
@@ -2518,8 +2569,7 @@ static void build_ui(void)
     /* agent session stream (virtualized DocView) */
     g_docview = egui_add_node(&g_ctx, conv, TAG_DOCVIEW, CLS_GROW);
     egui_docview_set_flags(&g_ctx, g_docview,
-                           (uint8_t)(EGUI_DOCVIEW_SELECTABLE |
-                                     EGUI_DOCVIEW_SMOOTH_SCROLL));
+                           (uint8_t)(EGUI_DOCVIEW_SELECTABLE | EGUI_DOCVIEW_SMOOTH_SCROLL));
     egui_docview_set_on_copy_code(&g_ctx, g_docview, on_copy_code);
     egui_docview_set_on_toggle_block(&g_ctx, g_docview, on_toggle_block);
     egui_docview_set_on_link_click(&g_ctx, g_docview, on_link_click);
@@ -2561,12 +2611,12 @@ static void build_ui(void)
     egui_set_tooltip(&g_ctx, g_attach_btn, "Attach local file");
 
     g_model_sel = egui_add_node(&g_ctx, btn_row, TAG_SELECT, 0);
-    static const char *const model_opts[3] = { "Nova-Pro", "Nova-Fast", "Nova-Mini" };
+    static const char *const model_opts[3] = {"Nova-Pro", "Nova-Fast", "Nova-Mini"};
     egui_select_set_options(&g_ctx, g_model_sel, model_opts, 3u, 0);
     egui_select_set_on_change(&g_ctx, g_model_sel, on_model_select);
 
     g_effort_sel = egui_add_node(&g_ctx, btn_row, TAG_SELECT, 0);
-    static const char *const effort_opts[3] = { "Low", "Medium", "High" };
+    static const char *const effort_opts[3] = {"Low", "Medium", "High"};
     egui_select_set_options(&g_ctx, g_effort_sel, effort_opts, 3u, 1);
     egui_select_set_on_change(&g_ctx, g_effort_sel, on_effort_select);
 
@@ -2613,7 +2663,7 @@ static void build_ui(void)
     egui_set_tooltip(&g_ctx, insp_cls, "Close inspector (Ctrl+I)");
 
     g_insp_tabs = egui_add_node(&g_ctx, g_inspector, TAG_TABS, 0);
-    static const char *const k_insp_tab_names[3] = { "Changes", "Files", "Terminal" };
+    static const char *const k_insp_tab_names[3] = {"Changes", "Files", "Terminal"};
     egui_tabs_set_items(&g_ctx, g_insp_tabs, k_insp_tab_names, 3u, 0u);
     egui_tabs_set_on_change(&g_ctx, g_insp_tabs, on_insp_tab_change);
 
@@ -2621,8 +2671,8 @@ static void build_ui(void)
     GuiIdx p_chg = egui_add_node(&g_ctx, g_inspector, TAG_BOX, CLS_INSP_PANE);
     g_diff_list = egui_add_node(&g_ctx, p_chg, TAG_LIST, 0);
     egui_list_configure(&g_ctx, g_diff_list, 0u, 24, get_diff_cell);
-    static const char *const k_chg_hdrs[3] = { "St", "Path", "Stats" };
-    static const uint16_t k_chg_w[3] = { 28u, 170u, 68u };
+    static const char *const k_chg_hdrs[3] = {"St", "Path", "Stats"};
+    static const uint16_t k_chg_w[3] = {28u, 170u, 68u};
     egui_list_set_columns(&g_ctx, g_diff_list, 3u, k_chg_hdrs, k_chg_w, 24);
     egui_list_set_callbacks(&g_ctx, g_diff_list, on_diff_select, NULL);
 
@@ -2744,20 +2794,28 @@ int main(int argc, char **argv)
     const char *backend_cmd = NULL;
     int w = 0, h = 0;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--headless")) cfg.headless = 1;
-        else if (!strcmp(argv[i], "--borderless")) cfg.borderless = 1;
-        else if (!strcmp(argv[i], "--gpu")) cfg.use_gpu = 1;
+        if (!strcmp(argv[i], "--headless"))
+            cfg.headless = 1;
+        else if (!strcmp(argv[i], "--borderless"))
+            cfg.borderless = 1;
+        else if (!strcmp(argv[i], "--gpu"))
+            cfg.use_gpu = 1;
         else if (!strcmp(argv[i], "--size") && i + 1 < argc &&
                  sscanf(argv[++i], "%dx%d", &w, &h) == 2) {
             if (w < 1) w = 1;
             if (w > INT16_MAX) w = INT16_MAX;
             if (h < 1) h = 1;
             if (h > INT16_MAX) h = INT16_MAX;
-            cfg.width = w; cfg.height = h;
-        } else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dump = argv[++i];
-        else if (!strcmp(argv[i], "--ai-prompt") && i + 1 < argc) ai_prompt = argv[++i];
-        else if (!strcmp(argv[i], "--drop") && i + 1 < argc) drop = argv[++i];
-        else if (!strcmp(argv[i], "--backend-cmd") && i + 1 < argc) backend_cmd = argv[++i];
+            cfg.width = w;
+            cfg.height = h;
+        } else if (!strcmp(argv[i], "--dump") && i + 1 < argc)
+            dump = argv[++i];
+        else if (!strcmp(argv[i], "--ai-prompt") && i + 1 < argc)
+            ai_prompt = argv[++i];
+        else if (!strcmp(argv[i], "--drop") && i + 1 < argc)
+            drop = argv[++i];
+        else if (!strcmp(argv[i], "--backend-cmd") && i + 1 < argc)
+            backend_cmd = argv[++i];
         else if (!strcmp(argv[i], "--state-file") && i + 1 < argc) {
             snprintf(g_state_file_arg, sizeof(g_state_file_arg), "%s", argv[++i]);
         } else if (!strcmp(argv[i], "--cwd") && i + 1 < argc) {
@@ -2800,9 +2858,11 @@ int main(int argc, char **argv)
                 (void)drain_worker_events();
             } else if (!strcmp(argv[i], "--wait-ai")) {
                 for (int k = 0; k < 1500; k++) {
-                    while (drain_worker_events()) {}
+                    while (drain_worker_events()) {
+                    }
                     if (!g_streaming && !pc_worker_is_busy(&g_worker)) {
-                        while (drain_worker_events()) {}
+                        while (drain_worker_events()) {
+                        }
                         break;
                     }
                     SDL_Delay(2u);

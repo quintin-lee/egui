@@ -13,7 +13,9 @@ static const char *const k_mins[12] = {
 
 static void on_roller_change(GuiIdx n, uint16_t idx, void *u)
 {
-    (void)n; (void)idx; (void)u;
+    (void)n;
+    (void)idx;
+    (void)u;
     uint16_t h = egui_roller_get_selected(&g_ctx, g_r_hr);
     uint16_t m = egui_roller_get_selected(&g_ctx, g_r_min);
     demo_status("Alarm time: %s:%s", k_hours[h % 12u], k_mins[m % 12u]);

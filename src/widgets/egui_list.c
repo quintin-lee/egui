@@ -28,7 +28,8 @@ const GuiListSlot *egui__list_find_slot_c(const GuiCtx *ctx, GuiIdx idx)
 /** Find or allocate and zero-initialize a list slot for TAG_LIST node @p idx. */
 static GuiListSlot *ensure_list_slot(GuiCtx *ctx, GuiIdx idx)
 {
-    if (!ctx || !egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_LIST) return (GuiListSlot *)0;
+    if (!ctx || !egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_LIST)
+        return (GuiListSlot *)0;
     GuiListSlot *ls = egui__list_find_slot(ctx, idx);
     if (ls) return ls;
     for (uint16_t i = 0; i < EGUI_MAX_LISTS; i++) {
@@ -45,7 +46,8 @@ static GuiListSlot *ensure_list_slot(GuiCtx *ctx, GuiIdx idx)
             ls->row_height = EGUI_LAYOUT_LIST_ROW_H;
             ls->header_height = 0;
             ls->headers = (const char *const *)0;
-            for (uint8_t c = 0; c < EGUI_LIST_MAX_COLS; c++) ls->col_widths[c] = 0u;
+            for (uint8_t c = 0; c < EGUI_LIST_MAX_COLS; c++)
+                ls->col_widths[c] = 0u;
             ls->scroll_y = 0;
             ls->scroll_x = 0;
             ls->selected_row = -1;
@@ -71,8 +73,8 @@ static GuiListSlot *ensure_list_slot(GuiCtx *ctx, GuiIdx idx)
  * @param ls   The list slot.
  */
 static int32_t list_col_metrics(const GuiCtx *ctx, GuiIdx idx, const GuiListSlot *ls,
-                                GuiRect *out_body, int32_t *out_avail_w,
-                                int32_t *out_total_w, int32_t out_w[EGUI_LIST_MAX_COLS])
+                                GuiRect *out_body, int32_t *out_avail_w, int32_t *out_total_w,
+                                int32_t out_w[EGUI_LIST_MAX_COLS])
 {
     GuiRect body;
     int32_t max_sy = 0;
@@ -256,8 +258,7 @@ int8_t egui__list_hit_header_div(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16
     if (cols <= 1u) return -1;
     for (uint8_t c = 0u; c < (uint8_t)(cols - 1u); c++) {
         int32_t div_x = (int32_t)cx[c] + cw[c];
-        if (div_x >= hbox.x1 && div_x <= hbox.x2 &&
-            x >= div_x - 3 && x <= div_x + 3) {
+        if (div_x >= hbox.x1 && div_x <= hbox.x2 && x >= div_x - 3 && x <= div_x + 3) {
             return (int8_t)c;
         }
     }
@@ -304,7 +305,8 @@ void egui__list_apply_resize(GuiCtx *ctx, int16_t x)
     GuiIdx idx = ctx->list_resize_node;
     GuiListSlot *ls = egui__list_find_slot(ctx, idx);
     if (!ls || ctx->list_resize_col < 0 || (uint8_t)ctx->list_resize_col >= ls->col_count) return;
-    int32_t nw = (int32_t)ctx->list_resize_start_w + ((int32_t)x - (int32_t)ctx->list_resize_start_x);
+    int32_t nw =
+        (int32_t)ctx->list_resize_start_w + ((int32_t)x - (int32_t)ctx->list_resize_start_x);
     if (nw < 24) nw = 24;
     if (nw > 2000) nw = 2000;
     uint8_t col = (uint8_t)ctx->list_resize_col;
@@ -398,8 +400,7 @@ bool egui_canvas_set_draw(GuiCtx *ctx, GuiIdx idx, GuiCanvasDrawFn on_draw)
  * @param out_max_scroll Output: max scroll in px.
  * @return              true on success.
  */
-bool egui_list_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
-                        int32_t *out_max_scroll)
+bool egui_list_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body, int32_t *out_max_scroll)
 {
     if (!ctx || !egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_LIST) return false;
     const GuiNode *n = &ctx->nodes[idx];
@@ -422,7 +423,7 @@ bool egui_list_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
     int64_t ms = total_h - (int64_t)body_h;
     if (ms < 0) ms = 0;
     if (ms > 0x7FFFFFFF) ms = 0x7FFFFFFF;
-    if (out_body) *out_body = (GuiRect) { bx1, by1, bx2, by2 };
+    if (out_body) *out_body = (GuiRect){bx1, by1, bx2, by2};
     if (out_max_scroll) *out_max_scroll = (int32_t)ms;
     return true;
 }
@@ -471,9 +472,8 @@ bool egui_list_configure(GuiCtx *ctx, GuiIdx idx, uint32_t row_count, int16_t ro
  * @param header_height Header row height in px (0 = no header).
  * @return              true on success.
  */
-bool egui_list_set_columns(GuiCtx *ctx, GuiIdx idx, uint8_t col_count,
-                           const char *const *headers, const uint16_t *col_widths,
-                           int16_t header_height)
+bool egui_list_set_columns(GuiCtx *ctx, GuiIdx idx, uint8_t col_count, const char *const *headers,
+                           const uint16_t *col_widths, int16_t header_height)
 {
     GuiListSlot *ls = ensure_list_slot(ctx, idx);
     if (!ls || col_count == 0u || col_count > EGUI_LIST_MAX_COLS) return false;
@@ -630,7 +630,8 @@ void egui_list_scroll_to_row(GuiCtx *ctx, GuiIdx idx, uint32_t row)
     if (cur < 0) cur = 0;
     if (cur > max_s) cur = max_s;
     int32_t want = cur;
-    if (r_top < cur) want = (r_top > 0x7FFFFFFF) ? max_s : (int32_t)r_top;
+    if (r_top < cur)
+        want = (r_top > 0x7FFFFFFF) ? max_s : (int32_t)r_top;
     else if (r_bot > (int64_t)cur + body_h) {
         int64_t w = r_bot - body_h;
         want = (w > max_s) ? max_s : (int32_t)w;
@@ -838,8 +839,7 @@ uint16_t egui_list_get_selected_count(const GuiCtx *ctx, GuiIdx idx)
  * @param out_w  Output array of column widths (size EGUI_LIST_MAX_COLS).
  * @return       Number of columns written.
  */
-uint8_t egui_list_col_rects(const GuiCtx *ctx, GuiIdx idx,
-                            int16_t out_x[EGUI_LIST_MAX_COLS],
+uint8_t egui_list_col_rects(const GuiCtx *ctx, GuiIdx idx, int16_t out_x[EGUI_LIST_MAX_COLS],
                             int16_t out_w[EGUI_LIST_MAX_COLS])
 {
     const GuiListSlot *ls = egui__list_find_slot_c(ctx, idx);
@@ -871,4 +871,3 @@ uint8_t egui_list_col_rects(const GuiCtx *ctx, GuiIdx idx,
 }
 
 #endif /* EGUI_USE_LIST */
-

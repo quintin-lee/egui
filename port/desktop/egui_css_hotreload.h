@@ -22,18 +22,16 @@ typedef struct EguiCssHotReload EguiCssHotReload;
  * NOTE: Hot-reload calls (poll/reload/load_string/destroy) MUST run on the
  * same UI thread that renders `GuiCtx`. */
 EGUI_PORT_API EguiCssHotReload *egui_css_hotreload_create(const char *css_path,
-                                                           const char *const *seed_classes,
-                                                           uint32_t seed_class_count);
+                                                          const char *const *seed_classes,
+                                                          uint32_t seed_class_count);
 
 EGUI_PORT_API void egui_css_hotreload_destroy(EguiCssHotReload *hr);
 
 /* Parse CSS from `css_text`. On failure preserves the last valid stylesheet
  * (atomic rollback), writes a diagnostic into `err_buf` (if non-NULL), and
  * returns false. */
-EGUI_PORT_API bool egui_css_hotreload_load_string(EguiCssHotReload *hr,
-                                                   const char *css_text,
-                                                   char *err_buf,
-                                                   size_t err_cap);
+EGUI_PORT_API bool egui_css_hotreload_load_string(EguiCssHotReload *hr, const char *css_text,
+                                                  char *err_buf, size_t err_cap);
 
 /* Read `css_path` immediately, parse it, and apply via `egui_set_theme` if valid. */
 EGUI_PORT_API bool egui_css_hotreload_reload(EguiCssHotReload *hr, GuiCtx *ctx);

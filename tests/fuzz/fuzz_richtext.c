@@ -6,7 +6,7 @@
 #include <string.h>
 
 #define RT_FUZZ_MAX_SPANS 16u
-#define RT_FUZZ_MAX_SRC   2048u
+#define RT_FUZZ_MAX_SRC 2048u
 
 static void noop_flush(const GuiRect *area, const GuiColor *pixels)
 {
@@ -37,12 +37,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         span_strs[scount][chunk] = '\0';
         spans[scount].text = span_strs[scount];
         spans[scount].color = (GuiColor)(0x1234u + (uint32_t)scount * 0x1111u);
-        spans[scount].flags = (uint8_t)(tag & (EGUI_RICH_BOLD | EGUI_RICH_UNDERLINE |
-                                               EGUI_RICH_LINK | EGUI_RICH_HAS_COLOR |
-                                               EGUI_RICH_NEWLINE | EGUI_RICH_CODE |
-                                               EGUI_RICH_STRIKE));
-        spans[scount].link_id = (spans[scount].flags & EGUI_RICH_LINK)
-                                    ? (uint16_t)(scount + 1u) : 0u;
+        spans[scount].flags =
+            (uint8_t)(tag &
+                      (EGUI_RICH_BOLD | EGUI_RICH_UNDERLINE | EGUI_RICH_LINK | EGUI_RICH_HAS_COLOR |
+                       EGUI_RICH_NEWLINE | EGUI_RICH_CODE | EGUI_RICH_STRIKE));
+        spans[scount].link_id =
+            (spans[scount].flags & EGUI_RICH_LINK) ? (uint16_t)(scount + 1u) : 0u;
         scount++;
         pos += chunk;
     }
@@ -50,8 +50,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     static GuiCtx ctx;
     static GuiColor tile0[320 * EGUI_TILE_H];
     static GuiColor tile1[320 * EGUI_TILE_H];
-    GuiColor *ptrs[2] = { tile0, tile1 };
-    GuiHal hal = { 320, 240, noop_flush, NULL };
+    GuiColor *ptrs[2] = {tile0, tile1};
+    GuiHal hal = {320, 240, noop_flush, NULL};
     egui_init(&ctx, hal, NULL);
     GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0u);
     egui_set_size(&ctx, root, 320, 240);
@@ -61,9 +61,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     egui_layout(&ctx);
     egui_render_frame(&ctx, ptrs);
     if (n > 2u) {
-        (void)egui_richtext_hit_link(&ctx, rt, (int16_t)(data[0] % 220u), (int16_t)(data[1] % 120u));
+        (void)egui_richtext_hit_link(&ctx, rt, (int16_t)(data[0] % 220u),
+                                     (int16_t)(data[1] % 120u));
     }
-    for (uint16_t i = 0u; i < scount; i++) free(span_strs[i]);
+    for (uint16_t i = 0u; i < scount; i++)
+        free(span_strs[i]);
     return 0;
 }
 

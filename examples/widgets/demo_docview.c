@@ -5,19 +5,21 @@ static GuiIdx g_dv = EGUI_NULL_IDX;
 static GuiDocBlock g_blocks[16];
 static bool g_search_active = false;
 
-static const char k_markdown[] =
-    "# eGUI DocView\n"
-    "Virtualized **Markdown** block renderer for MCU displays.\n"
-    "> Zero heap allocation; parses static text in-place.\n"
-    "- Supports headings, quotes, lists\n"
-    "- Supports code blocks with Copy\n"
-    "```c\n"
-    "egui_init(&ctx, hal, &sheet);\n"
-    "```\n";
+static const char k_markdown[] = "# eGUI DocView\n"
+                                 "Virtualized **Markdown** block renderer for MCU displays.\n"
+                                 "> Zero heap allocation; parses static text in-place.\n"
+                                 "- Supports headings, quotes, lists\n"
+                                 "- Supports code blocks with Copy\n"
+                                 "```c\n"
+                                 "egui_init(&ctx, hal, &sheet);\n"
+                                 "```\n";
 
 static void on_copy_code(GuiIdx n, uint32_t block_idx, const char *code, uint32_t len, void *u)
 {
-    (void)n; (void)block_idx; (void)code; (void)u;
+    (void)n;
+    (void)block_idx;
+    (void)code;
+    (void)u;
     demo_status("Copied code block (%u B)", (unsigned)len);
 }
 
@@ -39,8 +41,8 @@ static void on_toggle_search(GuiIdx n, void *u)
 static void build_demo(GuiIdx body)
 {
     g_dv = demo_node(body, TAG_DOCVIEW, CLS_GROW);
-    uint32_t cnt = egui_md_parse_blocks(k_markdown, (uint32_t)(sizeof(k_markdown) - 1u),
-                                        g_blocks, 16u);
+    uint32_t cnt =
+        egui_md_parse_blocks(k_markdown, (uint32_t)(sizeof(k_markdown) - 1u), g_blocks, 16u);
     egui_docview_set_blocks(&g_ctx, g_dv, g_blocks, cnt);
     egui_docview_set_flags(&g_ctx, g_dv, EGUI_DOCVIEW_SELECTABLE);
     egui_docview_set_on_copy_code(&g_ctx, g_dv, on_copy_code);

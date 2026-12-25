@@ -15,7 +15,7 @@ static void test_input_password_readonly_filter_desktop(void)
     egui_set_font(&ctx, &g_font_ui);
     GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
     GuiIdx inp = egui_add_node(&ctx, root, TAG_INPUT, CLS_SEARCH);
-    char buf[32] = { 0 };
+    char buf[32] = {0};
     CHECK(egui_input_bind(&ctx, inp, buf, sizeof(buf), "Code"));
     egui_input_set_flags(&ctx, inp, EGUI_INPUT_PASSWORD);
     egui_input_set_filter(&ctx, inp, desk_digits_only);
@@ -31,7 +31,8 @@ static void test_input_password_readonly_filter_desktop(void)
     egui_render_frame(&ctx, g_tile_ptrs);
     int mid_y = ctx.nodes[inp].y + ctx.nodes[inp].h / 2;
     GuiColor masked_row[40];
-    for (int i = 0; i < 40; i++) masked_row[i] = px_at(ctx.nodes[inp].x + 6 + i, mid_y);
+    for (int i = 0; i < 40; i++)
+        masked_row[i] = px_at(ctx.nodes[inp].x + 6 + i, mid_y);
 
     egui_input_set_flags(&ctx, inp, EGUI_INPUT_READONLY);
     egui_input_text(&ctx, "9");
@@ -74,8 +75,8 @@ static bool on_desk_draw_cell(const GuiCtx *ctx, GuiIdx node, uint32_t row, uint
 
 static void test_list_enhancements_desktop(void)
 {
-    static const char *const hdrs[3] = { "ColA", "ColB", "ColC" };
-    static const uint16_t widths[3] = { 80u, 100u, 0u };
+    static const char *const hdrs[3] = {"ColA", "ColB", "ColC"};
+    static const uint16_t widths[3] = {80u, 100u, 0u};
 
     GuiCtx ctx;
     egui_init(&ctx, make_hal(400, 260), &g_pc_light_sheet);
@@ -150,9 +151,8 @@ static void on_desk_tab_close(GuiIdx node, uint16_t index, void *user)
 
 static void test_tabs_enhancements_desktop(void)
 {
-    static const char *const labels[6] = {
-        "Home", "Metrics", "Network", "Storage", "Security", "Logs"
-    };
+    static const char *const labels[6] = {"Home",    "Metrics",  "Network",
+                                          "Storage", "Security", "Logs"};
     GuiCtx ctx;
     egui_init(&ctx, make_hal(480, 260), &g_pc_light_sheet);
     egui_set_font(&ctx, &g_font_ui);
@@ -205,38 +205,39 @@ static uint16_t g_desk_mb_menu;
 static uint8_t g_desk_mb_depth;
 static uint16_t g_desk_mb_path[EGUI_MENU_MAX_DEPTH];
 
-static void on_desk_menubar_pick(GuiIdx node, uint16_t menu_idx,
-                                 const uint16_t *path, uint8_t depth, void *user)
+static void on_desk_menubar_pick(GuiIdx node, uint16_t menu_idx, const uint16_t *path,
+                                 uint8_t depth, void *user)
 {
     (void)node;
     (void)user;
     g_desk_mb_picks++;
     g_desk_mb_menu = menu_idx;
     g_desk_mb_depth = depth;
-    for (uint8_t i = 0u; i < depth && i < EGUI_MENU_MAX_DEPTH; i++) g_desk_mb_path[i] = path[i];
+    for (uint8_t i = 0u; i < depth && i < EGUI_MENU_MAX_DEPTH; i++)
+        g_desk_mb_path[i] = path[i];
 }
 
 static void test_menubar_and_cascading_desktop(void)
 {
     static const GuiMenuItem depth2[2] = {
-        { .label = "UTF-8", .flags = EGUI_MENU_CHECKED, .shortcut = "U" },
-        { .label = "ASCII", .flags = 0u },
+        {.label = "UTF-8", .flags = EGUI_MENU_CHECKED, .shortcut = "U"},
+        {.label = "ASCII", .flags = 0u},
     };
     static const GuiMenuItem depth1[2] = {
-        { .label = "Encoding", .flags = 0u, .submenu = depth2, .submenu_count = 2u },
-        { .label = "Close", .flags = 0u, .shortcut = "Ctrl+W" },
+        {.label = "Encoding", .flags = 0u, .submenu = depth2, .submenu_count = 2u},
+        {.label = "Close", .flags = 0u, .shortcut = "Ctrl+W"},
     };
     static const GuiMenuItem file_items[2] = {
-        { .label = "Open", .flags = 0u, .shortcut = "Ctrl+O" },
-        { .label = "Prefs", .flags = 0u, .submenu = depth1, .submenu_count = 2u },
+        {.label = "Open", .flags = 0u, .shortcut = "Ctrl+O"},
+        {.label = "Prefs", .flags = 0u, .submenu = depth1, .submenu_count = 2u},
     };
     static const GuiMenuItem edit_items[2] = {
-        { .label = "Undo", .flags = 0u, .shortcut = "Ctrl+Z" },
-        { .label = "Redo", .flags = EGUI_MENU_DISABLED, .shortcut = "Ctrl+Y" },
+        {.label = "Undo", .flags = 0u, .shortcut = "Ctrl+Z"},
+        {.label = "Redo", .flags = EGUI_MENU_DISABLED, .shortcut = "Ctrl+Y"},
     };
     static const GuiMenubarMenu bar[2] = {
-        { "File", file_items, 2u },
-        { "Edit", edit_items, 2u },
+        {"File", file_items, 2u},
+        {"Edit", edit_items, 2u},
     };
 
     GuiCtx ctx;
@@ -378,8 +379,8 @@ static void test_accordion_desktop(void)
     egui_set_text(&ctx, btn, "Inspect");
     egui_set_size(&ctx, btn, 80, 28);
 
-    static const char *const titles[2] = { "Layer A", "Layer B" };
-    GuiIdx panels[2] = { p0, p1 };
+    static const char *const titles[2] = {"Layer A", "Layer B"};
+    GuiIdx panels[2] = {p0, p1};
     CHECK(egui_accordion_set_sections(&ctx, acc, titles, panels, 2u));
     egui_accordion_set_expanded(&ctx, acc, 1u, true);
     egui_layout(&ctx);
@@ -393,15 +394,18 @@ static void test_accordion_desktop(void)
     CHECK(egui_accordion_header_rect(&ctx, acc, 1u, &h1));
     CHECK(h1.y1 == h0.y1 + 30 + 50);
 
-    /* Hovering header yields EGUI_CURSOR_POINTER; hovering empty panel yields EGUI_CURSOR_DEFAULT */
+    /* Hovering header yields EGUI_CURSOR_POINTER; hovering empty panel yields EGUI_CURSOR_DEFAULT
+     */
     egui_input_pointer_move(&ctx, (int16_t)(h0.x1 + 20), (int16_t)(h0.y1 + 15));
     CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
 
-    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[p0].x + 200), (int16_t)(ctx.nodes[p0].y + 40));
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[p0].x + 200),
+                            (int16_t)(ctx.nodes[p0].y + 40));
     CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_DEFAULT);
 
     /* Hovering child button inside panel yields EGUI_CURSOR_POINTER */
-    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[btn].x + 10), (int16_t)(ctx.nodes[btn].y + 10));
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[btn].x + 10),
+                            (int16_t)(ctx.nodes[btn].y + 10));
     CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
 
     /* Clearing MULTI flag collapses extra sections down to lowest expanded bit (0) */
@@ -429,15 +433,14 @@ static void test_tree_desktop(void)
     egui_set_size(&ctx, tr, 240, 110); /* 4 rows * 26 = 104 < body -> 8 items scrolls */
 
     GuiTreeItem items[8] = {
-        { "Workspace", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u },
-        { "include", 1u, EGUI_TREE_EXPANDED, NULL, 0u },
-        { "egui.h", 2u, 0u, NULL, 0u },
-        { "locked", 2u, EGUI_TREE_DISABLED, NULL, 0u },
-        { "src", 1u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u },
-        { "core.c", 2u, 0u, NULL, 0u },
-        { "tree.c", 2u, 0u, NULL, 0u },
-        { "README.md", 0u, 0u, NULL, 0u }
-    };
+        {"Workspace", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u},
+        {"include", 1u, EGUI_TREE_EXPANDED, NULL, 0u},
+        {"egui.h", 2u, 0u, NULL, 0u},
+        {"locked", 2u, EGUI_TREE_DISABLED, NULL, 0u},
+        {"src", 1u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u},
+        {"core.c", 2u, 0u, NULL, 0u},
+        {"tree.c", 2u, 0u, NULL, 0u},
+        {"README.md", 0u, 0u, NULL, 0u}};
     CHECK(egui_tree_set_items(&ctx, tr, items, 8u));
     egui_tree_set_row_height(&ctx, tr, 26);
     egui_layout(&ctx);
@@ -445,7 +448,8 @@ static void test_tree_desktop(void)
     /* Disabled item (index 3) cannot be selected by click or keyboard */
     egui_tree_set_selected(&ctx, tr, 2);
     egui_input_key(&ctx, EGUI_KEY_DOWN, true);
-    /* wait: let's focus via touch on row 2 first, then DOWN should skip disabled row 3 -> land on 4 */
+    /* wait: let's focus via touch on row 2 first, then DOWN should skip disabled row 3 -> land on 4
+     */
     GuiRect r2, c2, r3, c3;
     CHECK(egui_tree_item_rect(&ctx, tr, 2u, &r2, &c2));
     egui_input_touch(&ctx, (int16_t)(c2.x2 + 12), (int16_t)((r2.y1 + r2.y2) / 2), true);
@@ -521,7 +525,8 @@ static void test_textarea_desktop(void)
 
     /* NOWRAP disables soft-wrapping for long single lines */
     egui_textarea_set_text(&ctx, ta,
-        "this is a very long single line that would normally wrap across multiple rows in 240px width");
+                           "this is a very long single line that would normally wrap across "
+                           "multiple rows in 240px width");
     int32_t wrap_ms = 0;
     CHECK(egui_textarea_viewport(&ctx, ta, &body, &wrap_ms));
     egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_NOWRAP);
@@ -656,8 +661,8 @@ static void test_textarea_undo_redo_and_mono_desktop(void)
     egui_textarea_set_flags(&fctx, fta, EGUI_TEXTAREA_MONO);
 
     static const GuiRichSpan mono_spans[] = {
-        { "Run ", 0u, 0u, 0u },
-        { "cmake --build", EGUI_RICH_MONO, 0u, 0u },
+        {"Run ", 0u, 0u, 0u},
+        {"cmake --build", EGUI_RICH_MONO, 0u, 0u},
     };
     GuiIdx frt = egui_add_node(&fctx, froot, TAG_RICHTEXT, CLS_CARD);
     egui_set_size(&fctx, frt, 240, 48);
@@ -669,7 +674,8 @@ static void test_textarea_undo_redo_and_mono_desktop(void)
 
     GuiColor ta_bg = px_at(fctx.nodes[fta].x + 2, fctx.nodes[fta].y + 2);
     bool ta_painted = false;
-    for (int y = fctx.nodes[fta].y + 4; y < fctx.nodes[fta].y + fctx.nodes[fta].h - 4 && !ta_painted; y++) {
+    for (int y = fctx.nodes[fta].y + 4;
+         y < fctx.nodes[fta].y + fctx.nodes[fta].h - 4 && !ta_painted; y++) {
         for (int x = fctx.nodes[fta].x + 4; x < fctx.nodes[fta].x + fctx.nodes[fta].w - 4; x++) {
             if (px_at(x, y) != ta_bg) {
                 ta_painted = true;
@@ -681,7 +687,8 @@ static void test_textarea_undo_redo_and_mono_desktop(void)
 
     GuiColor rt_bg = px_at(fctx.nodes[frt].x + 2, fctx.nodes[frt].y + 2);
     bool rt_painted = false;
-    for (int y = fctx.nodes[frt].y + 4; y < fctx.nodes[frt].y + fctx.nodes[frt].h - 4 && !rt_painted; y++) {
+    for (int y = fctx.nodes[frt].y + 4;
+         y < fctx.nodes[frt].y + fctx.nodes[frt].h - 4 && !rt_painted; y++) {
         for (int x = fctx.nodes[frt].x + 4; x < fctx.nodes[frt].x + fctx.nodes[frt].w - 4; x++) {
             if (px_at(x, y) != rt_bg) {
                 rt_painted = true;
@@ -743,20 +750,17 @@ static void test_multi_click_desktop(void)
 
     /* 4. TAG_TREE: double-click on leaf fires on_activate */
     static GuiTreeItem t_items[2] = {
-        { "Root", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u },
-        { "LeafItem", 1u, 0u, NULL, 0u }
-    };
+        {"Root", 0u, EGUI_TREE_HAS_CHILDREN | EGUI_TREE_EXPANDED, NULL, 0u},
+        {"LeafItem", 1u, 0u, NULL, 0u}};
     GuiIdx tree = egui_add_node(&ctx, root, TAG_TREE, 0);
     egui_set_size(&ctx, tree, 200, 70);
     CHECK(egui_tree_set_items(&ctx, tree, t_items, 2u));
     egui_tree_set_callbacks(&ctx, tree, (void (*)(GuiIdx, uint16_t, void *))0,
-                            (void (*)(GuiIdx, uint16_t, bool, void *))0,
-                            on_desk_mc_tree_act);
+                            (void (*)(GuiIdx, uint16_t, bool, void *))0, on_desk_mc_tree_act);
 
     /* 5. TAG_DOCVIEW: double-click selects word, triple-click selects block */
     static const GuiDocBlock d_blocks[1] = {
-        { EGUI_DOC_PARAGRAPH, 0u, 0u, NULL, 0u, 0u, "hello world block", 0u, 1u, NULL, NULL }
-    };
+        {EGUI_DOC_PARAGRAPH, 0u, 0u, NULL, 0u, 0u, "hello world block", 0u, 1u, NULL, NULL}};
     GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, CLS_CARD);
     egui_set_size(&ctx, dv, 260, 60);
     egui_docview_set_blocks(&ctx, dv, d_blocks, 1u);
@@ -858,7 +862,7 @@ static void test_text_editing_baseline_desktop(void)
     GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
 
     /* 1. TAG_COMBOBOX: Shift/Ctrl selection, SelectAll, drag selection, replace on type */
-    static const char *const c_items[3] = { "alpha", "beta", "gamma" };
+    static const char *const c_items[3] = {"alpha", "beta", "gamma"};
     GuiIdx cb = egui_add_node(&ctx, root, TAG_COMBOBOX, CLS_SEARCH);
     egui_set_size(&ctx, cb, 220, 32);
     char cbuf[64] = "hello world";
@@ -881,10 +885,8 @@ static void test_text_editing_baseline_desktop(void)
     egui_layout(&ctx);
 
     /* ComboBox tests */
-    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 8),
-                     (int16_t)(ctx.nodes[cb].y + 16), true);
-    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 8),
-                     (int16_t)(ctx.nodes[cb].y + 16), false);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 8), (int16_t)(ctx.nodes[cb].y + 16), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 8), (int16_t)(ctx.nodes[cb].y + 16), false);
     CHECK(ctx.focused_node == cb);
     egui_input_key(&ctx, EGUI_KEY_SELECT_ALL, true);
     uint16_t cs = 0u, ce = 0u;
@@ -905,10 +907,9 @@ static void test_text_editing_baseline_desktop(void)
     CHECK(egui_combobox_get_selection(&ctx, cb, &cs, &ce) && ce > cs);
 
     /* Input word navigation + undo/redo */
-    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 8),
-                     (int16_t)(ctx.nodes[inp].y + 16), true);
-    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 8),
-                     (int16_t)(ctx.nodes[inp].y + 16), false);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 8), (int16_t)(ctx.nodes[inp].y + 16), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 8), (int16_t)(ctx.nodes[inp].y + 16),
+                     false);
     CHECK(ctx.focused_node == inp);
     egui_input_text(&ctx, "first ");
     egui_input_text(&ctx, "second");
@@ -928,17 +929,14 @@ static void test_text_editing_baseline_desktop(void)
     CHECK(strcmp(ibuf, "first second") == 0);
 
     /* TextArea NOWRAP scroll_x + horizontal wheel + Ctrl word ops */
-    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 12),
-                     (int16_t)(ctx.nodes[ta].y + 12), true);
-    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 12),
-                     (int16_t)(ctx.nodes[ta].y + 12), false);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 12), (int16_t)(ctx.nodes[ta].y + 12), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 12), (int16_t)(ctx.nodes[ta].y + 12), false);
     CHECK(ctx.focused_node == ta);
     egui_input_key(&ctx, EGUI_KEY_END, true);
     CHECK(egui_textarea_get_scroll_x(&ctx, ta) > 0);
     egui_input_key(&ctx, EGUI_KEY_HOME, true);
     CHECK(egui_textarea_get_scroll_x(&ctx, ta) == 0);
-    egui_input_wheel(&ctx, (int16_t)(ctx.nodes[ta].x + 20),
-                     (int16_t)(ctx.nodes[ta].y + 20), 40, 0);
+    egui_input_wheel(&ctx, (int16_t)(ctx.nodes[ta].x + 20), (int16_t)(ctx.nodes[ta].y + 20), 40, 0);
     CHECK(egui_textarea_get_scroll_x(&ctx, ta) > 0);
     egui_textarea_set_scroll_x(&ctx, ta, 30000);
     int16_t max_sx = egui_textarea_get_scroll_x(&ctx, ta);
@@ -953,8 +951,8 @@ static void test_text_editing_baseline_desktop(void)
     CHECK(strstr(tabuf, "twelve") != NULL);
 }
 
-static void list_sx_cell(GuiIdx node, uint32_t row, uint8_t col,
-                         char *buf, uint16_t cap, void *user)
+static void list_sx_cell(GuiIdx node, uint32_t row, uint8_t col, char *buf, uint16_t cap,
+                         void *user)
 {
     (void)node;
     (void)user;
@@ -969,8 +967,8 @@ static void test_list_tree_scroll_x_and_badges_desktop(void)
     GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
 
     /* 1. LIST horizontal scroll */
-    static const char *const k_hdrs[3] = { "ColA", "ColB", "ColC" };
-    static const uint16_t k_w[3] = { 140u, 140u, 140u };
+    static const char *const k_hdrs[3] = {"ColA", "ColB", "ColC"};
+    static const uint16_t k_w[3] = {140u, 140u, 140u};
     GuiIdx list = egui_add_node(&ctx, root, TAG_LIST, CLS_CARD);
     egui_set_size(&ctx, list, 220, 100);
     CHECK(egui_list_configure(&ctx, list, 3u, 24, list_sx_cell));
@@ -1060,7 +1058,8 @@ static void test_list_tree_scroll_x_and_badges_desktop(void)
     CHECK(egui_tree_item_rect(&ctx, tree, 4u, &r4, &cdummy));
     egui_input_touch(&ctx, (int16_t)(r1.x1 + 30), (int16_t)((r1.y1 + r1.y2) / 2), true);
     egui_input_touch(&ctx, (int16_t)(r1.x1 + 30), (int16_t)((r1.y1 + r1.y2) / 2), false);
-    CHECK(egui_tree_get_selected_count(&ctx, tree) == 1u && egui_tree_is_item_selected(&ctx, tree, 1u));
+    CHECK(egui_tree_get_selected_count(&ctx, tree) == 1u &&
+          egui_tree_is_item_selected(&ctx, tree, 1u));
 
     ctx.key_mods = EGUI_MOD_CTRL;
     egui_input_touch(&ctx, (int16_t)(r4.x1 + 30), (int16_t)((r4.y1 + r4.y2) / 2), true);
@@ -1097,8 +1096,8 @@ typedef struct {
     int32_t value;
 } DeskCustomState;
 
-static void desk_cw_measure(const GuiCtx *ctx, GuiIdx node, const CssComputed *st,
-                            int16_t avail_w, int32_t *out_w, int32_t *out_h, void *wuser)
+static void desk_cw_measure(const GuiCtx *ctx, GuiIdx node, const CssComputed *st, int16_t avail_w,
+                            int32_t *out_w, int32_t *out_h, void *wuser)
 {
     (void)ctx;
     (void)node;
@@ -1128,8 +1127,8 @@ static void desk_cw_paint(const GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t
     if (tile->x2 < r.x2) r.x2 = tile->x2;
     if (tile->y2 < r.y2) r.y2 = tile->y2;
     if (r.x1 <= r.x2 && r.y1 <= r.y2) {
-        GuiRect lr = { (int16_t)(r.x1 - tile->x1), (int16_t)(r.y1 - tile->y1),
-                       (int16_t)(r.x2 - tile->x1), (int16_t)(r.y2 - tile->y1) };
+        GuiRect lr = {(int16_t)(r.x1 - tile->x1), (int16_t)(r.y1 - tile->y1),
+                      (int16_t)(r.x2 - tile->x1), (int16_t)(r.y2 - tile->y1)};
         egui_hal_fill_rect(buf, stride, lr, (GuiColor)0xFF10B981u);
     }
 }
@@ -1220,7 +1219,8 @@ static void test_custom_widget_desktop(void)
     cap_clear(0u);
     egui_render_frame(&ctx, g_tile_ptrs);
     CHECK(cs.paints > 0);
-    CHECK(px_at((int16_t)(ctx.nodes[cw].x + 8), (int16_t)(ctx.nodes[cw].y + 8)) == (GuiColor)0xFF10B981u);
+    CHECK(px_at((int16_t)(ctx.nodes[cw].x + 8), (int16_t)(ctx.nodes[cw].y + 8)) ==
+          (GuiColor)0xFF10B981u);
 
     int16_t hx = (int16_t)(ctx.nodes[cw].x + 12);
     int16_t hy = (int16_t)(ctx.nodes[cw].y + 12);
@@ -1241,11 +1241,28 @@ static void test_custom_widget_desktop(void)
 }
 
 static void noop_gpu_begin(void *u, int16_t w, int16_t h, uint16_t s)
-{ (void)u; (void)w; (void)h; (void)s; }
-static void noop_gpu_end(void *u) { (void)u; }
+{
+    (void)u;
+    (void)w;
+    (void)h;
+    (void)s;
+}
+static void noop_gpu_end(void *u)
+{
+    (void)u;
+}
 static void noop_gpu_rrect(void *u, GuiRect c, GuiRect b, int16_t r, GuiColor fc, bool df,
                            int16_t bw, GuiColor bc)
-{ (void)u; (void)c; (void)b; (void)r; (void)fc; (void)df; (void)bw; (void)bc; }
+{
+    (void)u;
+    (void)c;
+    (void)b;
+    (void)r;
+    (void)fc;
+    (void)df;
+    (void)bw;
+    (void)bc;
+}
 
 static void test_review_regressions_desktop_widgets(void)
 {

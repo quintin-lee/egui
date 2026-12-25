@@ -3,7 +3,8 @@
 
 static void on_date_change(GuiIdx n, int16_t year, uint8_t month, uint8_t day, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     demo_status("Picked date: %04d-%02u-%02u", (int)year, (unsigned)month, (unsigned)day);
 }
 

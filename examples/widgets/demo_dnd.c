@@ -16,11 +16,14 @@ static void refresh_counts(void)
     demo_set_text_fmt(g_done_cnt_lbl, &g_done_slot, "Count: %d", g_done_cnt);
 }
 
-static bool on_dnd(GuiIdx source, GuiIdx target, GuiDndEvent ev,
-                   int16_t x, int16_t y, uint32_t payload_id,
-                   void *payload_ptr, void *user)
+static bool on_dnd(GuiIdx source, GuiIdx target, GuiDndEvent ev, int16_t x, int16_t y,
+                   uint32_t payload_id, void *payload_ptr, void *user)
 {
-    (void)source; (void)x; (void)y; (void)payload_ptr; (void)user;
+    (void)source;
+    (void)x;
+    (void)y;
+    (void)payload_ptr;
+    (void)user;
     if (ev == EGUI_DND_MOVE) {
         return (target == g_zone_todo || target == g_zone_done);
     }

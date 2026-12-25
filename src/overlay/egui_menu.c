@@ -25,7 +25,6 @@ const GuiMenubarSlot *egui__menubar_find_slot_c(const GuiCtx *ctx, GuiIdx idx)
     return (const GuiMenubarSlot *)0;
 }
 
-
 /** Return pixel row height for a menu entry (`9` px for separators, `EGUI_LAYOUT_ROW_H` else). */
 static int16_t menu_item_h(const GuiMenuItem *it)
 {
@@ -98,8 +97,7 @@ void egui__menu_ensure_visible(GuiCtx *ctx, uint8_t lv, uint16_t item_idx)
     uint16_t cnt = egui__menu_level_count(ctx, lv);
     uint16_t *sp = egui__menu_level_scroll_ptr(ctx, lv);
     GuiRect mr;
-    if (!items || cnt == 0u || !sp || item_idx >= cnt ||
-        !egui_menu_level_rect(ctx, lv, &mr)) {
+    if (!items || cnt == 0u || !sp || item_idx >= cnt || !egui_menu_level_rect(ctx, lv, &mr)) {
         return;
     }
     int32_t inner_h = (int32_t)mr.y2 - mr.y1 + 1 - 8;
@@ -181,8 +179,8 @@ int16_t egui__menu_item_at_level(const GuiCtx *ctx, uint8_t lv, GuiRect mr, int1
  * Compute pixel Y offset of item `idx` relative to menu box top (`4px` inset + item heights
  * starting from `scroll_item`).
  */
-static int16_t menu_item_y_offset(const GuiMenuItem *items, uint16_t count,
-                                  uint16_t scroll_item, uint16_t idx)
+static int16_t menu_item_y_offset(const GuiMenuItem *items, uint16_t count, uint16_t scroll_item,
+                                  uint16_t idx)
 {
     int32_t off = 4;
     if (scroll_item >= count) scroll_item = 0u;
@@ -279,8 +277,8 @@ void egui__menu_open_sub(GuiCtx *ctx, uint8_t parent_lv, uint16_t item_idx)
     }
     GuiRect pr;
     if (!egui_menu_level_rect(ctx, parent_lv, &pr)) return;
-    uint16_t parent_sc = (parent_lv == 0u) ? ctx->menu.scroll_item
-                                           : ctx->menu.sub[parent_lv - 1u].scroll_item;
+    uint16_t parent_sc =
+        (parent_lv == 0u) ? ctx->menu.scroll_item : ctx->menu.sub[parent_lv - 1u].scroll_item;
     int16_t sy = (int16_t)(pr.y1 + menu_item_y_offset(items, cnt, parent_sc, item_idx) - 4);
     GuiMenuLevel *sub = &ctx->menu.sub[parent_lv];
     sub->items = it->submenu;
@@ -318,7 +316,8 @@ void egui__menu_dispatch_pick(GuiCtx *ctx, uint8_t lv, uint16_t item_idx)
 
     uint16_t path[EGUI_MENU_MAX_DEPTH];
     uint8_t depth = (uint8_t)(lv + 1u);
-    for (uint8_t k = 0u; k < lv; k++) path[k] = ctx->menu.sub[k].parent_item;
+    for (uint8_t k = 0u; k < lv; k++)
+        path[k] = ctx->menu.sub[k].parent_item;
     path[lv] = item_idx;
 
     GuiIdx owner_bar = ctx->menu.owner_menubar;
@@ -340,7 +339,6 @@ void egui__menu_dispatch_pick(GuiCtx *ctx, uint8_t lv, uint16_t item_idx)
         if (on_sel && depth == 1u) on_sel(path[0], ctx->user_data);
     }
 }
-
 
 /* ------------------------- menu / menubar helpers ------------------------- */
 /**
@@ -459,7 +457,8 @@ bool egui_modal_is_open(const GuiCtx *ctx)
 void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
                      void (*on_close)(GuiIdx modal_node, void *user))
 {
-    if (!ctx || !egui__node_alive(ctx, modal_node) || ctx->nodes[modal_node].tag != TAG_MODAL) return;
+    if (!ctx || !egui__node_alive(ctx, modal_node) || ctx->nodes[modal_node].tag != TAG_MODAL)
+        return;
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
 #if EGUI_USE_MENU
     if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
@@ -520,8 +519,8 @@ void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
     if (ctx->root != EGUI_NULL_IDX) egui_layout(ctx);
     GuiIdx first = egui_focus_next_from(ctx, EGUI_NULL_IDX);
     egui__set_focus(ctx, first);
-    egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                     (int16_t)(ctx->hal.screen_h - 1) });
+    egui_invalidate(
+        ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1)});
 }
 
 /**
@@ -571,16 +570,15 @@ void egui_modal_close(GuiCtx *ctx)
     ctx->touch_node = EGUI_NULL_IDX;
     ctx->touch_active = false;
     if (ctx->root != EGUI_NULL_IDX) egui_layout(ctx);
-    GuiIdx restore_f = egui__is_focusable(ctx, prev_f)
-                           ? prev_f
-                           : (egui_modal_is_open(ctx) ? egui_focus_next_from(ctx, EGUI_NULL_IDX)
-                                                      : EGUI_NULL_IDX);
+    GuiIdx restore_f =
+        egui__is_focusable(ctx, prev_f)
+            ? prev_f
+            : (egui_modal_is_open(ctx) ? egui_focus_next_from(ctx, EGUI_NULL_IDX) : EGUI_NULL_IDX);
     egui__set_focus(ctx, restore_f);
-    egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                     (int16_t)(ctx->hal.screen_h - 1) });
+    egui_invalidate(
+        ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1)});
     if (cb) cb(closed, ctx->user_data);
 }
-
 
 #if EGUI_USE_MENU
 /* ------------------------- context menu & menubar ------------------------- */
@@ -625,8 +623,8 @@ uint8_t egui_menu_depth(const GuiCtx *ctx)
  * @return           true on success.
  */
 static bool menu_compute_level_rect(const GuiCtx *ctx, const GuiMenuItem *items, uint16_t count,
-                                    int16_t raw_x, int16_t raw_y, bool has_parent,
-                                    GuiRect parent_r, GuiRect *out_rect)
+                                    int16_t raw_x, int16_t raw_y, bool has_parent, GuiRect parent_r,
+                                    GuiRect *out_rect)
 {
     if (!ctx || !items || count == 0u || !out_rect) return false;
     int16_t sw = ctx->hal.screen_w;
@@ -679,7 +677,7 @@ static bool menu_compute_level_rect(const GuiCtx *ctx, const GuiMenuItem *items,
     if (x < 4) x = 4;
     if (y + h > sh - 4) y = (int16_t)(sh - 4 - h);
     if (y < 4) y = 4;
-    *out_rect = (GuiRect) { x, y, (int16_t)(x + w - 1), (int16_t)(y + h - 1) };
+    *out_rect = (GuiRect){x, y, (int16_t)(x + w - 1), (int16_t)(y + h - 1)};
     return true;
 }
 
@@ -696,14 +694,15 @@ static bool menu_compute_level_rect(const GuiCtx *ctx, const GuiMenuItem *items,
 bool egui_menu_level_rect(const GuiCtx *ctx, uint8_t level, GuiRect *out_rect)
 {
     if (!out_rect || !egui_menu_is_open(ctx) || level >= egui_menu_depth(ctx)) return false;
-    GuiRect cur = { 0, 0, -1, -1 };
+    GuiRect cur = {0, 0, -1, -1};
     if (!menu_compute_level_rect(ctx, ctx->menu.items, ctx->menu.count, ctx->menu.x, ctx->menu.y,
                                  false, cur, &cur)) {
         return false;
     }
     for (uint8_t lv = 1u; lv <= level; lv++) {
         const GuiMenuLevel *sub = &ctx->menu.sub[lv - 1u];
-        if (!menu_compute_level_rect(ctx, sub->items, sub->count, sub->x, sub->y, true, cur, &cur)) {
+        if (!menu_compute_level_rect(ctx, sub->items, sub->count, sub->x, sub->y, true, cur,
+                                     &cur)) {
             return false;
         }
     }
@@ -835,8 +834,8 @@ void egui_menu_set_on_select_path(GuiCtx *ctx,
  * @param on_select  Callback for item picks.
  * @return           true on success.
  */
-bool egui_menubar_set_menus(GuiCtx *ctx, GuiIdx idx, const GuiMenubarMenu *menus,
-                            uint16_t count, GuiMenubarSelectFn on_select)
+bool egui_menubar_set_menus(GuiCtx *ctx, GuiIdx idx, const GuiMenubarMenu *menus, uint16_t count,
+                            GuiMenubarSelectFn on_select)
 {
     if (!ctx || !egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_MENUBAR) return false;
     GuiMenubarSlot *mb = egui__menubar_find_slot(ctx, idx);
@@ -872,8 +871,7 @@ bool egui_menubar_set_menus(GuiCtx *ctx, GuiIdx idx, const GuiMenubarMenu *menus
  * @param out_rect  Output: item rect.
  * @return          true if the item fits in the bar.
  */
-bool egui_menubar_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t menu_idx,
-                            GuiRect *out_rect)
+bool egui_menubar_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t menu_idx, GuiRect *out_rect)
 {
     const GuiMenubarSlot *mb = egui__menubar_find_slot_c(ctx, idx);
     if (!mb || !mb->menus || menu_idx >= mb->count || !out_rect) return false;
@@ -899,7 +897,7 @@ bool egui_menubar_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t menu_idx,
             int32_t x2 = (int32_t)cx + iw - 1;
             if (x2 > x_lim) x2 = x_lim;
             if (cx > x2) return false;
-            *out_rect = (GuiRect) { cx, y1, (int16_t)x2, y2 };
+            *out_rect = (GuiRect){cx, y1, (int16_t)x2, y2};
             return true;
         }
         int32_t next_cx = (int32_t)cx + iw + 2;
@@ -942,4 +940,3 @@ void egui_input_context_menu(GuiCtx *ctx, int16_t x, int16_t y)
 }
 
 #endif /* EGUI_USE_MENU */
-

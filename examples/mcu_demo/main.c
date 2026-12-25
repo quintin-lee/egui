@@ -12,19 +12,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-GuiCtx    g_ctx;
-GuiColor  g_tiles[2][320 * EGUI_TILE_H];
+GuiCtx g_ctx;
+GuiColor g_tiles[2][320 * EGUI_TILE_H];
 GuiColor *g_tile_bufs[2];
-bool      g_dark;             /* live stylesheet: g_ui_sheet / g_dark_sheet */
+bool g_dark; /* live stylesheet: g_ui_sheet / g_dark_sheet */
 
 static GuiIdx g_modal, g_fill, g_slider_track, g_slider_label, g_status_led;
-static int    g_level = 40;
+static int g_level = 40;
 
 static void apply_level(void)
 {
     const GuiNode *track = &g_ctx.nodes[g_slider_track];
     int16_t fw = (int16_t)(track->w * g_level / 100);
-    if (fw < 8) fw = 8;                        /* keep the rounded cap visible */
+    if (fw < 8) fw = 8; /* keep the rounded cap visible */
     egui_set_size(&g_ctx, g_fill, fw, track->h);
     /* egui keeps the pointer, so it must outlive this call; alternate two
      * buffers so egui_set_text can still compare against the old string */
@@ -37,20 +37,23 @@ static void apply_level(void)
 
 static void on_save(GuiIdx node, void *user)
 {
-    (void)node; (void)user;
+    (void)node;
+    (void)user;
     egui_remove_class(&g_ctx, g_status_led, CLS_STATUS_OFF);
     egui_add_class(&g_ctx, g_status_led, CLS_STATUS_OK);
 }
 
 static void on_modal_close(GuiIdx node, void *user)
 {
-    (void)node; (void)user;
+    (void)node;
+    (void)user;
     egui_remove_class(&g_ctx, g_modal, CLS_SHOWN);
 }
 
 static void on_dialog(GuiIdx node, void *user)
 {
-    (void)node; (void)user;
+    (void)node;
+    (void)user;
     egui_add_class(&g_ctx, g_modal, CLS_SHOWN);
 }
 
@@ -83,8 +86,8 @@ static void build_ui(void)
     egui_set_user_data(&g_ctx, &g_level);
 
     GuiIdx screen = egui_add_node(&g_ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
-    GuiIdx bar    = egui_add_node(&g_ctx, screen, TAG_BOX, CLS_TOOLBAR);
-    GuiIdx title  = egui_add_node(&g_ctx, bar, TAG_LABEL, CLS_TITLE);
+    GuiIdx bar = egui_add_node(&g_ctx, screen, TAG_BOX, CLS_TOOLBAR);
+    GuiIdx title = egui_add_node(&g_ctx, bar, TAG_LABEL, CLS_TITLE);
     egui_set_text(&g_ctx, title, "eGUI");
     (void)egui_add_node(&g_ctx, bar, TAG_BOX, CLS_GROW); /* right-aligns Save */
     GuiIdx t1 = egui_add_node(&g_ctx, bar, TAG_BTN, CLS_PRIMARY);
@@ -92,9 +95,9 @@ static void build_ui(void)
     egui_set_on_click(&g_ctx, t1, on_save);
 
     GuiIdx card = egui_add_node(&g_ctx, screen, TAG_BOX, CLS_CARD);
-    GuiIdx row  = egui_add_node(&g_ctx, card, TAG_BOX, CLS_ROW);
-    g_status_led   = egui_add_node(&g_ctx, row, TAG_BOX, CLS_STATUS_OFF);
-    GuiIdx led_txt= egui_add_node(&g_ctx, row, TAG_LABEL, CLS_STATUS_TEXT);
+    GuiIdx row = egui_add_node(&g_ctx, card, TAG_BOX, CLS_ROW);
+    g_status_led = egui_add_node(&g_ctx, row, TAG_BOX, CLS_STATUS_OFF);
+    GuiIdx led_txt = egui_add_node(&g_ctx, row, TAG_LABEL, CLS_STATUS_TEXT);
     egui_set_text(&g_ctx, led_txt, "link up");
     g_slider_label = egui_add_node(&g_ctx, card, TAG_LABEL, CLS_DIM);
 
@@ -125,7 +128,7 @@ static void build_ui(void)
     g_tile_bufs[0] = g_tiles[0];
     g_tile_bufs[1] = g_tiles[1];
 
-    egui_layout(&g_ctx);          /* measures the track before sizing the fill */
+    egui_layout(&g_ctx); /* measures the track before sizing the fill */
     apply_level();
     egui_layout(&g_ctx);
     egui_invalidate(&g_ctx, (GuiRect){0, 0, 319, 239});
@@ -164,9 +167,12 @@ int main(int argc, char **argv)
     int headless = 0, frames = 0;
     const char *dump = NULL;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--headless")) headless = 1;
-        else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dump = argv[++i];
+        if (!strcmp(argv[i], "--headless"))
+            headless = 1;
+        else if (!strcmp(argv[i], "--frames") && i + 1 < argc)
+            frames = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--dump") && i + 1 < argc)
+            dump = argv[++i];
     }
     if (headless && !dump) dump = "egui_frame.ppm";
     if (sim_init(headless, frames) != 0) return 1;
@@ -179,16 +185,20 @@ int main(int argc, char **argv)
          * release) in canvas pixels, --key tab|shift-tab|enter|space|d */
         for (int i = 1; i < argc; i++) {
             int x, y;
-            if (!strcmp(argv[i], "--click") && i + 1 < argc && sscanf(argv[++i], "%d,%d", &x, &y) == 2) {
+            if (!strcmp(argv[i], "--click") && i + 1 < argc &&
+                sscanf(argv[++i], "%d,%d", &x, &y) == 2) {
                 egui_input_touch(&g_ctx, (int16_t)x, (int16_t)y, true);
                 egui_render_frame(&g_ctx, g_tile_bufs);
                 egui_input_touch(&g_ctx, (int16_t)x, (int16_t)y, false);
-            } else if (!strcmp(argv[i], "--press") && i + 1 < argc && sscanf(argv[++i], "%d,%d", &x, &y) == 2) {
+            } else if (!strcmp(argv[i], "--press") && i + 1 < argc &&
+                       sscanf(argv[++i], "%d,%d", &x, &y) == 2) {
                 egui_input_touch(&g_ctx, (int16_t)x, (int16_t)y, true); /* held down */
             } else if (!strcmp(argv[i], "--key") && i + 1 < argc) {
                 const char *k = argv[++i];
-                if (!strcmp(k, "tab")) egui_input_focus_next(&g_ctx);
-                else if (!strcmp(k, "shift-tab")) egui_input_focus_prev(&g_ctx);
+                if (!strcmp(k, "tab"))
+                    egui_input_focus_next(&g_ctx);
+                else if (!strcmp(k, "shift-tab"))
+                    egui_input_focus_prev(&g_ctx);
                 else if (!strcmp(k, "enter")) {
                     egui_input_key(&g_ctx, EGUI_KEY_ENTER, true);
                     egui_render_frame(&g_ctx, g_tile_bufs);
@@ -197,7 +207,8 @@ int main(int argc, char **argv)
                     egui_input_key(&g_ctx, EGUI_KEY_SPACE, true);
                     egui_render_frame(&g_ctx, g_tile_bufs);
                     egui_input_key(&g_ctx, EGUI_KEY_SPACE, false);
-                } else if (!strcmp(k, "d")) egui_demo_toggle_theme();
+                } else if (!strcmp(k, "d"))
+                    egui_demo_toggle_theme();
             }
             egui_render_frame(&g_ctx, g_tile_bufs);
         }

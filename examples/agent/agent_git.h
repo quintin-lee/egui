@@ -14,20 +14,20 @@ extern "C" {
 #endif
 
 typedef struct {
-    char    status[4];
-    char    path[256];
+    char status[4];
+    char path[256];
     int32_t added;
     int32_t removed;
 } AgentGitFile;
 
 typedef struct {
-    bool     is_repo;
-    char     cwd[256];
-    char     repo_name[64];
-    char     branch[64];
+    bool is_repo;
+    char cwd[256];
+    char repo_name[64];
+    char branch[64];
     uint32_t file_count;
-    int32_t  total_added;
-    int32_t  total_removed;
+    int32_t total_added;
+    int32_t total_removed;
 } AgentGitInfo;
 
 /* Refreshes git repository metadata, branch, and changed file list. */

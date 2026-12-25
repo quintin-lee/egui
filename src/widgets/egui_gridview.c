@@ -56,7 +56,8 @@ static void gv_fmt_hash(uint32_t v, char *buf, uint16_t cap)
     }
     uint16_t p = 0u;
     buf[p++] = '#';
-    while (rn > 0u && p + 1u < cap) buf[p++] = rev[--rn];
+    while (rn > 0u && p + 1u < cap)
+        buf[p++] = rev[--rn];
     buf[p] = '\0';
 }
 
@@ -126,8 +127,8 @@ static bool gv_metrics(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body, uint16_
     int16_t inset = (int16_t)(st.pad + st.border_w);
     if (inset < 2) inset = 2;
 
-    GuiRect body = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
-                     (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
+    GuiRect body = {(int16_t)(n->x + inset), (int16_t)(n->y + inset),
+                    (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset)};
     int32_t bw = (int32_t)body.x2 - body.x1 + 1;
     int32_t bh = (int32_t)body.y2 - body.y1 + 1;
     if (bw < 12 || bh < 12) return false;
@@ -170,8 +171,8 @@ static bool gv_metrics(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body, uint16_
 static void gv_clamp_scroll(const GuiCtx *ctx, GuiIdx idx, GuiGridViewSlot *s)
 {
     int32_t max_s = 0;
-    if (gv_metrics(ctx, idx, (GuiRect *)0, (uint16_t *)0, (int16_t *)0, (int16_t *)0,
-                   (int16_t *)0, &max_s, (int64_t *)0)) {
+    if (gv_metrics(ctx, idx, (GuiRect *)0, (uint16_t *)0, (int16_t *)0, (int16_t *)0, (int16_t *)0,
+                   &max_s, (int64_t *)0)) {
         if (s->scroll_y < 0) s->scroll_y = 0;
         if (s->scroll_y > max_s) s->scroll_y = max_s;
     } else {
@@ -197,7 +198,8 @@ static void gv_commit_select(GuiCtx *ctx, GuiIdx idx, GuiGridViewSlot *s, uint32
  * defaults. Called once at context creation. */
 void egui__gridview_init(GuiCtx *ctx)
 {
-    for (uint16_t i = 0u; i < EGUI_MAX_GRIDVIEWS; i++) gv_reset(&ctx->gridviews[i]);
+    for (uint16_t i = 0u; i < EGUI_MAX_GRIDVIEWS; i++)
+        gv_reset(&ctx->gridviews[i]);
 }
 
 /* egui__gridview_free - reset the gridview slot bound to node
@@ -220,8 +222,8 @@ bool egui__gridview_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_b
     const GuiGridViewSlot *s = find_gv_c(ctx, idx);
     int32_t max_s = 0;
     int64_t th = 0;
-    if (!gv_metrics(ctx, idx, out_body, (uint16_t *)0, (int16_t *)0, (int16_t *)0,
-                    (int16_t *)0, &max_s, &th)) {
+    if (!gv_metrics(ctx, idx, out_body, (uint16_t *)0, (int16_t *)0, (int16_t *)0, (int16_t *)0,
+                    &max_s, &th)) {
         return false;
     }
     if (out_max_scroll) *out_max_scroll = max_s;
@@ -345,8 +347,8 @@ void egui_gridview_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
     GuiGridViewSlot *s = find_gv(ctx, idx);
     if (!s) return;
     int32_t max_s = 0;
-    if (!gv_metrics(ctx, idx, (GuiRect *)0, (uint16_t *)0, (int16_t *)0, (int16_t *)0,
-                    (int16_t *)0, &max_s, (int64_t *)0)) {
+    if (!gv_metrics(ctx, idx, (GuiRect *)0, (uint16_t *)0, (int16_t *)0, (int16_t *)0, (int16_t *)0,
+                    &max_s, (int64_t *)0)) {
         max_s = 0;
     }
     if (scroll_y < 0) scroll_y = 0;
@@ -385,8 +387,10 @@ void egui_gridview_scroll_to(GuiCtx *ctx, GuiIdx idx, uint32_t item_idx)
     int64_t bot = top + ch - 1;
     int32_t bh = (int32_t)body.y2 - body.y1 + 1;
     int64_t sy64 = s->scroll_y;
-    if (top < sy64) sy64 = top;
-    else if (bot >= sy64 + bh) sy64 = bot - bh + 1;
+    if (top < sy64)
+        sy64 = top;
+    else if (bot >= sy64 + bh)
+        sy64 = bot - bh + 1;
     if (sy64 < 0) sy64 = 0;
     if (sy64 > max_s) sy64 = max_s;
     egui_gridview_set_scroll(ctx, idx, (int32_t)sy64);
@@ -398,8 +402,8 @@ void egui_gridview_scroll_to(GuiCtx *ctx, GuiIdx idx, uint32_t item_idx)
 uint16_t egui_gridview_effective_cols(const GuiCtx *ctx, GuiIdx idx)
 {
     uint16_t cols = 1u;
-    if (!gv_metrics(ctx, idx, (GuiRect *)0, &cols, (int16_t *)0, (int16_t *)0,
-                    (int16_t *)0, (int32_t *)0, (int64_t *)0)) {
+    if (!gv_metrics(ctx, idx, (GuiRect *)0, &cols, (int16_t *)0, (int16_t *)0, (int16_t *)0,
+                    (int32_t *)0, (int64_t *)0)) {
         return 1u;
     }
     return cols;
@@ -407,10 +411,11 @@ uint16_t egui_gridview_effective_cols(const GuiCtx *ctx, GuiIdx idx)
 
 /* egui_gridview_viewport - the body rect and max scroll offset
  * for this gridview. Out-params may be NULL. */
-bool egui_gridview_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body, int32_t *out_max_scroll)
+bool egui_gridview_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
+                            int32_t *out_max_scroll)
 {
-    return gv_metrics(ctx, idx, out_body, (uint16_t *)0, (int16_t *)0, (int16_t *)0,
-                      (int16_t *)0, out_max_scroll, (int64_t *)0);
+    return gv_metrics(ctx, idx, out_body, (uint16_t *)0, (int16_t *)0, (int16_t *)0, (int16_t *)0,
+                      out_max_scroll, (int64_t *)0);
 }
 
 /* egui_gridview_item_rect - the screen-space rect of the
@@ -441,7 +446,7 @@ bool egui_gridview_item_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t item_idx, G
     int16_t x1 = (int16_t)rx64;
     int16_t y1 = (int16_t)ry;
     if (out_rect) {
-        *out_rect = (GuiRect) { x1, y1, (int16_t)(x1 + cw - 1), (int16_t)(y1 + ch - 1) };
+        *out_rect = (GuiRect){x1, y1, (int16_t)(x1 + cw - 1), (int16_t)(y1 + ch - 1)};
     }
     return true;
 }
@@ -603,10 +608,10 @@ void egui__gridview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
  *    rects (the thumb is highlighted when hovered/dragged).
  */
 void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          const GuiNode *n, const CssComputed *st)
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st)
 {
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     uint8_t rad = st->radius ? st->radius : (EGUI_DESKTOP ? 8u : 6u);
     GuiColor bg = st->has_bg ? st->bg_color : EGUI_COL(0xF8, 0xFA, 0xFC);
     GuiColor bd = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
@@ -653,9 +658,8 @@ void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     GuiColor cell_sel = EGUI_COL(0xDB, 0xEA, 0xFE);
     GuiColor bd_norm = EGUI_COL(0xE2, 0xE8, 0xF0);
     GuiColor bd_sel = EGUI_COL(0x25, 0x63, 0xEB);
-    GuiColor fg_norm = (st->text_color != EGUI_COLOR_WHITE)
-                           ? st->text_color
-                           : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor fg_norm =
+        (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : EGUI_COL(0x0F, 0x17, 0x2A);
     GuiColor fg_sel = EGUI_COL(0x1D, 0x4E, 0xD8);
     uint8_t crad = EGUI_DESKTOP ? 6u : 4u;
 
@@ -675,7 +679,7 @@ void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
             int16_t rx1 = (int16_t)rx64;
             int64_t rx2_64 = rx64 + cw - 1;
             if (rx2_64 > 32767) rx2_64 = 32767;
-            GuiRect cr = { rx1, ry1, (int16_t)rx2_64, ry2 };
+            GuiRect cr = {rx1, ry1, (int16_t)rx2_64, ry2};
             GuiRect cclip;
             if (!egui__rect_intersect(cr, bclip, &cclip)) continue;
 
@@ -684,8 +688,8 @@ void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
 
             bool custom_done = false;
             if (s->draw_cell) {
-                custom_done = s->draw_cell(ctx, idx, item, cr, tile, &cclip, buf, stride,
-                                           is_sel, is_hov, ctx->user_data);
+                custom_done = s->draw_cell(ctx, idx, item, cr, tile, &cclip, buf, stride, is_sel,
+                                           is_hov, ctx->user_data);
             }
             if (!custom_done) {
                 GuiColor fill = is_sel ? cell_sel : (is_hov ? cell_hov : cell_bg);
@@ -696,8 +700,8 @@ void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                 lbl[0] = '\0';
                 if (s->get_label) s->get_label(item, lbl, (uint16_t)sizeof(lbl), ctx->user_data);
                 if (!lbl[0]) gv_fmt_hash(item, lbl, (uint16_t)sizeof(lbl));
-                GuiRect tb = { (int16_t)(cr.x1 + 4), (int16_t)(cr.y1 + 2),
-                               (int16_t)(cr.x2 - 4), (int16_t)(cr.y2 - 2) };
+                GuiRect tb = {(int16_t)(cr.x1 + 4), (int16_t)(cr.y1 + 2), (int16_t)(cr.x2 - 4),
+                              (int16_t)(cr.y2 - 2)};
                 GuiRect tclip;
                 if (tb.x1 <= tb.x2 && tb.y1 <= tb.y2 && egui__rect_intersect(tb, cclip, &tclip)) {
                     egui_paint_str_in_rect(ctx, buf, stride, tile, &tclip, tb, lbl, st->font_size,

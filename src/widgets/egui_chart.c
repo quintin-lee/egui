@@ -47,11 +47,8 @@
 static GuiColor chart_default_series_col(uint8_t idx)
 {
     static const GuiColor k_col[EGUI_CHART_MAX_SERIES] = {
-        EGUI_COL(0x25, 0x63, 0xEB),
-        EGUI_COL(0x16, 0xA3, 0x4A),
-        EGUI_COL(0xEA, 0x58, 0x0C),
-        EGUI_COL(0x93, 0x33, 0xEA)
-    };
+        EGUI_COL(0x25, 0x63, 0xEB), EGUI_COL(0x16, 0xA3, 0x4A), EGUI_COL(0xEA, 0x58, 0x0C),
+        EGUI_COL(0x93, 0x33, 0xEA)};
     return k_col[(uint8_t)(idx % EGUI_CHART_MAX_SERIES)];
 }
 
@@ -119,7 +116,8 @@ static void chart_str_append(char *dst, uint16_t cap, const char *src)
 {
     if (!dst || cap == 0u || !src) return;
     uint16_t pos = 0u;
-    while (pos < cap && dst[pos] != '\0') pos++;
+    while (pos < cap && dst[pos] != '\0')
+        pos++;
     uint16_t i = 0u;
     while (pos + 1u < cap && src[i] != '\0') {
         dst[pos++] = src[i++];
@@ -178,7 +176,8 @@ EGUI_DECLARE_SLOT(chart_slot, GuiChartSlot, charts, TAG_CHART, EGUI_MAX_CHARTS, 
  */
 void egui__chart_init(GuiCtx *ctx)
 {
-    for (uint16_t i = 0u; i < EGUI_MAX_CHARTS; i++) chart_reset_slot(&ctx->charts[i]);
+    for (uint16_t i = 0u; i < EGUI_MAX_CHARTS; i++)
+        chart_reset_slot(&ctx->charts[i]);
 }
 
 /*
@@ -337,15 +336,14 @@ static int16_t chart_pt_x(GuiRect plot, uint16_t max_count, uint16_t pt_idx)
  * zero line). `out_cx` reports the bar's center X for selection
  * markers.
  */
-static void chart_bar_rect(GuiRect plot, uint16_t max_count, uint16_t pt_idx,
-                           uint8_t active_pos, uint8_t active_cnt,
-                           int16_t val_y, int16_t base_y,
-                           GuiRect *out_r, int16_t *out_cx)
+static void chart_bar_rect(GuiRect plot, uint16_t max_count, uint16_t pt_idx, uint8_t active_pos,
+                           uint8_t active_cnt, int16_t val_y, int16_t base_y, GuiRect *out_r,
+                           int16_t *out_cx)
 {
     int32_t plot_w = (int32_t)plot.x2 - (int32_t)plot.x1 + 1;
     if (max_count == 0u || active_cnt == 0u || plot_w <= 0) {
         if (out_cx) *out_cx = plot.x1;
-        if (out_r) *out_r = (GuiRect) { plot.x1, base_y, plot.x1, base_y };
+        if (out_r) *out_r = (GuiRect){plot.x1, base_y, plot.x1, base_y};
         return;
     }
     /* The X bucket for this sample */
@@ -370,7 +368,7 @@ static void chart_bar_rect(GuiRect plot, uint16_t max_count, uint16_t pt_idx,
     int16_t y1 = (val_y < base_y) ? val_y : base_y;
     int16_t y2 = (val_y > base_y) ? val_y : base_y;
     if (out_cx) *out_cx = (int16_t)((bx1 + bx2) / 2);
-    if (out_r) *out_r = (GuiRect) { (int16_t)bx1, y1, (int16_t)bx2, y2 };
+    if (out_r) *out_r = (GuiRect){(int16_t)bx1, y1, (int16_t)bx2, y2};
 }
 
 /*
@@ -414,8 +412,8 @@ static int32_t chart_bucket_at_x(const GuiChartSlot *s, GuiRect plot, int16_t x)
  * a top/bottom 6px strip. Returns false for a dead/unlaid-out node or
  * a plot that is too small (less than 5px in either dimension).
  */
-bool egui_chart_plot_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_plot,
-                          int16_t *out_eff_min, int16_t *out_eff_max)
+bool egui_chart_plot_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_plot, int16_t *out_eff_min,
+                          int16_t *out_eff_max)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_CHART) return false;
     const GuiNode *n = &ctx->nodes[idx];
@@ -437,7 +435,7 @@ bool egui_chart_plot_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_plot,
     int16_t y2 = (int16_t)(n->y + n->h - 1 - inset - bot_m);
     if (x2 <= x1 + 4 || y2 <= y1 + 4) return false;
 
-    if (out_plot) *out_plot = (GuiRect) { x1, y1, x2, y2 };
+    if (out_plot) *out_plot = (GuiRect){x1, y1, x2, y2};
     int16_t emin = 0, emax = 100;
     chart_effective_range(s, &emin, &emax);
     if (out_eff_min) *out_eff_min = emin;
@@ -454,8 +452,8 @@ bool egui_chart_plot_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_plot,
  * spacing. `out_y` is the value-mapped Y. Returns false when the series
  * index or point index is out of range or the plot cannot be resolved.
  */
-bool egui_chart_point_pos(const GuiCtx *ctx, GuiIdx idx, uint8_t series_idx,
-                          uint16_t point_idx, int16_t *out_x, int16_t *out_y)
+bool egui_chart_point_pos(const GuiCtx *ctx, GuiIdx idx, uint8_t series_idx, uint16_t point_idx,
+                          int16_t *out_x, int16_t *out_y)
 {
     const GuiChartSlot *s = find_chart_slot_c(ctx, idx);
     if (!s || series_idx >= EGUI_CHART_MAX_SERIES) return false;
@@ -508,9 +506,8 @@ void egui__chart_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     GuiRect plot;
     int16_t emin = 0, emax = 100;
     int32_t nxt = -1;
-    if (egui_chart_plot_rect(ctx, idx, &plot, &emin, &emax) &&
-        x >= plot.x1 - 4 && x <= plot.x2 + 4 &&
-        y >= plot.y1 && y <= plot.y2) {
+    if (egui_chart_plot_rect(ctx, idx, &plot, &emin, &emax) && x >= plot.x1 - 4 &&
+        x <= plot.x2 + 4 && y >= plot.y1 && y <= plot.y2) {
         nxt = chart_bucket_at_x(s, plot, x);
     }
     if (s->hover_idx != nxt) {
@@ -632,9 +629,9 @@ static int16_t chart_bucket_x(const GuiChartSlot *s, GuiRect plot, uint16_t mc, 
 
 /** Paint color-swatch and series-name legend items across the top strip above the plot. */
 static void chart_paint_legend(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
-                               const GuiRect *tile, const GuiRect *clip,
-                               const GuiNode *n, const CssComputed *st,
-                               const GuiChartSlot *s, GuiRect plot, GuiColor label_c)
+                               const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                               const CssComputed *st, const GuiChartSlot *s, GuiRect plot,
+                               GuiColor label_c)
 {
     if (!chart_has_legend(s)) return;
     int16_t inset = (int16_t)(st->pad + st->border_w);
@@ -648,14 +645,14 @@ static void chart_paint_legend(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
 
     for (uint8_t i = 0u; i < EGUI_CHART_MAX_SERIES; i++) {
         const GuiChartSeries *ser = &s->series[i];
-        if (!ser->active || !ser->values || ser->count == 0u ||
-            !ser->name || ser->name[0] == '\0') {
+        if (!ser->active || !ser->values || ser->count == 0u || !ser->name ||
+            ser->name[0] == '\0') {
             continue;
         }
         int16_t tw = 0, th = 0;
         egui_measure_text(ctx, ser->name, st->font_size, &tw, &th);
         if (cur_x + 12 >= lx_max) break;
-        GuiRect sw = { cur_x, (int16_t)(mid_y - 3), (int16_t)(cur_x + 7), (int16_t)(mid_y + 4) };
+        GuiRect sw = {cur_x, (int16_t)(mid_y - 3), (int16_t)(cur_x + 7), (int16_t)(mid_y + 4)};
         if (sw.y1 < ly1) sw.y1 = ly1;
         if (sw.y2 > ly2) sw.y2 = ly2;
         egui_draw_rrect(buf, stride, tile, clip, sw, 2u, ser->color);
@@ -663,9 +660,9 @@ static void chart_paint_legend(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
         int16_t tx2 = (int16_t)(tx1 + tw);
         if (tx2 > lx_max) tx2 = lx_max;
         if (tx1 < tx2) {
-            GuiRect tr = { tx1, ly1, tx2, ly2 };
-            egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tr, ser->name,
-                                   st->font_size, label_c, TEXT_ALIGN_LEFT);
+            GuiRect tr = {tx1, ly1, tx2, ly2};
+            egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tr, ser->name, st->font_size,
+                                   label_c, TEXT_ALIGN_LEFT);
         }
         cur_x = (int16_t)(tx1 + tw + 10);
     }
@@ -673,10 +670,9 @@ static void chart_paint_legend(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
 
 /** Paint non-overlapping X-axis category labels below the plot area. */
 static void chart_paint_x_labels(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
-                                 const GuiRect *tile, const GuiRect *clip,
-                                 const GuiNode *n, const CssComputed *st,
-                                 const GuiChartSlot *s, GuiRect plot, uint16_t mc,
-                                 GuiColor label_c)
+                                 const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                                 const CssComputed *st, const GuiChartSlot *s, GuiRect plot,
+                                 uint16_t mc, GuiColor label_c)
 {
     if (!s || (s->flags & EGUI_CHART_SHOW_AXES) == 0u || !chart_has_x_labels(s) || mc == 0u) return;
     int16_t inset = (int16_t)(st->pad + st->border_w);
@@ -701,21 +697,21 @@ static void chart_paint_x_labels(const GuiCtx *ctx, GuiColor *buf, int16_t strid
         if (lx < min_x) lx = min_x;
         if (lx + tw > max_x) lx = (int16_t)(max_x - tw);
         if (lx < min_x || lx < prev_end_x + 4) continue;
-        GuiRect tr = { lx, ty1, (int16_t)(lx + tw), ty2 };
-        egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tr, lbl,
-                               st->font_size, label_c, TEXT_ALIGN_LEFT);
+        GuiRect tr = {lx, ty1, (int16_t)(lx + tw), ty2};
+        egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tr, lbl, st->font_size, label_c,
+                               TEXT_ALIGN_LEFT);
         prev_end_x = (int16_t)(lx + tw);
     }
 }
 
 /** Paint the floating hover tooltip card listing series values for the hovered bucket. */
 static void chart_paint_tooltip(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
-                                const GuiRect *tile, const GuiRect *clip,
-                                const GuiNode *n, const CssComputed *st,
-                                const GuiChartSlot *s, GuiRect plot, uint16_t mc)
+                                const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                                const CssComputed *st, const GuiChartSlot *s, GuiRect plot,
+                                uint16_t mc)
 {
-    if (!s || (s->flags & EGUI_CHART_SHOW_TOOLTIP) == 0u ||
-        s->hover_idx < 0 || (uint32_t)s->hover_idx >= mc) {
+    if (!s || (s->flags & EGUI_CHART_SHOW_TOOLTIP) == 0u || s->hover_idx < 0 ||
+        (uint32_t)s->hover_idx >= mc) {
         return;
     }
     uint16_t hi = (uint16_t)s->hover_idx;
@@ -782,7 +778,7 @@ static void chart_paint_tooltip(const GuiCtx *ctx, GuiColor *buf, int16_t stride
     if (ty1 + tip_h - 1 > lim_y2) ty1 = (int16_t)(lim_y2 - tip_h + 1);
     if (ty1 < lim_y1) ty1 = lim_y1;
 
-    GuiRect box = { tx1, ty1, (int16_t)(tx1 + tip_w - 1), (int16_t)(ty1 + tip_h - 1) };
+    GuiRect box = {tx1, ty1, (int16_t)(tx1 + tip_w - 1), (int16_t)(ty1 + tip_h - 1)};
     GuiRect bclip;
     if (!egui__rect_intersect(box, *clip, &bclip)) return;
     GuiColor tip_bg = EGUI_COL(0x0F, 0x17, 0x2A);
@@ -792,39 +788,38 @@ static void chart_paint_tooltip(const GuiCtx *ctx, GuiColor *buf, int16_t stride
     egui_draw_rrect_border(buf, stride, tile, &bclip, box, 4u, 1u, tip_bd);
 
     int16_t ry = (int16_t)(ty1 + pad_y);
-    GuiRect htr = { (int16_t)(tx1 + pad_x), ry, (int16_t)(box.x2 - pad_x), (int16_t)(ry + lh) };
-    egui_paint_str_in_rect(ctx, buf, stride, tile, &bclip, htr, hdr,
-                           st->font_size, hdr_fg, TEXT_ALIGN_LEFT);
+    GuiRect htr = {(int16_t)(tx1 + pad_x), ry, (int16_t)(box.x2 - pad_x), (int16_t)(ry + lh)};
+    egui_paint_str_in_rect(ctx, buf, stride, tile, &bclip, htr, hdr, st->font_size, hdr_fg,
+                           TEXT_ALIGN_LEFT);
     ry = (int16_t)(ry + row_h);
 
     for (uint8_t k = 0u; k < ac; k++) {
         const GuiChartSeries *ser = &s->series[map[k]];
         int16_t sy = (int16_t)(ry + lh / 2);
-        GuiRect sw = { (int16_t)(tx1 + pad_x), (int16_t)(sy - 3),
-                       (int16_t)(tx1 + pad_x + 5), (int16_t)(sy + 2) };
+        GuiRect sw = {(int16_t)(tx1 + pad_x), (int16_t)(sy - 3), (int16_t)(tx1 + pad_x + 5),
+                      (int16_t)(sy + 2)};
         egui_draw_rrect(buf, stride, tile, &bclip, sw, 1u, ser->color);
-        GuiRect rtr = { (int16_t)(tx1 + pad_x + 9), ry,
-                        (int16_t)(box.x2 - pad_x), (int16_t)(ry + lh) };
-        egui_paint_str_in_rect(ctx, buf, stride, tile, &bclip, rtr, rows[k],
-                               st->font_size, EGUI_COLOR_WHITE, TEXT_ALIGN_LEFT);
+        GuiRect rtr = {(int16_t)(tx1 + pad_x + 9), ry, (int16_t)(box.x2 - pad_x),
+                       (int16_t)(ry + lh)};
+        egui_paint_str_in_rect(ctx, buf, stride, tile, &bclip, rtr, rows[k], st->font_size,
+                               EGUI_COLOR_WHITE, TEXT_ALIGN_LEFT);
         ry = (int16_t)(ry + row_h);
     }
 }
 
 /** Internal node paint hook for TAG_CHART (frame, grid/axes, series, legend, tooltip). */
 void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                       const GuiRect *tile, const GuiRect *clip,
-                       const GuiNode *n, const CssComputed *st)
+                       const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                       const CssComputed *st)
 {
     GuiColor bg = st->has_bg ? st->bg_color : EGUI_COL(0xFF, 0xFF, 0xFF);
     GuiColor bd = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
     if (n->state & ST_FOCUSED) bd = EGUI_COL(0x25, 0x63, 0xEB);
 
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     uint8_t rad = st->radius ? st->radius : (EGUI_DESKTOP ? 6u : 4u);
     egui_draw_rrect(buf, stride, tile, clip, nb, rad, bg);
-    egui_draw_rrect_border(buf, stride, tile, clip, nb, rad,
-                           st->border_w ? st->border_w : 1u, bd);
+    egui_draw_rrect_border(buf, stride, tile, clip, nb, rad, st->border_w ? st->border_w : 1u, bd);
 
     GuiRect plot;
     int16_t emin = 0, emax = 100;
@@ -836,9 +831,8 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
     uint8_t grid_v = s ? s->grid_v : 4u;
     GuiColor grid_c = EGUI_COL(0xE2, 0xE8, 0xF0);
     GuiColor axis_c = EGUI_COL(0x64, 0x74, 0x8B);
-    GuiColor label_c = (st->text_color != EGUI_COLOR_WHITE)
-                           ? st->text_color
-                           : EGUI_COL(0x47, 0x55, 0x69);
+    GuiColor label_c =
+        (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : EGUI_COL(0x47, 0x55, 0x69);
 
     /* Grid: interior horizontal and vertical lines only */
     GuiRect pclip;
@@ -867,13 +861,13 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
         if (lx2 > lx1 + 4) {
             char buf_txt[16];
             chart_fmt_i16(emax, buf_txt, (uint16_t)sizeof(buf_txt));
-            GuiRect tmax = { lx1, plot.y1, lx2, (int16_t)(plot.y1 + lh) };
-            egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tmax, buf_txt,
-                                   st->font_size, label_c, TEXT_ALIGN_RIGHT);
+            GuiRect tmax = {lx1, plot.y1, lx2, (int16_t)(plot.y1 + lh)};
+            egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tmax, buf_txt, st->font_size,
+                                   label_c, TEXT_ALIGN_RIGHT);
             chart_fmt_i16(emin, buf_txt, (uint16_t)sizeof(buf_txt));
-            GuiRect tmin = { lx1, (int16_t)(plot.y2 - lh), lx2, plot.y2 };
-            egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tmin, buf_txt,
-                                   st->font_size, label_c, TEXT_ALIGN_RIGHT);
+            GuiRect tmin = {lx1, (int16_t)(plot.y2 - lh), lx2, plot.y2};
+            egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tmin, buf_txt, st->font_size,
+                                   label_c, TEXT_ALIGN_RIGHT);
         }
     }
 
@@ -943,7 +937,8 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
                     /* Single sample: just a vertical column */
                     int16_t x0 = chart_pt_x(plot, mc, 0u);
                     int16_t y0 = chart_val_to_y(plot, emin, emax, ser->values[0]);
-                    GuiRect col_r = { x0, (y0 < base_y ? y0 : base_y), x0, (y0 > base_y ? y0 : base_y) };
+                    GuiRect col_r = {x0, (y0 < base_y ? y0 : base_y), x0,
+                                     (y0 > base_y ? y0 : base_y)};
                     egui_draw_rect(buf, stride, tile, &pclip, col_r, fill_c);
                 } else {
                     for (uint16_t j = 0u; j + 1u < ser->count; j++) {
@@ -967,7 +962,7 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
                             }
                             int16_t ry1 = (yy < base_y) ? yy : base_y;
                             int16_t ry2 = (yy > base_y) ? yy : base_y;
-                            GuiRect col_r = { xx, ry1, xx, ry2 };
+                            GuiRect col_r = {xx, ry1, xx, ry2};
                             egui_draw_rect(buf, stride, tile, &pclip, col_r, fill_c);
                         }
                     }
@@ -989,8 +984,7 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
                 }
             }
             bool draw_pts = (s->type == (uint8_t)EGUI_CHART_SCATTER) ||
-                            ((flags & EGUI_CHART_SHOW_POINTS) != 0u) ||
-                            (ser->count == 1u);
+                            ((flags & EGUI_CHART_SHOW_POINTS) != 0u) || (ser->count == 1u);
             int16_t pr = (s->type == (uint8_t)EGUI_CHART_SCATTER) ? 3 : 2;
             for (uint16_t j = 0u; j < ser->count; j++) {
                 int16_t px_pt = chart_pt_x(plot, mc, j);
@@ -1000,7 +994,8 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
                 }
                 if (s->selected_idx == (int32_t)j) {
                     egui_draw_circle(buf, stride, tile, &pclip, px_pt, py_pt, 4, ser->color, false);
-                    egui_draw_circle(buf, stride, tile, &pclip, px_pt, py_pt, 2, EGUI_COLOR_WHITE, true);
+                    egui_draw_circle(buf, stride, tile, &pclip, px_pt, py_pt, 2, EGUI_COLOR_WHITE,
+                                     true);
                 }
             }
         }
@@ -1016,8 +1011,8 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
  * EGUI_CHART_AUTO_RANGE is not set (or when they are valid, i.e.
  * max > min). Returns false when the slot cannot be obtained.
  */
-bool egui_chart_configure(GuiCtx *ctx, GuiIdx idx, GuiChartType type,
-                          int16_t min_y, int16_t max_y, uint8_t flags)
+bool egui_chart_configure(GuiCtx *ctx, GuiIdx idx, GuiChartType type, int16_t min_y, int16_t max_y,
+                          uint8_t flags)
 {
     GuiChartSlot *s = ensure_chart_slot(ctx, idx);
     if (!s) return false;
@@ -1038,8 +1033,8 @@ bool egui_chart_configure(GuiCtx *ctx, GuiIdx idx, GuiChartType type,
  * data set shrinks, the selection and hover are clamped into range
  * (selection to the last bucket, hover cleared).
  */
-bool egui_chart_set_series(GuiCtx *ctx, GuiIdx idx, uint8_t series_idx,
-                           const int16_t *values, uint16_t count, GuiColor color)
+bool egui_chart_set_series(GuiCtx *ctx, GuiIdx idx, uint8_t series_idx, const int16_t *values,
+                           uint16_t count, GuiColor color)
 {
     if (series_idx >= EGUI_CHART_MAX_SERIES) return false;
     GuiChartSlot *s = ensure_chart_slot(ctx, idx);
@@ -1161,8 +1156,10 @@ void egui_chart_set_selected(GuiCtx *ctx, GuiIdx idx, int32_t point_idx)
     if (!s) return;
     uint16_t mc = chart_max_count(s);
     int32_t nv = point_idx;
-    if (nv < 0 || mc == 0u) nv = -1;
-    else if (nv >= (int32_t)mc) nv = (int32_t)mc - 1;
+    if (nv < 0 || mc == 0u)
+        nv = -1;
+    else if (nv >= (int32_t)mc)
+        nv = (int32_t)mc - 1;
     if (s->selected_idx != nv) {
         s->selected_idx = nv;
         egui_invalidate_node(ctx, idx);

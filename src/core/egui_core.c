@@ -89,8 +89,8 @@ static void rect_merge(GuiRect *dst, GuiRect src)
  */
 static bool rect_contains(GuiRect outer, GuiRect inner)
 {
-    return outer.x1 <= inner.x1 && outer.y1 <= inner.y1 &&
-           outer.x2 >= inner.x2 && outer.y2 >= inner.y2;
+    return outer.x1 <= inner.x1 && outer.y1 <= inner.y1 && outer.x2 >= inner.x2 &&
+           outer.y2 >= inner.y2;
 }
 
 /**
@@ -182,13 +182,23 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
 {
     for (uint16_t i = 0; i < EGUI_MAX_NODES; i++) {
         GuiNode *n = &ctx->nodes[i];
-        n->tag = TAG_ANY; n->state = 0; n->dirty = 0; n->reserved = EGUI_NODE_FREE;
+        n->tag = TAG_ANY;
+        n->state = 0;
+        n->dirty = 0;
+        n->reserved = EGUI_NODE_FREE;
         n->class_mask = 0;
-        n->parent = EGUI_NULL_IDX; n->first_child = EGUI_NULL_IDX; n->next_sibling = EGUI_NULL_IDX;
-        n->x = 0; n->y = 0; n->w = 0; n->h = 0;
+        n->parent = EGUI_NULL_IDX;
+        n->first_child = EGUI_NULL_IDX;
+        n->next_sibling = EGUI_NULL_IDX;
+        n->x = 0;
+        n->y = 0;
+        n->w = 0;
+        n->h = 0;
 #if EGUI_DESKTOP
-        n->scroll_x = 0; n->scroll_y = 0;
-        n->content_w = 0; n->content_h = 0;
+        n->scroll_x = 0;
+        n->scroll_y = 0;
+        n->content_w = 0;
+        n->content_h = 0;
         n->input_slot = EGUI_NULL_IDX;
         n->icon = 0u;
 #endif
@@ -284,7 +294,8 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
         ctx->lists[i].row_height = EGUI_LAYOUT_LIST_ROW_H;
         ctx->lists[i].header_height = 0;
         ctx->lists[i].headers = (const char *const *)0;
-        for (uint8_t c = 0; c < EGUI_LIST_MAX_COLS; c++) ctx->lists[i].col_widths[c] = 0u;
+        for (uint8_t c = 0; c < EGUI_LIST_MAX_COLS; c++)
+            ctx->lists[i].col_widths[c] = 0u;
         ctx->lists[i].scroll_y = 0;
         ctx->lists[i].scroll_x = 0;
         ctx->lists[i].selected_row = -1;
@@ -462,7 +473,7 @@ void egui_init(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
     ctx->anim_ms = 0u;
     ctx->hal = hal;
     ctx->user_data = (void *)0;
-    ctx->dirty_rect = (GuiRect) { 0, 0, (int16_t)(hal.screen_w - 1), (int16_t)(hal.screen_h - 1) };
+    ctx->dirty_rect = (GuiRect){0, 0, (int16_t)(hal.screen_w - 1), (int16_t)(hal.screen_h - 1)};
     ctx->has_dirty = (hal.screen_w > 0 && hal.screen_h > 0);
     ctx->dirty_rects[0] = ctx->dirty_rect;
     ctx->dirty_count = ctx->has_dirty ? 1u : 0u;
@@ -518,8 +529,7 @@ uint32_t egui_abi_fingerprint(void)
  * @param expected_abi  Caller ABI fingerprint (`egui_caller_abi_fingerprint()`).
  * @return              true if ABI matches and initialization ran; false otherwise.
  */
-bool egui_init_checked(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet,
-                       uint32_t expected_abi)
+bool egui_init_checked(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet, uint32_t expected_abi)
 {
     if (!ctx || expected_abi != egui_abi_fingerprint()) return false;
     egui_init(ctx, hal, sheet);
@@ -552,7 +562,8 @@ void egui_clear(GuiCtx *ctx)
     if (ctype_count > (uint8_t)EGUI_MAX_CUSTOM_TYPES) {
         ctype_count = (uint8_t)EGUI_MAX_CUSTOM_TYPES;
     }
-    for (uint8_t ci = 0u; ci < ctype_count; ci++) ctypes[ci] = ctx->custom_types[ci];
+    for (uint8_t ci = 0u; ci < ctype_count; ci++)
+        ctypes[ci] = ctx->custom_types[ci];
 #endif
     void *user = ctx->user_data;
     if (ctx->root != EGUI_NULL_IDX && node_alive(ctx, ctx->root)) {
@@ -567,7 +578,8 @@ void egui_clear(GuiCtx *ctx)
 #endif
 #if EGUI_USE_CUSTOM_WIDGETS
     ctx->custom_type_count = ctype_count;
-    for (uint8_t ci = 0u; ci < ctype_count; ci++) ctx->custom_types[ci] = ctypes[ci];
+    for (uint8_t ci = 0u; ci < ctype_count; ci++)
+        ctx->custom_types[ci] = ctypes[ci];
 #endif
     ctx->user_data = user;
 }
@@ -635,14 +647,14 @@ void egui_set_render_backend(GuiCtx *ctx, const GuiRenderBackend *backend)
     if (!ctx) return;
     ctx->render_backend = backend;
     if (ctx->hal.screen_w > 0 && ctx->hal.screen_h > 0) {
-        egui_invalidate(ctx, (GuiRect){ 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                        (int16_t)(ctx->hal.screen_h - 1) });
+        egui_invalidate(ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                       (int16_t)(ctx->hal.screen_h - 1)});
     }
 }
 
 /**
- * [Desktop only] Set HiDPI scale factor in Q8 fixed point (`256 == 1.0x`), clamped to `[1.0x, 3.0x]`.
- * Invalidates the viewport when the scale factor actually changes.
+ * [Desktop only] Set HiDPI scale factor in Q8 fixed point (`256 == 1.0x`), clamped to
+ * `[1.0x, 3.0x]`. Invalidates the viewport when the scale factor actually changes.
  * @param ctx       Context (no-op if NULL).
  * @param scale_q8  Scale multiplier in Q8 (`256` to `768`).
  */
@@ -654,8 +666,8 @@ void egui_set_dpi_scale(GuiCtx *ctx, uint16_t scale_q8)
     if (ctx->dpi_scale_q8 == scale_q8) return;
     ctx->dpi_scale_q8 = scale_q8;
     if (ctx->hal.screen_w > 0 && ctx->hal.screen_h > 0) {
-        egui_invalidate(ctx, (GuiRect){ 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                        (int16_t)(ctx->hal.screen_h - 1) });
+        egui_invalidate(ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                       (int16_t)(ctx->hal.screen_h - 1)});
     }
 }
 
@@ -687,7 +699,6 @@ void egui_set_user_data(GuiCtx *ctx, void *user)
 {
     ctx->user_data = user;
 }
-
 
 /* ------------------------- node allocation ------------------------- */
 /**
@@ -739,8 +750,8 @@ GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, GuiClassMask class
 
     if (parent == EGUI_NULL_IDX) {
         ctx->root = idx;
-        ctx->dirty_rect = (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                      (int16_t)(ctx->hal.screen_h - 1) };
+        ctx->dirty_rect =
+            (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1)};
         ctx->has_dirty = (ctx->hal.screen_w > 0 && ctx->hal.screen_h > 0);
         ctx->dirty_rects[0] = ctx->dirty_rect;
         ctx->dirty_count = ctx->has_dirty ? 1u : 0u;
@@ -750,7 +761,8 @@ GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, GuiClassMask class
             par->first_child = idx;
         } else {
             GuiIdx c = par->first_child;
-            while (ctx->nodes[c].next_sibling != EGUI_NULL_IDX) c = ctx->nodes[c].next_sibling;
+            while (ctx->nodes[c].next_sibling != EGUI_NULL_IDX)
+                c = ctx->nodes[c].next_sibling;
             ctx->nodes[c].next_sibling = idx;
         }
     }
@@ -765,8 +777,10 @@ GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, GuiClassMask class
     n->next_sibling = EGUI_NULL_IDX;
     n->x = n->y = n->w = n->h = 0;
 #if EGUI_DESKTOP
-    n->scroll_x = 0; n->scroll_y = 0;
-    n->content_w = 0; n->content_h = 0;
+    n->scroll_x = 0;
+    n->scroll_y = 0;
+    n->content_w = 0;
+    n->content_h = 0;
     n->input_slot = EGUI_NULL_IDX;
     n->icon = 0u;
 #endif
@@ -776,7 +790,6 @@ GuiIdx egui_add_node(GuiCtx *ctx, GuiIdx parent, uint8_t tag, GuiClassMask class
     ctx->relayout = true;
     return idx;
 }
-
 
 /* ------------------------- node teardown ------------------------- */
 /**
@@ -1030,8 +1043,10 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
         ctx->inputs[n->input_slot].on_change = (void (*)(GuiIdx, const char *, void *))0;
         ctx->inputs[n->input_slot].on_submit = (void (*)(GuiIdx, const char *, void *))0;
     }
-    n->scroll_x = 0; n->scroll_y = 0;
-    n->content_w = 0; n->content_h = 0;
+    n->scroll_x = 0;
+    n->scroll_y = 0;
+    n->content_w = 0;
+    n->content_h = 0;
     n->input_slot = EGUI_NULL_IDX;
 #else
     for (uint16_t i = 0; i < EGUI_MAX_INPUTS; i++) {
@@ -1055,8 +1070,10 @@ static void free_subtree(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
     n->first_child = EGUI_NULL_IDX;
     n->x = n->y = n->w = n->h = 0;
 #if EGUI_DESKTOP
-    n->scroll_x = 0; n->scroll_y = 0;
-    n->content_w = 0; n->content_h = 0;
+    n->scroll_x = 0;
+    n->scroll_y = 0;
+    n->content_w = 0;
+    n->content_h = 0;
     n->input_slot = EGUI_NULL_IDX;
     n->icon = 0u;
 #endif
@@ -1097,25 +1114,23 @@ void egui_remove_node(GuiCtx *ctx, GuiIdx idx)
     }
     n->parent = EGUI_NULL_IDX;
     n->next_sibling = EGUI_NULL_IDX;
-    EguiFreeDeferred def = { 0 };
+    EguiFreeDeferred def = {0};
     free_subtree(ctx, idx, &def);
     egui_request_relayout(ctx);
     if (def.ac_on_close) def.ac_on_close(ctx->user_data);
     if (def.has_dnd_cancel && def.dnd_cb) {
-        (void)def.dnd_cb(def.dnd_src, def.dnd_tgt, EGUI_DND_CANCEL,
-                         def.dnd_x, def.dnd_y, def.dnd_pid, def.dnd_pptr, ctx->user_data);
+        (void)def.dnd_cb(def.dnd_src, def.dnd_tgt, EGUI_DND_CANCEL, def.dnd_x, def.dnd_y,
+                         def.dnd_pid, def.dnd_pptr, ctx->user_data);
     }
 #if EGUI_USE_CUSTOM_WIDGETS
     for (uint16_t ci = 0u; ci < def.custom_destroy_count; ci++) {
         if (def.custom_destroy[ci].on_destroy) {
             def.custom_destroy[ci].on_destroy(def.custom_destroy[ci].node,
-                                              def.custom_destroy[ci].widget_user,
-                                              ctx->user_data);
+                                              def.custom_destroy[ci].widget_user, ctx->user_data);
         }
     }
 #endif
 }
-
 
 /* ------------------------- node property accessors ------------------------- */
 /**
@@ -1151,12 +1166,18 @@ void egui_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
         bool wrap = (st.white_space == WHITE_SPACE_NORMAL);
         if (!wrap && !same_ptr && n->text) {
             for (const char *p = n->text; *p; p++) {
-                if (*p == '\n') { wrap = true; break; }
+                if (*p == '\n') {
+                    wrap = true;
+                    break;
+                }
             }
         }
         if (!wrap && text) {
             for (const char *p = text; *p; p++) {
-                if (*p == '\n') { wrap = true; break; }
+                if (*p == '\n') {
+                    wrap = true;
+                    break;
+                }
             }
         }
         if (wrap) {
@@ -1173,8 +1194,7 @@ void egui_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
             int16_t pad_y2 = (int16_t)(2 * ((int16_t)st.pad + st.border_w));
             int16_t cur_iw = (int16_t)(n->w - pad_x2);
             int16_t cur_ih = (int16_t)(n->h - pad_y2);
-            resize = (n->w <= 0 || n->h <= 0 ||
-                      (st.w_unit == UNIT_AUTO && nw != cur_iw) ||
+            resize = (n->w <= 0 || n->h <= 0 || (st.w_unit == UNIT_AUTO && nw != cur_iw) ||
                       (st.h_unit == UNIT_AUTO && nh != cur_ih));
         } else {
             resize = (ow != nw || oh != nh);
@@ -1182,8 +1202,10 @@ void egui_set_text(GuiCtx *ctx, GuiIdx idx, const char *text)
     }
     egui_invalidate_node(ctx, idx);
     n->text = text;
-    if (resize) egui_request_relayout(ctx);
-    else egui_invalidate_node(ctx, idx);
+    if (resize)
+        egui_request_relayout(ctx);
+    else
+        egui_invalidate_node(ctx, idx);
 }
 
 /**
@@ -1226,8 +1248,10 @@ void egui_set_size(GuiCtx *ctx, GuiIdx idx, int16_t w, int16_t h)
     egui_invalidate_node(ctx, idx);
     CssComputed st;
     egui_resolve_style(ctx, n, &st);
-    if (st.position != POS_ABSOLUTE) egui_request_relayout(ctx);
-    else if (n->first_child != EGUI_NULL_IDX) egui_layout_subtree(ctx, idx);
+    if (st.position != POS_ABSOLUTE)
+        egui_request_relayout(ctx);
+    else if (n->first_child != EGUI_NULL_IDX)
+        egui_layout_subtree(ctx, idx);
 }
 
 /**
@@ -1328,7 +1352,10 @@ void egui__set_node_state_bit(GuiCtx *ctx, GuiIdx idx, uint8_t state_bit, bool o
 {
     if (!node_alive(ctx, idx)) return;
     uint8_t s = ctx->nodes[idx].state;
-    if (on) s |= state_bit; else s &= (uint8_t)~state_bit;
+    if (on)
+        s |= state_bit;
+    else
+        s &= (uint8_t)~state_bit;
     if (s != ctx->nodes[idx].state) {
 #if EGUI_USE_TRANSITIONS
         EguiTransSnap snap;
@@ -1384,8 +1411,10 @@ void egui_set_visible(GuiCtx *ctx, GuiIdx idx, bool visible)
 {
     if (!ctx || !node_alive(ctx, idx)) return;
     uint8_t prev = ctx->nodes[idx].reserved;
-    if (visible) ctx->nodes[idx].reserved &= (uint8_t)~EGUI_NODE_HIDDEN;
-    else ctx->nodes[idx].reserved |= EGUI_NODE_HIDDEN;
+    if (visible)
+        ctx->nodes[idx].reserved &= (uint8_t)~EGUI_NODE_HIDDEN;
+    else
+        ctx->nodes[idx].reserved |= EGUI_NODE_HIDDEN;
     if (ctx->nodes[idx].reserved != prev) {
         if (!visible) {
             if (ctx->hovered_node != EGUI_NULL_IDX &&
@@ -1415,7 +1444,6 @@ bool egui_is_visible(const GuiCtx *ctx, GuiIdx idx)
     if (!ctx || !node_alive(ctx, idx)) return false;
     return (ctx->nodes[idx].reserved & EGUI_NODE_HIDDEN) == 0;
 }
-
 
 /* ------------------------- dirty-rectangle bookkeeping ------------------------- */
 /**
@@ -1536,8 +1564,8 @@ void egui_invalidate_node(GuiCtx *ctx, GuiIdx idx)
     int16_t y2 = egui__clamp_i16((int32_t)n->y + n->h - 1);
 #if EGUI_DESKTOP
     if (ctx->sheet && n->tag != TAG_MODAL && n->tag != TAG_POPOVER) {
-        static const int16_t k_spread[4] = { 0, 6, 12, 20 };
-        static const int16_t k_dy[4]     = { 0, 2,  4,  8 };
+        static const int16_t k_spread[4] = {0, 6, 12, 20};
+        static const int16_t k_dy[4] = {0, 2, 4, 8};
         CssComputed st;
         egui_resolve_style(ctx, n, &st);
         if (st.elevation > 0u) {
@@ -1552,7 +1580,7 @@ void egui_invalidate_node(GuiCtx *ctx, GuiIdx idx)
         }
     }
 #endif
-    egui_invalidate(ctx, (GuiRect) { x1, y1, x2, y2 });
+    egui_invalidate(ctx, (GuiRect){x1, y1, x2, y2});
 }
 
 /**
@@ -1566,8 +1594,8 @@ void egui_set_debug_flags(GuiCtx *ctx, uint8_t flags)
     if (!ctx) return;
     if (ctx->debug_flags != flags) {
         ctx->debug_flags = flags;
-        egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                         (int16_t)(ctx->hal.screen_h - 1) });
+        egui_invalidate(ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                       (int16_t)(ctx->hal.screen_h - 1)});
     }
 }
 
@@ -1592,12 +1620,10 @@ uint8_t egui_get_debug_flags(const GuiCtx *ctx)
 bool egui_request_relayout(GuiCtx *ctx)
 {
     ctx->relayout = true;
-    egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                     (int16_t)(ctx->hal.screen_h - 1) });
+    egui_invalidate(
+        ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1)});
     return true;
 }
-
-
 
 /* ------------------------- tree & overlay queries ------------------------- */
 /**
@@ -1610,7 +1636,8 @@ bool egui_request_relayout(GuiCtx *ctx)
  */
 GuiIdx egui__node_overlay_ancestor(const GuiCtx *ctx, GuiIdx idx)
 {
-    for (GuiIdx cur = idx; cur != EGUI_NULL_IDX && node_alive(ctx, cur); cur = ctx->nodes[cur].parent) {
+    for (GuiIdx cur = idx; cur != EGUI_NULL_IDX && node_alive(ctx, cur);
+         cur = ctx->nodes[cur].parent) {
         uint8_t t = ctx->nodes[cur].tag;
         if (t == TAG_MODAL || t == TAG_POPOVER || t == TAG_DRAWER) return cur;
     }
@@ -1628,7 +1655,8 @@ GuiIdx egui__node_overlay_ancestor(const GuiCtx *ctx, GuiIdx idx)
  */
 bool egui__ancestor_hidden(const GuiCtx *ctx, GuiIdx idx)
 {
-    for (GuiIdx cur = idx; cur != EGUI_NULL_IDX && node_alive(ctx, cur); cur = ctx->nodes[cur].parent) {
+    for (GuiIdx cur = idx; cur != EGUI_NULL_IDX && node_alive(ctx, cur);
+         cur = ctx->nodes[cur].parent) {
         const GuiNode *cn = &ctx->nodes[cur];
         if (cn->reserved & EGUI_NODE_FREE) return true;
         if (cn->reserved & EGUI_NODE_HIDDEN) return true;
@@ -1645,7 +1673,8 @@ bool egui__ancestor_hidden(const GuiCtx *ctx, GuiIdx idx)
  */
 bool egui__ancestor_hidden_in_overlay(const GuiCtx *ctx, GuiIdx idx)
 {
-    for (GuiIdx cur = idx; cur != EGUI_NULL_IDX && node_alive(ctx, cur); cur = ctx->nodes[cur].parent) {
+    for (GuiIdx cur = idx; cur != EGUI_NULL_IDX && node_alive(ctx, cur);
+         cur = ctx->nodes[cur].parent) {
         const GuiNode *cn = &ctx->nodes[cur];
         if (cn->reserved & EGUI_NODE_FREE) return true;
         if (cn->reserved & EGUI_NODE_HIDDEN) return true;
@@ -1666,4 +1695,3 @@ bool egui__ancestor_hidden_in_overlay(const GuiCtx *ctx, GuiIdx idx)
     }
     return false;
 }
-

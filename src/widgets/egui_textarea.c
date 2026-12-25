@@ -16,10 +16,11 @@
 
 #if EGUI_USE_TEXTAREA
 
-EGUI_STATIC_ASSERT(EGUI_TEXTAREA_UNDO_MAX <= (EGUI_DESKTOP ? 64u : 8u),
-                   "textarea undo op ring exceeds budget");
-EGUI_STATIC_ASSERT(EGUI_TEXTAREA_UNDO_BYTES <= (EGUI_DESKTOP ? 2048u : 256u),
-                   "textarea undo byte ring exceeds budget");
+EGUI_STATIC_ASSERT(EGUI_TEXTAREA_UNDO_MAX <= (EGUI_DESKTOP ? 64u : 8u), "textarea undo op ring "
+                                                                        "exceeds budget");
+EGUI_STATIC_ASSERT(EGUI_TEXTAREA_UNDO_BYTES <= (EGUI_DESKTOP ? 2048u : 256u), "textarea undo byte "
+                                                                              "ring exceeds "
+                                                                              "budget");
 
 /*
  * One visual line of a textarea.
@@ -54,7 +55,8 @@ EGUI_DECLARE_SLOT_FIND(ta_slot, GuiTextAreaSlot, textareas, TAG_TEXTAREA, EGUI_M
  */
 static void ta_bytes_copy(char *dst, const char *src, uint16_t n)
 {
-    for (uint16_t i = 0u; i < n; i++) dst[i] = src[i];
+    for (uint16_t i = 0u; i < n; i++)
+        dst[i] = src[i];
 }
 
 /*
@@ -67,9 +69,11 @@ static void ta_bytes_move(char *dst, const char *src, uint16_t n)
 {
     if (dst == src || n == 0u) return;
     if (dst < src) {
-        for (uint16_t i = 0u; i < n; i++) dst[i] = src[i];
+        for (uint16_t i = 0u; i < n; i++)
+            dst[i] = src[i];
     } else {
-        for (uint16_t i = n; i > 0u; i--) dst[i - 1u] = src[i - 1u];
+        for (uint16_t i = n; i > 0u; i--)
+            dst[i - 1u] = src[i - 1u];
     }
 }
 
@@ -82,7 +86,8 @@ static uint16_t ta_cstr_len_cap(const char *s, uint16_t max_len)
 {
     if (!s) return 0u;
     uint16_t n = 0u;
-    while (n < max_len && s[n]) n++;
+    while (n < max_len && s[n])
+        n++;
     return n;
 }
 
@@ -104,9 +109,8 @@ static int16_t ta_eff_lh(const GuiCtx *ctx, uint8_t font_size)
  */
 static uint8_t ta_eff_font(const GuiTextAreaSlot *ta, uint8_t font_size)
 {
-    return (ta && (ta->flags & EGUI_TEXTAREA_MONO) != 0u)
-               ? (uint8_t)(font_size | EGUI_FONT_MONO)
-               : font_size;
+    return (ta && (ta->flags & EGUI_TEXTAREA_MONO) != 0u) ? (uint8_t)(font_size | EGUI_FONT_MONO)
+                                                          : font_size;
 }
 
 /*
@@ -137,14 +141,15 @@ static int16_t ta_wrap_width(const GuiTextAreaSlot *ta, GuiRect body)
  * @return pixel width of the codepoint; *out_next (if non-zero) is the
  *         byte offset of the next codepoint.
  */
-static int16_t ta_cp_width_bounded(const GuiCtx *ctx, const char *buf, uint16_t len,
-                                    uint16_t pos, uint8_t font_size, uint16_t *out_next)
+static int16_t ta_cp_width_bounded(const GuiCtx *ctx, const char *buf, uint16_t len, uint16_t pos,
+                                   uint8_t font_size, uint16_t *out_next)
 {
     uint16_t nxt = egui__utf8_next(buf, len, pos);
     uint16_t clen = (uint16_t)(nxt - pos);
     if (clen > 7u) clen = 7u;
     char tmp[8];
-    for (uint16_t i = 0u; i < clen; i++) tmp[i] = buf[pos + i];
+    for (uint16_t i = 0u; i < clen; i++)
+        tmp[i] = buf[pos + i];
     tmp[clen] = '\0';
     uint16_t dummy = 0u;
     int16_t w = egui__cp_width(ctx, tmp, &dummy, font_size);
@@ -271,8 +276,8 @@ static bool ta_caret_belongs_to_line(const TaLine *ln, uint16_t len, uint16_t ca
  * @param out_caret_ln     filled with the caret's line info, when non-zero.
  */
 static void ta_measure_lines(const GuiCtx *ctx, const GuiTextAreaSlot *ta, GuiRect body,
-                             uint8_t font_size, int32_t *out_total_lines,
-                             int32_t *out_caret_line, TaLine *out_caret_ln)
+                             uint8_t font_size, int32_t *out_total_lines, int32_t *out_caret_line,
+                             TaLine *out_caret_ln)
 {
     int16_t wrap_w = ta_wrap_width(ta, body);
     uint16_t pos = 0u;
@@ -280,7 +285,7 @@ static void ta_measure_lines(const GuiCtx *ctx, const GuiTextAreaSlot *ta, GuiRe
     int32_t total = 0;
     int32_t caret_line = 0;
     bool found_caret = false;
-    TaLine last_ln = { 0u, 0u, 0u, false };
+    TaLine last_ln = {0u, 0u, 0u, false};
 
     while (more) {
         TaLine ln;
@@ -321,7 +326,7 @@ static bool ta_get_line_at(const GuiCtx *ctx, const GuiTextAreaSlot *ta, GuiRect
     uint16_t pos = 0u;
     bool more = true;
     int32_t idx = 0;
-    TaLine last_ln = { 0u, 0u, 0u, false };
+    TaLine last_ln = {0u, 0u, 0u, false};
     bool have_any = false;
 
     while (more) {
@@ -352,8 +357,8 @@ static bool ta_get_line_at(const GuiCtx *ctx, const GuiTextAreaSlot *ta, GuiRect
  * @return byte offset in the buffer, or the current caret when the
  *         viewport cannot be computed.
  */
-static uint16_t ta_hit_2d(const GuiCtx *ctx, GuiIdx idx, const GuiTextAreaSlot *ta,
-                          int16_t x, int16_t y)
+static uint16_t ta_hit_2d(const GuiCtx *ctx, GuiIdx idx, const GuiTextAreaSlot *ta, int16_t x,
+                          int16_t y)
 {
     GuiRect body;
     int32_t max_s = 0;
@@ -395,8 +400,8 @@ static uint16_t ta_hit_2d(const GuiCtx *ctx, GuiIdx idx, const GuiTextAreaSlot *
     return (uint16_t)(ln.start + off);
 }
 
-static int16_t ta_max_scroll_x(const GuiCtx *ctx, const GuiTextAreaSlot *ta,
-                               GuiRect body, uint8_t fs, int32_t max_sy)
+static int16_t ta_max_scroll_x(const GuiCtx *ctx, const GuiTextAreaSlot *ta, GuiRect body,
+                               uint8_t fs, int32_t max_sy)
 {
     if (!ta || !ta->buf || (ta->flags & EGUI_TEXTAREA_NOWRAP) == 0u) return 0;
     int32_t body_w = (max_sy > 0 ? (int32_t)(body.x2 - 8) : (int32_t)body.x2) - body.x1 + 1;
@@ -434,14 +439,16 @@ static void ta_sync_scroll(const GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta)
     int32_t body_h = (int32_t)body.y2 - body.y1 + 1;
 
     int32_t total_lines = 0, caret_line = 0;
-    TaLine cln = { 0u, 0u, 0u, false };
+    TaLine cln = {0u, 0u, 0u, false};
     ta_measure_lines(ctx, ta, body, fs, &total_lines, &caret_line, &cln);
     (void)total_lines;
 
     int32_t top = caret_line * step;
     int32_t bot = top + lh;
-    if (top < ta->scroll_y) ta->scroll_y = top;
-    else if (bot > ta->scroll_y + body_h) ta->scroll_y = bot - body_h;
+    if (top < ta->scroll_y)
+        ta->scroll_y = top;
+    else if (bot > ta->scroll_y + body_h)
+        ta->scroll_y = bot - body_h;
 
     if (ta->scroll_y < 0) ta->scroll_y = 0;
     if (ta->scroll_y > max_s) ta->scroll_y = max_s;
@@ -515,7 +522,7 @@ static void ta_move_vert(GuiCtx *ctx, GuiIdx idx, GuiTextAreaSlot *ta, int32_t d
     uint8_t fs = ta_eff_font(ta, st.font_size);
 
     int32_t total_lines = 0, caret_line = 0;
-    TaLine cur_ln = { 0u, 0u, 0u, false };
+    TaLine cur_ln = {0u, 0u, 0u, false};
     ta_measure_lines(ctx, ta, body, fs, &total_lines, &caret_line, &cur_ln);
 
     if (ta->preferred_x < 0) {
@@ -580,10 +587,9 @@ static void ta_history_drop_oldest(GuiTextAreaSlot *ta)
  * the fixed pools, snapshots the old bytes before mutation, and returns the slot
  * record (or NULL when the edit exceeds EGUI_TEXTAREA_UNDO_BYTES).
  */
-static GuiTextAreaUndoOp *ta_history_begin(GuiTextAreaSlot *ta, uint16_t pos,
-                                           uint16_t old_len, uint16_t new_len,
-                                           uint16_t caret_before, uint16_t anchor_before,
-                                           uint16_t caret_after)
+static GuiTextAreaUndoOp *ta_history_begin(GuiTextAreaSlot *ta, uint16_t pos, uint16_t old_len,
+                                           uint16_t new_len, uint16_t caret_before,
+                                           uint16_t anchor_before, uint16_t caret_after)
 {
     if (!ta || !ta->buf) return (GuiTextAreaUndoOp *)0;
     uint32_t need = (uint32_t)old_len + (uint32_t)new_len;
@@ -805,9 +811,11 @@ void egui__textarea_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
         ta->caret = wb;
     } else if (ctx->click_count == 3u) {
         uint16_t ls = pos;
-        while (ls > 0u && ta->buf[ls - 1u] != '\n') ls--;
+        while (ls > 0u && ta->buf[ls - 1u] != '\n')
+            ls--;
         uint16_t le = pos;
-        while (le < ta->len && ta->buf[le] != '\n') le++;
+        while (le < ta->len && ta->buf[le] != '\n')
+            le++;
         ta->sel_anchor = ls;
         ta->caret = le;
     } else {
@@ -903,7 +911,7 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
             egui_resolve_style(ctx, &ctx->nodes[idx], &st);
             uint8_t fs = ta_eff_font(ta, st.font_size);
             int32_t total = 0, cl = 0;
-            TaLine ln = { 0u, 0u, 0u, false };
+            TaLine ln = {0u, 0u, 0u, false};
             ta_measure_lines(ctx, ta, body, fs, &total, &cl, &ln);
             (void)total;
             (void)cl;
@@ -990,8 +998,7 @@ void egui__textarea_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
             if (old_len > 0u) ta_delete_range(ta, del_a, del_b);
             if (ins_len > 0u) {
                 uint16_t tail = (uint16_t)(ta->len - ta->caret);
-                ta_bytes_move(ta->buf + ta->caret + 1u, ta->buf + ta->caret,
-                              (uint16_t)(tail + 1u));
+                ta_bytes_move(ta->buf + ta->caret + 1u, ta->buf + ta->caret, (uint16_t)(tail + 1u));
                 ta->buf[ta->caret] = '\n';
                 ta->len = (uint16_t)(ta->len + 1u);
                 ta->caret = (uint16_t)(ta->caret + 1u);
@@ -1182,7 +1189,7 @@ bool egui_textarea_caret_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect)
     int16_t lh = ta_eff_lh(ctx, fs);
     int16_t step = (int16_t)(lh + 2);
     int32_t total = 0, caret_line = 0;
-    TaLine cln = { 0u, 0u, 0u, false };
+    TaLine cln = {0u, 0u, 0u, false};
     ta_measure_lines(ctx, ta, body, fs, &total, &caret_line, &cln);
     (void)total;
     uint16_t rel = (ta->caret >= cln.start) ? (uint16_t)(ta->caret - cln.start) : 0u;
@@ -1230,9 +1237,9 @@ bool egui__textarea_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
  * sequence.
  */
 static void ta_paint_line_chunks(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
-                                 const GuiRect *tile, const GuiRect *clip,
-                                 const char *line_ptr, uint16_t line_len,
-                                 int16_t x0, int16_t y0, uint8_t font_size, GuiColor color)
+                                 const GuiRect *tile, const GuiRect *clip, const char *line_ptr,
+                                 uint16_t line_len, int16_t x0, int16_t y0, uint8_t font_size,
+                                 GuiColor color)
 {
     char chunk[256];
     uint16_t off = 0u;
@@ -1241,10 +1248,12 @@ static void ta_paint_line_chunks(const GuiCtx *ctx, GuiColor *buf, int16_t strid
         uint16_t take = (uint16_t)(line_len - off);
         if (take > 255u) {
             take = 255u;
-            while (take > 0u && (((uint8_t)line_ptr[off + take] & 0xC0u) == 0x80u)) take--;
+            while (take > 0u && (((uint8_t)line_ptr[off + take] & 0xC0u) == 0x80u))
+                take--;
             if (take == 0u) take = 1u;
         }
-        for (uint16_t k = 0u; k < take; k++) chunk[k] = line_ptr[off + k];
+        for (uint16_t k = 0u; k < take; k++)
+            chunk[k] = line_ptr[off + k];
         chunk[take] = '\0';
         int32_t cw = egui__caret_x(ctx, chunk, take, font_size);
         if (pen_x32 > clip->x2) break;
@@ -1270,12 +1279,12 @@ static void ta_paint_line_chunks(const GuiCtx *ctx, GuiColor *buf, int16_t strid
  * non-empty placeholder string is set.
  */
 void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          const GuiNode *n, const CssComputed *st)
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st)
 {
-    bool focused = ((n->state & ST_FOCUSED) != 0u) && !(n->state & ST_DISABLED) &&
-                   (ctx->focused_node == idx);
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    bool focused =
+        ((n->state & ST_FOCUSED) != 0u) && !(n->state & ST_DISABLED) && (ctx->focused_node == idx);
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     GuiColor bg = st->has_bg ? st->bg_color : EGUI_COLOR_WHITE;
     GuiColor edge = st->border_w ? st->border_color
                                  : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFCBD5E1u : 0xCE79u);
@@ -1296,7 +1305,7 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     // edge so it never runs under the thumb.
     int16_t text_x2 = (max_s > 0) ? (int16_t)(body.x2 - 8) : body.x2;
     if (text_x2 < body.x1) return;
-    GuiRect text_area = { body.x1, body.y1, text_x2, body.y2 };
+    GuiRect text_area = {body.x1, body.y1, text_x2, body.y2};
     GuiRect bclip;
     if (!egui__rect_intersect(text_area, *clip, &bclip)) return;
 
@@ -1314,8 +1323,8 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
 #endif
     if (ta->len == 0u && !has_ime && ta->placeholder && ta->placeholder[0]) {
         GuiColor ph_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF94A3B8u : 0x8410u);
-        egui__paint_str_at(ctx, buf, stride, tile, &bclip, body.x1, body.y1,
-                           ta->placeholder, fs, ph_c);
+        egui__paint_str_at(ctx, buf, stride, tile, &bclip, body.x1, body.y1, ta->placeholder, fs,
+                           ph_c);
     }
 
     uint16_t sel_a = ta->sel_anchor < ta->caret ? ta->sel_anchor : ta->caret;
@@ -1351,52 +1360,55 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
             if (oa < ob) {
                 uint16_t rel_a = (uint16_t)(oa - ln.start);
                 uint16_t rel_b = (ob <= ln.end) ? (uint16_t)(ob - ln.start) : ln_len;
-                int32_t sx1_32 = (int32_t)line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel_a, fs);
-                int32_t sx2_32 = (int32_t)line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel_b, fs) - 1;
+                int32_t sx1_32 =
+                    (int32_t)line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel_a, fs);
+                int32_t sx2_32 =
+                    (int32_t)line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel_b, fs) - 1;
                 if (ob > ln.end) sx2_32 += 6;
                 int16_t sx1 = egui__clamp_i16(sx1_32);
                 int16_t sx2 = egui__clamp_i16(sx2_32);
                 if (sx1 <= sx2) {
-                    GuiRect sr = { sx1, (int16_t)ly1, sx2, (int16_t)ly2 };
+                    GuiRect sr = {sx1, (int16_t)ly1, sx2, (int16_t)ly2};
                     egui_draw_rect(buf, stride, tile, &bclip, sr, sel_c);
                 }
             }
         }
 
-        bool line_caret = focused && !caret_drawn &&
-                          ta_caret_belongs_to_line(&ln, ta->len, ta->caret);
+        bool line_caret =
+            focused && !caret_drawn && ta_caret_belongs_to_line(&ln, ta->len, ta->caret);
         if (line_caret && has_ime) {
 #if EGUI_DESKTOP
             uint16_t rel = (uint16_t)(ta->caret - ln.start);
-            int16_t cx = egui__clamp_i16((int32_t)line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
+            int16_t cx =
+                egui__clamp_i16((int32_t)line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
             if (rel > 0u) {
-                ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start,
-                                     rel, line_x0, (int16_t)ly1, fs, fg);
+                ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start, rel,
+                                     line_x0, (int16_t)ly1, fs, fg);
             }
             int16_t ime_w = 0, caret_x = cx;
-            egui__paint_ime_comp(ctx, buf, stride, tile, &bclip, cx, (int16_t)ly1, lh, fs,
-                                 fg, EGUI_COL(0x25u, 0x63u, 0xEBu), &ime_w, &caret_x);
-            GuiRect cr = { caret_x, (int16_t)(ly1 + 1), egui__clamp_i16((int32_t)caret_x + 1),
-                           (int16_t)(ly2 - 1) };
+            egui__paint_ime_comp(ctx, buf, stride, tile, &bclip, cx, (int16_t)ly1, lh, fs, fg,
+                                 EGUI_COL(0x25u, 0x63u, 0xEBu), &ime_w, &caret_x);
+            GuiRect cr = {caret_x, (int16_t)(ly1 + 1), egui__clamp_i16((int32_t)caret_x + 1),
+                          (int16_t)(ly2 - 1)};
             if (cr.y1 <= cr.y2) egui_draw_rect(buf, stride, tile, &bclip, cr, fg);
             if (rel < ln_len) {
                 ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start + rel,
-                                     (uint16_t)(ln_len - rel),
-                                     egui__clamp_i16((int32_t)cx + ime_w),
+                                     (uint16_t)(ln_len - rel), egui__clamp_i16((int32_t)cx + ime_w),
                                      (int16_t)ly1, fs, fg);
             }
             caret_drawn = true;
 #endif
         } else {
             if (ln_len > 0u) {
-                ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start,
-                                     ln_len, line_x0, (int16_t)ly1, fs, fg);
+                ta_paint_line_chunks(ctx, buf, stride, tile, &bclip, ta->buf + ln.start, ln_len,
+                                     line_x0, (int16_t)ly1, fs, fg);
             }
             if (line_caret) {
                 uint16_t rel = (uint16_t)(ta->caret - ln.start);
-                int16_t cx = egui__clamp_i16((int32_t)line_x0 + egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
-                GuiRect cr = { cx, (int16_t)(ly1 + 1), egui__clamp_i16((int32_t)cx + 1),
-                               (int16_t)(ly2 - 1) };
+                int16_t cx = egui__clamp_i16((int32_t)line_x0 +
+                                             egui__caret_x(ctx, ta->buf + ln.start, rel, fs));
+                GuiRect cr = {cx, (int16_t)(ly1 + 1), egui__clamp_i16((int32_t)cx + 1),
+                              (int16_t)(ly2 - 1)};
                 if (cr.y1 <= cr.y2) egui_draw_rect(buf, stride, tile, &bclip, cr, fg);
                 caret_drawn = true;
             }
@@ -1429,8 +1441,7 @@ void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
  *         TAG_TEXTAREA, buf is 0, cap is 0, or the slot table
  *         (EGUI_MAX_TEXTAREAS) is full.
  */
-bool egui_textarea_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
-                        const char *placeholder)
+bool egui_textarea_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap, const char *placeholder)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TEXTAREA || !buf || cap == 0u) {
         return false;
@@ -1542,13 +1553,15 @@ void egui_textarea_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
     egui_invalidate_node(ctx, idx);
 }
 
-void egui_textarea_set_auto_grow(GuiCtx *ctx, GuiIdx idx, bool enable,
-                                 uint8_t min_rows, uint8_t max_rows)
+void egui_textarea_set_auto_grow(GuiCtx *ctx, GuiIdx idx, bool enable, uint8_t min_rows,
+                                 uint8_t max_rows)
 {
     GuiTextAreaSlot *ta = find_ta_slot(ctx, idx);
     if (!ta) return;
-    if (enable) ta->flags |= EGUI_TEXTAREA_AUTO_GROW;
-    else ta->flags = (uint8_t)(ta->flags & (uint8_t)~EGUI_TEXTAREA_AUTO_GROW);
+    if (enable)
+        ta->flags |= EGUI_TEXTAREA_AUTO_GROW;
+    else
+        ta->flags = (uint8_t)(ta->flags & (uint8_t)~EGUI_TEXTAREA_AUTO_GROW);
     ta->min_rows = min_rows;
     ta->max_rows = max_rows;
     ta_sync_scroll(ctx, idx, ta);
@@ -1556,8 +1569,8 @@ void egui_textarea_set_auto_grow(GuiCtx *ctx, GuiIdx idx, bool enable,
     egui_invalidate_node(ctx, idx);
 }
 
-bool egui__textarea_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                            int32_t avail_w, int32_t *out_w, int32_t *out_h)
+bool egui__textarea_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int32_t avail_w,
+                            int32_t *out_w, int32_t *out_h)
 {
     const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
     if (!ta || !ta->buf || (ta->flags & EGUI_TEXTAREA_AUTO_GROW) == 0u) return false;
@@ -1570,7 +1583,7 @@ bool egui__textarea_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st
     uint8_t fs = ta_eff_font(ta, st ? st->font_size : 14u);
     int16_t lh = ta_eff_lh(ctx, fs);
     int16_t step = (int16_t)(lh + 2);
-    GuiRect body = { 0, 0, (int16_t)(cw - 1), 100 };
+    GuiRect body = {0, 0, (int16_t)(cw - 1), 100};
     int32_t total_lines = 1;
     ta_measure_lines(ctx, ta, body, fs, &total_lines, (int32_t *)0, (TaLine *)0);
     int32_t min_r = (ta->min_rows > 0u) ? (int32_t)ta->min_rows : 2;
@@ -1749,7 +1762,7 @@ bool egui_textarea_viewport(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
     int16_t y2 = (int16_t)(n->y + n->h - 1 - inset);
     if (x1 > x2 || y1 > y2) return false;
 
-    GuiRect body = { x1, y1, x2, y2 };
+    GuiRect body = {x1, y1, x2, y2};
     uint8_t fs = ta_eff_font(ta, st.font_size);
     int16_t lh = ta_eff_lh(ctx, fs);
     int16_t step = (int16_t)(lh + 2);
@@ -1873,8 +1886,7 @@ bool egui_textarea_redo(GuiCtx *ctx, GuiIdx idx)
 bool egui_textarea_can_undo(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
-    return ta != (const GuiTextAreaSlot *)0 &&
-           (ta->flags & EGUI_TEXTAREA_READONLY) == 0u &&
+    return ta != (const GuiTextAreaSlot *)0 && (ta->flags & EGUI_TEXTAREA_READONLY) == 0u &&
            ta->undo_cursor > 0u;
 }
 
@@ -1884,8 +1896,7 @@ bool egui_textarea_can_undo(const GuiCtx *ctx, GuiIdx idx)
 bool egui_textarea_can_redo(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiTextAreaSlot *ta = find_ta_slot_c(ctx, idx);
-    return ta != (const GuiTextAreaSlot *)0 &&
-           (ta->flags & EGUI_TEXTAREA_READONLY) == 0u &&
+    return ta != (const GuiTextAreaSlot *)0 && (ta->flags & EGUI_TEXTAREA_READONLY) == 0u &&
            ta->undo_cursor < ta->undo_count;
 }
 
@@ -1935,8 +1946,8 @@ bool egui_textarea_replace_range(GuiCtx *ctx, GuiIdx idx, uint16_t start, uint16
 #if EGUI_DESKTOP
     if (ctx && ctx->focused_node == idx) egui__ime_clear(ctx);
 #endif
-    GuiTextAreaUndoOp *op = ta_history_begin(ta, start, old_len, ins_len, ta->caret,
-                                             ta->sel_anchor, (uint16_t)(start + ins_len));
+    GuiTextAreaUndoOp *op = ta_history_begin(ta, start, old_len, ins_len, ta->caret, ta->sel_anchor,
+                                             (uint16_t)(start + ins_len));
     uint16_t tail = (uint16_t)(ta->len - end);
     ta_bytes_move(ta->buf + start + ins_len, ta->buf + end, (uint16_t)(tail + 1u));
     uint16_t wp = 0u;

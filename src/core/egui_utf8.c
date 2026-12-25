@@ -10,7 +10,8 @@
  */
 void egui__bytes_copy(char *dst, const char *src, uint16_t n)
 {
-    for (uint16_t i = 0; i < n; i++) dst[i] = src[i];
+    for (uint16_t i = 0; i < n; i++)
+        dst[i] = src[i];
 }
 
 /**
@@ -21,9 +22,11 @@ void egui__bytes_move(char *dst, const char *src, uint16_t n)
 {
     if (dst == src || n == 0) return;
     if (dst < src) {
-        for (uint16_t i = 0; i < n; i++) dst[i] = src[i];
+        for (uint16_t i = 0; i < n; i++)
+            dst[i] = src[i];
     } else {
-        for (uint16_t i = n; i > 0; i--) dst[i - 1] = src[i - 1];
+        for (uint16_t i = n; i > 0; i--)
+            dst[i - 1] = src[i - 1];
     }
 }
 
@@ -35,7 +38,8 @@ uint16_t egui__cstr_len_cap(const char *s, uint16_t max_len)
 {
     if (!s) return 0;
     uint16_t n = 0;
-    while (n < max_len && s[n]) n++;
+    while (n < max_len && s[n])
+        n++;
     return n;
 }
 
@@ -59,7 +63,8 @@ static uint16_t utf8_prev(const char *s, uint16_t pos)
 {
     if (pos == 0) return 0;
     pos--;
-    while (pos > 0 && utf8_is_cont((uint8_t)s[pos])) pos--;
+    while (pos > 0 && utf8_is_cont((uint8_t)s[pos]))
+        pos--;
     return pos;
 }
 
@@ -78,10 +83,14 @@ static uint16_t utf8_next(const char *s, uint16_t len, uint16_t pos)
     uint8_t b0 = (uint8_t)s[pos];
     if (b0 < 0x80u) return (uint16_t)(pos + 1u);
     uint16_t need = 0u;
-    if ((b0 & 0xE0u) == 0xC0u) need = 2u;
-    else if ((b0 & 0xF0u) == 0xE0u) need = 3u;
-    else if ((b0 & 0xF8u) == 0xF0u) need = 4u;
-    else return (uint16_t)(pos + 1u);
+    if ((b0 & 0xE0u) == 0xC0u)
+        need = 2u;
+    else if ((b0 & 0xF0u) == 0xE0u)
+        need = 3u;
+    else if ((b0 & 0xF8u) == 0xF0u)
+        need = 4u;
+    else
+        return (uint16_t)(pos + 1u);
     uint16_t end = (uint16_t)(pos + 1u);
     while (end < len && (uint16_t)(end - pos) < need && utf8_is_cont((uint8_t)s[end])) {
         end++;
@@ -172,8 +181,8 @@ uint16_t egui__utf8_decode_cp(const char *s, uint16_t len, uint16_t pos, uint32_
  * @param font_size  Font size in px (used by backend).
  * @return           Byte index of the hit character.
  */
-uint16_t egui__hit_byte(const GuiCtx *ctx, const char *s, uint16_t len,
-                        int16_t rel_x, uint8_t font_size)
+uint16_t egui__hit_byte(const GuiCtx *ctx, const char *s, uint16_t len, int16_t rel_x,
+                        uint8_t font_size)
 {
     if (!ctx || !s || len == 0u || rel_x <= 0) return 0u;
     int32_t cur_x = 0;
@@ -183,7 +192,8 @@ uint16_t egui__hit_byte(const GuiCtx *ctx, const char *s, uint16_t len,
         uint16_t clen = (uint16_t)(nxt - i);
         if (clen > 7u) clen = 7u;
         char tmp[8];
-        for (uint16_t k = 0u; k < clen; k++) tmp[k] = s[i + k];
+        for (uint16_t k = 0u; k < clen; k++)
+            tmp[k] = s[i + k];
         tmp[clen] = '\0';
         uint16_t dummy = 0u;
         int16_t adv = egui__cp_width(ctx, tmp, &dummy, font_size);
@@ -194,18 +204,13 @@ uint16_t egui__hit_byte(const GuiCtx *ctx, const char *s, uint16_t len,
     return len;
 }
 
-typedef enum {
-    UTF8_CLS_SPACE = 0,
-    UTF8_CLS_WORD  = 1,
-    UTF8_CLS_PUNCT = 2
-} Utf8CharClass;
+typedef enum { UTF8_CLS_SPACE = 0, UTF8_CLS_WORD = 1, UTF8_CLS_PUNCT = 2 } Utf8CharClass;
 
 bool egui__utf8_is_word_cp(uint32_t cp)
 {
     if ((cp >= (uint32_t)'a' && cp <= (uint32_t)'z') ||
         (cp >= (uint32_t)'A' && cp <= (uint32_t)'Z') ||
-        (cp >= (uint32_t)'0' && cp <= (uint32_t)'9') ||
-        cp == (uint32_t)'_' || cp >= 0x80u) {
+        (cp >= (uint32_t)'0' && cp <= (uint32_t)'9') || cp == (uint32_t)'_' || cp >= 0x80u) {
         return true;
     }
     return false;
@@ -213,8 +218,8 @@ bool egui__utf8_is_word_cp(uint32_t cp)
 
 static Utf8CharClass utf8_classify_cp(uint32_t cp)
 {
-    if (cp == (uint32_t)' ' || cp == (uint32_t)'\t' ||
-        cp == (uint32_t)'\n' || cp == (uint32_t)'\r') {
+    if (cp == (uint32_t)' ' || cp == (uint32_t)'\t' || cp == (uint32_t)'\n' ||
+        cp == (uint32_t)'\r') {
         return UTF8_CLS_SPACE;
     }
     if (egui__utf8_is_word_cp(cp)) return UTF8_CLS_WORD;
@@ -225,16 +230,18 @@ static Utf8CharClass utf8_classify_cp(uint32_t cp)
  * Find the contiguous run [out_start, out_end) containing @p pos
  * with matching character class (word, whitespace, or punctuation).
  */
-void egui__utf8_word_bounds(const char *s, uint16_t len, uint16_t pos,
-                             uint16_t *out_start, uint16_t *out_end)
+void egui__utf8_word_bounds(const char *s, uint16_t len, uint16_t pos, uint16_t *out_start,
+                            uint16_t *out_end)
 {
     if (!s || len == 0u) {
         if (out_start) *out_start = 0u;
         if (out_end) *out_end = 0u;
         return;
     }
-    if (pos >= len) pos = utf8_prev(s, len);
-    else if (pos > 0u && utf8_is_cont((uint8_t)s[pos])) pos = utf8_prev(s, pos);
+    if (pos >= len)
+        pos = utf8_prev(s, len);
+    else if (pos > 0u && utf8_is_cont((uint8_t)s[pos]))
+        pos = utf8_prev(s, pos);
 
     uint32_t cp = 0u;
     uint16_t nxt = utf8_decode_cp(s, len, pos, &cp);
@@ -306,4 +313,3 @@ uint16_t egui__utf8_word_next(const char *s, uint16_t len, uint16_t pos)
     }
     return p;
 }
-

@@ -73,7 +73,7 @@ void egui__custom_free(GuiCtx *ctx, GuiIdx idx, EguiFreeDeferred *def)
 
     if (def && ops && ops->on_destroy &&
         def->custom_destroy_count < (uint16_t)EGUI_MAX_CUSTOM_NODES) {
-        def->custom_destroy[def->custom_destroy_count++] = (EguiCustomDeferred) {
+        def->custom_destroy[def->custom_destroy_count++] = (EguiCustomDeferred){
             .node = idx,
             .widget_user = wuser,
             .on_destroy = ops->on_destroy,
@@ -130,8 +130,8 @@ bool egui_custom_bind(GuiCtx *ctx, GuiIdx idx, uint8_t type_id, void *widget_use
  * Allocate a `TAG_CUSTOM` node under `parent`, set optional initial `text`, and bind it to
  * `type_id` and `widget_user`; cleans up the allocated node if slot binding fails.
  */
-GuiIdx egui_add_custom_node(GuiCtx *ctx, GuiIdx parent, uint8_t type_id,
-                            GuiClassMask cls, const char *text, void *widget_user)
+GuiIdx egui_add_custom_node(GuiCtx *ctx, GuiIdx parent, uint8_t type_id, GuiClassMask cls,
+                            const char *text, void *widget_user)
 {
     if (!ctx || type_id >= ctx->custom_type_count || !ctx->custom_types[type_id]) {
         return EGUI_NULL_IDX;
@@ -167,8 +167,8 @@ uint8_t egui_custom_get_type(const GuiCtx *ctx, GuiIdx idx)
 }
 
 /** Measure content size of `TAG_CUSTOM` node `idx` via `ops->measure` or `ops->default_w/h`. */
-void egui__custom_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                          int16_t avail_w, int32_t *out_w, int32_t *out_h)
+void egui__custom_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                          int32_t *out_w, int32_t *out_h)
 {
     if (!out_w || !out_h) return;
     const GuiCustomSlot *slot = find_custom_slot(ctx, idx);
@@ -187,11 +187,11 @@ void egui__custom_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
  * `clip`, and invoke `ops->paint` if present.
  */
 void egui__custom_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                        const GuiRect *tile, const GuiRect *clip,
-                        const GuiNode *n, const CssComputed *st)
+                        const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                        const CssComputed *st)
 {
     if (!ctx || !buf || !tile || !clip || !n || !st) return;
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     if (st->has_bg) egui__paint_background(ctx, buf, stride, clip, &nb, st, tile);
     if (st->border_w) egui__paint_border(buf, stride, clip, &nb, st, tile);
 
@@ -201,8 +201,8 @@ void egui__custom_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
 
     int16_t ins_x = (int16_t)(st->pad_x + st->border_w);
     int16_t ins_y = (int16_t)(st->pad + st->border_w);
-    GuiRect cb = { (int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
-                   (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y) };
+    GuiRect cb = {(int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
+                  (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y)};
     if (cb.x1 > cb.x2 || cb.y1 > cb.y2) return;
     GuiRect inner_clip;
     if (!egui__rect_intersect(cb, *clip, &inner_clip)) return;

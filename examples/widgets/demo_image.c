@@ -2,9 +2,9 @@
 #include "demo_common.h"
 
 static uint16_t g_rgb565_buf[32 * 32];
-static uint8_t  g_a8_buf[24 * 24];
-static const GuiImage g_img_rgb = { 32, 32, EGUI_IMG_RGB565, 0, g_rgb565_buf };
-static const GuiImage g_img_a8  = { 24, 24, EGUI_IMG_A8, 0, g_a8_buf };
+static uint8_t g_a8_buf[24 * 24];
+static const GuiImage g_img_rgb = {32, 32, EGUI_IMG_RGB565, 0, g_rgb565_buf};
+static const GuiImage g_img_a8 = {24, 24, EGUI_IMG_A8, 0, g_a8_buf};
 
 static GuiIdx g_tinted_img = EGUI_NULL_IDX;
 static int g_tint_idx = 0;
@@ -34,9 +34,10 @@ static void init_bitmaps(void)
 
 static void on_tint_cycle(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
-    static const GuiClassMask k_cls[3] = { 0, CLS_PRIMARY, CLS_DANGER };
-    static const char *const k_names[3] = { "Dark", "Blue", "Red" };
+    (void)n;
+    (void)u;
+    static const GuiClassMask k_cls[3] = {0, CLS_PRIMARY, CLS_DANGER};
+    static const char *const k_names[3] = {"Dark", "Blue", "Red"};
     egui_remove_class(&g_ctx, g_tinted_img, CLS_PRIMARY | CLS_DANGER);
     g_tint_idx = (g_tint_idx + 1) % 3;
     if (k_cls[g_tint_idx]) egui_add_class(&g_ctx, g_tinted_img, k_cls[g_tint_idx]);

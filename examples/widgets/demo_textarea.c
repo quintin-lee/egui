@@ -2,21 +2,22 @@
 #include "demo_common.h"
 
 static GuiIdx g_ta = EGUI_NULL_IDX;
-static char g_ta_buf[256] =
-    "eGUI MCU TextArea\n"
-    "Line 2: zero malloc\n"
-    "Line 3: undo/redo ring\n";
+static char g_ta_buf[256] = "eGUI MCU TextArea\n"
+                            "Line 2: zero malloc\n"
+                            "Line 3: undo/redo ring\n";
 static int g_line_no = 4;
 
 static void on_ta_change(GuiIdx n, const char *text, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     demo_status("Chars: %u", (unsigned)(text ? strlen(text) : 0u));
 }
 
 static void on_append(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     char line[32];
     snprintf(line, sizeof(line), "Line %d: appended\n", g_line_no++);
     egui_textarea_append(&g_ctx, g_ta, line, true);
@@ -25,14 +26,18 @@ static void on_append(GuiIdx n, void *u)
 
 static void on_ta_undo(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
-    if (egui_textarea_undo(&g_ctx, g_ta)) demo_status("Undo (%u B)", (unsigned)strlen(g_ta_buf));
-    else demo_status("Undo empty");
+    (void)n;
+    (void)u;
+    if (egui_textarea_undo(&g_ctx, g_ta))
+        demo_status("Undo (%u B)", (unsigned)strlen(g_ta_buf));
+    else
+        demo_status("Undo empty");
 }
 
 static void on_ta_clear(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     egui_textarea_set_text(&g_ctx, g_ta, "");
     demo_status("Cleared textarea");
 }

@@ -6,8 +6,8 @@
 #include <stdio.h>
 #endif
 
-static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
-                         GuiColor *buf, int16_t stride, uint8_t parent_alpha);
+static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds, GuiColor *buf,
+                         int16_t stride, uint8_t parent_alpha);
 
 #if EGUI_COLOR_DEPTH == 32
 /**
@@ -36,16 +36,16 @@ static void debug_draw_outline(GuiColor *buf, int16_t stride, const GuiRect *til
                                const GuiRect *clip, GuiRect nb, GuiColor c)
 {
     if (nb.x2 < nb.x1 || nb.y2 < nb.y1) return;
-    egui_draw_rect(buf, stride, tile, clip, (GuiRect){ nb.x1, nb.y1, nb.x2, nb.y1 }, c);
+    egui_draw_rect(buf, stride, tile, clip, (GuiRect){nb.x1, nb.y1, nb.x2, nb.y1}, c);
     if (nb.y2 > nb.y1) {
-        egui_draw_rect(buf, stride, tile, clip, (GuiRect){ nb.x1, nb.y2, nb.x2, nb.y2 }, c);
+        egui_draw_rect(buf, stride, tile, clip, (GuiRect){nb.x1, nb.y2, nb.x2, nb.y2}, c);
     }
     if (nb.y2 - nb.y1 > 1) {
         int16_t iy1 = (int16_t)(nb.y1 + 1);
         int16_t iy2 = (int16_t)(nb.y2 - 1);
-        egui_draw_rect(buf, stride, tile, clip, (GuiRect){ nb.x1, iy1, nb.x1, iy2 }, c);
+        egui_draw_rect(buf, stride, tile, clip, (GuiRect){nb.x1, iy1, nb.x1, iy2}, c);
         if (nb.x2 > nb.x1) {
-            egui_draw_rect(buf, stride, tile, clip, (GuiRect){ nb.x2, iy1, nb.x2, iy2 }, c);
+            egui_draw_rect(buf, stride, tile, clip, (GuiRect){nb.x2, iy1, nb.x2, iy2}, c);
         }
     }
 }
@@ -84,10 +84,9 @@ static void debug_draw_overlay(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
         if (dh < 0) dh = 0;
         int hov = (ctx->hovered_node == EGUI_NULL_IDX) ? -1 : (int)ctx->hovered_node;
         int foc = (ctx->focused_node == EGUI_NULL_IDX) ? -1 : (int)ctx->focused_node;
-        (void)snprintf(msg, sizeof(msg),
-                       "HUD  n:%u/%u  hov:%d  foc:%d  dirty:%dx%d  %s",
-                       (unsigned)live, (unsigned)EGUI_MAX_NODES, hov, foc,
-                       (int)dw, (int)dh, ctx->render_backend ? "GPU" : "SW");
+        (void)snprintf(msg, sizeof(msg), "HUD  n:%u/%u  hov:%d  foc:%d  dirty:%dx%d  %s",
+                       (unsigned)live, (unsigned)EGUI_MAX_NODES, hov, foc, (int)dw, (int)dh,
+                       ctx->render_backend ? "GPU" : "SW");
         int16_t tw = 0, th = 0;
         egui_measure_text(ctx, msg, 11u, &tw, &th);
         int16_t pw = (int16_t)(tw + 16);
@@ -96,14 +95,14 @@ static void debug_draw_overlay(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
         int16_t ph = (int16_t)(th + 10);
         if (ph < 22) ph = 22;
         if (pw > 24 && ctx->hal.screen_h > ph + 16) {
-            GuiRect box = { (int16_t)(ctx->hal.screen_w - 8 - pw), 8,
-                            (int16_t)(ctx->hal.screen_w - 9), (int16_t)(8 + ph - 1) };
+            GuiRect box = {(int16_t)(ctx->hal.screen_w - 8 - pw), 8,
+                           (int16_t)(ctx->hal.screen_w - 9), (int16_t)(8 + ph - 1)};
             egui_draw_rrect(buf, stride, tile, &tclip, box, 6u, 0xD811141Au);
             debug_draw_outline(buf, stride, tile, &tclip, box, 0x9938BDF8u);
-            GuiRect tbox = { (int16_t)(box.x1 + 8), (int16_t)(box.y1 + 4),
-                             (int16_t)(box.x2 - 8), (int16_t)(box.y2 - 4) };
-            egui_paint_str_in_rect(ctx, buf, stride, tile, &tclip, tbox, msg, 11u,
-                                   0xFFF1F5F9u, TEXT_ALIGN_LEFT);
+            GuiRect tbox = {(int16_t)(box.x1 + 8), (int16_t)(box.y1 + 4), (int16_t)(box.x2 - 8),
+                            (int16_t)(box.y2 - 4)};
+            egui_paint_str_in_rect(ctx, buf, stride, tile, &tclip, tbox, msg, 11u, 0xFFF1F5F9u,
+                                   TEXT_ALIGN_LEFT);
         }
     }
 }
@@ -113,8 +112,8 @@ static void debug_draw_overlay(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
  * Convenience wrapper painting a subtree starting at opaque root alpha (`255`).
  * @param ctx, idx, tile, clip_bounds, buf, stride  Forwarded to `paint_node_a`.
  */
-static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
-                       GuiColor *buf, int16_t stride)
+static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds, GuiColor *buf,
+                       int16_t stride)
 {
     paint_node_a(ctx, idx, tile, clip_bounds, buf, stride, 255u);
 }
@@ -125,8 +124,8 @@ static void paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bound
  * Same parameters as paint_node; delegates to it.  Ports use this for
  * partial repaints of a single node's tile.
  */
-void egui__paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
-                      GuiColor *buf, int16_t stride)
+void egui__paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds, GuiColor *buf,
+                      int16_t stride)
 {
     paint_node(ctx, idx, tile, clip_bounds, buf, stride);
 }
@@ -190,88 +189,96 @@ static bool has_bound_input(const GuiCtx *ctx, GuiIdx idx, const GuiNode *n)
  */
 /* O(1) widget paint dispatch table indexed by GuiTag. */
 static const EguiWidgetPaintFn k_widget_paint_ops[TAG_CUSTOM + 1u] = {
-    [TAG_DIVIDER]     = egui__divider_paint,
-    [TAG_CHECKBOX]    = egui__checkbox_paint,
-    [TAG_RADIO]       = egui__radio_paint,
-    [TAG_SWITCH]      = egui__switch_paint,
-    [TAG_PROGRESS]    = egui__progress_paint,
-    [TAG_SLIDER]      = egui__slider_paint,
-    [TAG_SELECT]      = egui__select_paint,
-    [TAG_IMAGE]       = egui__image_paint,
+    [TAG_DIVIDER] = egui__divider_paint,
+    [TAG_CHECKBOX] = egui__checkbox_paint,
+    [TAG_RADIO] = egui__radio_paint,
+    [TAG_SWITCH] = egui__switch_paint,
+    [TAG_PROGRESS] = egui__progress_paint,
+    [TAG_SLIDER] = egui__slider_paint,
+    [TAG_SELECT] = egui__select_paint,
+    [TAG_IMAGE] = egui__image_paint,
 #if EGUI_USE_TABS
-    [TAG_TABS]        = egui__tabs_paint,
+    [TAG_TABS] = egui__tabs_paint,
 #endif
-    [TAG_SPINBOX]     = egui__spinbox_paint,
-    [TAG_CANVAS]      = egui__canvas_paint,
-    [TAG_SPINNER]     = egui__spinner_paint,
+    [TAG_SPINBOX] = egui__spinbox_paint,
+    [TAG_CANVAS] = egui__canvas_paint,
+    [TAG_SPINNER] = egui__spinner_paint,
 #if EGUI_USE_LIST
-    [TAG_LIST]        = egui__list_paint,
+    [TAG_LIST] = egui__list_paint,
 #endif
 #if EGUI_USE_MENU
-    [TAG_MENUBAR]     = egui__menubar_paint,
+    [TAG_MENUBAR] = egui__menubar_paint,
 #endif
 #if EGUI_USE_SPLITTER
-    [TAG_SPLITTER]    = egui__splitter_paint,
+    [TAG_SPLITTER] = egui__splitter_paint,
 #endif
 #if EGUI_USE_ACCORDION
-    [TAG_ACCORDION]   = egui__accordion_paint,
+    [TAG_ACCORDION] = egui__accordion_paint,
 #endif
 #if EGUI_USE_TREE
-    [TAG_TREE]        = egui__tree_paint,
+    [TAG_TREE] = egui__tree_paint,
 #endif
 #if EGUI_USE_TEXTAREA
-    [TAG_TEXTAREA]    = egui__textarea_paint,
+    [TAG_TEXTAREA] = egui__textarea_paint,
 #endif
 #if EGUI_USE_KEYBOARD
-    [TAG_KEYBOARD]    = egui__keyboard_paint,
+    [TAG_KEYBOARD] = egui__keyboard_paint,
 #endif
 #if EGUI_USE_ROLLER
-    [TAG_ROLLER]      = egui__roller_paint,
+    [TAG_ROLLER] = egui__roller_paint,
 #endif
 #if EGUI_USE_PAGEVIEW
-    [TAG_PAGEVIEW]    = egui__pageview_paint,
+    [TAG_PAGEVIEW] = egui__pageview_paint,
 #endif
 #if EGUI_USE_ARC_LED
-    [TAG_ARC]         = egui__arc_paint,
-    [TAG_LED]         = egui__led_paint,
+    [TAG_ARC] = egui__arc_paint,
+    [TAG_LED] = egui__led_paint,
 #endif
 #if EGUI_USE_CHART
-    [TAG_CHART]       = egui__chart_paint,
+    [TAG_CHART] = egui__chart_paint,
 #endif
 #if EGUI_USE_GAUGE
-    [TAG_GAUGE]       = egui__gauge_paint,
+    [TAG_GAUGE] = egui__gauge_paint,
 #endif
 #if EGUI_USE_COMBOBOX
-    [TAG_COMBOBOX]    = egui__combobox_paint,
+    [TAG_COMBOBOX] = egui__combobox_paint,
 #endif
 #if EGUI_USE_PICKERS
-    [TAG_DATEPICKER]  = egui__datepicker_paint,
+    [TAG_DATEPICKER] = egui__datepicker_paint,
     [TAG_COLORPICKER] = egui__colorpicker_paint,
 #endif
 #if EGUI_USE_NAV
-    [TAG_SEGMENTED]   = egui__segmented_paint,
-    [TAG_CHIP]        = egui__chip_paint,
-    [TAG_BREADCRUMB]  = egui__breadcrumb_paint,
-    [TAG_PAGINATION]  = egui__pagination_paint,
+    [TAG_SEGMENTED] = egui__segmented_paint,
+    [TAG_CHIP] = egui__chip_paint,
+    [TAG_BREADCRUMB] = egui__breadcrumb_paint,
+    [TAG_PAGINATION] = egui__pagination_paint,
 #endif
 #if EGUI_USE_GRIDVIEW
-    [TAG_GRIDVIEW]    = egui__gridview_paint,
+    [TAG_GRIDVIEW] = egui__gridview_paint,
 #endif
 #if EGUI_USE_RICHTEXT
-    [TAG_RICHTEXT]    = egui__richtext_paint,
+    [TAG_RICHTEXT] = egui__richtext_paint,
 #endif
 #if EGUI_USE_DOCVIEW
-    [TAG_DOCVIEW]     = egui__docview_paint,
+    [TAG_DOCVIEW] = egui__docview_paint,
 #endif
 #if EGUI_USE_CUSTOM_WIDGETS
-    [TAG_CUSTOM]      = egui__custom_paint,
+    [TAG_CUSTOM] = egui__custom_paint,
 #endif
 };
 
-EGUI_STATIC_ASSERT(TAG_CUSTOM + 1u == TAG_COUNT,
-                   "TAG_CUSTOM must remain the last tag or update k_widget_paint_ops");
-EGUI_STATIC_ASSERT(sizeof(k_widget_paint_ops) / sizeof(k_widget_paint_ops[0]) == TAG_COUNT,
-                   "k_widget_paint_ops size must match TAG_COUNT");
+EGUI_STATIC_ASSERT(TAG_CUSTOM + 1u == TAG_COUNT, "TAG_CUSTOM must remain the last tag or update "
+                                                 "k_widget_paint_ops");
+EGUI_STATIC_ASSERT(sizeof(k_widget_paint_ops) / sizeof(k_widget_paint_ops[0]) == TAG_COUNT, "k_"
+                                                                                            "widget"
+                                                                                            "_paint"
+                                                                                            "_ops "
+                                                                                            "size "
+                                                                                            "must "
+                                                                                            "match "
+                                                                                            "TAG_"
+                                                                                            "COUN"
+                                                                                            "T");
 
 /**
  * Recursively paint node `idx` and its children with cascaded inherited opacity `parent_alpha`.
@@ -286,14 +293,13 @@ EGUI_STATIC_ASSERT(sizeof(k_widget_paint_ops) / sizeof(k_widget_paint_ops[0]) ==
  * @param stride        Tile row stride in pixels.
  * @param parent_alpha  Accumulated ancestor opacity `[0..255]` (`255` = fully opaque).
  */
-static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
-                         GuiColor *buf, int16_t stride, uint8_t parent_alpha)
+static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds, GuiColor *buf,
+                         int16_t stride, uint8_t parent_alpha)
 {
     GuiNode *n = &ctx->nodes[idx];
     if (n->w <= 0 || n->h <= 0) return; /* hidden (display:none) or unsized */
-    GuiRect nb = { n->x, n->y,
-                   egui__clamp_i16((int32_t)n->x + n->w - 1),
-                   egui__clamp_i16((int32_t)n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, egui__clamp_i16((int32_t)n->x + n->w - 1),
+                  egui__clamp_i16((int32_t)n->y + n->h - 1)};
     GuiRect clip;
     bool visible = egui__rect_intersect(nb, clip_bounds, &clip);
 
@@ -318,9 +324,8 @@ static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bou
     }
 
     if (visible) {
-        EguiWidgetPaintFn pfn = (n->tag <= TAG_CUSTOM)
-                                    ? k_widget_paint_ops[n->tag]
-                                    : (EguiWidgetPaintFn)0;
+        EguiWidgetPaintFn pfn =
+            (n->tag <= TAG_CUSTOM) ? k_widget_paint_ops[n->tag] : (EguiWidgetPaintFn)0;
         if (pfn) {
             pfn(ctx, idx, buf, stride, &tile, &clip, n, &st);
         } else {
@@ -336,22 +341,22 @@ static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bou
                     int16_t cw = (int16_t)(n->w - ins_x * 2);
                     int16_t ch = (int16_t)(n->h - ins_y * 2);
                     if (n->text && n->text[0]) {
-                        GuiRect ibox = { (int16_t)(n->x + ins_x + 1),
-                                         (int16_t)(n->y + ins_y + (ch - 14) / 2),
-                                         (int16_t)(n->x + ins_x + 14),
-                                         (int16_t)(n->y + ins_y + (ch - 14) / 2 + 13) };
-                        egui_paint_icon(buf, stride, &tile, &clip, ibox,
-                                        (GuiIconId)n->icon, st.text_color);
+                        GuiRect ibox = {(int16_t)(n->x + ins_x + 1),
+                                        (int16_t)(n->y + ins_y + (ch - 14) / 2),
+                                        (int16_t)(n->x + ins_x + 14),
+                                        (int16_t)(n->y + ins_y + (ch - 14) / 2 + 13)};
+                        egui_paint_icon(buf, stride, &tile, &clip, ibox, (GuiIconId)n->icon,
+                                        st.text_color);
                         GuiNode tn = *n;
                         tn.x = (int16_t)(n->x + 16);
                         tn.w = (int16_t)(n->w > 16 ? n->w - 16 : 0);
                         if (tn.w > 0) egui_paint_text_ex(ctx, buf, stride, &tile, &clip, &tn, &st);
                     } else if (cw >= 8 && ch >= 8) {
-                        GuiRect ibox = { (int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
-                                         (int16_t)(n->x + n->w - 1 - ins_x),
-                                         (int16_t)(n->y + n->h - 1 - ins_y) };
-                        egui_paint_icon(buf, stride, &tile, &clip, ibox,
-                                        (GuiIconId)n->icon, st.text_color);
+                        GuiRect ibox = {(int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
+                                        (int16_t)(n->x + n->w - 1 - ins_x),
+                                        (int16_t)(n->y + n->h - 1 - ins_y)};
+                        egui_paint_icon(buf, stride, &tile, &clip, ibox, (GuiIconId)n->icon,
+                                        st.text_color);
                     }
                 } else if (n->text) {
                     egui_paint_text_ex(ctx, buf, stride, &tile, &clip, n, &st);
@@ -375,13 +380,13 @@ static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bou
         }
     } else
 #endif
-    if (st.overflow != OVERFLOW_VISIBLE) {
+        if (st.overflow != OVERFLOW_VISIBLE) {
         int16_t ins_x = (int16_t)(st.pad_x + st.border_w);
         int16_t ins_y = (int16_t)(st.pad + st.border_w);
-        GuiRect inner = { egui__clamp_i16((int32_t)n->x + ins_x),
-                          egui__clamp_i16((int32_t)n->y + ins_y),
-                          egui__clamp_i16((int32_t)n->x + n->w - 1 - ins_x),
-                          egui__clamp_i16((int32_t)n->y + n->h - 1 - ins_y) };
+        GuiRect inner = {egui__clamp_i16((int32_t)n->x + ins_x),
+                         egui__clamp_i16((int32_t)n->y + ins_y),
+                         egui__clamp_i16((int32_t)n->x + n->w - 1 - ins_x),
+                         egui__clamp_i16((int32_t)n->y + n->h - 1 - ins_y)};
         children_clipped = !egui__rect_intersect(clip_bounds, inner, &child_clip);
     }
 
@@ -412,9 +417,10 @@ static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bou
         egui__scrollbar_paint(ctx, idx, buf, stride, &tile, &clip_bounds);
     }
     if (visible && (ctx->debug_flags & EGUI_DEBUG_BOUNDS)) {
-        GuiColor bc = (idx == ctx->focused_node) ? 0xCCFFAA00u
-                    : (idx == ctx->hovered_node) ? 0xCC00DDFFu
-                    : (n->first_child != EGUI_NULL_IDX) ? 0x7744DD88u : 0x774488FFu;
+        GuiColor bc = (idx == ctx->focused_node)          ? 0xCCFFAA00u
+                      : (idx == ctx->hovered_node)        ? 0xCC00DDFFu
+                      : (n->first_child != EGUI_NULL_IDX) ? 0x7744DD88u
+                                                          : 0x774488FFu;
         debug_draw_outline(buf, stride, &tile, &clip_bounds, nb, bc);
     }
 #endif
@@ -456,24 +462,23 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
 #if EGUI_COLOR_DEPTH == 32
     root_opaque_color = root_opaque_color && (((root_st.bg_color >> 24) & 0xFFu) == 0xFFu);
 #endif
-    bool root_opaque_full = (root_st.display == 0 && root_opaque_color && root_st.radius == 0 &&
-                             rnode->x <= r.x1 && rnode->y <= r.y1 &&
-                             rnode->x + rnode->w - 1 >= r.x2 && rnode->y + rnode->h - 1 >= r.y2);
+    bool root_opaque_full =
+        (root_st.display == 0 && root_opaque_color && root_st.radius == 0 && rnode->x <= r.x1 &&
+         rnode->y <= r.y1 && rnode->x + rnode->w - 1 >= r.x2 && rnode->y + rnode->h - 1 >= r.y2);
 
     int16_t stride = (int16_t)(r.x2 - r.x1 + 1);
     GuiRect loop_r = r;
 #if EGUI_DESKTOP
     uint16_t scale_q8 = (ctx->dpi_scale_q8 > 256u) ? ctx->dpi_scale_q8 : 256u;
     if (ctx->render_backend) {
-        GuiRect full = { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                         (int16_t)(ctx->hal.screen_h - 1) };
+        GuiRect full = {0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1)};
         if (full.x2 >= full.x1 && full.y2 >= full.y1) {
             static GuiColor gpu_dummy_px = 0u;
             const GuiRenderBackend *prev_gpu = egui__gpu_backend();
             uint16_t prev_gpu_s = egui__gpu_scale_q8();
             if (ctx->render_backend->begin_frame) {
-                ctx->render_backend->begin_frame(ctx->render_backend->user,
-                                                 ctx->hal.screen_w, ctx->hal.screen_h, scale_q8);
+                ctx->render_backend->begin_frame(ctx->render_backend->user, ctx->hal.screen_w,
+                                                 ctx->hal.screen_h, scale_q8);
             }
             egui__gpu_begin_frame(ctx->render_backend, scale_q8);
             paint_node(ctx, ctx->root, full, full, &gpu_dummy_px, 1);
@@ -488,10 +493,12 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
                 egui__select_popup_paint(ctx, ctx->open_select, full, &gpu_dummy_px, 1);
             }
 #if EGUI_USE_COMBOBOX
-            if (egui__combobox_has_popup(ctx)) egui__combobox_paint_popup(ctx, full, &gpu_dummy_px, 1);
+            if (egui__combobox_has_popup(ctx))
+                egui__combobox_paint_popup(ctx, full, &gpu_dummy_px, 1);
 #endif
 #if EGUI_USE_OVERLAYS
-            if (egui_autocomplete_is_open(ctx)) egui__autocomplete_paint(ctx, full, &gpu_dummy_px, 1);
+            if (egui_autocomplete_is_open(ctx))
+                egui__autocomplete_paint(ctx, full, &gpu_dummy_px, 1);
 #endif
 #if EGUI_USE_MENU
             if (egui_menu_is_open(ctx)) egui__menu_paint(ctx, full, &gpu_dummy_px, 1);
@@ -500,12 +507,15 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
             if (egui_cmdpalette_is_open(ctx)) egui__cmdpalette_paint(ctx, full, &gpu_dummy_px, 1);
 #endif
             if (egui_msgbox_is_open(ctx)) egui__msgbox_paint(ctx, full, &gpu_dummy_px, 1);
-            if (ctx->tooltip_node != EGUI_NULL_IDX) egui__tooltip_paint(ctx, full, &gpu_dummy_px, 1);
+            if (ctx->tooltip_node != EGUI_NULL_IDX)
+                egui__tooltip_paint(ctx, full, &gpu_dummy_px, 1);
             if (egui_dnd_is_active(ctx)) egui__dnd_paint(ctx, full, &gpu_dummy_px, 1);
             if (egui_toast_is_visible(ctx)) egui__toast_paint(ctx, full, &gpu_dummy_px, 1);
             debug_draw_overlay(ctx, &gpu_dummy_px, 1, &full, r);
-            if (prev_gpu) egui__gpu_begin_frame(prev_gpu, prev_gpu_s);
-            else egui__gpu_end_frame();
+            if (prev_gpu)
+                egui__gpu_begin_frame(prev_gpu, prev_gpu_s);
+            else
+                egui__gpu_end_frame();
             if (ctx->render_backend->end_frame) {
                 ctx->render_backend->end_frame(ctx->render_backend->user);
             }
@@ -541,26 +551,28 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
     for (int32_t ty = loop_r.y1; ty <= loop_r.y2; ty += EGUI_TILE_H) {
         int32_t ty2 = ty + EGUI_TILE_H - 1;
         if (ty2 > loop_r.y2) ty2 = loop_r.y2;
-        GuiRect phys_tile = { loop_r.x1, (int16_t)ty, loop_r.x2, (int16_t)ty2 };
+        GuiRect phys_tile = {loop_r.x1, (int16_t)ty, loop_r.x2, (int16_t)ty2};
         GuiRect tile = phys_tile;
 #if EGUI_DESKTOP
         if (scale_q8 > 256u) {
             int16_t lx1 = (int16_t)(((int32_t)phys_tile.x1 * 256) / scale_q8);
             int16_t ly1 = (int16_t)(((int32_t)phys_tile.y1 * 256) / scale_q8);
-            int16_t lx2 = (int16_t)((((int32_t)(phys_tile.x2 + 1) * 256 + scale_q8 - 1) / scale_q8) - 1);
-            int16_t ly2 = (int16_t)((((int32_t)(phys_tile.y2 + 1) * 256 + scale_q8 - 1) / scale_q8) - 1);
+            int16_t lx2 =
+                (int16_t)((((int32_t)(phys_tile.x2 + 1) * 256 + scale_q8 - 1) / scale_q8) - 1);
+            int16_t ly2 =
+                (int16_t)((((int32_t)(phys_tile.y2 + 1) * 256 + scale_q8 - 1) / scale_q8) - 1);
             if (lx1 < 0) lx1 = 0;
             if (ly1 < 0) ly1 = 0;
             if (lx2 < lx1) lx2 = lx1;
             if (ly2 < ly1) ly2 = ly1;
             if (lx2 >= ctx->hal.screen_w) lx2 = (int16_t)(ctx->hal.screen_w - 1);
             if (ly2 >= ctx->hal.screen_h) ly2 = (int16_t)(ctx->hal.screen_h - 1);
-            tile = (GuiRect){ lx1, ly1, lx2, ly2 };
+            tile = (GuiRect){lx1, ly1, lx2, ly2};
             egui__dpi_begin_tile(scale_q8, &phys_tile, stride);
         }
 #endif
         if (!root_opaque_full) {
-            GuiRect local_tile = { 0, 0, (int16_t)(stride - 1), (int16_t)(ty2 - ty) };
+            GuiRect local_tile = {0, 0, (int16_t)(stride - 1), (int16_t)(ty2 - ty)};
             egui_hal_fill_rect(tile_bufs[buf_idx], stride, local_tile, EGUI_COLOR_BLACK);
         }
         paint_node(ctx, ctx->root, tile, tile, tile_bufs[buf_idx], stride);
@@ -649,8 +661,8 @@ void egui_render_frame(GuiCtx *ctx, GuiColor *tile_bufs[2])
         egui_layout(ctx);
         ctx->has_dirty = false;
         ctx->dirty_count = 0u;
-        egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                         (int16_t)(ctx->hal.screen_h - 1) });
+        egui_invalidate(ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                       (int16_t)(ctx->hal.screen_h - 1)});
     }
     if (!ctx->has_dirty) return;
     bool use_multi = (ctx->dirty_count > 0u);

@@ -3,17 +3,19 @@
 
 static GuiIdx g_acc = EGUI_NULL_IDX;
 static GuiIdx g_mode_btn = EGUI_NULL_IDX;
-static const char *const k_sec_titles[3] = { "Network", "Display", "Power" };
+static const char *const k_sec_titles[3] = {"Network", "Display", "Power"};
 
 static void on_acc_toggle(GuiIdx n, uint16_t idx, bool expanded, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     demo_status("%s: %s", k_sec_titles[idx], expanded ? "OPEN" : "CLOSED");
 }
 
 static void on_toggle_multi(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     uint8_t f = egui_accordion_get_flags(&g_ctx, g_acc);
     bool multi = (f & EGUI_ACCORDION_MULTI) != 0u;
     egui_accordion_set_flags(&g_ctx, g_acc, multi ? 0u : EGUI_ACCORDION_MULTI);

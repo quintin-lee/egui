@@ -9,7 +9,7 @@
 #include <string.h>
 
 static GuiColor s_tiles[2][320 * EGUI_TILE_H];
-static GuiColor *s_tile_ptrs[2] = { s_tiles[0], s_tiles[1] };
+static GuiColor *s_tile_ptrs[2] = {s_tiles[0], s_tiles[1]};
 static int s_flushed;
 
 static void uc_flush(const GuiRect *area, const GuiColor *pixels)
@@ -19,12 +19,13 @@ static void uc_flush(const GuiRect *area, const GuiColor *pixels)
     s_flushed++;
 }
 
-#define UC_CHECK(cond) do { \
-    if (!(cond)) { \
-        fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-        return 1; \
-    } \
-} while (0)
+#define UC_CHECK(cond)                                                      \
+    do {                                                                    \
+        if (!(cond)) {                                                      \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            return 1;                                                       \
+        }                                                                   \
+    } while (0)
 
 int main(void)
 {
@@ -35,7 +36,7 @@ int main(void)
 
     GuiCtx ctx;
     memset(&ctx, 0, sizeof(ctx));
-    GuiHal hal = { 320, 240, uc_flush, NULL };
+    GuiHal hal = {320, 240, uc_flush, NULL};
     UC_CHECK(EGUI_INIT_CHECKED(&ctx, hal, &g_ui_sheet));
     egui_set_font(&ctx, &g_font_ui);
 
@@ -49,7 +50,7 @@ int main(void)
     egui_layout(&ctx);
     egui_render_frame(&ctx, s_tile_ptrs);
     UC_CHECK(s_flushed > 0);
-    printf("UserConfig MCU sizeof(GuiCtx) = %zu bytes (max_nodes=%d)\n",
-           sizeof(GuiCtx), EGUI_MAX_NODES);
+    printf("UserConfig MCU sizeof(GuiCtx) = %zu bytes (max_nodes=%d)\n", sizeof(GuiCtx),
+           EGUI_MAX_NODES);
     return 0;
 }

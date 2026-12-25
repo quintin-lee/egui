@@ -78,7 +78,7 @@ static void test_roller_desktop(void)
     GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
     egui_set_size(&ctx, root, 640, 480);
 
-    static const char *const k_hours[] = { "00", "01", "02", "03", "04", "05" };
+    static const char *const k_hours[] = {"00", "01", "02", "03", "04", "05"};
     GuiIdx rl = egui_add_node(&ctx, root, TAG_ROLLER, 0);
     CHECK(egui_roller_set_options(&ctx, rl, k_hours, 6u, 2u));
     egui_layout(&ctx);
@@ -158,8 +158,7 @@ static void test_pageview_desktop(void)
     /* Hovering indicator area yields pointer cursor */
     GuiRect d2;
     CHECK(egui_pageview_dot_rect(&ctx, pv, 2u, &d2));
-    egui_input_pointer_move(&ctx, (int16_t)((d2.x1 + d2.x2) / 2),
-                            (int16_t)((d2.y1 + d2.y2) / 2));
+    egui_input_pointer_move(&ctx, (int16_t)((d2.x1 + d2.x2) / 2), (int16_t)((d2.y1 + d2.y2) / 2));
     CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
 
     /* Tap button then swipe to page 1 */
@@ -183,10 +182,8 @@ static void test_pageview_desktop(void)
     egui_input_touch(&ctx, (int16_t)(ctx.nodes[pv].x + 20), (int16_t)(ctx.nodes[pv].y + 60), false);
     CHECK(egui_pageview_get_page(&ctx, pv) == 1u);
 
-    egui_input_touch(&ctx, (int16_t)((d2.x1 + d2.x2) / 2),
-                     (int16_t)((d2.y1 + d2.y2) / 2), true);
-    egui_input_touch(&ctx, (int16_t)((d2.x1 + d2.x2) / 2),
-                     (int16_t)((d2.y1 + d2.y2) / 2), false);
+    egui_input_touch(&ctx, (int16_t)((d2.x1 + d2.x2) / 2), (int16_t)((d2.y1 + d2.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((d2.x1 + d2.x2) / 2), (int16_t)((d2.y1 + d2.y2) / 2), false);
     CHECK(egui_pageview_get_page(&ctx, pv) == 2u);
     (void)egui_tick(&ctx, 200u);
 
@@ -257,8 +254,8 @@ static void on_desk_chart_sel(GuiIdx node, uint16_t pt, void *user)
 
 static void test_chart_desktop(void)
 {
-    static const int16_t s0[4] = { -20, 30, 10, 60 };
-    static const int16_t s1[4] = { 15, 45, 25, 50 };
+    static const int16_t s0[4] = {-20, 30, 10, 60};
+    static const int16_t s1[4] = {15, 45, 25, 50};
 
     GuiCtx ctx;
     egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
@@ -268,7 +265,7 @@ static void test_chart_desktop(void)
     egui_set_size(&ctx, ch, 320, 180);
     CHECK(egui_chart_configure(&ctx, ch, EGUI_CHART_AREA, 0, 0,
                                EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_POINTS |
-                               EGUI_CHART_SHOW_AXES | EGUI_CHART_AUTO_RANGE));
+                                   EGUI_CHART_SHOW_AXES | EGUI_CHART_AUTO_RANGE));
     CHECK(egui_chart_set_series(&ctx, ch, 0u, s0, 4u, 0xFF2563EBu));
     CHECK(egui_chart_set_series(&ctx, ch, 1u, s1, 4u, 0xFF16A34Au));
     g_desk_chart_sel = -1;
@@ -335,9 +332,8 @@ static void test_gauge_desktop(void)
 
 static void test_combobox_desktop(void)
 {
-    static const char *const langs[9] = {
-        "C11", "C++20", "Rust", "Python", "Zig", "Go", "TypeScript", "Java", "Kotlin"
-    };
+    static const char *const langs[9] = {"C11", "C++20",      "Rust", "Python", "Zig",
+                                         "Go",  "TypeScript", "Java", "Kotlin"};
     char buf[32] = "";
 
     GuiCtx ctx;
@@ -391,7 +387,7 @@ static void test_combobox_desktop(void)
 
 static void test_pickers_desktop(void)
 {
-    static const GuiColor k_sw[4] = { 0xFFFF0000u, 0xFF00FF00u, 0xFF0000FFu, 0xFFFFFFFFu };
+    static const GuiColor k_sw[4] = {0xFFFF0000u, 0xFF00FF00u, 0xFF0000FFu, 0xFFFFFFFFu};
 
     GuiCtx ctx;
     egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
@@ -408,8 +404,8 @@ static void test_pickers_desktop(void)
 
     GuiIdx cp = egui_add_node(&ctx, root, TAG_COLORPICKER, CLS_CARD);
     egui_set_size(&ctx, cp, 220, 200);
-    CHECK(egui_colorpicker_configure(&ctx, cp, 0xFF2563EBu,
-                                     EGUI_COLORPICKER_SHOW_SWATCHES | EGUI_COLORPICKER_SHOW_PREVIEW));
+    CHECK(egui_colorpicker_configure(
+        &ctx, cp, 0xFF2563EBu, EGUI_COLORPICKER_SHOW_SWATCHES | EGUI_COLORPICKER_SHOW_PREVIEW));
     egui_colorpicker_set_swatches(&ctx, cp, k_sw, 4u);
     egui_layout(&ctx);
 
@@ -536,8 +532,8 @@ static void on_desk_pg(GuiIdx node, uint16_t page, void *user)
 
 static void test_nav_widgets_desktop(void)
 {
-    static const char *const opts[3] = { "List", "Grid", "Kanban" };
-    static const char *const crumbs[4] = { "Root", "Projects", "egui", "Widgets" };
+    static const char *const opts[3] = {"List", "Grid", "Kanban"};
+    static const char *const crumbs[4] = {"Root", "Projects", "egui", "Widgets"};
 
     GuiCtx ctx;
     egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
@@ -610,8 +606,8 @@ static void on_desk_gv_act(GuiIdx node, uint32_t idx, void *user)
 }
 
 static bool on_desk_gv_draw(const GuiCtx *ctx, GuiIdx node, uint32_t item_idx, GuiRect cell_rect,
-                            const GuiRect *tile, const GuiRect *clip, GuiColor *buf,
-                            int16_t stride, bool selected, bool hovered, void *user)
+                            const GuiRect *tile, const GuiRect *clip, GuiColor *buf, int16_t stride,
+                            bool selected, bool hovered, void *user)
 {
     (void)ctx;
     (void)node;
@@ -697,18 +693,18 @@ static bool mock_desk_fd(const GuiFileDialogOpts *opts, char *out_path, uint16_t
     (void)user;
     if (!opts || opts->mode != EGUI_FILE_SAVE || out_cap < 16u) return false;
     static const char k_path[] = "/tmp/out.txt";
-    for (uint16_t i = 0u; i < (uint16_t)sizeof(k_path); i++) out_path[i] = k_path[i];
+    for (uint16_t i = 0u; i < (uint16_t)sizeof(k_path); i++)
+        out_path[i] = k_path[i];
     return true;
 }
 
 static void test_richtext_dialogs_desktop(void)
 {
     static const GuiRichSpan k_spans[4] = {
-        { "Open ", 0u, 0u, 0u },
-        { "Guide", 0u, EGUI_RICH_LINK | EGUI_RICH_BOLD, 11u },
-        { " or ", 0u, 0u, 0u },
-        { "Changelog", 0xFFDC2626u, EGUI_RICH_LINK | EGUI_RICH_HAS_COLOR | EGUI_RICH_NEWLINE, 22u }
-    };
+        {"Open ", 0u, 0u, 0u},
+        {"Guide", 0u, EGUI_RICH_LINK | EGUI_RICH_BOLD, 11u},
+        {" or ", 0u, 0u, 0u},
+        {"Changelog", 0xFFDC2626u, EGUI_RICH_LINK | EGUI_RICH_HAS_COLOR | EGUI_RICH_NEWLINE, 22u}};
     GuiCtx ctx;
     egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
     egui_set_font(&ctx, &g_font_ui);
@@ -746,19 +742,23 @@ static void test_richtext_dialogs_desktop(void)
 
     /* MessageBox hover + click + Escape + FileDialog hook */
     g_desk_mb_cnt = 0;
-    egui_msgbox_open(&ctx, "Save", "Save changes?", EGUI_MSGBOX_YES | EGUI_MSGBOX_NO, on_desk_mb_res);
+    egui_msgbox_open(&ctx, "Save", "Save changes?", EGUI_MSGBOX_YES | EGUI_MSGBOX_NO,
+                     on_desk_mb_res);
     CHECK(egui_msgbox_is_open(&ctx));
     GuiRect no_r;
     CHECK(egui_msgbox_button_rect(&ctx, EGUI_MSGBOX_NO, &no_r));
     cap_clear(0u);
     egui_render_frame(&ctx, g_tile_ptrs);
     CHECK(px_at((no_r.x1 + no_r.x2) / 2, (no_r.y1 + no_r.y2) / 2) != 0u);
-    egui_input_pointer_move(&ctx, (int16_t)((no_r.x1 + no_r.x2) / 2), (int16_t)((no_r.y1 + no_r.y2) / 2));
-    egui_input_touch(&ctx, (int16_t)((no_r.x1 + no_r.x2) / 2), (int16_t)((no_r.y1 + no_r.y2) / 2), true);
-    egui_input_touch(&ctx, (int16_t)((no_r.x1 + no_r.x2) / 2), (int16_t)((no_r.y1 + no_r.y2) / 2), false);
+    egui_input_pointer_move(&ctx, (int16_t)((no_r.x1 + no_r.x2) / 2),
+                            (int16_t)((no_r.y1 + no_r.y2) / 2));
+    egui_input_touch(&ctx, (int16_t)((no_r.x1 + no_r.x2) / 2), (int16_t)((no_r.y1 + no_r.y2) / 2),
+                     true);
+    egui_input_touch(&ctx, (int16_t)((no_r.x1 + no_r.x2) / 2), (int16_t)((no_r.y1 + no_r.y2) / 2),
+                     false);
     CHECK(!egui_msgbox_is_open(&ctx) && g_desk_mb_cnt == 1 && g_desk_mb_btn == EGUI_MSGBOX_NO);
 
-    GuiFileDialogOpts fdo = { EGUI_FILE_SAVE, "Save File", NULL, "*.txt" };
+    GuiFileDialogOpts fdo = {EGUI_FILE_SAVE, "Save File", NULL, "*.txt"};
     char fbuf[64];
     CHECK(!egui_open_file_dialog(&ctx, &fdo, fbuf, (uint16_t)sizeof(fbuf)));
     egui_set_file_dialog_handler(&ctx, mock_desk_fd, NULL);
@@ -775,13 +775,13 @@ static void test_chart_legend_labels_tooltip_desktop(void)
     GuiIdx ch = egui_add_node(&ctx, root, TAG_CHART, CLS_CARD);
     egui_set_size(&ctx, ch, 320, 200);
 
-    static const int16_t s0[4] = { 10, 40, 25, 60 };
-    static const int16_t s1[4] = { 20, 15, 50, 35 };
-    static const char *const x_lbls[4] = { "Jan", "Feb", "Mar", "Apr" };
+    static const int16_t s0[4] = {10, 40, 25, 60};
+    static const int16_t s1[4] = {20, 15, 50, 35};
+    static const char *const x_lbls[4] = {"Jan", "Feb", "Mar", "Apr"};
 
-    CHECK(egui_chart_configure(&ctx, ch, EGUI_CHART_LINE, 0, 100,
-                               EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES |
-                               EGUI_CHART_AUTO_RANGE));
+    CHECK(
+        egui_chart_configure(&ctx, ch, EGUI_CHART_LINE, 0, 100,
+                             EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES | EGUI_CHART_AUTO_RANGE));
     CHECK(egui_chart_set_series(&ctx, ch, 0u, s0, 4u, EGUI_COL(0xEF, 0x44, 0x44)));
     CHECK(egui_chart_set_series(&ctx, ch, 1u, s1, 4u, EGUI_COL(0x16, 0xA3, 0x4A)));
     egui_layout(&ctx);
@@ -794,9 +794,8 @@ static void test_chart_legend_labels_tooltip_desktop(void)
     egui_chart_set_series_name(&ctx, ch, 1u, "MEM");
     egui_chart_set_x_labels(&ctx, ch, x_lbls, 4u);
     egui_chart_set_flags(&ctx, ch,
-                         EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES |
-                         EGUI_CHART_AUTO_RANGE | EGUI_CHART_SHOW_LEGEND |
-                         EGUI_CHART_SHOW_TOOLTIP);
+                         EGUI_CHART_SHOW_GRID | EGUI_CHART_SHOW_AXES | EGUI_CHART_AUTO_RANGE |
+                             EGUI_CHART_SHOW_LEGEND | EGUI_CHART_SHOW_TOOLTIP);
     CHECK(egui_chart_plot_rect(&ctx, ch, &p_full, &emin, &emax));
     CHECK(p_full.y1 > p_plain.y1);
     CHECK(p_full.y2 < p_plain.y2);
@@ -837,7 +836,8 @@ static void test_chart_legend_labels_tooltip_desktop(void)
     GuiColor bg = px_at(p_full.x1 + 2, p_full.y2 + 4);
     (void)bg;
     bool found_xlbl = false;
-    for (int16_t y = (int16_t)(p_full.y2 + 2); y < ctx.nodes[ch].y + ctx.nodes[ch].h && !found_xlbl; y++) {
+    for (int16_t y = (int16_t)(p_full.y2 + 2); y < ctx.nodes[ch].y + ctx.nodes[ch].h && !found_xlbl;
+         y++) {
         for (int16_t x = p_full.x1; x <= p_full.x2; x++) {
             GuiColor p = px_at(x, y);
             if (p != EGUI_COLOR_WHITE && p != EGUI_COL(0xF8, 0xFA, 0xFC) && p != 0u) {

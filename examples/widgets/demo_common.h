@@ -21,21 +21,21 @@
 #define DEMO_H 240
 
 typedef struct {
-    char    buf[2][80];
+    char buf[2][80];
     uint8_t cur;
 } DemoText;
 
 typedef void (*DemoBuildFn)(GuiIdx body);
 typedef void (*DemoTickFn)(uint32_t dt_ms);
 
-static GuiCtx    g_ctx;
-static GuiColor  g_tiles[2][DEMO_W * EGUI_TILE_H];
+static GuiCtx g_ctx;
+static GuiColor g_tiles[2][DEMO_W * EGUI_TILE_H];
 static GuiColor *g_tile_bufs[2];
-static GuiIdx    g_demo_root = EGUI_NULL_IDX;
-static GuiIdx    g_demo_body = EGUI_NULL_IDX;
-static GuiIdx    g_demo_status = EGUI_NULL_IDX;
-static DemoText  g_demo_status_slot;
-static bool      g_demo_overflow = false;
+static GuiIdx g_demo_root = EGUI_NULL_IDX;
+static GuiIdx g_demo_body = EGUI_NULL_IDX;
+static GuiIdx g_demo_status = EGUI_NULL_IDX;
+static DemoText g_demo_status_slot;
+static bool g_demo_overflow = false;
 
 static inline GuiIdx demo_node(GuiIdx parent, uint8_t tag, GuiClassMask cls)
 {
@@ -124,15 +124,18 @@ static inline void demo_headless_swipe(int x1, int y1, int x2, int y2)
     egui_input_touch(&g_ctx, (int16_t)x2, (int16_t)y2, false);
 }
 
-static inline int demo_run(int argc, char **argv, const char *title,
-                           DemoBuildFn build_fn, DemoTickFn tick_fn)
+static inline int demo_run(int argc, char **argv, const char *title, DemoBuildFn build_fn,
+                           DemoTickFn tick_fn)
 {
     int headless = 0, frames = 0;
     const char *dump = NULL;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--headless")) headless = 1;
-        else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dump = argv[++i];
+        if (!strcmp(argv[i], "--headless"))
+            headless = 1;
+        else if (!strcmp(argv[i], "--frames") && i + 1 < argc)
+            frames = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--dump") && i + 1 < argc)
+            dump = argv[++i];
     }
     if (headless && !dump) dump = "demo_frame.ppm";
     if (sim_init(headless, frames) != 0) return 1;
@@ -143,7 +146,7 @@ static inline int demo_run(int argc, char **argv, const char *title,
     g_tile_bufs[0] = g_tiles[0];
     g_tile_bufs[1] = g_tiles[1];
     egui_layout(&g_ctx);
-    egui_invalidate(&g_ctx, (GuiRect){ 0, 0, DEMO_W - 1, DEMO_H - 1 });
+    egui_invalidate(&g_ctx, (GuiRect){0, 0, DEMO_W - 1, DEMO_H - 1});
 
     if (headless) {
         egui_render_frame(&g_ctx, g_tile_bufs);
@@ -178,7 +181,8 @@ static inline int demo_run(int argc, char **argv, const char *title,
                 }
             } else if (!strcmp(argv[i], "--key") && i + 1 < argc) {
                 const char *k = argv[++i];
-                if (!strcmp(k, "tab")) egui_input_focus_next(&g_ctx);
+                if (!strcmp(k, "tab"))
+                    egui_input_focus_next(&g_ctx);
                 else if (!strcmp(k, "enter")) {
                     egui_input_key(&g_ctx, EGUI_KEY_ENTER, true);
                     egui_render_frame(&g_ctx, g_tile_bufs);
@@ -187,11 +191,16 @@ static inline int demo_run(int argc, char **argv, const char *title,
                     egui_input_key(&g_ctx, EGUI_KEY_SPACE, true);
                     egui_render_frame(&g_ctx, g_tile_bufs);
                     egui_input_key(&g_ctx, EGUI_KEY_SPACE, false);
-                } else if (!strcmp(k, "escape")) egui_input_key(&g_ctx, EGUI_KEY_ESCAPE, true);
-                else if (!strcmp(k, "left")) egui_input_key(&g_ctx, EGUI_KEY_LEFT, true);
-                else if (!strcmp(k, "right")) egui_input_key(&g_ctx, EGUI_KEY_RIGHT, true);
-                else if (!strcmp(k, "up")) egui_input_key(&g_ctx, EGUI_KEY_UP, true);
-                else if (!strcmp(k, "down")) egui_input_key(&g_ctx, EGUI_KEY_DOWN, true);
+                } else if (!strcmp(k, "escape"))
+                    egui_input_key(&g_ctx, EGUI_KEY_ESCAPE, true);
+                else if (!strcmp(k, "left"))
+                    egui_input_key(&g_ctx, EGUI_KEY_LEFT, true);
+                else if (!strcmp(k, "right"))
+                    egui_input_key(&g_ctx, EGUI_KEY_RIGHT, true);
+                else if (!strcmp(k, "up"))
+                    egui_input_key(&g_ctx, EGUI_KEY_UP, true);
+                else if (!strcmp(k, "down"))
+                    egui_input_key(&g_ctx, EGUI_KEY_DOWN, true);
             }
             egui_render_frame(&g_ctx, g_tile_bufs);
         }

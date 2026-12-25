@@ -7,14 +7,16 @@ static DemoText g_t1, g_t2;
 
 static void on_single_change(GuiIdx n, int16_t val, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     demo_set_text_fmt(g_s1_lbl, &g_t1, "Volume: %d%%", (int)val);
     demo_status("Single slider: %d%%", (int)val);
 }
 
 static void on_dual_change(GuiIdx n, int16_t low, int16_t high, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     demo_set_text_fmt(g_s2_lbl, &g_t2, "Range: %d .. %d", (int)low, (int)high);
     demo_status("Dual range: [%d, %d]", (int)low, (int)high);
 }

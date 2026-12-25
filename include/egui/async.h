@@ -27,11 +27,13 @@ typedef _Atomic uint32_t egui_atomic_u32;
 #endif
 
 #ifdef __cplusplus
-static_assert(EGUI_WORKER_CHUNK_CAP >= 5u && EGUI_WORKER_CHUNK_CAP <= 65536u,
-              "EGUI_WORKER_CHUNK_CAP must be in [5, 65536]");
+static_assert(EGUI_WORKER_CHUNK_CAP >= 5u && EGUI_WORKER_CHUNK_CAP <= 65536u, "EGUI_WORKER_CHUNK_"
+                                                                              "CAP must be in [5, "
+                                                                              "65536]");
 #elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
-_Static_assert(EGUI_WORKER_CHUNK_CAP >= 5u && EGUI_WORKER_CHUNK_CAP <= 65536u,
-               "EGUI_WORKER_CHUNK_CAP must be in [5, 65536]");
+_Static_assert(EGUI_WORKER_CHUNK_CAP >= 5u && EGUI_WORKER_CHUNK_CAP <= 65536u, "EGUI_WORKER_CHUNK_"
+                                                                               "CAP must be in [5, "
+                                                                               "65536]");
 #endif
 
 typedef enum {
@@ -52,11 +54,11 @@ typedef enum {
 
 typedef struct {
     uint32_t job_id;
-    uint8_t  kind;
-    uint8_t  flags;
+    uint8_t kind;
+    uint8_t flags;
     uint16_t len;
-    int32_t  code;
-    char     text[EGUI_WORKER_CHUNK_CAP];
+    int32_t code;
+    char text[EGUI_WORKER_CHUNK_CAP];
 } GuiWorkerEvent;
 
 typedef void (*GuiWakeFn)(void *user);
@@ -66,13 +68,13 @@ typedef void (*GuiWorkerEventFn)(const GuiWorkerEvent *ev, void *user);
  * `capacity` MUST be a power of two >= 2. `slots` is caller-owned. */
 typedef struct {
     GuiWorkerEvent *slots;
-    uint32_t        mask;
+    uint32_t mask;
     egui_atomic_u32 head;
     egui_atomic_u32 tail;
     egui_atomic_u32 dropped;
     egui_atomic_u32 wake_count;
-    GuiWakeFn       wake_cb;
-    void           *wake_user;
+    GuiWakeFn wake_cb;
+    void *wake_user;
 } GuiWorkerQueue;
 
 typedef struct {

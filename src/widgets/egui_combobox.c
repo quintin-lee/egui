@@ -55,7 +55,8 @@ static uint16_t combo_len_cap(const char *s, uint16_t max_len)
 {
     if (!s) return 0u;
     uint16_t n = 0u;
-    while (n < max_len && s[n]) n++;
+    while (n < max_len && s[n])
+        n++;
     return n;
 }
 
@@ -67,7 +68,8 @@ static void combo_copy(char *dst, const char *src, uint16_t n)
 #if defined(__GNUC__) || defined(__clang__)
     __builtin_memcpy(dst, src, n);
 #else
-    for (uint16_t i = 0u; i < n; i++) dst[i] = src[i];
+    for (uint16_t i = 0u; i < n; i++)
+        dst[i] = src[i];
 #endif
 }
 
@@ -81,9 +83,11 @@ static void combo_move(char *dst, const char *src, uint16_t n)
     __builtin_memmove(dst, src, n);
 #else
     if (dst < src) {
-        for (uint16_t i = 0u; i < n; i++) dst[i] = src[i];
+        for (uint16_t i = 0u; i < n; i++)
+            dst[i] = src[i];
     } else {
-        for (uint16_t i = n; i > 0u; i--) dst[i - 1u] = src[i - 1u];
+        for (uint16_t i = n; i > 0u; i--)
+            dst[i - 1u] = src[i - 1u];
     }
 #endif
 }
@@ -105,8 +109,7 @@ static bool combo_contains_ci(const char *hay, const char *needle)
     if (!hay || !hay[0]) return false;
     for (uint16_t i = 0u; hay[i]; i++) {
         uint16_t j = 0u;
-        while (needle[j] && hay[i + j] &&
-               combo_tolower(hay[i + j]) == combo_tolower(needle[j])) {
+        while (needle[j] && hay[i + j] && combo_tolower(hay[i + j]) == combo_tolower(needle[j])) {
             j++;
         }
         if (!needle[j]) return true;
@@ -207,7 +210,8 @@ static bool combo_write_buf(GuiComboboxSlot *s, const char *text)
     }
     uint16_t n = combo_len_cap(text, (uint16_t)(s->cap - 1u));
     if (text[n] != '\0') {
-        while (n > 0u && (((uint8_t)text[n] & 0xC0u) == 0x80u)) n--;
+        while (n > 0u && (((uint8_t)text[n] & 0xC0u) == 0x80u))
+            n--;
     }
     if (n > 0u) combo_copy(s->buf, text, n);
     s->buf[n] = '\0';
@@ -332,7 +336,8 @@ static void combo_enforce_strict(GuiCtx *ctx, GuiIdx idx, GuiComboboxSlot *s)
 void egui__combobox_init(GuiCtx *ctx)
 {
     ctx->open_combo = EGUI_NULL_IDX;
-    for (uint16_t i = 0u; i < EGUI_MAX_COMBOBOXES; i++) combo_reset_slot(&ctx->comboboxes[i]);
+    for (uint16_t i = 0u; i < EGUI_MAX_COMBOBOXES; i++)
+        combo_reset_slot(&ctx->comboboxes[i]);
 }
 
 /* egui__combobox_free - release the combo box slot bound to node
@@ -417,7 +422,7 @@ bool egui__combobox_popup_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 return true;
             }
             const GuiNode *n = &ctx->nodes[open];
-            GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+            GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
             if (egui__pt_in_rect(nb, x, y)) {
                 CssComputed st;
                 egui_resolve_style(ctx, n, &st);
@@ -450,7 +455,7 @@ bool egui__combobox_popup_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 }
             } else {
                 const GuiNode *n = &ctx->nodes[open];
-                GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+                GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
                 if (y >= nb.y1 && y <= nb.y2 && (s->flags & EGUI_COMBO_READONLY) == 0u) {
                     egui__combobox_touch_drag(ctx, open, x);
                 }
@@ -548,8 +553,10 @@ void egui__combobox_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     egui_resolve_style(ctx, n, &st);
     int16_t ax1 = combo_arrow_x1(n, &st);
     if (x >= ax1 || (s->flags & EGUI_COMBO_READONLY) != 0u) {
-        if (ctx->open_combo == idx) egui_combobox_close(ctx);
-        else egui_combobox_open(ctx, idx);
+        if (ctx->open_combo == idx)
+            egui_combobox_close(ctx);
+        else
+            egui_combobox_open(ctx, idx);
         return;
     }
     if (s->buf) {
@@ -629,8 +636,10 @@ void egui__combobox_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
             egui_combobox_open(ctx, idx);
         }
         int32_t cur = s->hover_vis;
-        if (cur < 0) cur = (key == EGUI_KEY_DOWN) ? 0 : (int32_t)fcnt - 1;
-        else cur += (key == EGUI_KEY_DOWN) ? 1 : -1;
+        if (cur < 0)
+            cur = (key == EGUI_KEY_DOWN) ? 0 : (int32_t)fcnt - 1;
+        else
+            cur += (key == EGUI_KEY_DOWN) ? 1 : -1;
         if (cur < 0) cur = 0;
         if (cur >= (int32_t)fcnt) cur = (int32_t)fcnt - 1;
         s->hover_vis = (int16_t)cur;
@@ -645,9 +654,8 @@ void egui__combobox_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 
     if (key == EGUI_KEY_ENTER) {
         if (ctx->open_combo == idx && fcnt > 0u) {
-            uint16_t pick_vis = (s->hover_vis >= 0 && (uint16_t)s->hover_vis < fcnt)
-                                    ? (uint16_t)s->hover_vis
-                                    : 0u;
+            uint16_t pick_vis =
+                (s->hover_vis >= 0 && (uint16_t)s->hover_vis < fcnt) ? (uint16_t)s->hover_vis : 0u;
             int32_t orig = egui_combobox_filtered_item(ctx, idx, pick_vis);
             if (orig >= 0) combo_commit_orig_item(ctx, idx, s, (uint16_t)orig);
         } else {
@@ -733,8 +741,10 @@ void egui__combobox_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
         uint16_t new_cnt = egui_combobox_filtered_count(ctx, idx);
         s->hover_vis = (new_cnt > 0u) ? 0 : -1;
         if ((s->flags & EGUI_COMBO_OPEN_ON_TYPE) != 0u) {
-            if (new_cnt > 0u) egui_combobox_open(ctx, idx);
-            else if (ctx->open_combo == idx) egui_combobox_close(ctx);
+            if (new_cnt > 0u)
+                egui_combobox_open(ctx, idx);
+            else if (ctx->open_combo == idx)
+                egui_combobox_close(ctx);
         }
     }
     combo_sync_scroll(ctx, &ctx->nodes[idx], s);
@@ -765,7 +775,8 @@ void egui__combobox_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
     if (s->cap > 1u && s->cap - 1u > s->len) avail = (uint16_t)(s->cap - 1u - s->len);
     uint16_t src_len = combo_len_cap(utf8, avail);
     if (utf8[src_len] != '\0') {
-        while (src_len > 0u && (((uint8_t)utf8[src_len] & 0xC0u) == 0x80u)) src_len--;
+        while (src_len > 0u && (((uint8_t)utf8[src_len] & 0xC0u) == 0x80u))
+            src_len--;
     }
     if (src_len == 0u && !sel_deleted) return;
 #if EGUI_DESKTOP
@@ -786,8 +797,10 @@ void egui__combobox_text(GuiCtx *ctx, GuiIdx idx, const char *utf8)
     uint16_t new_cnt = egui_combobox_filtered_count(ctx, idx);
     s->hover_vis = (new_cnt > 0u) ? 0 : -1;
     if ((s->flags & EGUI_COMBO_OPEN_ON_TYPE) != 0u) {
-        if (new_cnt > 0u) egui_combobox_open(ctx, idx);
-        else if (ctx->open_combo == idx) egui_combobox_close(ctx);
+        if (new_cnt > 0u)
+            egui_combobox_open(ctx, idx);
+        else if (ctx->open_combo == idx)
+            egui_combobox_close(ctx);
     }
 
     combo_sync_scroll(ctx, &ctx->nodes[idx], s);
@@ -858,30 +871,28 @@ bool egui__combobox_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
  */
 
 void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          const GuiNode *n, const CssComputed *st)
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st)
 {
     GuiColor bg = st->has_bg ? st->bg_color : EGUI_COL(0xFF, 0xFF, 0xFF);
     GuiColor bd = st->border_w ? st->border_color : EGUI_COL(0x94, 0xA3, 0xB8);
     if (n->state & ST_FOCUSED) bd = EGUI_COL(0x25, 0x63, 0xEB);
 
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     uint8_t rad = st->radius ? st->radius : (EGUI_DESKTOP ? 6u : 4u);
     egui_draw_rrect(buf, stride, tile, clip, nb, rad, bg);
-    egui_draw_rrect_border(buf, stride, tile, clip, nb, rad,
-                           st->border_w ? st->border_w : 1u, bd);
+    egui_draw_rrect_border(buf, stride, tile, clip, nb, rad, st->border_w ? st->border_w : 1u, bd);
 
     const GuiComboboxSlot *s = find_combo_slot_c(ctx, idx);
     int16_t inset = (int16_t)(st->pad + st->border_w);
     int16_t ax1 = combo_arrow_x1(n, st);
 
-    GuiRect text_box = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
-                         (int16_t)(ax1 - 2), (int16_t)(n->y + n->h - 1 - inset) };
+    GuiRect text_box = {(int16_t)(n->x + inset), (int16_t)(n->y + inset), (int16_t)(ax1 - 2),
+                        (int16_t)(n->y + n->h - 1 - inset)};
     GuiRect tclip;
     if (text_box.x2 >= text_box.x1 && egui__rect_intersect(text_box, *clip, &tclip)) {
-        GuiColor fg = (st->text_color != EGUI_COLOR_WHITE)
-                          ? st->text_color
-                          : EGUI_COL(0x0F, 0x17, 0x2A);
+        GuiColor fg =
+            (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : EGUI_COL(0x0F, 0x17, 0x2A);
         GuiColor ph_c = EGUI_COL(0x94, 0xA3, 0xB8);
         int16_t lh = egui_font_line_height(ctx, st->font_size);
         int16_t pen_y = (int16_t)(n->y + (n->h - lh) / 2);
@@ -906,24 +917,24 @@ void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                                     ? s->caret
                                     : (uint16_t)(sizeof(prefix) - 1u);
                 if (plen < s->caret) {
-                    while (plen > 0u && (((uint8_t)s->buf[plen] & 0xC0u) == 0x80u)) plen--;
+                    while (plen > 0u && (((uint8_t)s->buf[plen] & 0xC0u) == 0x80u))
+                        plen--;
                 }
                 combo_copy(prefix, s->buf, plen);
                 prefix[plen] = '\0';
-                egui__paint_str_at(ctx, buf, stride, tile, &tclip,
-                                   (int16_t)(text_box.x1 - sx), pen_y,
-                                   prefix, st->font_size, fg);
+                egui__paint_str_at(ctx, buf, stride, tile, &tclip, (int16_t)(text_box.x1 - sx),
+                                   pen_y, prefix, st->font_size, fg);
             }
             int16_t ime_w = 0, ime_caret_x = cx;
-            egui__paint_ime_comp(ctx, buf, stride, tile, &tclip, cx, pen_y, lh, st->font_size,
-                                 fg, EGUI_COL(0x25u, 0x63u, 0xEBu), &ime_w, &ime_caret_x);
+            egui__paint_ime_comp(ctx, buf, stride, tile, &tclip, cx, pen_y, lh, st->font_size, fg,
+                                 EGUI_COL(0x25u, 0x63u, 0xEBu), &ime_w, &ime_caret_x);
             int16_t tail_x = (int16_t)(cx + ime_w);
             if (s->buf && s->caret < s->len) {
-                egui__paint_str_at(ctx, buf, stride, tile, &tclip, tail_x, pen_y,
-                                   s->buf + s->caret, st->font_size, fg);
+                egui__paint_str_at(ctx, buf, stride, tile, &tclip, tail_x, pen_y, s->buf + s->caret,
+                                   st->font_size, fg);
             }
-            GuiRect caret_r = { ime_caret_x, pen_y, (int16_t)(ime_caret_x + 1),
-                                (int16_t)(pen_y + lh - 1) };
+            GuiRect caret_r = {ime_caret_x, pen_y, (int16_t)(ime_caret_x + 1),
+                               (int16_t)(pen_y + lh - 1)};
             egui_draw_rect(buf, stride, tile, &tclip, caret_r, fg);
 #endif
         } else {
@@ -931,24 +942,24 @@ void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
                 if (focused && s->caret != s->sel_anchor) {
                     uint16_t sa = (s->sel_anchor < s->caret) ? s->sel_anchor : s->caret;
                     uint16_t sb = (s->sel_anchor > s->caret) ? s->sel_anchor : s->caret;
-                    int16_t x_a = (int16_t)(text_box.x1 + egui__caret_x(ctx, s->buf, sa, st->font_size) - sx);
-                    int16_t x_b = (int16_t)(text_box.x1 + egui__caret_x(ctx, s->buf, sb, st->font_size) - sx - 1);
+                    int16_t x_a =
+                        (int16_t)(text_box.x1 + egui__caret_x(ctx, s->buf, sa, st->font_size) - sx);
+                    int16_t x_b = (int16_t)(text_box.x1 +
+                                            egui__caret_x(ctx, s->buf, sb, st->font_size) - sx - 1);
                     if (x_a <= x_b) {
                         GuiColor sel_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x452563EBu : 0xBDFEu);
-                        GuiRect sr = { x_a, pen_y, x_b, (int16_t)(pen_y + lh - 1) };
+                        GuiRect sr = {x_a, pen_y, x_b, (int16_t)(pen_y + lh - 1)};
                         egui_draw_rect(buf, stride, tile, &tclip, sr, sel_c);
                     }
                 }
-                egui__paint_str_at(ctx, buf, stride, tile, &tclip,
-                                   (int16_t)(text_box.x1 - sx), pen_y,
-                                   s->buf, st->font_size, fg);
+                egui__paint_str_at(ctx, buf, stride, tile, &tclip, (int16_t)(text_box.x1 - sx),
+                                   pen_y, s->buf, st->font_size, fg);
             } else if (s && s->placeholder && s->placeholder[0]) {
-                egui__paint_str_at(ctx, buf, stride, tile, &tclip,
-                                   text_box.x1, pen_y,
+                egui__paint_str_at(ctx, buf, stride, tile, &tclip, text_box.x1, pen_y,
                                    s->placeholder, st->font_size, ph_c);
             }
             if (focused && editable) {
-                GuiRect caret_r = { cx, pen_y, (int16_t)(cx + 1), (int16_t)(pen_y + lh - 1) };
+                GuiRect caret_r = {cx, pen_y, (int16_t)(cx + 1), (int16_t)(pen_y + lh - 1)};
                 egui_draw_rect(buf, stride, tile, &tclip, caret_r, fg);
             }
         }
@@ -956,26 +967,24 @@ void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
 
     int16_t div_x = (int16_t)(ax1 - 1);
     if (div_x > n->x + inset && n->h > 8) {
-        egui_draw_line(buf, stride, tile, clip, div_x, (int16_t)(n->y + 4),
-                       div_x, (int16_t)(n->y + n->h - 5), 1u,
-                       EGUI_COL(0xE2, 0xE8, 0xF0));
+        egui_draw_line(buf, stride, tile, clip, div_x, (int16_t)(n->y + 4), div_x,
+                       (int16_t)(n->y + n->h - 5), 1u, EGUI_COL(0xE2, 0xE8, 0xF0));
     }
 
     int16_t acx = (int16_t)((ax1 + n->x + n->w - 1 - inset) / 2);
     int16_t acy = (int16_t)(n->y + n->h / 2);
-    GuiColor chev_c = (st->text_color != EGUI_COLOR_WHITE)
-                          ? st->text_color
-                          : EGUI_COL(0x47, 0x55, 0x69);
+    GuiColor chev_c =
+        (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : EGUI_COL(0x47, 0x55, 0x69);
     if (ctx->open_combo == idx) {
-        egui_draw_line(buf, stride, tile, clip, (int16_t)(acx - 4), (int16_t)(acy + 2),
-                       acx, (int16_t)(acy - 2), 2u, chev_c);
-        egui_draw_line(buf, stride, tile, clip, acx, (int16_t)(acy - 2),
-                       (int16_t)(acx + 4), (int16_t)(acy + 2), 2u, chev_c);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(acx - 4), (int16_t)(acy + 2), acx,
+                       (int16_t)(acy - 2), 2u, chev_c);
+        egui_draw_line(buf, stride, tile, clip, acx, (int16_t)(acy - 2), (int16_t)(acx + 4),
+                       (int16_t)(acy + 2), 2u, chev_c);
     } else {
-        egui_draw_line(buf, stride, tile, clip, (int16_t)(acx - 4), (int16_t)(acy - 2),
-                       acx, (int16_t)(acy + 2), 2u, chev_c);
-        egui_draw_line(buf, stride, tile, clip, acx, (int16_t)(acy + 2),
-                       (int16_t)(acx + 4), (int16_t)(acy - 2), 2u, chev_c);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(acx - 4), (int16_t)(acy - 2), acx,
+                       (int16_t)(acy + 2), 2u, chev_c);
+        egui_draw_line(buf, stride, tile, clip, acx, (int16_t)(acy + 2), (int16_t)(acx + 4),
+                       (int16_t)(acy - 2), 2u, chev_c);
     }
 }
 
@@ -1022,15 +1031,15 @@ void egui__combobox_paint_popup(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, 
     bool has_sb = (fcnt > vis);
     int16_t right_pad = has_sb ? 8 : 4;
     int16_t text_pad = (st.pad > 0) ? (int16_t)st.pad : 6;
-    GuiColor fg = (st.text_color != EGUI_COLOR_WHITE)
-                      ? st.text_color
-                      : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor fg = (st.text_color != EGUI_COLOR_WHITE) ? st.text_color : EGUI_COL(0x0F, 0x17, 0x2A);
     GuiColor hi_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x262563EBu : 0xD6BFu);
     GuiColor sel_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0x402563EBu : 0xAD5Fu);
 
     uint16_t eff_scroll = s->scroll_item;
-    if (fcnt <= vis) eff_scroll = 0u;
-    else if (eff_scroll > (uint16_t)(fcnt - vis)) eff_scroll = (uint16_t)(fcnt - vis);
+    if (fcnt <= vis)
+        eff_scroll = 0u;
+    else if (eff_scroll > (uint16_t)(fcnt - vis))
+        eff_scroll = (uint16_t)(fcnt - vis);
 
     for (uint16_t r = 0u; r < vis; r++) {
         uint16_t vis_i = (uint16_t)(eff_scroll + r);
@@ -1039,18 +1048,17 @@ void egui__combobox_paint_popup(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, 
 
         int16_t ry1 = (int16_t)(pr.y1 + 4 + (int32_t)r * ih);
         int16_t ry2 = (int16_t)(ry1 + ih - 1);
-        GuiRect row = { (int16_t)(pr.x1 + 4), ry1, (int16_t)(pr.x2 - right_pad), ry2 };
+        GuiRect row = {(int16_t)(pr.x1 + 4), ry1, (int16_t)(pr.x2 - right_pad), ry2};
         GuiRect rclip;
         if (!egui__rect_intersect(row, pclip, &rclip)) continue;
         if (orig == s->selected || (int16_t)vis_i == s->hover_vis) {
             GuiColor hc = (orig == s->selected) ? sel_c : hi_c;
             egui_draw_rrect(buf, stride, &tile, &rclip, row, 4u, hc);
         }
-        GuiRect tb = { (int16_t)(row.x1 + text_pad), row.y1,
-                       (int16_t)(row.x2 - text_pad), row.y2 };
+        GuiRect tb = {(int16_t)(row.x1 + text_pad), row.y1, (int16_t)(row.x2 - text_pad), row.y2};
         const char *label = s->items[orig] ? s->items[orig] : "";
-        egui_paint_str_in_rect(ctx, buf, stride, &tile, &rclip, tb, label,
-                               st.font_size, fg, TEXT_ALIGN_LEFT);
+        egui_paint_str_in_rect(ctx, buf, stride, &tile, &rclip, tb, label, st.font_size, fg,
+                               TEXT_ALIGN_LEFT);
     }
 
     if (has_sb) {
@@ -1063,8 +1071,8 @@ void egui__combobox_paint_popup(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, 
             if (th_h < 8) th_h = 8;
             int32_t max_s = (int32_t)(fcnt - vis);
             int32_t th_y1 = tr_y1 + ((tr_h - th_h) * (int32_t)eff_scroll) / max_s;
-            GuiRect thumb = { tr_x1, (int16_t)th_y1, (int16_t)(tr_x1 + 2),
-                              (int16_t)(th_y1 + th_h - 1) };
+            GuiRect thumb = {tr_x1, (int16_t)th_y1, (int16_t)(tr_x1 + 2),
+                             (int16_t)(th_y1 + th_h - 1)};
             egui_draw_rect(buf, stride, &tile, &pclip, thumb, EGUI_COL(0x94, 0xA3, 0xB8));
         }
     }
@@ -1077,8 +1085,7 @@ void egui__combobox_paint_popup(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, 
  * when the node is not a live TAG_COMBOBOX or the buffer is
  * invalid. */
 
-bool egui_combobox_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap,
-                        const char *placeholder)
+bool egui_combobox_bind(GuiCtx *ctx, GuiIdx idx, char *buf, uint16_t cap, const char *placeholder)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_COMBOBOX || !buf || cap == 0u) {
         return false;
@@ -1360,8 +1367,8 @@ int32_t egui_combobox_filtered_item(const GuiCtx *ctx, GuiIdx idx, uint16_t visi
  * Out-params may be NULL.
  */
 
-bool egui_combobox_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect,
-                              int16_t *out_item_h, uint16_t *out_visible_count)
+bool egui_combobox_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect, int16_t *out_item_h,
+                              uint16_t *out_visible_count)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_COMBOBOX) return false;
     const GuiNode *n = &ctx->nodes[idx];
@@ -1395,7 +1402,7 @@ bool egui_combobox_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect,
     int32_t fit_i = (avail_h >= ih) ? (avail_h / ih) : 1;
     if (fit_i < (int32_t)vis) vis = (uint16_t)fit_i;
 
-    if (out_rect) *out_rect = (GuiRect) { x1, y1, x2, y2 };
+    if (out_rect) *out_rect = (GuiRect){x1, y1, x2, y2};
     if (out_item_h) *out_item_h = ih;
     if (out_visible_count) *out_visible_count = vis;
     return true;
@@ -1406,8 +1413,8 @@ bool egui_combobox_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect,
  * bound yet. */
 
 void egui_combobox_set_callbacks(GuiCtx *ctx, GuiIdx idx,
-                                 void (*on_select)(GuiIdx node, uint16_t item_idx,
-                                                   const char *text, void *user),
+                                 void (*on_select)(GuiIdx node, uint16_t item_idx, const char *text,
+                                                   void *user),
                                  void (*on_change)(GuiIdx node, const char *text, void *user))
 {
     GuiComboboxSlot *s = find_combo_slot(ctx, idx);

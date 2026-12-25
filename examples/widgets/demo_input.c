@@ -15,20 +15,25 @@ static void on_input_change(GuiIdx n, const char *text, void *u)
 
 static void on_input_submit(GuiIdx n, const char *text, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     demo_status("Submit: '%s'", text ? text : "");
 }
 
 static void on_undo(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
-    if (egui_input_undo(&g_ctx, g_in_user)) demo_status("Undo applied");
-    else demo_status("Nothing to undo");
+    (void)n;
+    (void)u;
+    if (egui_input_undo(&g_ctx, g_in_user))
+        demo_status("Undo applied");
+    else
+        demo_status("Nothing to undo");
 }
 
 static void on_clear(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     g_user_buf[0] = '\0';
     egui_input_bind(&g_ctx, g_in_user, g_user_buf, sizeof(g_user_buf), "Enter username...");
     demo_status("Cleared username");

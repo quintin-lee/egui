@@ -9,21 +9,22 @@ static const char *const k_boards[6] = {
 
 static void on_combo_select(GuiIdx n, uint16_t idx, const char *text, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     demo_status("Picked #%u: %s", (unsigned)idx, text ? text : "");
 }
 
 static void on_combo_change(GuiIdx n, const char *text, void *u)
 {
     (void)u;
-    demo_status("Matches: %u ('%s')",
-                (unsigned)egui_combobox_filtered_count(&g_ctx, n),
+    demo_status("Matches: %u ('%s')", (unsigned)egui_combobox_filtered_count(&g_ctx, n),
                 text ? text : "");
 }
 
 static void on_open_popup(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     egui_combobox_open(&g_ctx, g_combo);
 }
 

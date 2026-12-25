@@ -11,10 +11,14 @@
 extern int g_fail;
 extern int g_checks;
 
-#define CHECK(cond) do { \
-    g_checks++; \
-    if (!(cond)) { g_fail++; printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); } \
-} while (0)
+#define CHECK(cond)                                                \
+    do {                                                           \
+        g_checks++;                                                \
+        if (!(cond)) {                                             \
+            g_fail++;                                              \
+            printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); \
+        }                                                          \
+    } while (0)
 
 #define CAP_W 320
 #define CAP_H 240

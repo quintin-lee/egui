@@ -10,8 +10,7 @@
  * Normalize `(anchor, caret)` selection endpoints into forward-ordered `(start, end)` bounds
  * clamped to valid blocks/slices; returns false when selection is empty.
  */
-bool egui__dv_has_nonempty_sel(const GuiDocViewSlot *s,
-                               uint32_t *out_sb, uint32_t *out_so,
+bool egui__dv_has_nonempty_sel(const GuiDocViewSlot *s, uint32_t *out_sb, uint32_t *out_so,
                                uint32_t *out_eb, uint32_t *out_eo)
 {
     if (!s || !s->blocks || s->count == 0u) return false;
@@ -35,8 +34,10 @@ bool egui__dv_has_nonempty_sel(const GuiDocViewSlot *s,
     }
     if (sb > eb || (sb == eb && so > eo)) {
         uint32_t tb = sb, to = so;
-        sb = eb; so = eo;
-        eb = tb; eo = to;
+        sb = eb;
+        so = eo;
+        eb = tb;
+        eo = to;
     }
     if (sb == eb && so == eo) return false;
     if (out_sb) *out_sb = sb;
@@ -61,10 +62,8 @@ typedef enum {
  * text selection / link clicks, using checkpoint-accelerated scrolling offsets.
  */
 static DvHitPart dv_hit_test_point(const GuiCtx *ctx, GuiIdx idx, const GuiDocViewSlot *s,
-                                   int16_t x, int16_t y,
-                                   uint32_t *out_bi, uint32_t *out_off,
-                                   bool *out_is_link, DvLinkInfo *out_link,
-                                   uint8_t *out_act_idx)
+                                   int16_t x, int16_t y, uint32_t *out_bi, uint32_t *out_off,
+                                   bool *out_is_link, DvLinkInfo *out_link, uint8_t *out_act_idx)
 {
     if (out_is_link) *out_is_link = false;
     if (out_link) memset(out_link, 0, sizeof(*out_link));
@@ -111,15 +110,14 @@ static DvHitPart dv_hit_test_point(const GuiCtx *ctx, GuiIdx idx, const GuiDocVi
             if (out_off) *out_off = 0u;
             return DV_HIT_COPY_BTN;
         }
-        if (s->blocks[bi].kind == EGUI_DOC_TOOL_CALL &&
-            x >= blk_x1 && x <= blk_x2 &&
+        if (s->blocks[bi].kind == EGUI_DOC_TOOL_CALL && x >= blk_x1 && x <= blk_x2 &&
             (int64_t)y >= sy1 && (int64_t)y < sy1 + bm.hdr_h) {
             if (out_bi) *out_bi = bi;
             if (out_off) *out_off = 0u;
             return DV_HIT_TOOL_HEADER;
         }
-        if (bm.action_count > 0u &&
-            (int64_t)y >= sy1 + bm.action_y1_rel && (int64_t)y <= sy1 + bm.action_y2_rel) {
+        if (bm.action_count > 0u && (int64_t)y >= sy1 + bm.action_y1_rel &&
+            (int64_t)y <= sy1 + bm.action_y2_rel) {
             for (uint8_t ai = 0u; ai < bm.action_count; ai++) {
                 if (x >= cx1 + bm.action_x1_rel[ai] && x <= cx1 + bm.action_x2_rel[ai]) {
                     if (out_bi) *out_bi = bi;
@@ -131,8 +129,10 @@ static DvHitPart dv_hit_test_point(const GuiCtx *ctx, GuiIdx idx, const GuiDocVi
         }
         if (bm.has_text) {
             int64_t dist = 0;
-            if ((int64_t)y < sy1) dist = sy1 - (int64_t)y;
-            else if ((int64_t)y > sy2) dist = (int64_t)y - sy2;
+            if ((int64_t)y < sy1)
+                dist = sy1 - (int64_t)y;
+            else if ((int64_t)y > sy2)
+                dist = (int64_t)y - sy2;
             if (dist < best_dist) {
                 best_dist = dist;
                 closest_text_bi = bi;
@@ -141,20 +141,21 @@ static DvHitPart dv_hit_test_point(const GuiCtx *ctx, GuiIdx idx, const GuiDocVi
                 DvWalkRes wr;
                 if (b->kind == EGUI_DOC_DIFF) {
                     uint8_t hdr_fs = (base_fs > 2u) ? (uint8_t)(base_fs - 2u) : base_fs;
-                    wr = egui__dv_diff_walk(ctx, DV_WALK_HIT, b->text, tlen, bm.text_fs, hdr_fs, blk_w,
-                                      false, 0u, 0u, (GuiColor *)0, 0, (const GuiRect *)0,
-                                      (const GuiRect *)0, blk_x1, sy1 + bm.text_y_rel, x, (int64_t)y);
+                    wr = egui__dv_diff_walk(ctx, DV_WALK_HIT, b->text, tlen, bm.text_fs, hdr_fs,
+                                            blk_w, false, 0u, 0u, (GuiColor *)0, 0,
+                                            (const GuiRect *)0, (const GuiRect *)0, blk_x1,
+                                            sy1 + bm.text_y_rel, x, (int64_t)y);
                 } else if (b->kind == EGUI_DOC_TABLE) {
-                    wr = egui__dv_table_walk(ctx, DV_WALK_HIT, b->text, tlen, bm.text_fs, blk_w, 0u, false,
-                                       false, 0u, 0u, 0u, (GuiColor *)0, 0,
-                                       (const GuiRect *)0, (const GuiRect *)0,
-                                       blk_x1, sy1 + bm.text_y_rel, x, (int64_t)y);
+                    wr = egui__dv_table_walk(ctx, DV_WALK_HIT, b->text, tlen, bm.text_fs, blk_w, 0u,
+                                             false, false, 0u, 0u, 0u, (GuiColor *)0, 0,
+                                             (const GuiRect *)0, (const GuiRect *)0, blk_x1,
+                                             sy1 + bm.text_y_rel, x, (int64_t)y);
                 } else {
                     wr = egui__dv_walk_block_text(
-                        ctx, s, b, DV_WALK_HIT, b->text, tlen, bm.text_fs, bm.text_w,
-                        bm.text_bold, 0u, false, false, 0u, false, 0u, 0u, 0u, (GuiColor *)0, 0,
-                        (const GuiRect *)0, (const GuiRect *)0,
-                        (int16_t)(cx1 + bm.text_x_rel), sy1 + bm.text_y_rel, x, (int64_t)y);
+                        ctx, s, b, DV_WALK_HIT, b->text, tlen, bm.text_fs, bm.text_w, bm.text_bold,
+                        0u, false, false, 0u, false, 0u, 0u, 0u, (GuiColor *)0, 0,
+                        (const GuiRect *)0, (const GuiRect *)0, (int16_t)(cx1 + bm.text_x_rel),
+                        sy1 + bm.text_y_rel, x, (int64_t)y);
                 }
                 closest_text_off = wr.hit_off;
                 if (dist == 0 && wr.hit_is_link) {
@@ -211,9 +212,8 @@ void egui__docview_clear_hover(GuiCtx *ctx, GuiIdx idx)
 {
     GuiDocViewSlot *s = egui__dv_find_slot(ctx, idx);
     if (!s) return;
-    if (s->hover_copy_block != -1 || s->hover_tool_block != -1 ||
-        s->hover_link_block != -1 || s->hover_link_s != 0u ||
-        s->hover_action_block != -1 || s->hover_action_idx != -1) {
+    if (s->hover_copy_block != -1 || s->hover_tool_block != -1 || s->hover_link_block != -1 ||
+        s->hover_link_s != 0u || s->hover_action_block != -1 || s->hover_action_idx != -1) {
         s->hover_copy_block = -1;
         s->hover_tool_block = -1;
         s->hover_link_block = -1;
@@ -229,8 +229,8 @@ GuiCursor egui__docview_cursor(const GuiCtx *ctx, GuiIdx idx)
 {
     const GuiDocViewSlot *s = egui__dv_find_slot_c(ctx, idx);
     if (!s) return EGUI_CURSOR_DEFAULT;
-    if (s->hover_copy_block >= 0 || s->hover_tool_block >= 0 ||
-        s->hover_link_block >= 0 || s->hover_action_block >= 0) {
+    if (s->hover_copy_block >= 0 || s->hover_tool_block >= 0 || s->hover_link_block >= 0 ||
+        s->hover_action_block >= 0) {
         return EGUI_CURSOR_POINTER;
     }
     return (s->flags & EGUI_DOCVIEW_SELECTABLE) ? EGUI_CURSOR_TEXT : EGUI_CURSOR_DEFAULT;
@@ -238,22 +238,22 @@ GuiCursor egui__docview_cursor(const GuiCtx *ctx, GuiIdx idx)
 
 /**
  * Handle pointer-down inside `TAG_DOCVIEW`: single-click starts drag selection, double-click
- * selects UTF-8 word bounds, triple-click selects the entire block, or clears selection on empty hit.
+ * selects UTF-8 word bounds, triple-click selects the entire block, or clears selection on empty
+ * hit.
  */
 void egui__docview_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiDocViewSlot *s = egui__dv_find_slot(ctx, idx);
     if (!s || (s->flags & EGUI_DOCVIEW_SELECTABLE) == 0u) return;
     uint32_t bi = 0u, off = 0u;
-    DvHitPart part = dv_hit_test_point(ctx, idx, s, x, y, &bi, &off,
-                                       (bool *)0, (DvLinkInfo *)0, (uint8_t *)0);
+    DvHitPart part =
+        dv_hit_test_point(ctx, idx, s, x, y, &bi, &off, (bool *)0, (DvLinkInfo *)0, (uint8_t *)0);
     if (part == DV_HIT_COPY_BTN || part == DV_HIT_TOOL_HEADER || part == DV_HIT_ACTION_BTN) {
         s->dragging_sel = false;
         return;
     }
     if (part == DV_HIT_TEXT) {
-        if ((ctx->click_count == 2u || ctx->click_count == 3u) &&
-            s->blocks && bi < s->count) {
+        if ((ctx->click_count == 2u || ctx->click_count == 3u) && s->blocks && bi < s->count) {
             uint32_t blen = dv_slice_len(s->blocks[bi].text, s->blocks[bi].text_len);
             s->dragging_sel = false;
             s->sel_anchor_block = bi;
@@ -264,7 +264,8 @@ void egui__docview_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
             } else {
                 uint32_t win_s = (off > 16384u) ? (off - 16384u) : 0u;
                 if (win_s > 0u) {
-                    while (win_s < blen && (((uint8_t)s->blocks[bi].text[win_s] & 0xC0u) == 0x80u)) {
+                    while (win_s < blen &&
+                           (((uint8_t)s->blocks[bi].text[win_s] & 0xC0u) == 0x80u)) {
                         win_s++;
                     }
                 }
@@ -276,9 +277,8 @@ void egui__docview_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
                         win_len--;
                     }
                 }
-                uint16_t rel_pos = (off >= win_s && (off - win_s) <= win_len)
-                                       ? (uint16_t)(off - win_s)
-                                       : 0u;
+                uint16_t rel_pos =
+                    (off >= win_s && (off - win_s) <= win_len) ? (uint16_t)(off - win_s) : 0u;
                 uint16_t wa = rel_pos, wb = rel_pos;
                 egui__utf8_word_bounds(s->blocks[bi].text + win_s, win_len, rel_pos, &wa, &wb);
                 s->sel_anchor_off = win_s + wa;
@@ -293,8 +293,8 @@ void egui__docview_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
         s->sel_caret_block = bi;
         s->sel_caret_off = off;
         egui_invalidate_node(ctx, idx);
-    } else if (egui__dv_has_nonempty_sel(s, (uint32_t *)0, (uint32_t *)0,
-                                         (uint32_t *)0, (uint32_t *)0)) {
+    } else if (egui__dv_has_nonempty_sel(s, (uint32_t *)0, (uint32_t *)0, (uint32_t *)0,
+                                         (uint32_t *)0)) {
         s->dragging_sel = false;
         s->sel_anchor_block = 0u;
         s->sel_anchor_off = 0u;
@@ -310,8 +310,8 @@ bool egui__docview_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     GuiDocViewSlot *s = egui__dv_find_slot(ctx, idx);
     if (!s || !s->dragging_sel || (s->flags & EGUI_DOCVIEW_SELECTABLE) == 0u) return false;
     uint32_t bi = 0u, off = 0u;
-    DvHitPart part = dv_hit_test_point(ctx, idx, s, x, y, &bi, &off,
-                                       (bool *)0, (DvLinkInfo *)0, (uint8_t *)0);
+    DvHitPart part =
+        dv_hit_test_point(ctx, idx, s, x, y, &bi, &off, (bool *)0, (DvLinkInfo *)0, (uint8_t *)0);
     if (part != DV_HIT_TEXT) return true;
     if (s->sel_caret_block != bi || s->sel_caret_off != off) {
         s->sel_caret_block = bi;
@@ -329,9 +329,9 @@ void egui__docview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiDocViewSlot *s = egui__dv_find_slot(ctx, idx);
     if (!s) return;
-    bool was_drag_sel = s->dragging_sel &&
-                        egui__dv_has_nonempty_sel(s, (uint32_t *)0, (uint32_t *)0,
-                                                  (uint32_t *)0, (uint32_t *)0);
+    bool was_drag_sel =
+        s->dragging_sel &&
+        egui__dv_has_nonempty_sel(s, (uint32_t *)0, (uint32_t *)0, (uint32_t *)0, (uint32_t *)0);
     s->dragging_sel = false;
     if (was_drag_sel) return;
 
@@ -340,14 +340,14 @@ void egui__docview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     DvLinkInfo li;
     uint8_t act_idx = 0u;
     DvHitPart part = dv_hit_test_point(ctx, idx, s, x, y, &bi, &off, &is_link, &li, &act_idx);
-    if (part == DV_HIT_ACTION_BTN && s->blocks && bi < s->count &&
-        s->blocks[bi].actions && act_idx < s->blocks[bi].action_count) {
+    if (part == DV_HIT_ACTION_BTN && s->blocks && bi < s->count && s->blocks[bi].actions &&
+        act_idx < s->blocks[bi].action_count) {
         const GuiDocAction *act = &s->blocks[bi].actions[act_idx];
         if (!act->disabled && s->on_block_action) {
             s->on_block_action(idx, bi, s->blocks[bi].id, act->id, ctx->user_data);
         }
     } else if (part == DV_HIT_COPY_BTN && s->blocks && bi < s->count &&
-        (s->blocks[bi].kind == EGUI_DOC_CODE || s->blocks[bi].kind == EGUI_DOC_DIFF)) {
+               (s->blocks[bi].kind == EGUI_DOC_CODE || s->blocks[bi].kind == EGUI_DOC_DIFF)) {
         if (s->on_copy_code) {
             uint32_t clen = dv_slice_len(s->blocks[bi].text, s->blocks[bi].text_len);
             s->on_copy_code(idx, bi, s->blocks[bi].text, clen, ctx->user_data);
@@ -361,14 +361,14 @@ void egui__docview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
         if (s->on_toggle_block) {
             s->on_toggle_block(idx, bi, next_col, ctx->user_data);
         }
-    } else if (part == DV_HIT_TEXT && ctx->click_count < 2u && is_link &&
-               s->blocks && bi < s->count && s->on_link_click) {
+    } else if (part == DV_HIT_TEXT && ctx->click_count < 2u && is_link && s->blocks &&
+               bi < s->count && s->on_link_click) {
         const char *txt = s->blocks[bi].text;
         uint32_t tlen = dv_slice_len(txt, s->blocks[bi].text_len);
-        if (txt && li.url_off <= tlen && li.url_len <= tlen - li.url_off &&
-            li.lbl_off <= tlen && li.lbl_len <= tlen - li.lbl_off) {
-            s->on_link_click(idx, bi, txt + li.url_off, li.url_len,
-                             txt + li.lbl_off, li.lbl_len, ctx->user_data);
+        if (txt && li.url_off <= tlen && li.url_len <= tlen - li.url_off && li.lbl_off <= tlen &&
+            li.lbl_len <= tlen - li.lbl_off) {
+            s->on_link_click(idx, bi, txt + li.url_off, li.url_len, txt + li.lbl_off, li.lbl_len,
+                             ctx->user_data);
         }
     }
 }
@@ -391,14 +391,14 @@ bool egui__docview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
         return true;
     }
     if (key == EGUI_KEY_ESCAPE) {
-        if (!egui__dv_has_nonempty_sel(s, (uint32_t *)0, (uint32_t *)0,
-                                       (uint32_t *)0, (uint32_t *)0)) {
+        if (!egui__dv_has_nonempty_sel(s, (uint32_t *)0, (uint32_t *)0, (uint32_t *)0,
+                                       (uint32_t *)0)) {
             return false;
         }
         egui_docview_clear_selection(ctx, idx);
         return true;
     }
-    GuiRect body = { 0, 0, -1, -1 };
+    GuiRect body = {0, 0, -1, -1};
     int32_t total_h = 0;
     int32_t max_s = egui__dv_max_scroll(ctx, idx, s, &body, &total_h);
     (void)total_h;
@@ -502,7 +502,8 @@ static void dv_copy_emit_run(const DvInlineRun *run, void *user)
             c->full = true;
             break;
         }
-        for (uint8_t k = 0u; k < clen; k++) c->out[c->written++] = c->text[pos + k];
+        for (uint8_t k = 0u; k < clen; k++)
+            c->out[c->written++] = c->text[pos + k];
         pos += clen;
     }
     if (pos < z) c->full = true;
@@ -560,8 +561,8 @@ uint32_t egui_docview_copy_selection(const GuiCtx *ctx, GuiIdx idx, char *out, u
                    ((b->flags & EGUI_DOC_ANSI) != 0u ||
                     (b->text && tlen > 0u && memchr(b->text, '\x1b', tlen) != NULL))) {
             bool trunc = false;
-            written += egui__dv_ansi_copy_clean(b->text, a, z, out + written,
-                                               avail - written, &trunc);
+            written +=
+                egui__dv_ansi_copy_clean(b->text, a, z, out + written, avail - written, &trunc);
             if (trunc) break;
         } else if (b->text) {
             uint32_t pos = a;
@@ -569,7 +570,8 @@ uint32_t egui_docview_copy_selection(const GuiCtx *ctx, GuiIdx idx, char *out, u
                 uint8_t clen = dv_utf8_char_len((uint8_t)b->text[pos]);
                 if (pos + clen > z) clen = (uint8_t)(z - pos);
                 if (written + clen > avail) break;
-                for (uint8_t k = 0u; k < clen; k++) out[written++] = b->text[pos + k];
+                for (uint8_t k = 0u; k < clen; k++)
+                    out[written++] = b->text[pos + k];
                 pos += clen;
             }
             if (pos < z) break;

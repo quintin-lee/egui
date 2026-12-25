@@ -58,7 +58,8 @@ static void pv_reset_slot(GuiPageViewSlot *s)
     s->on_change = (void (*)(GuiIdx, uint16_t, void *))0;
 }
 
-EGUI_DECLARE_SLOT(pv_slot, GuiPageViewSlot, pageviews, TAG_PAGEVIEW, EGUI_MAX_PAGEVIEWS, pv_reset_slot)
+EGUI_DECLARE_SLOT(pv_slot, GuiPageViewSlot, pageviews, TAG_PAGEVIEW, EGUI_MAX_PAGEVIEWS,
+                  pv_reset_slot)
 
 /*
  * Effective behavior flags of a pageview.  Falls back to
@@ -153,8 +154,8 @@ static void pv_anim_step(GuiCtx *ctx, GuiIdx node, int32_t value, void *user)
  *                        (0 = no animation);
  *         duration_ms  - transition duration.
  */
-static void pv_commit_page(GuiCtx *ctx, GuiIdx idx, GuiPageViewSlot *s,
-                           uint16_t new_page, int16_t anim_from, uint32_t duration_ms)
+static void pv_commit_page(GuiCtx *ctx, GuiIdx idx, GuiPageViewSlot *s, uint16_t new_page,
+                           int16_t anim_from, uint32_t duration_ms)
 {
     uint16_t old_page = s->page;
     s->page = new_page;
@@ -216,8 +217,8 @@ void egui__pageview_free(GuiCtx *ctx, GuiIdx idx)
  * Params: avail_w - available width hint for pages with auto width.
  * Returns: natural w/h written to *out_w / *out_h.
  */
-void egui__pageview_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                           int16_t avail_w, int32_t *out_w, int32_t *out_h)
+void egui__pageview_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                            int32_t *out_w, int32_t *out_h)
 {
     int32_t max_w = EGUI_DESKTOP ? 280 : 180;
     int32_t max_h = EGUI_DESKTOP ? 160 : 100;
@@ -305,8 +306,8 @@ bool egui__pageview_content_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out)
  * On desktop builds the node's scroll fields are cleared so a
  * pageview never scrolls vertically.
  */
-void egui__pageview_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                          int16_t inset_x, int16_t inset_y, int16_t inner_w, int16_t inner_h)
+void egui__pageview_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t inset_x,
+                           int16_t inset_y, int16_t inner_w, int16_t inner_h)
 {
     (void)st;
     GuiNode *n = &ctx->nodes[idx];
@@ -320,8 +321,10 @@ void egui__pageview_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
     uint16_t cur = 0u;
     int16_t drag_off = 0;
     if (s) {
-        if (count == 0u) s->page = 0u;
-        else if (s->page >= count) s->page = (uint16_t)(count - 1u);
+        if (count == 0u)
+            s->page = 0u;
+        else if (s->page >= count)
+            s->page = (uint16_t)(count - 1u);
         cur = s->page;
         drag_off = s->drag_offset;
     }
@@ -462,7 +465,8 @@ bool egui__pageview_drag_move(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 
     GuiRect cr;
-    int16_t page_w = egui__pageview_content_rect(ctx, idx, &cr) ? (int16_t)(cr.x2 - cr.x1 + 1) : 100;
+    int16_t page_w =
+        egui__pageview_content_rect(ctx, idx, &cr) ? (int16_t)(cr.x2 - cr.x1 + 1) : 100;
     bool loop = (s->flags & EGUI_PAGEVIEW_LOOP) != 0u;
     if (!loop) {
         int32_t max_r = page_w / 3;
@@ -514,7 +518,8 @@ bool egui__pageview_drag_end(GuiCtx *ctx, GuiIdx idx)
 
     uint16_t count = pv_count_pages(ctx, idx);
     GuiRect cr;
-    int16_t page_w = egui__pageview_content_rect(ctx, idx, &cr) ? (int16_t)(cr.x2 - cr.x1 + 1) : 100;
+    int16_t page_w =
+        egui__pageview_content_rect(ctx, idx, &cr) ? (int16_t)(cr.x2 - cr.x1 + 1) : 100;
     int16_t thresh = (int16_t)(page_w / 4);
     if (thresh < 20) thresh = 20;
 
@@ -524,11 +529,15 @@ bool egui__pageview_drag_end(GuiCtx *ctx, GuiIdx idx)
 
     if (count > 1u) {
         if (off <= -thresh) {
-            if (s->page + 1u < count) target = (uint16_t)(s->page + 1u);
-            else if (loop) target = 0u;
+            if (s->page + 1u < count)
+                target = (uint16_t)(s->page + 1u);
+            else if (loop)
+                target = 0u;
         } else if (off >= thresh) {
-            if (s->page > 0u) target = (uint16_t)(s->page - 1u);
-            else if (loop) target = (uint16_t)(count - 1u);
+            if (s->page > 0u)
+                target = (uint16_t)(s->page - 1u);
+            else if (loop)
+                target = (uint16_t)(count - 1u);
         }
     }
 
@@ -576,11 +585,15 @@ void egui__pageview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     bool loop = (s->flags & EGUI_PAGEVIEW_LOOP) != 0u;
 
     if (key == EGUI_KEY_LEFT) {
-        if (s->page > 0u) egui_pageview_set_page(ctx, idx, (uint16_t)(s->page - 1u));
-        else if (loop && count > 1u) egui_pageview_set_page(ctx, idx, (uint16_t)(count - 1u));
+        if (s->page > 0u)
+            egui_pageview_set_page(ctx, idx, (uint16_t)(s->page - 1u));
+        else if (loop && count > 1u)
+            egui_pageview_set_page(ctx, idx, (uint16_t)(count - 1u));
     } else if (key == EGUI_KEY_RIGHT) {
-        if (s->page + 1u < count) egui_pageview_set_page(ctx, idx, (uint16_t)(s->page + 1u));
-        else if (loop && count > 1u) egui_pageview_set_page(ctx, idx, 0u);
+        if (s->page + 1u < count)
+            egui_pageview_set_page(ctx, idx, (uint16_t)(s->page + 1u));
+        else if (loop && count > 1u)
+            egui_pageview_set_page(ctx, idx, 0u);
     } else if (key == EGUI_KEY_HOME) {
         egui_pageview_set_page(ctx, idx, 0u);
     } else if (key == EGUI_KEY_END) {
@@ -601,17 +614,17 @@ void egui__pageview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
  * paint pass (egui__paint_node) - only the chrome and dots live here.
  */
 void egui__pageview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          const GuiNode *n, const CssComputed *st)
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st)
 {
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     if (st->has_bg) {
         egui_draw_rrect(buf, stride, tile, clip, nb, st->radius, st->bg_color);
     }
     GuiColor bd = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
     if (n->state & ST_FOCUSED) {
-        egui_draw_rrect_border(buf, stride, tile, clip, nb,
-                               st->radius ? st->radius : 4u, 1u, EGUI_COL(0x25, 0x63, 0xEB));
+        egui_draw_rrect_border(buf, stride, tile, clip, nb, st->radius ? st->radius : 4u, 1u,
+                               EGUI_COL(0x25, 0x63, 0xEB));
     } else if (st->border_w) {
         egui_draw_rrect_border(buf, stride, tile, clip, nb, st->radius, st->border_w, bd);
     }
@@ -632,8 +645,8 @@ void egui__pageview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
         if (!egui_pageview_dot_rect(ctx, idx, p, &dr)) continue;
         int16_t cx = (int16_t)((dr.x1 + dr.x2) / 2);
         int16_t cy = (int16_t)((dr.y1 + dr.y2) / 2);
-        egui_draw_circle(buf, stride, tile, clip, cx, cy, r_dot,
-                         (p == active) ? dot_act : dot_idle, true);
+        egui_draw_circle(buf, stride, tile, clip, cx, cy, r_dot, (p == active) ? dot_act : dot_idle,
+                         true);
     }
 }
 
@@ -667,8 +680,10 @@ void egui_pageview_set_page(GuiCtx *ctx, GuiIdx idx, uint16_t page)
     GuiPageViewSlot *s = ensure_pv_slot(ctx, idx);
     if (!s) return;
     uint16_t count = pv_count_pages(ctx, idx);
-    if (count == 0u) page = 0u;
-    else if (page >= count) page = (uint16_t)(count - 1u);
+    if (count == 0u)
+        page = 0u;
+    else if (page >= count)
+        page = (uint16_t)(count - 1u);
     pv_commit_page(ctx, idx, s, page, 0, 0u);
 }
 
@@ -686,14 +701,17 @@ void egui_pageview_scroll_to(GuiCtx *ctx, GuiIdx idx, uint16_t page, uint32_t du
     GuiPageViewSlot *s = ensure_pv_slot(ctx, idx);
     if (!s) return;
     uint16_t count = pv_count_pages(ctx, idx);
-    if (count == 0u) page = 0u;
-    else if (page >= count) page = (uint16_t)(count - 1u);
+    if (count == 0u)
+        page = 0u;
+    else if (page >= count)
+        page = (uint16_t)(count - 1u);
     if (duration_ms == 0u || page == s->page) {
         pv_commit_page(ctx, idx, s, page, 0, 0u);
         return;
     }
     GuiRect cr;
-    int16_t page_w = egui__pageview_content_rect(ctx, idx, &cr) ? (int16_t)(cr.x2 - cr.x1 + 1) : 100;
+    int16_t page_w =
+        egui__pageview_content_rect(ctx, idx, &cr) ? (int16_t)(cr.x2 - cr.x1 + 1) : 100;
     int32_t anim_from = ((int32_t)page - (int32_t)s->page) * (int32_t)page_w;
     if (anim_from > 16000) anim_from = 16000;
     if (anim_from < -16000) anim_from = -16000;

@@ -153,13 +153,13 @@ static GuiRect popover_anchor_rect(const GuiCtx *ctx)
     if (a != EGUI_NULL_IDX && egui__node_alive(ctx, a)) {
         const GuiNode *an = &ctx->nodes[a];
         if (an->w > 0 && an->h > 0) {
-            return (GuiRect) { an->x, an->y, (int16_t)(an->x + an->w - 1),
-                               (int16_t)(an->y + an->h - 1) };
+            return (GuiRect){an->x, an->y, (int16_t)(an->x + an->w - 1),
+                             (int16_t)(an->y + an->h - 1)};
         }
     }
     int16_t cx = (int16_t)(sw / 2);
     int16_t cy = (int16_t)(sh / 2);
-    return (GuiRect) { cx, cy, cx, cy };
+    return (GuiRect){cx, cy, cx, cy};
 }
 
 /*
@@ -205,8 +205,10 @@ static void layout_popover_node(GuiCtx *ctx)
         pw = pn->w;
         ph = pn->h;
     } else {
-        if (pst.w_unit == UNIT_PX) pw = pst.w;
-        else if (pst.w_unit == UNIT_PCT) pw = ov_pct_of(sw, pst.w);
+        if (pst.w_unit == UNIT_PX)
+            pw = pst.w;
+        else if (pst.w_unit == UNIT_PCT)
+            pw = ov_pct_of(sw, pst.w);
         else {
             egui__measure_with_width(ctx, p, -1, &mmw, &mmh);
             pw = mmw;
@@ -215,8 +217,10 @@ static void layout_popover_node(GuiCtx *ctx)
         if (sw > 16 && pw > sw - 16) pw = (int16_t)(sw - 16);
         if (pw < 0) pw = 0;
 
-        if (pst.h_unit == UNIT_PX) ph = pst.h;
-        else if (pst.h_unit == UNIT_PCT) ph = ov_pct_of(sh, pst.h);
+        if (pst.h_unit == UNIT_PX)
+            ph = pst.h;
+        else if (pst.h_unit == UNIT_PCT)
+            ph = ov_pct_of(sh, pst.h);
         else {
             egui__measure_with_width(ctx, p, pw, &mmw, &mmh);
             ph = mmh;
@@ -321,8 +325,10 @@ static int16_t drawer_resolve_size(const GuiCtx *ctx, GuiIdx d, uint8_t edge)
             sz = ov_pct_of(sh, dst.h);
         }
         if (sz <= 0) {
-            if (horiz) sz = EGUI_DESKTOP ? 280 : 200;
-            else sz = EGUI_DESKTOP ? 200 : 120;
+            if (horiz)
+                sz = EGUI_DESKTOP ? 280 : 200;
+            else
+                sz = EGUI_DESKTOP ? 200 : 120;
         }
     }
     int16_t lim = horiz ? (int16_t)(sw - 16) : (int16_t)(sh - 16);
@@ -421,7 +427,7 @@ void egui__popover_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t strid
     CssComputed pst_sh;
     egui_resolve_style(ctx, pn, &pst_sh);
     if (pst_sh.display == 1 || pst_sh.opacity_inv == 255u) return;
-    GuiRect pr_sh = { pn->x, pn->y, (int16_t)(pn->x + pn->w - 1), (int16_t)(pn->y + pn->h - 1) };
+    GuiRect pr_sh = {pn->x, pn->y, (int16_t)(pn->x + pn->w - 1), (int16_t)(pn->y + pn->h - 1)};
     if (pst_sh.opacity_inv <= 127u) {
         egui_draw_shadow_rrect(buf, stride, &tile, &tile, pr_sh, pst_sh.radius,
                                pst_sh.elevation > 0u ? pst_sh.elevation : 2u);
@@ -435,7 +441,8 @@ void egui__popover_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t strid
     GuiColor fill_c = pst.has_bg ? pst.bg_color : EGUI_COL(0xFF, 0xFF, 0xFF);
 #if EGUI_COLOR_DEPTH == 32
     if (pst_sh.opacity_inv > 0u) {
-        uint32_t a = (((fill_c >> 24) & 0xFFu) * (uint32_t)(255u - pst_sh.opacity_inv) + 127u) / 255u;
+        uint32_t a =
+            (((fill_c >> 24) & 0xFFu) * (uint32_t)(255u - pst_sh.opacity_inv) + 127u) / 255u;
         fill_c = (fill_c & 0x00FFFFFFu) | (a << 24);
     }
 #endif
@@ -469,32 +476,32 @@ void egui__popover_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t strid
         int16_t base_y = (int16_t)(pn->y - 1);
         for (int16_t r = 0; r < ah; r++) {
             int16_t hw = (int16_t)(ah - 1 - r);
-            GuiRect seg = { (int16_t)(acx - hw), (int16_t)(base_y - r),
-                            (int16_t)(acx + hw), (int16_t)(base_y - r) };
+            GuiRect seg = {(int16_t)(acx - hw), (int16_t)(base_y - r), (int16_t)(acx + hw),
+                           (int16_t)(base_y - r)};
             egui_draw_rect(buf, stride, &tile, &tile, seg, fill_c);
         }
     } else if (side == (uint8_t)EGUI_POPOVER_TOP) {
         int16_t base_y = (int16_t)(pn->y + pn->h);
         for (int16_t r = 0; r < ah; r++) {
             int16_t hw = (int16_t)(ah - 1 - r);
-            GuiRect seg = { (int16_t)(acx - hw), (int16_t)(base_y + r),
-                            (int16_t)(acx + hw), (int16_t)(base_y + r) };
+            GuiRect seg = {(int16_t)(acx - hw), (int16_t)(base_y + r), (int16_t)(acx + hw),
+                           (int16_t)(base_y + r)};
             egui_draw_rect(buf, stride, &tile, &tile, seg, fill_c);
         }
     } else if (side == (uint8_t)EGUI_POPOVER_RIGHT) {
         int16_t base_x = (int16_t)(pn->x - 1);
         for (int16_t r = 0; r < ah; r++) {
             int16_t hh = (int16_t)(ah - 1 - r);
-            GuiRect seg = { (int16_t)(base_x - r), (int16_t)(acy - hh),
-                            (int16_t)(base_x - r), (int16_t)(acy + hh) };
+            GuiRect seg = {(int16_t)(base_x - r), (int16_t)(acy - hh), (int16_t)(base_x - r),
+                           (int16_t)(acy + hh)};
             egui_draw_rect(buf, stride, &tile, &tile, seg, fill_c);
         }
     } else {
         int16_t base_x = (int16_t)(pn->x + pn->w);
         for (int16_t r = 0; r < ah; r++) {
             int16_t hh = (int16_t)(ah - 1 - r);
-            GuiRect seg = { (int16_t)(base_x + r), (int16_t)(acy - hh),
-                            (int16_t)(base_x + r), (int16_t)(acy + hh) };
+            GuiRect seg = {(int16_t)(base_x + r), (int16_t)(acy - hh), (int16_t)(base_x + r),
+                           (int16_t)(acy + hh)};
             egui_draw_rect(buf, stride, &tile, &tile, seg, fill_c);
         }
     }
@@ -565,8 +572,8 @@ void egui_popover_open(GuiCtx *ctx, GuiIdx popover_node, GuiIdx anchor_node,
     if (ctx->root != EGUI_NULL_IDX) egui_layout(ctx);
     GuiIdx first = egui_focus_next_from(ctx, EGUI_NULL_IDX);
     egui__set_focus(ctx, first);
-    egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                     (int16_t)(ctx->hal.screen_h - 1) });
+    egui_invalidate(
+        ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1)});
 }
 
 /*
@@ -606,8 +613,8 @@ void egui_popover_close(GuiCtx *ctx)
                                ? egui_focus_next_from(ctx, EGUI_NULL_IDX)
                                : EGUI_NULL_IDX);
     egui__set_focus(ctx, next_f);
-    egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                     (int16_t)(ctx->hal.screen_h - 1) });
+    egui_invalidate(
+        ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1)});
     if (cb) cb(closed, ctx->user_data);
 }
 
@@ -623,8 +630,8 @@ void egui_popover_set_arrow(GuiCtx *ctx, bool show_arrow)
     ctx->popover.show_arrow = show_arrow;
     if (egui_popover_is_open(ctx)) {
         egui_layout(ctx);
-        egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                         (int16_t)(ctx->hal.screen_h - 1) });
+        egui_invalidate(ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1),
+                                       (int16_t)(ctx->hal.screen_h - 1)});
     }
 }
 
@@ -639,8 +646,8 @@ bool egui_popover_rect(const GuiCtx *ctx, GuiRect *out_rect)
     const GuiNode *pn = &ctx->nodes[ctx->popover.node];
     if (pn->w <= 0 || pn->h <= 0) return false;
     if (out_rect) {
-        *out_rect = (GuiRect) { pn->x, pn->y, (int16_t)(pn->x + pn->w - 1),
-                                (int16_t)(pn->y + pn->h - 1) };
+        *out_rect =
+            (GuiRect){pn->x, pn->y, (int16_t)(pn->x + pn->w - 1), (int16_t)(pn->y + pn->h - 1)};
     }
     return true;
 }
@@ -659,8 +666,8 @@ static void drawer_anim_step(GuiCtx *ctx, GuiIdx node, int32_t value, void *user
     if (!ctx || ctx->drawer.node != node) return;
     ctx->drawer.anim_offset = (int16_t)(value < 0 ? 0 : value);
     layout_drawer_node(ctx);
-    egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                     (int16_t)(ctx->hal.screen_h - 1) });
+    egui_invalidate(
+        ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1)});
 }
 
 /*
@@ -703,8 +710,7 @@ static void drawer_open_common(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge ed
                                bool dismiss_backdrop, uint16_t duration_ms,
                                void (*on_close)(GuiIdx drawer_node, void *user))
 {
-    if (!ctx || !egui__node_alive(ctx, drawer_node) ||
-        ctx->nodes[drawer_node].tag != TAG_DRAWER) {
+    if (!ctx || !egui__node_alive(ctx, drawer_node) || ctx->nodes[drawer_node].tag != TAG_DRAWER) {
         return;
     }
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
@@ -753,8 +759,8 @@ static void drawer_open_common(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge ed
     } else {
         egui_anim_stop(ctx, drawer_node, EGUI_DRAWER_ANIM_TAG);
     }
-    egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                     (int16_t)(ctx->hal.screen_h - 1) });
+    egui_invalidate(
+        ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1)});
     if (replaced_cb) replaced_cb(replaced_drawer, ctx->user_data);
 }
 
@@ -817,14 +823,13 @@ void egui_drawer_close(GuiCtx *ctx)
     ctx->touch_node = EGUI_NULL_IDX;
     ctx->touch_active = false;
     if (ctx->root != EGUI_NULL_IDX) egui_layout(ctx);
-    GuiIdx next_f = egui__is_focusable(ctx, prev_f)
-                        ? prev_f
-                        : (egui_modal_is_open(ctx)
-                               ? egui_focus_next_from(ctx, EGUI_NULL_IDX)
-                               : EGUI_NULL_IDX);
+    GuiIdx next_f =
+        egui__is_focusable(ctx, prev_f)
+            ? prev_f
+            : (egui_modal_is_open(ctx) ? egui_focus_next_from(ctx, EGUI_NULL_IDX) : EGUI_NULL_IDX);
     egui__set_focus(ctx, next_f);
-    egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
-                                     (int16_t)(ctx->hal.screen_h - 1) });
+    egui_invalidate(
+        ctx, (GuiRect){0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1)});
     if (cb) cb(closed, ctx->user_data);
 }
 
@@ -869,8 +874,8 @@ bool egui_drawer_rect(const GuiCtx *ctx, GuiRect *out_rect)
     const GuiNode *dn = &ctx->nodes[ctx->drawer.node];
     if (dn->w <= 0 || dn->h <= 0) return false;
     if (out_rect) {
-        *out_rect = (GuiRect) { dn->x, dn->y, (int16_t)(dn->x + dn->w - 1),
-                                (int16_t)(dn->y + dn->h - 1) };
+        *out_rect =
+            (GuiRect){dn->x, dn->y, (int16_t)(dn->x + dn->w - 1), (int16_t)(dn->y + dn->h - 1)};
     }
     return true;
 }

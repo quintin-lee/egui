@@ -47,13 +47,13 @@ static const char *git_basename(const char *path)
 }
 
 #if defined(__linux__) || defined(__APPLE__)
-static bool run_argv_capture(const char *cwd, char *const argv[], AgentBuf *out,
-                             int *out_exit_code, uint32_t max_bytes)
+static bool run_argv_capture(const char *cwd, char *const argv[], AgentBuf *out, int *out_exit_code,
+                             uint32_t max_bytes)
 {
     if (out) agent_buf_clear(out);
     if (out_exit_code) *out_exit_code = -1;
 
-    int pfd[2] = { -1, -1 };
+    int pfd[2] = {-1, -1};
     if (pipe(pfd) != 0) return false;
     (void)fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
     (void)fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
@@ -105,7 +105,8 @@ static bool run_argv_capture(const char *cwd, char *const argv[], AgentBuf *out,
     close(pfd[0]);
 
     int st = 0;
-    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) { }
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
+    }
     int ec = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
     if (out_exit_code) *out_exit_code = ec;
     return ec == 0;
@@ -120,8 +121,8 @@ static void parse_numstat(const char *txt, AgentGitFile *files, uint32_t count)
         size_t len = nl ? (size_t)(nl - p) : strlen(p);
         if (len > 0u) {
             const char *t1 = (const char *)memchr(p, '\t', len);
-            const char *t2 = t1 ? (const char *)memchr(t1 + 1, '\t', len - (size_t)(t1 - p) - 1u)
-                                : NULL;
+            const char *t2 =
+                t1 ? (const char *)memchr(t1 + 1, '\t', len - (size_t)(t1 - p) - 1u) : NULL;
             if (t1 && t2) {
                 int32_t add = isdigit((unsigned char)p[0]) ? (int32_t)atoi(p) : 0;
                 int32_t rem = isdigit((unsigned char)t1[1]) ? (int32_t)atoi(t1 + 1) : 0;
@@ -167,7 +168,7 @@ void agent_git_refresh(const char *cwd, AgentGitInfo *info, AgentGitFile *files,
     AgentBuf out;
     agent_buf_init(&out);
     int ec = -1;
-    char *const argv_br[] = { "git", "rev-parse", "--abbrev-ref", "HEAD", NULL };
+    char *const argv_br[] = {"git", "rev-parse", "--abbrev-ref", "HEAD", NULL};
     if (run_argv_capture(resolved, argv_br, &out, &ec, 256u) && out.len > 0u) {
         info->is_repo = true;
         while (out.len > 0u && (out.data[out.len - 1u] == '\n' || out.data[out.len - 1u] == '\r')) {
@@ -179,7 +180,7 @@ void agent_git_refresh(const char *cwd, AgentGitInfo *info, AgentGitFile *files,
         return;
     }
 
-    char *const argv_st[] = { "git", "-c", "core.quotepath=false", "status", "--porcelain", NULL };
+    char *const argv_st[] = {"git", "-c", "core.quotepath=false", "status", "--porcelain", NULL};
     if (run_argv_capture(resolved, argv_st, &out, &ec, 65536u) && out.len > 0u && files &&
         max_files > 0u) {
         const char *p = out.data;
@@ -217,11 +218,12 @@ void agent_git_refresh(const char *cwd, AgentGitInfo *info, AgentGitFile *files,
     }
 
     if (files && info->file_count > 0u) {
-        char *const argv_ns1[] = { "git", "-c", "core.quotepath=false", "diff", "--numstat", NULL };
+        char *const argv_ns1[] = {"git", "-c", "core.quotepath=false", "diff", "--numstat", NULL};
         if (run_argv_capture(resolved, argv_ns1, &out, &ec, 65536u) && out.len > 0u) {
             parse_numstat(out.data, files, info->file_count);
         }
-        char *const argv_ns2[] = { "git", "-c", "core.quotepath=false", "diff", "--cached", "--numstat", NULL };
+        char *const argv_ns2[] = {"git",       "-c", "core.quotepath=false", "diff", "--cached",
+                                  "--numstat", NULL};
         if (run_argv_capture(resolved, argv_ns2, &out, &ec, 65536u) && out.len > 0u) {
             parse_numstat(out.data, files, info->file_count);
         }
@@ -238,11 +240,11 @@ bool agent_git_file_diff(const char *cwd, const char *rel_path, AgentBuf *out)
 {
     if (!rel_path || !rel_path[0] || !out) return false;
     int ec = -1;
-    char *const argv_u[] = { "git", "diff", "--", (char *)rel_path, NULL };
+    char *const argv_u[] = {"git", "diff", "--", (char *)rel_path, NULL};
     (void)run_argv_capture(cwd, argv_u, out, &ec, 131072u);
     if (out->len > 0u) return true;
 
-    char *const argv_s[] = { "git", "diff", "--cached", "--", (char *)rel_path, NULL };
+    char *const argv_s[] = {"git", "diff", "--cached", "--", (char *)rel_path, NULL};
     (void)run_argv_capture(cwd, argv_s, out, &ec, 131072u);
     if (out->len > 0u) return true;
 
@@ -276,7 +278,7 @@ bool agent_git_stage_file(const char *cwd, const char *rel_path)
     AgentBuf out;
     agent_buf_init(&out);
     int ec = -1;
-    char *const argv[] = { "git", "add", "--", (char *)rel_path, NULL };
+    char *const argv[] = {"git", "add", "--", (char *)rel_path, NULL};
     bool ok = run_argv_capture(cwd, argv, &out, &ec, 4096u);
     agent_buf_free(&out);
     return ok;
@@ -288,7 +290,7 @@ bool agent_git_revert_file(const char *cwd, const char *rel_path)
     AgentBuf out;
     agent_buf_init(&out);
     int ec = -1;
-    char *const argv[] = { "git", "checkout", "--", (char *)rel_path, NULL };
+    char *const argv[] = {"git", "checkout", "--", (char *)rel_path, NULL};
     bool ok = run_argv_capture(cwd, argv, &out, &ec, 4096u);
     agent_buf_free(&out);
     return ok;
@@ -302,8 +304,10 @@ static bool has_parent_traversal(const char *rel)
         if (p[0] == '.' && p[1] == '.' && (p[2] == '/' || p[2] == '\\' || p[2] == '\0')) {
             return true;
         }
-        while (*p && *p != '/' && *p != '\\') p++;
-        while (*p == '/' || *p == '\\') p++;
+        while (*p && *p != '/' && *p != '\\')
+            p++;
+        while (*p == '/' || *p == '\\')
+            p++;
     }
     return false;
 }
@@ -317,7 +321,8 @@ static bool path_is_within(const char *root, const char *candidate)
     return candidate[rlen] == '/' || candidate[rlen] == '\0';
 }
 
-bool agent_git_read_preview(const char *cwd, const char *rel_path, AgentBuf *out, uint32_t max_bytes)
+bool agent_git_read_preview(const char *cwd, const char *rel_path, AgentBuf *out,
+                            uint32_t max_bytes)
 {
     if (!rel_path || !rel_path[0] || !out) return false;
     agent_buf_clear(out);
@@ -338,8 +343,10 @@ bool agent_git_read_preview(const char *cwd, const char *rel_path, AgentBuf *out
 
     size_t blen = strlen(base_real);
     const char *rel_canon = file_real + blen;
-    if (blen == 1u && base_real[0] == '/') rel_canon = file_real + 1;
-    else if (*rel_canon == '/') rel_canon++;
+    if (blen == 1u && base_real[0] == '/')
+        rel_canon = file_real + 1;
+    else if (*rel_canon == '/')
+        rel_canon++;
     if (!rel_canon[0]) return false;
 
     int dir_fd = open(base_real, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -409,7 +416,7 @@ bool agent_git_read_preview(const char *cwd, const char *rel_path, AgentBuf *out
 bool agent_git_run_cmd(const char *cwd, const char *cmd, AgentBuf *out, int *out_exit_code)
 {
     if (!cmd || !cmd[0] || !out) return false;
-    char *const argv[] = { "sh", "-c", (char *)cmd, NULL };
+    char *const argv[] = {"sh", "-c", (char *)cmd, NULL};
     return run_argv_capture(cwd, argv, out, out_exit_code, 65536u);
 }
 
@@ -428,31 +435,38 @@ void agent_git_refresh(const char *cwd, AgentGitInfo *info, AgentGitFile *files,
 
 bool agent_git_file_diff(const char *cwd, const char *rel_path, AgentBuf *out)
 {
-    (void)cwd; (void)rel_path;
+    (void)cwd;
+    (void)rel_path;
     return out ? agent_buf_set(out, "(Git diff unavailable on this platform)", 38u) : false;
 }
 
 bool agent_git_stage_file(const char *cwd, const char *rel_path)
 {
-    (void)cwd; (void)rel_path;
+    (void)cwd;
+    (void)rel_path;
     return false;
 }
 
 bool agent_git_revert_file(const char *cwd, const char *rel_path)
 {
-    (void)cwd; (void)rel_path;
+    (void)cwd;
+    (void)rel_path;
     return false;
 }
 
-bool agent_git_read_preview(const char *cwd, const char *rel_path, AgentBuf *out, uint32_t max_bytes)
+bool agent_git_read_preview(const char *cwd, const char *rel_path, AgentBuf *out,
+                            uint32_t max_bytes)
 {
-    (void)cwd; (void)rel_path; (void)max_bytes;
+    (void)cwd;
+    (void)rel_path;
+    (void)max_bytes;
     return out ? agent_buf_set(out, "(Preview unavailable)", 21u) : false;
 }
 
 bool agent_git_run_cmd(const char *cwd, const char *cmd, AgentBuf *out, int *out_exit_code)
 {
-    (void)cwd; (void)cmd;
+    (void)cwd;
+    (void)cmd;
     if (out_exit_code) *out_exit_code = -1;
     return out ? agent_buf_set(out, "(Shell execution unavailable)", 29u) : false;
 }

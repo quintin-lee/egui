@@ -26,7 +26,7 @@ static bool scrollbar_hit_check(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_
     GuiRect tr, th;
     int32_t ms = 0;
     if (egui_scrollbar_rects(ctx, idx, &tr, &th, &ms)) {
-        GuiRect hit_r = { (int16_t)(tr.x1 - 2), tr.y1, (int16_t)(tr.x2 + 1), tr.y2 };
+        GuiRect hit_r = {(int16_t)(tr.x1 - 2), tr.y1, (int16_t)(tr.x2 + 1), tr.y2};
         if (egui__pt_in_rect(hit_r, x, y)) {
             if (out_track) *out_track = tr;
             if (out_thumb) *out_thumb = th;
@@ -36,7 +36,7 @@ static bool scrollbar_hit_check(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_
         }
     }
     if (egui_scrollbar_h_rects(ctx, idx, &tr, &th, &ms)) {
-        GuiRect hit_r = { tr.x1, (int16_t)(tr.y1 - 2), tr.x2, (int16_t)(tr.y2 + 1) };
+        GuiRect hit_r = {tr.x1, (int16_t)(tr.y1 - 2), tr.x2, (int16_t)(tr.y2 + 1)};
         if (egui__pt_in_rect(hit_r, x, y)) {
             if (out_track) *out_track = tr;
             if (out_thumb) *out_thumb = th;
@@ -67,7 +67,7 @@ static bool is_overlay_barrier_tag(uint8_t tag)
 }
 
 GuiIdx egui__hit_scrollbar(GuiCtx *ctx, int16_t x, int16_t y, GuiRect *out_track,
-                            GuiRect *out_thumb, int32_t *out_max_s, uint8_t *out_axis)
+                           GuiRect *out_thumb, int32_t *out_max_s, uint8_t *out_axis)
 {
     GuiIdx cur = egui_hit_test(ctx, x, y);
     while (cur != EGUI_NULL_IDX && egui__node_alive(ctx, cur)) {
@@ -95,7 +95,7 @@ GuiIdx egui__hit_scrollbar(GuiCtx *ctx, int16_t x, int16_t y, GuiRect *out_track
  * Side effects: updates scroll position; invalidates the node.
  */
 void egui__scrollbar_apply_pos(GuiCtx *ctx, GuiIdx idx, uint8_t axis, int16_t pos,
-                                int16_t drag_offset)
+                               int16_t drag_offset)
 {
     GuiRect tr, th;
     int32_t ms = 0;
@@ -223,8 +223,6 @@ void egui__set_split_hover(GuiCtx *ctx, GuiIdx idx)
 }
 #endif
 
-
-
 #if EGUI_DESKTOP
 /* ------------------------- desktop scroll helpers ------------------------- */
 /**
@@ -337,8 +335,7 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
     GuiIdx cur = egui_hit_test(ctx, x, y);
     GuiIdx act = egui__pressable_from(ctx, cur);
     if (act != EGUI_NULL_IDX &&
-        (ctx->nodes[act].tag == TAG_SLIDER || ctx->nodes[act].tag == TAG_SPINBOX) &&
-        dy != 0) {
+        (ctx->nodes[act].tag == TAG_SLIDER || ctx->nodes[act].tag == TAG_SPINBOX) && dy != 0) {
         GuiRangeSlot *rs = egui__ensure_range_slot(ctx, act);
         if (rs) {
             int32_t base = (rs->dual && ctx->nodes[act].tag == TAG_SLIDER && rs->active_thumb == 1u)
@@ -376,13 +373,19 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
                 if (ls) {
                     int32_t prev = ls->scroll_y;
                     egui_list_set_scroll(ctx, cur, prev + dy);
-                    if (ls->scroll_y != prev) { egui__scrollbar_poke(ctx, cur); return; }
+                    if (ls->scroll_y != prev) {
+                        egui__scrollbar_poke(ctx, cur);
+                        return;
+                    }
                 }
             }
             if (dx != 0) {
                 int32_t prev_x = egui_list_get_scroll_x(ctx, cur);
                 egui_list_set_scroll_x(ctx, cur, prev_x + dx);
-                if (egui_list_get_scroll_x(ctx, cur) != prev_x) { egui__scrollbar_poke(ctx, cur); return; }
+                if (egui_list_get_scroll_x(ctx, cur) != prev_x) {
+                    egui__scrollbar_poke(ctx, cur);
+                    return;
+                }
             }
         }
 #endif
@@ -391,12 +394,18 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
             if (dy != 0) {
                 int32_t prev = egui_tree_get_scroll(ctx, cur);
                 egui_tree_set_scroll(ctx, cur, prev + dy);
-                if (egui_tree_get_scroll(ctx, cur) != prev) { egui__scrollbar_poke(ctx, cur); return; }
+                if (egui_tree_get_scroll(ctx, cur) != prev) {
+                    egui__scrollbar_poke(ctx, cur);
+                    return;
+                }
             }
             if (dx != 0) {
                 int32_t prev_x = egui_tree_get_scroll_x(ctx, cur);
                 egui_tree_set_scroll_x(ctx, cur, prev_x + dx);
-                if (egui_tree_get_scroll_x(ctx, cur) != prev_x) { egui__scrollbar_poke(ctx, cur); return; }
+                if (egui_tree_get_scroll_x(ctx, cur) != prev_x) {
+                    egui__scrollbar_poke(ctx, cur);
+                    return;
+                }
             }
         }
 #endif
@@ -405,7 +414,10 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
             if (dy != 0) {
                 int32_t prev = egui_textarea_get_scroll(ctx, cur);
                 egui_textarea_set_scroll(ctx, cur, prev + dy);
-                if (egui_textarea_get_scroll(ctx, cur) != prev) { egui__scrollbar_poke(ctx, cur); return; }
+                if (egui_textarea_get_scroll(ctx, cur) != prev) {
+                    egui__scrollbar_poke(ctx, cur);
+                    return;
+                }
             }
             if (dx != 0) {
                 int16_t prev_x = egui_textarea_get_scroll_x(ctx, cur);
@@ -413,7 +425,10 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
                 if (next_x < 0) next_x = 0;
                 if (next_x > 32767) next_x = 32767;
                 egui_textarea_set_scroll_x(ctx, cur, (int16_t)next_x);
-                if (egui_textarea_get_scroll_x(ctx, cur) != prev_x) { egui__scrollbar_poke(ctx, cur); return; }
+                if (egui_textarea_get_scroll_x(ctx, cur) != prev_x) {
+                    egui__scrollbar_poke(ctx, cur);
+                    return;
+                }
             }
         }
 #endif
@@ -421,7 +436,10 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
         if (ctx->nodes[cur].tag == TAG_GRIDVIEW && dy != 0) {
             int32_t prev = egui_gridview_get_scroll(ctx, cur);
             egui_gridview_set_scroll(ctx, cur, prev + dy);
-            if (egui_gridview_get_scroll(ctx, cur) != prev) { egui__scrollbar_poke(ctx, cur); return; }
+            if (egui_gridview_get_scroll(ctx, cur) != prev) {
+                egui__scrollbar_poke(ctx, cur);
+                return;
+            }
         }
 #endif
 #if EGUI_USE_DOCVIEW
@@ -429,7 +447,10 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
             int32_t prev = egui_docview_get_scroll(ctx, cur);
             GuiDocViewSlot *dvs = (GuiDocViewSlot *)0;
             for (uint16_t di = 0u; di < EGUI_MAX_DOCVIEWS; di++) {
-                if (ctx->docviews[di].node == cur) { dvs = &ctx->docviews[di]; break; }
+                if (ctx->docviews[di].node == cur) {
+                    dvs = &ctx->docviews[di];
+                    break;
+                }
             }
             if (dvs && (dvs->flags & EGUI_DOCVIEW_SMOOTH_SCROLL) != 0u) {
                 int32_t base = dvs->target_scroll_y;
@@ -439,7 +460,10 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
                 return;
             }
             egui_docview_set_scroll(ctx, cur, prev + dy);
-            if (egui_docview_get_scroll(ctx, cur) != prev) { egui__scrollbar_poke(ctx, cur); return; }
+            if (egui_docview_get_scroll(ctx, cur) != prev) {
+                egui__scrollbar_poke(ctx, cur);
+                return;
+            }
         }
 #endif
 #if EGUI_USE_ROLLER
@@ -452,14 +476,15 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
             if (egui__arc_wheel(ctx, cur, dy)) return;
         }
 #endif
-        if (egui__scroll_node_by(ctx, cur, dx, dy)) { egui__scrollbar_poke(ctx, cur); return; }
+        if (egui__scroll_node_by(ctx, cur, dx, dy)) {
+            egui__scrollbar_poke(ctx, cur);
+            return;
+        }
         if (is_overlay_barrier_tag(ctx->nodes[cur].tag)) break;
         cur = ctx->nodes[cur].parent;
     }
 }
 #endif
-
-
 
 /* ------------------------- scrollbar queries ------------------------- */
 /**
@@ -476,8 +501,8 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
  * @param out_max_scroll Output: maximum scroll in px.
  * @return              true if a scrollbar is shown.
  */
-bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
-                          GuiRect *out_thumb, int32_t *out_max_scroll)
+bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track, GuiRect *out_thumb,
+                          int32_t *out_max_scroll)
 {
     if (!ctx || !egui__node_alive(ctx, idx)) return false;
     const GuiNode *n = &ctx->nodes[idx];
@@ -499,7 +524,8 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
         ty2 = (int16_t)(body.y2 - 2);
         if (ty2 <= ty1 + 6) return false;
         int32_t body_h = (int32_t)body.y2 - body.y1 + 1;
-        int64_t total_h = (int64_t)ls->row_count * (ls->row_height > 0 ? ls->row_height : EGUI_LAYOUT_LIST_ROW_H);
+        int64_t total_h =
+            (int64_t)ls->row_count * (ls->row_height > 0 ? ls->row_height : EGUI_LAYOUT_LIST_ROW_H);
         track_h = (int32_t)ty2 - ty1 + 1;
         thumb_h = (int32_t)((int64_t)track_h * body_h / (total_h > 0 ? total_h : 1));
         if (thumb_h < 16) thumb_h = 16;
@@ -615,8 +641,9 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
     if (max_s > 0 && track_h > thumb_h) {
         thumb_y = ty1 + (int32_t)((int64_t)(track_h - thumb_h) * cur_scroll / max_s);
     }
-    if (out_track) *out_track = (GuiRect) { tx1, ty1, tx2, ty2 };
-    if (out_thumb) *out_thumb = (GuiRect) { tx1, (int16_t)thumb_y, tx2, (int16_t)(thumb_y + thumb_h - 1) };
+    if (out_track) *out_track = (GuiRect){tx1, ty1, tx2, ty2};
+    if (out_thumb)
+        *out_thumb = (GuiRect){tx1, (int16_t)thumb_y, tx2, (int16_t)(thumb_y + thumb_h - 1)};
     if (out_max_scroll) *out_max_scroll = max_s;
     return true;
 }
@@ -633,8 +660,7 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
  * @param out_max_scroll Output: maximum horizontal scroll in px.
  * @return              true if a horizontal scrollbar is shown.
  */
-bool egui_scrollbar_h_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
-                            GuiRect *out_thumb,
+bool egui_scrollbar_h_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track, GuiRect *out_thumb,
                             int32_t *out_max_scroll) /* NOLINT(readability-non-const-parameter) */
 {
 #if EGUI_DESKTOP
@@ -677,8 +703,9 @@ bool egui_scrollbar_h_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
     if (max_s > 0 && track_w > thumb_w) {
         thumb_x = tx1 + (int32_t)((int64_t)(track_w - thumb_w) * cur_scroll / max_s);
     }
-    if (out_track) *out_track = (GuiRect) { tx1, ty1, tx2, ty2 };
-    if (out_thumb) *out_thumb = (GuiRect) { (int16_t)thumb_x, ty1, (int16_t)(thumb_x + thumb_w - 1), ty2 };
+    if (out_track) *out_track = (GuiRect){tx1, ty1, tx2, ty2};
+    if (out_thumb)
+        *out_thumb = (GuiRect){(int16_t)thumb_x, ty1, (int16_t)(thumb_x + thumb_w - 1), ty2};
     if (out_max_scroll) *out_max_scroll = max_s;
     return true;
 #else

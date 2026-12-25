@@ -7,20 +7,24 @@ static char g_in_buf[48] = "hi";
 
 static void on_kb_key(GuiIdx n, const char *label, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     demo_status("Key '%s' -> \"%s\"", label ? label : "", g_in_buf);
 }
 
 static void on_kb_submit(GuiIdx n, GuiIdx target, void *u)
 {
-    (void)n; (void)target; (void)u;
+    (void)n;
+    (void)target;
+    (void)u;
     demo_status("Submitted: \"%s\"", g_in_buf);
 }
 
 static void on_mode_btn(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
-    static const char *const k_names[4] = { "Lower", "Upper", "Symbols", "Numpad" };
+    (void)n;
+    (void)u;
+    static const char *const k_names[4] = {"Lower", "Upper", "Symbols", "Numpad"};
     GuiKeyboardMode m = (GuiKeyboardMode)((egui_keyboard_get_mode(&g_ctx, g_kb) + 1) % 4);
     egui_keyboard_set_mode(&g_ctx, g_kb, m);
     demo_status("Mode: %s", k_names[m]);

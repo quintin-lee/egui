@@ -5,10 +5,10 @@ static GuiIdx g_in = EGUI_NULL_IDX;
 static char g_buf[64] = "/";
 
 static const GuiAutoItem k_items[4] = {
-    { "/status", "Show MCU health",   "/status ", 1 },
-    { "/flash",  "Program binary",    "/flash ",  2 },
-    { "/reboot", "Soft reset target", "/reboot",  3 },
-    { "/help",   "List commands",     "/help",    4 },
+    {"/status", "Show MCU health", "/status ", 1},
+    {"/flash", "Program binary", "/flash ", 2},
+    {"/reboot", "Soft reset target", "/reboot", 3},
+    {"/help", "List commands", "/help", 4},
 };
 
 static void on_ac_close(void *u)
@@ -19,7 +19,8 @@ static void on_ac_close(void *u)
 
 static void on_ac_select(uint16_t item_idx, const GuiAutoItem *item, void *u)
 {
-    (void)item_idx; (void)u;
+    (void)item_idx;
+    (void)u;
     if (item && item->insert) {
         snprintf(g_buf, sizeof(g_buf), "%s", item->insert);
         egui_input_bind(&g_ctx, g_in, g_buf, sizeof(g_buf), "Type /command...");
@@ -30,14 +31,15 @@ static void on_ac_select(uint16_t item_idx, const GuiAutoItem *item, void *u)
 static void open_ac(void)
 {
     const GuiNode *n = &g_ctx.nodes[g_in];
-    GuiRect anchor = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
-    egui_autocomplete_open(&g_ctx, g_in, anchor, "Slash Commands",
-                           k_items, 4u, "", on_ac_select, on_ac_close);
+    GuiRect anchor = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
+    egui_autocomplete_open(&g_ctx, g_in, anchor, "Slash Commands", k_items, 4u, "", on_ac_select,
+                           on_ac_close);
 }
 
 static void on_trigger(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     open_ac();
     demo_status("Autocomplete (%u items)", (unsigned)egui_autocomplete_match_count(&g_ctx));
 }

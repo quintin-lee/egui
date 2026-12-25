@@ -14,7 +14,8 @@ static void update_cb_status(void)
 
 static void on_cb_click(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     update_cb_status();
 }
 

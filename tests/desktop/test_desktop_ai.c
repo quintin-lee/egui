@@ -5,12 +5,10 @@
 
 static void test_richtext_code_selection_desktop(void)
 {
-    static const GuiRichSpan k_spans[4] = {
-        { "Run ", 0u, 0u, 0u },
-        { "echo ok", 0u, EGUI_RICH_CODE, 0u },
-        { " now", 0u, EGUI_RICH_STRIKE, 0u },
-        { "Docs", 0u, EGUI_RICH_LINK | EGUI_RICH_NEWLINE, 33u }
-    };
+    static const GuiRichSpan k_spans[4] = {{"Run ", 0u, 0u, 0u},
+                                           {"echo ok", 0u, EGUI_RICH_CODE, 0u},
+                                           {" now", 0u, EGUI_RICH_STRIKE, 0u},
+                                           {"Docs", 0u, EGUI_RICH_LINK | EGUI_RICH_NEWLINE, 33u}};
     GuiCtx ctx;
     egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
     egui_set_font(&ctx, &g_font_ui);
@@ -53,7 +51,7 @@ static void test_richtext_code_selection_desktop(void)
     egui_render_frame(&ctx, g_tile_ptrs);
     GuiColor card_bg = px_at(ctx.nodes[rt].x + 2, ctx.nodes[rt].y + 2);
     GuiIdx tmp_run = egui_add_node(&ctx, root, TAG_RICHTEXT, 0);
-    static const GuiRichSpan run_sp[1] = { { "Run ", 0u, 0u, 0u } };
+    static const GuiRichSpan run_sp[1] = {{"Run ", 0u, 0u, 0u}};
     CHECK(egui_richtext_set_spans(&ctx, tmp_run, run_sp, 1u));
     int16_t run_w = 0, run_h = 0;
     egui_measure(&ctx, tmp_run, &run_w, &run_h);
@@ -96,8 +94,8 @@ static void test_richtext_code_selection_desktop(void)
     egui_set_size(&fctx, froot, 640, 480);
     GuiIdx frt_i = egui_add_node(&fctx, froot, TAG_RICHTEXT, 0);
     GuiIdx frt_w = egui_add_node(&fctx, froot, TAG_RICHTEXT, 0);
-    static const GuiRichSpan code_i[1] = { { "iii", 0u, EGUI_RICH_CODE, 0u } };
-    static const GuiRichSpan code_w[1] = { { "WWW", 0u, EGUI_RICH_CODE, 0u } };
+    static const GuiRichSpan code_i[1] = {{"iii", 0u, EGUI_RICH_CODE, 0u}};
+    static const GuiRichSpan code_w[1] = {{"WWW", 0u, EGUI_RICH_CODE, 0u}};
     CHECK(egui_richtext_set_spans(&fctx, frt_i, code_i, 1u));
     CHECK(egui_richtext_set_spans(&fctx, frt_w, code_w, 1u));
     if (egui_ft_has_mono(ft)) {
@@ -132,8 +130,8 @@ static void test_richtext_code_selection_desktop(void)
 static int g_desk_dv_copy_cnt = 0;
 static char g_desk_dv_copy[64];
 
-static void on_desk_dv_copy(GuiIdx node, uint32_t block_idx, const char *code,
-                            uint32_t len, void *user)
+static void on_desk_dv_copy(GuiIdx node, uint32_t block_idx, const char *code, uint32_t len,
+                            void *user)
 {
     (void)node;
     (void)block_idx;
@@ -172,15 +170,17 @@ static void on_desk_dv_link(GuiIdx node, uint32_t block_idx, const char *url, ui
 static void test_docview_desktop(void)
 {
     static const GuiDocBlock k_blocks[5] = {
-        { EGUI_DOC_HEADING, 0u, 1u, (const char *)0, 0u, 0u, "AI Worker Stream", 16u, 1u, NULL, NULL },
-        { EGUI_DOC_PARAGRAPH, 0u, EGUI_DOC_ROLE_USER, "User", 4u, 0u, "Inspect build logs", 18u, 2u, NULL, NULL },
-        { EGUI_DOC_TOOL_CALL, 0u, EGUI_DOC_COLLAPSED | EGUI_DOC_STATUS_RUNNING, "run_checks", 10u, 0u,
-          "5/5 checks passing", 18u, 3u, NULL, NULL },
-        { EGUI_DOC_CODE, 0u, 0u, "bash", 4u, 0u, "ctest --test-dir build-sim", 26u, 4u, NULL, NULL },
-        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
-          "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8\nLine 9\nLine 10\n"
-          "Line 11\nLine 12\nLine 13\nLine 14\nLine 15\nLine 16\nLine 17\nLine 18", 132u, 5u, NULL, NULL }
-    };
+        {EGUI_DOC_HEADING, 0u, 1u, (const char *)0, 0u, 0u, "AI Worker Stream", 16u, 1u, NULL,
+         NULL},
+        {EGUI_DOC_PARAGRAPH, 0u, EGUI_DOC_ROLE_USER, "User", 4u, 0u, "Inspect build logs", 18u, 2u,
+         NULL, NULL},
+        {EGUI_DOC_TOOL_CALL, 0u, EGUI_DOC_COLLAPSED | EGUI_DOC_STATUS_RUNNING, "run_checks", 10u,
+         0u, "5/5 checks passing", 18u, 3u, NULL, NULL},
+        {EGUI_DOC_CODE, 0u, 0u, "bash", 4u, 0u, "ctest --test-dir build-sim", 26u, 4u, NULL, NULL},
+        {EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
+         "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8\nLine 9\nLine 10\n"
+         "Line 11\nLine 12\nLine 13\nLine 14\nLine 15\nLine 16\nLine 17\nLine 18",
+         132u, 5u, NULL, NULL}};
 
     GuiCtx ctx;
     egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
@@ -195,7 +195,7 @@ static void test_docview_desktop(void)
     egui_docview_set_on_copy_code(&ctx, dv, on_desk_dv_copy);
     egui_layout(&ctx);
 
-    GuiRect body = { 0, 0, 0, 0 };
+    GuiRect body = {0, 0, 0, 0};
     int32_t max_s = 0, total_h = 0;
     CHECK(egui_docview_viewport(&ctx, dv, &body, &max_s, &total_h));
     CHECK(max_s > 0 && egui_docview_is_at_bottom(&ctx, dv));
@@ -206,12 +206,12 @@ static void test_docview_desktop(void)
     CHECK(!egui_docview_is_at_bottom(&ctx, dv));
 
     /* Scrollbar rects visible & draggable */
-    GuiRect tr = { 0, 0, 0, 0 }, th = { 0, 0, 0, 0 };
+    GuiRect tr = {0, 0, 0, 0}, th = {0, 0, 0, 0};
     int32_t sb_ms = 0;
     CHECK(egui_scrollbar_rects(&ctx, dv, &tr, &th, &sb_ms) && sb_ms == max_s);
 
     /* Hover cursor: TEXT on heading, POINTER on tool header and copy btn, DEFAULT on scrollbar */
-    GuiRect r0 = { 0, 0, 0, 0 }, r1 = { 0, 0, 0, 0 }, r2 = { 0, 0, 0, 0 }, rcopy = { 0, 0, 0, 0 };
+    GuiRect r0 = {0, 0, 0, 0}, r1 = {0, 0, 0, 0}, r2 = {0, 0, 0, 0}, rcopy = {0, 0, 0, 0};
     CHECK(egui_docview_block_rect(&ctx, dv, 0u, &r0));
     CHECK(egui_docview_block_rect(&ctx, dv, 1u, &r1));
     CHECK(egui_docview_block_rect(&ctx, dv, 2u, &r2));
@@ -301,18 +301,16 @@ static void test_docview_desktop(void)
 
 static void test_docview_inline_md_desktop(void)
 {
-    static const GuiDocBlock k_md[2] = {
-        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
-          "Plain *italic* `fn()` ~~old~~ [Docs](https://example.com/ref)", 0u, 1u, NULL, NULL },
-        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
-          "Second line **bold** item", 0u, 2u, NULL, NULL }
-    };
+    static const GuiDocBlock k_md[2] = {{EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
+                                         "Plain *italic* `fn()` ~~old~~ "
+                                         "[Docs](https://example.com/ref)",
+                                         0u, 1u, NULL, NULL},
+                                        {EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
+                                         "Second line **bold** item", 0u, 2u, NULL, NULL}};
     static const GuiDocBlock k_ital[1] = {
-        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u, "*italic*", 8u, 1u, NULL, NULL }
-    };
+        {EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u, "*italic*", 8u, 1u, NULL, NULL}};
     static const GuiDocBlock k_plain[1] = {
-        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u, "italic", 6u, 1u, NULL, NULL }
-    };
+        {EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u, "italic", 6u, 1u, NULL, NULL}};
 
     GuiCtx ctx;
     egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
@@ -327,7 +325,7 @@ static void test_docview_inline_md_desktop(void)
     egui_layout(&ctx);
     cap_clear(0u);
     egui_render_frame(&ctx, g_tile_ptrs);
-    GuiRect rp = { 0, 0, 0, 0 };
+    GuiRect rp = {0, 0, 0, 0};
     CHECK(egui_docview_block_rect(&ctx, dv, 0u, &rp));
     uint32_t hash_plain = 2166136261u;
     for (int y = rp.y1; y <= rp.y2; y++) {
@@ -359,7 +357,7 @@ static void test_docview_inline_md_desktop(void)
     cap_clear(0u);
     egui_render_frame(&ctx, g_tile_ptrs);
 
-    GuiRect r0 = { 0, 0, 0, 0 };
+    GuiRect r0 = {0, 0, 0, 0};
     CHECK(egui_docview_block_rect(&ctx, dv, 0u, &r0));
     egui_input_pointer_move(&ctx, (int16_t)(r0.x1 + 4), (int16_t)(r0.y1 + 5));
     CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_TEXT);
@@ -391,13 +389,14 @@ static void test_docview_inline_md_desktop(void)
     CHECK(egui_docview_get_selection(&ctx, dv, &sb, &so, &eb, &eo));
 
 #ifdef EGUI_USE_FREETYPE
-    static const GuiDocBlock k_cjk[1] = {
-        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
-          "\xE4\xBD\xBF\xE7\x94\xA8 **\xE7\xB2\x97\xE4\xBD\x93**\xE3\x80\x81"
-          "*\xE6\x96\x9C\xE4\xBD\x93*\xE3\x80\x81`egui_init()`\xE3\x80\x81"
-          "~~\xE6\x97\xA7\xE6\x8E\xA5\xE5\x8F\xA3~~ \xE5\x92\x8C "
-          "[\xE6\x96\x87\xE6\xA1\xA3](https://egui.dev)", 0u, 1u, NULL, NULL }
-    };
+    static const GuiDocBlock k_cjk[1] = {{EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
+                                          "\xE4\xBD\xBF\xE7\x94\xA8 "
+                                          "**\xE7\xB2\x97\xE4\xBD\x93**\xE3\x80\x81"
+                                          "*\xE6\x96\x9C\xE4\xBD\x93*\xE3\x80\x81`egui_init()`"
+                                          "\xE3\x80\x81"
+                                          "~~\xE6\x97\xA7\xE6\x8E\xA5\xE5\x8F\xA3~~ \xE5\x92\x8C "
+                                          "[\xE6\x96\x87\xE6\xA1\xA3](https://egui.dev)",
+                                          0u, 1u, NULL, NULL}};
     EguiFtEngine *ft = egui_ft_create_ex(NULL, NULL, NULL);
     CHECK(ft != NULL);
     const GuiFontBackend *fb = egui_ft_backend(ft);
@@ -434,20 +433,18 @@ static void test_docview_inline_md_desktop(void)
 
 static void test_docview_diff_and_table_desktop(void)
 {
-    static const GuiDocBlock k_blocks[2] = {
-        { EGUI_DOC_TABLE, 0u, 0u, (const char *)0, 0u, 0u,
-          "| Metric | Target | Result |\n"
-          "| :--- | :---: | ---: |\n"
-          "| Core | C11 | 0 malloc |\n"
-          "| Theme | Dark | Ready |",
-          0u, 1u, NULL, NULL },
-        { EGUI_DOC_DIFF, 0u, 0u, "src/egui_docview.c", 18u, 0u,
-          "@@ -10,2 +10,2 @@\n"
-          "-int old_val = 1;\n"
-          "+int new_val = 2;\n"
-          " return new_val;",
-          0u, 2u, NULL, NULL }
-    };
+    static const GuiDocBlock k_blocks[2] = {{EGUI_DOC_TABLE, 0u, 0u, (const char *)0, 0u, 0u,
+                                             "| Metric | Target | Result |\n"
+                                             "| :--- | :---: | ---: |\n"
+                                             "| Core | C11 | 0 malloc |\n"
+                                             "| Theme | Dark | Ready |",
+                                             0u, 1u, NULL, NULL},
+                                            {EGUI_DOC_DIFF, 0u, 0u, "src/egui_docview.c", 18u, 0u,
+                                             "@@ -10,2 +10,2 @@\n"
+                                             "-int old_val = 1;\n"
+                                             "+int new_val = 2;\n"
+                                             " return new_val;",
+                                             0u, 2u, NULL, NULL}};
 
     GuiCtx ctx;
     egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
@@ -465,7 +462,7 @@ static void test_docview_diff_and_table_desktop(void)
     cap_clear(0u);
     egui_render_frame(&ctx, g_tile_ptrs);
 
-    GuiRect r_tbl = { 0, 0, 0, 0 }, r_diff = { 0, 0, 0, 0 }, r_copy = { 0, 0, 0, 0 };
+    GuiRect r_tbl = {0, 0, 0, 0}, r_diff = {0, 0, 0, 0}, r_copy = {0, 0, 0, 0};
     CHECK(egui_docview_block_rect(&ctx, dv, 0u, &r_tbl));
     CHECK(egui_docview_block_rect(&ctx, dv, 1u, &r_diff));
     CHECK(egui_docview_copy_btn_rect(&ctx, dv, 1u, &r_copy));
@@ -518,16 +515,17 @@ static void test_docview_diff_and_table_desktop(void)
     CHECK(tbl_hdr != tbl_row);
 
 #ifdef EGUI_USE_FREETYPE
-    static const GuiDocBlock k_ft[2] = {
-        { EGUI_DOC_TABLE, 0u, 0u, (const char *)0, 0u, 0u,
-          "| \xE6\xA8\xA1\xE5\x9D\x97 | \xE7\x8A\xB6\xE6\x80\x81 |\n"
-          "| :--- | ---: |\n"
-          "| \xE5\xB7\xAE\xE5\xBC\x82\xE5\x9D\x97 | \xE9\x80\x9A\xE8\xBF\x87 |",
-          0u, 1u, NULL, NULL },
-        { EGUI_DOC_DIFF, 0u, 0u, "ft.diff", 7u, 0u,
-          "@@ -1 +1 @@\n-\xE6\x97\xA7\xE6\x96\x87\xE6\x9C\xAC\n+\xE6\x96\xB0\xE6\x96\x87\xE6\x9C\xAC",
-          0u, 2u, NULL, NULL }
-    };
+    static const GuiDocBlock k_ft[2] = {{EGUI_DOC_TABLE, 0u, 0u, (const char *)0, 0u, 0u,
+                                         "| \xE6\xA8\xA1\xE5\x9D\x97 | \xE7\x8A\xB6\xE6\x80\x81 |\n"
+                                         "| :--- | ---: |\n"
+                                         "| \xE5\xB7\xAE\xE5\xBC\x82\xE5\x9D\x97 | "
+                                         "\xE9\x80\x9A\xE8\xBF\x87 |",
+                                         0u, 1u, NULL, NULL},
+                                        {EGUI_DOC_DIFF, 0u, 0u, "ft.diff", 7u, 0u,
+                                         "@@ -1 +1 "
+                                         "@@\n-\xE6\x97\xA7\xE6\x96\x87\xE6\x9C\xAC\n+"
+                                         "\xE6\x96\xB0\xE6\x96\x87\xE6\x9C\xAC",
+                                         0u, 2u, NULL, NULL}};
     EguiFtEngine *ft = egui_ft_create_ex(NULL, NULL, NULL);
     CHECK(ft != NULL);
     const GuiFontBackend *fb = egui_ft_backend(ft);
@@ -542,7 +540,7 @@ static void test_docview_diff_and_table_desktop(void)
     egui_layout(&fctx);
     cap_clear(0u);
     egui_render_frame(&fctx, g_tile_ptrs);
-    GuiRect fr0 = { 0, 0, 0, 0 };
+    GuiRect fr0 = {0, 0, 0, 0};
     CHECK(egui_docview_block_rect(&fctx, fdv, 0u, &fr0));
     GuiColor tbg = px_at(fr0.x1 + 2, fr0.y1 + 2);
     bool ft_painted = false;
@@ -577,30 +575,21 @@ typedef struct {
 } DeskPalState;
 
 static const GuiCmdItem g_desk_cmds[10] = {
-    { "Toggle Theme",       "Appearance", "Ctrl+D", 1u },
-    { "Switch to AI Tab",   "Navigation", "Tab 8",  2u },
-    { "Run Demo Prompt",    "AI Worker",  NULL,     3u },
-    { "Clear Session",      "AI Worker",  "/clear", 4u },
-    { "Open Modal Dialog",  "Overlays",   NULL,     5u },
-    { "Open Drawer Panel",  "Overlays",   NULL,     6u },
-    { "Inspect DocView",    "Workspace",  NULL,     7u },
-    { "Verify Build",       "Build",      NULL,     8u },
-    { "Format Codebase",    "Tools",      NULL,     9u },
-    { "Export Logs",        "Tools",      NULL,     10u }
-};
+    {"Toggle Theme", "Appearance", "Ctrl+D", 1u}, {"Switch to AI Tab", "Navigation", "Tab 8", 2u},
+    {"Run Demo Prompt", "AI Worker", NULL, 3u},   {"Clear Session", "AI Worker", "/clear", 4u},
+    {"Open Modal Dialog", "Overlays", NULL, 5u},  {"Open Drawer Panel", "Overlays", NULL, 6u},
+    {"Inspect DocView", "Workspace", NULL, 7u},   {"Verify Build", "Build", NULL, 8u},
+    {"Format Codebase", "Tools", NULL, 9u},       {"Export Logs", "Tools", NULL, 10u}};
 
-static const GuiAutoItem g_desk_slash[4] = {
-    { "/help",  "Show commands",     "/help ",  1u },
-    { "/diff",  "Preview diff card", "/diff ",  2u },
-    { "/table", "Render table",      "/table ", 3u },
-    { "/clear", "Reset chat",        "/clear",  4u }
-};
+static const GuiAutoItem g_desk_slash[4] = {{"/help", "Show commands", "/help ", 1u},
+                                            {"/diff", "Preview diff card", "/diff ", 2u},
+                                            {"/table", "Render table", "/table ", 3u},
+                                            {"/clear", "Reset chat", "/clear", 4u}};
 
 static const GuiAutoItem g_desk_mentions[3] = {
-    { "@src/egui_docview.c", "Streaming DocView", "@src/egui_docview.c ", 10u },
-    { "@src/egui_palette.c", "Command Palette",   "@src/egui_palette.c ", 11u },
-    { "@include/egui.h",     "Public API",        "@include/egui.h ",     12u }
-};
+    {"@src/egui_docview.c", "Streaming DocView", "@src/egui_docview.c ", 10u},
+    {"@src/egui_palette.c", "Command Palette", "@src/egui_palette.c ", 11u},
+    {"@include/egui.h", "Public API", "@include/egui.h ", 12u}};
 
 static void on_desk_cmd_select(uint16_t idx, uint32_t id, void *user)
 {
@@ -616,8 +605,8 @@ static bool on_desk_shortcut(GuiKey key, uint8_t mods, void *user)
     (void)mods;
     DeskPalState *st = (DeskPalState *)user;
     if (key == EGUI_KEY_CMD_PALETTE && st && st->ctx) {
-        egui_cmdpalette_open(st->ctx, g_desk_cmds, 10u, "Type command...",
-                             on_desk_cmd_select, NULL);
+        egui_cmdpalette_open(st->ctx, g_desk_cmds, 10u, "Type command...", on_desk_cmd_select,
+                             NULL);
         return true;
     }
     return false;
@@ -640,7 +629,8 @@ static void on_desk_ta_change(GuiIdx node, const char *text, void *user)
     if (!st || !st->ctx || st->ac_suppress || !text || node != st->ta) return;
     uint16_t caret = egui_textarea_get_caret(st->ctx, node);
     uint16_t ts = caret;
-    while (ts > 0u && text[ts - 1u] != ' ' && text[ts - 1u] != '\n') ts--;
+    while (ts > 0u && text[ts - 1u] != ' ' && text[ts - 1u] != '\n')
+        ts--;
     if (ts < caret && (text[ts] == '/' || text[ts] == '@')) {
         GuiRect anchor;
         if (!egui_textarea_caret_rect(st->ctx, node, &anchor)) return;
@@ -648,11 +638,11 @@ static void on_desk_ta_change(GuiIdx node, const char *text, void *user)
         st->tok_end = caret;
         const char *flt = text + ts + 1u;
         if (text[ts] == '/') {
-            egui_autocomplete_open(st->ctx, node, anchor, "Slash Commands", g_desk_slash, 4u,
-                                   flt, on_desk_ac_pick, NULL);
+            egui_autocomplete_open(st->ctx, node, anchor, "Slash Commands", g_desk_slash, 4u, flt,
+                                   on_desk_ac_pick, NULL);
         } else {
-            egui_autocomplete_open(st->ctx, node, anchor, "Context Files", g_desk_mentions, 3u,
-                                   flt, on_desk_ac_pick, NULL);
+            egui_autocomplete_open(st->ctx, node, anchor, "Context Files", g_desk_mentions, 3u, flt,
+                                   on_desk_ac_pick, NULL);
         }
     } else {
         egui_autocomplete_close(st->ctx);
@@ -697,7 +687,7 @@ static void test_palette_and_autocomplete_desktop(void)
     /* Open Command Palette in Light theme: cursor, IME rect, wheel scroll, light vs dark pixel */
     egui_input_key_mod(&ctx, EGUI_KEY_CMD_PALETTE, EGUI_MOD_CTRL, true);
     CHECK(egui_cmdpalette_is_open(&ctx));
-    GuiRect cp_r = { 0, 0, 0, 0 }, cp_ir = { 0, 0, 0, 0 }, ime_r = { 0, 0, 0, 0 };
+    GuiRect cp_r = {0, 0, 0, 0}, cp_ir = {0, 0, 0, 0}, ime_r = {0, 0, 0, 0};
     CHECK(egui_cmdpalette_rect(&ctx, &cp_r));
     CHECK(egui_cmdpalette_item_rect(&ctx, 1u, &cp_ir));
     CHECK(egui_input_get_ime_rect(&ctx, &ime_r));
@@ -737,7 +727,7 @@ static void test_palette_and_autocomplete_desktop(void)
 
     egui_input_text(&ctx, "/di");
     CHECK(egui_autocomplete_is_open(&ctx));
-    GuiRect caret_r = { 0, 0, 0, 0 }, ac_r = { 0, 0, 0, 0 }, ac_ir = { 0, 0, 0, 0 };
+    GuiRect caret_r = {0, 0, 0, 0}, ac_r = {0, 0, 0, 0}, ac_ir = {0, 0, 0, 0};
     CHECK(egui_textarea_caret_rect(&ctx, ta, &caret_r));
     CHECK(egui_autocomplete_rect(&ctx, &ac_r));
     CHECK(egui_autocomplete_item_rect(&ctx, 0u, &ac_ir));
@@ -769,9 +759,9 @@ static void test_palette_and_autocomplete_desktop(void)
 
 #ifdef EGUI_USE_FREETYPE
     static const GuiCmdItem k_ft_cmds[2] = {
-        { "\xE5\x88\x87\xE6\x8D\xA2\xE4\xB8\xBB\xE9\xA2\x98", "\xE5\xA4\x96\xE8\xA7\x82", "Ctrl+D", 1u },
-        { "\xE6\xB8\x85\xE7\xA9\xBA\xE5\xAF\xB9\xE8\xAF\x9D", "AI", "/clear", 2u }
-    };
+        {"\xE5\x88\x87\xE6\x8D\xA2\xE4\xB8\xBB\xE9\xA2\x98", "\xE5\xA4\x96\xE8\xA7\x82", "Ctrl+D",
+         1u},
+        {"\xE6\xB8\x85\xE7\xA9\xBA\xE5\xAF\xB9\xE8\xAF\x9D", "AI", "/clear", 2u}};
     EguiFtEngine *ft = egui_ft_create_ex(NULL, NULL, NULL);
     CHECK(ft != NULL);
     GuiCtx fctx;
@@ -780,12 +770,12 @@ static void test_palette_and_autocomplete_desktop(void)
     GuiIdx froot = egui_add_node(&fctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
     egui_set_size(&fctx, froot, 640, 480);
     egui_layout(&fctx);
-    egui_cmdpalette_open(&fctx, k_ft_cmds, 2u, "\xE8\xBE\x93\xE5\x85\xA5\xE5\x91\xBD\xE4\xBB\xA4...",
-                         NULL, NULL);
+    egui_cmdpalette_open(&fctx, k_ft_cmds, 2u,
+                         "\xE8\xBE\x93\xE5\x85\xA5\xE5\x91\xBD\xE4\xBB\xA4...", NULL, NULL);
     CHECK(egui_cmdpalette_match_count(&fctx) == 2u);
     egui_input_text(&fctx, "\xE6\xB8\x85\xE7\xA9\xBA");
     CHECK(egui_cmdpalette_match_count(&fctx) == 1u);
-    GuiRect fr = { 0, 0, 0, 0 };
+    GuiRect fr = {0, 0, 0, 0};
     CHECK(egui_cmdpalette_rect(&fctx, &fr));
     cap_clear(0u);
     egui_render_frame(&fctx, g_tile_ptrs);
@@ -960,7 +950,8 @@ static void *dt_cancel_producer_thread(void *arg)
             memset(&ev, 0, sizeof(ev));
             ev.job_id = ca->job_id;
             ev.kind = EGUI_WORKER_EV_CANCELLED;
-            while (!egui_worker_queue_push(ca->q, &ev)) dt_sleep_us(200L);
+            while (!egui_worker_queue_push(ca->q, &ev))
+                dt_sleep_us(200L);
             return NULL;
         }
         memset(&ev, 0, sizeof(ev));
@@ -997,26 +988,29 @@ static void *dt_stress_producer_thread(void *arg)
         ev.job_id = 42u;
         ev.kind = EGUI_WORKER_EV_TEXT_DELTA;
         ev.code = (int32_t)i;
-        while (egui_worker_queue_is_full(sa->q)) dt_sleep_us(10L);
-        while (!egui_worker_queue_push(sa->q, &ev)) dt_sleep_us(10L);
+        while (egui_worker_queue_is_full(sa->q))
+            dt_sleep_us(10L);
+        while (!egui_worker_queue_push(sa->q, &ev))
+            dt_sleep_us(10L);
     }
     return NULL;
 }
 
 static void test_async_worker_stream_desktop(void)
 {
-    static const char *const k_stream_md =
-        "# Async Worker Report · 异步线程流式报告\n"
-        "Lock-free SPSC stream with **bold**, *italic*, `code()`, and [docs](egui://async).\n\n"
-        "| Layer | Sync Primitive | Allocation |\n"
-        "| :--- | :---: | ---: |\n"
-        "| Core Ring | C11 Acquire/Release | zero-malloc |\n"
-        "| Desktop Port | SDL Thread + `pc_wake()` | static pool |\n\n"
-        "```diff src/egui_async.c\n"
-        "@@ -1,2 +1,3 @@\n"
-        " egui_worker_queue_push(q, &ev);\n"
-        "+if (q->wake_cb) q->wake_cb(q->wake_user);\n"
-        "```";
+    static const char *const k_stream_md = "# Async Worker Report · 异步线程流式报告\n"
+                                           "Lock-free SPSC stream with **bold**, *italic*, "
+                                           "`code()`, and [docs](egui://async).\n\n"
+                                           "| Layer | Sync Primitive | Allocation |\n"
+                                           "| :--- | :---: | ---: |\n"
+                                           "| Core Ring | C11 Acquire/Release | zero-malloc |\n"
+                                           "| Desktop Port | SDL Thread + `pc_wake()` | static "
+                                           "pool |\n\n"
+                                           "```diff src/egui_async.c\n"
+                                           "@@ -1,2 +1,3 @@\n"
+                                           " egui_worker_queue_push(q, &ev);\n"
+                                           "+if (q->wake_cb) q->wake_cb(q->wake_user);\n"
+                                           "```";
 
     /* Subtest A: Real pthread producer -> GuiWorkerQueue -> DocView render */
     GuiWorkerEvent slots[32];
@@ -1101,13 +1095,16 @@ static void test_async_worker_stream_desktop(void)
 
     /* Render Light + Dark frames and verify visible pixels */
     cap_clear(0x00000000u);
-    egui_invalidate(&ctx, (GuiRect){ 0, 0, 639, 479 });
+    egui_invalidate(&ctx, (GuiRect){0, 0, 639, 479});
     egui_render_frame(&ctx, g_tile_ptrs);
     bool light_diff = false;
     GuiColor base_light = px_at(620, 10);
     for (int y = 20; y < 380 && !light_diff; y += 8) {
         for (int x = 20; x < 500; x += 8) {
-            if (px_at(x, y) != base_light) { light_diff = true; break; }
+            if (px_at(x, y) != base_light) {
+                light_diff = true;
+                break;
+            }
         }
     }
     CHECK(light_diff);
@@ -1118,7 +1115,10 @@ static void test_async_worker_stream_desktop(void)
     GuiColor base_dark = px_at(620, 10);
     for (int y = 20; y < 380 && !dark_diff; y += 8) {
         for (int x = 20; x < 500; x += 8) {
-            if (px_at(x, y) != base_dark) { dark_diff = true; break; }
+            if (px_at(x, y) != base_dark) {
+                dark_diff = true;
+                break;
+            }
         }
     }
     CHECK(dark_diff);
@@ -1196,20 +1196,12 @@ static void test_async_worker_stream_desktop(void)
     GuiWorkerEvent a_slots[16];
     GuiWorkerQueue aq;
     CHECK(egui_worker_queue_init(&aq, a_slots, 16u, NULL, NULL));
-    static const uint8_t k_kinds[5] = {
-        EGUI_WORKER_EV_THINKING,
-        EGUI_WORKER_EV_PLAN,
-        EGUI_WORKER_EV_APPROVAL_REQ,
-        EGUI_WORKER_EV_DIFF,
-        EGUI_WORKER_EV_USAGE
-    };
-    static const char *const k_texts[5] = {
-        "Inspecting core invariants",
-        "[x] Check GuiNode <= 40B",
-        "shell: cmake --build build",
-        "@@ -1,1 +1,1 @@\n-a\n+b",
-        "1.5k tok · 14% ctx"
-    };
+    static const uint8_t k_kinds[5] = {EGUI_WORKER_EV_THINKING, EGUI_WORKER_EV_PLAN,
+                                       EGUI_WORKER_EV_APPROVAL_REQ, EGUI_WORKER_EV_DIFF,
+                                       EGUI_WORKER_EV_USAGE};
+    static const char *const k_texts[5] = {"Inspecting core invariants", "[x] Check GuiNode <= 40B",
+                                           "shell: cmake --build build", "@@ -1,1 +1,1 @@\n-a\n+b",
+                                           "1.5k tok · 14% ctx"};
     for (uint32_t i = 0u; i < 5u; i++) {
         GuiWorkerEvent ev;
         memset(&ev, 0, sizeof(ev));
@@ -1245,30 +1237,30 @@ static void on_dt_block_action(GuiIdx node, uint32_t block_idx, uint32_t block_i
 
 static void test_docview_codex_features_desktop(void)
 {
-    static const GuiDocAction k_acts[3] = {
-        { "Reject",  1u, EGUI_DOC_ACT_DANGER, 0u },
-        { "Skip",    2u, EGUI_DOC_ACT_DEFAULT, 1u }, /* disabled */
-        { "Approve", 3u, EGUI_DOC_ACT_PRIMARY, 0u }
-    };
+    static const GuiDocAction k_acts[3] = {{"Reject", 1u, EGUI_DOC_ACT_DANGER, 0u},
+                                           {"Skip", 2u, EGUI_DOC_ACT_DEFAULT, 1u}, /* disabled */
+                                           {"Approve", 3u, EGUI_DOC_ACT_PRIMARY, 0u}};
     static uint32_t k_img_px[16 * 8];
     for (uint32_t y = 0u; y < 8u; y++) {
         for (uint32_t x = 0u; x < 16u; x++) {
             k_img_px[y * 16u + x] = ((x + y) & 1u) ? 0xFF38BDF8u : 0xFF1E293Bu;
         }
     }
-    static const GuiImage k_img = { 16u, 8u, EGUI_IMG_ARGB8888, 0u, k_img_px };
+    static const GuiImage k_img = {16u, 8u, EGUI_IMG_ARGB8888, 0u, k_img_px};
     static const GuiDocBlock k_blocks[3] = {
-        { .kind = EGUI_DOC_CODE, .title = "c", .title_len = 1u,
-          .text = "/* comment */\nint main(void) {\n    return 42;\n}",
-          .id = 10u },
-        { .kind = EGUI_DOC_TOOL_CALL, .action_count = 3u,
-          .flags = EGUI_DOC_STATUS_RUNNING | EGUI_DOC_ANSI,
-          .title = "ctest --output-on-failure",
-          .text = "\x1b[32m100% passed\x1b[0m\n\x1b[1;31m0 failed\x1b[0m",
-          .id = 11u, .actions = k_acts },
-        { .kind = EGUI_DOC_IMAGE, .title = "screenshot.png",
-          .id = 12u, .image = &k_img }
-    };
+        {.kind = EGUI_DOC_CODE,
+         .title = "c",
+         .title_len = 1u,
+         .text = "/* comment */\nint main(void) {\n    return 42;\n}",
+         .id = 10u},
+        {.kind = EGUI_DOC_TOOL_CALL,
+         .action_count = 3u,
+         .flags = EGUI_DOC_STATUS_RUNNING | EGUI_DOC_ANSI,
+         .title = "ctest --output-on-failure",
+         .text = "\x1b[32m100% passed\x1b[0m\n\x1b[1;31m0 failed\x1b[0m",
+         .id = 11u,
+         .actions = k_acts},
+        {.kind = EGUI_DOC_IMAGE, .title = "screenshot.png", .id = 12u, .image = &k_img}};
 
     GuiCtx ctx;
     egui_init(&ctx, make_hal(640, 480), &g_pc_light_sheet);
@@ -1293,7 +1285,8 @@ static void test_docview_codex_features_desktop(void)
         for (int x = cr.x1 + 8; x < cr.x2 - 8; x += 2) {
             GuiColor p = px_at(x, y);
             if (p != code_bg) {
-                if (c_first == 0u) c_first = p;
+                if (c_first == 0u)
+                    c_first = p;
                 else if (p != c_first) {
                     multi_col = true;
                     break;
@@ -1308,13 +1301,18 @@ static void test_docview_codex_features_desktop(void)
     CHECK(egui_docview_action_btn_rect(&ctx, dv, 1u, 1u, &r_dis));
     CHECK(egui_docview_action_btn_rect(&ctx, dv, 1u, 2u, &r_pri));
     g_dt_act_id = 0u;
-    egui_input_touch(&ctx, (int16_t)((r_dis.x1 + r_dis.x2) / 2), (int16_t)((r_dis.y1 + r_dis.y2) / 2), true);
-    egui_input_touch(&ctx, (int16_t)((r_dis.x1 + r_dis.x2) / 2), (int16_t)((r_dis.y1 + r_dis.y2) / 2), false);
+    egui_input_touch(&ctx, (int16_t)((r_dis.x1 + r_dis.x2) / 2),
+                     (int16_t)((r_dis.y1 + r_dis.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((r_dis.x1 + r_dis.x2) / 2),
+                     (int16_t)((r_dis.y1 + r_dis.y2) / 2), false);
     CHECK(g_dt_act_id == 0u);
-    egui_input_pointer_move(&ctx, (int16_t)((r_pri.x1 + r_pri.x2) / 2), (int16_t)((r_pri.y1 + r_pri.y2) / 2));
+    egui_input_pointer_move(&ctx, (int16_t)((r_pri.x1 + r_pri.x2) / 2),
+                            (int16_t)((r_pri.y1 + r_pri.y2) / 2));
     CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER);
-    egui_input_touch(&ctx, (int16_t)((r_pri.x1 + r_pri.x2) / 2), (int16_t)((r_pri.y1 + r_pri.y2) / 2), true);
-    egui_input_touch(&ctx, (int16_t)((r_pri.x1 + r_pri.x2) / 2), (int16_t)((r_pri.y1 + r_pri.y2) / 2), false);
+    egui_input_touch(&ctx, (int16_t)((r_pri.x1 + r_pri.x2) / 2),
+                     (int16_t)((r_pri.y1 + r_pri.y2) / 2), true);
+    egui_input_touch(&ctx, (int16_t)((r_pri.x1 + r_pri.x2) / 2),
+                     (int16_t)((r_pri.y1 + r_pri.y2) / 2), false);
     CHECK(g_dt_act_block == 1u && g_dt_act_id == 3u);
 
     /* 3. ANSI clean copy */
@@ -1461,15 +1459,15 @@ static void test_docview_unclosed_backticks_desktop(void)
 static void test_docview_heading_size_clamp_desktop(void)
 {
     static const CssProp props[] = {
-        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
-        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
-        { PROP_FONT_SIZE, UNIT_PX, {.i16 = 60} },
+        {PROP_WIDTH, UNIT_PCT, {.i16 = 100}},
+        {PROP_HEIGHT, UNIT_PCT, {.i16 = 100}},
+        {PROP_FONT_SIZE, UNIT_PX, {.i16 = 60}},
     };
     static const CssRule rules[] = {
-        { 0x0100u, TAG_BOX, 0u, 0x01u, 0, 2 },
-        { 0x0101u, TAG_DOCVIEW, 0u, 0x02u, 2, 1 },
+        {0x0100u, TAG_BOX, 0u, 0x01u, 0, 2},
+        {0x0101u, TAG_DOCVIEW, 0u, 0x02u, 2, 1},
     };
-    static const GuiStylesheet sheet = { rules, 2u, props };
+    static const GuiStylesheet sheet = {rules, 2u, props};
 
     GuiCtx ctx;
     egui_init(&ctx, make_hal(640, 240), &sheet);
@@ -1510,8 +1508,7 @@ static void test_docview_search_range_bound_desktop(void)
     static char big[8192];
     uint32_t pos = 0u;
     for (int i = 0; i < 220 && pos + 32u < sizeof(big); i++) {
-        int n = snprintf(big + pos, sizeof(big) - pos,
-                         "line %03d alpha beta needle_%03d\n", i, i);
+        int n = snprintf(big + pos, sizeof(big) - pos, "line %03d alpha beta needle_%03d\n", i, i);
         if (n > 0) pos += (uint32_t)n;
     }
 
@@ -1568,9 +1565,8 @@ static void test_docview_ansi_bold_wrap_desktop(void)
     GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, 0u);
     egui_set_size(&ctx, dv, 180, 220);
 
-    static const char *ansi_txt =
-        "\x1b[1mWWWWWWWWWW WWWWWWWWWW\x1b[0m\n"
-        "second line regular text here";
+    static const char *ansi_txt = "\x1b[1mWWWWWWWWWW WWWWWWWWWW\x1b[0m\n"
+                                  "second line regular text here";
     GuiDocBlock b;
     memset(&b, 0, sizeof(b));
     b.kind = EGUI_DOC_TOOL_CALL;

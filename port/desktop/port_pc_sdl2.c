@@ -165,8 +165,8 @@ static int create_backing(PcPort *p, int w, int h)
 
     SDL_Texture *tex = NULL;
     if (!p->headless && p->ren) {
-        tex = SDL_CreateTexture(p->ren, SDL_PIXELFORMAT_ARGB8888,
-                                SDL_TEXTUREACCESS_STREAMING, w, h);
+        tex =
+            SDL_CreateTexture(p->ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
         if (!tex) {
             fprintf(stderr, "pc_sdl2: texture error: %s\n", SDL_GetError());
             SDL_FreeSurface(surf);
@@ -288,8 +288,7 @@ static int port_init_in_place(PcPort *p, const PcPortConfig *cfg)
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
         flags |= SDL_WINDOW_OPENGL;
     }
-    p->win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                              w, h, flags);
+    p->win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
     if (!p->win) {
         fprintf(stderr, "pc_sdl2: %s\n", SDL_GetError());
         return -1;
@@ -313,14 +312,13 @@ static int port_init_in_place(PcPort *p, const PcPortConfig *cfg)
         p->use_gpu = 0;
         SDL_DestroyWindow(p->win);
         flags &= ~(Uint32)SDL_WINDOW_OPENGL;
-        p->win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                  w, h, flags);
+        p->win =
+            SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
         if (!p->win) return -1;
         SDL_SetWindowMinimumSize(p->win, mw, mh);
     }
 
-    p->ren = SDL_CreateRenderer(p->win, -1,
-                                SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    p->ren = SDL_CreateRenderer(p->win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!p->ren) {
         p->ren = SDL_CreateRenderer(p->win, -1, SDL_RENDERER_SOFTWARE);
     }
@@ -438,8 +436,7 @@ static SDL_HitTestResult SDLCALL pc_hit_test(SDL_Window *win, const SDL_Point *p
     if (b) return SDL_HITTEST_RESIZE_BOTTOM;
     if (pt->y < 46) {
         GuiIdx hit = egui_hit_test(p->hit_ctx, (int16_t)pt->x, (int16_t)pt->y);
-        if (hit == EGUI_NULL_IDX ||
-            p->hit_ctx->nodes[hit].tag == TAG_BOX ||
+        if (hit == EGUI_NULL_IDX || p->hit_ctx->nodes[hit].tag == TAG_BOX ||
             p->hit_ctx->nodes[hit].tag == TAG_LABEL) {
             return SDL_HITTEST_DRAGGABLE;
         }
@@ -561,17 +558,14 @@ bool pc_port_open_file_dialog(const PcPort *p, const char *title, char *out_path
 #if defined(__linux__)
     char title_buf[160];
     snprintf(title_buf, sizeof(title_buf), "%s", t);
-    char *zen_argv[] = {
-        (char *)"zenity", (char *)"--file-selection",
-        (char *)"--title", title_buf, NULL
-    };
+    char *zen_argv[] = {(char *)"zenity", (char *)"--file-selection", (char *)"--title", title_buf,
+                        NULL};
     int rc = run_dialog_exec(zen_argv, out_path, cap);
     if (rc == 0 && out_path[0] != '\0') return true;
     if (rc == 127) {
-        char *kdg_argv[] = {
-            (char *)"kdialog", (char *)"--getopenfilename", (char *)".",
-            (char *)"--title", title_buf, NULL
-        };
+        char *kdg_argv[] = {(char *)"kdialog", (char *)"--getopenfilename",
+                            (char *)".",       (char *)"--title",
+                            title_buf,         NULL};
         rc = run_dialog_exec(kdg_argv, out_path, cap);
         if (rc == 0 && out_path[0] != '\0') return true;
     }
@@ -580,13 +574,10 @@ bool pc_port_open_file_dialog(const PcPort *p, const char *title, char *out_path
 #elif defined(__APPLE__)
     char title_buf[160];
     snprintf(title_buf, sizeof(title_buf), "%s", t);
-    char *osa_argv[] = {
-        (char *)"osascript",
-        (char *)"-e",
-        (char *)"on run argv\nreturn POSIX path of (choose file with prompt (item 1 of argv))\nend run",
-        title_buf,
-        NULL
-    };
+    char *osa_argv[] = {(char *)"osascript", (char *)"-e",
+                        (char *)"on run argv\nreturn POSIX path of (choose file with prompt (item "
+                                "1 of argv))\nend run",
+                        title_buf, NULL};
     int rc = run_dialog_exec(osa_argv, out_path, cap);
     if (rc == 0 && out_path[0] != '\0') return true;
     out_path[0] = '\0';
@@ -688,13 +679,26 @@ static void sync_cursor(PcPort *p, const GuiCtx *ctx)
     p->active_cursor = c;
     SDL_Cursor *sc = p->cur_default;
     switch (c) {
-    case EGUI_CURSOR_POINTER:     if (p->cur_pointer) sc = p->cur_pointer; break;
-    case EGUI_CURSOR_TEXT:        if (p->cur_text) sc = p->cur_text; break;
-    case EGUI_CURSOR_RESIZE_H:    if (p->cur_resize_h) sc = p->cur_resize_h; break;
-    case EGUI_CURSOR_RESIZE_V:    if (p->cur_resize_v) sc = p->cur_resize_v; break;
-    case EGUI_CURSOR_GRAB:        if (p->cur_grab) sc = p->cur_grab; break;
-    case EGUI_CURSOR_NOT_ALLOWED: if (p->cur_not_allowed) sc = p->cur_not_allowed; break;
-    default: break;
+    case EGUI_CURSOR_POINTER:
+        if (p->cur_pointer) sc = p->cur_pointer;
+        break;
+    case EGUI_CURSOR_TEXT:
+        if (p->cur_text) sc = p->cur_text;
+        break;
+    case EGUI_CURSOR_RESIZE_H:
+        if (p->cur_resize_h) sc = p->cur_resize_h;
+        break;
+    case EGUI_CURSOR_RESIZE_V:
+        if (p->cur_resize_v) sc = p->cur_resize_v;
+        break;
+    case EGUI_CURSOR_GRAB:
+        if (p->cur_grab) sc = p->cur_grab;
+        break;
+    case EGUI_CURSOR_NOT_ALLOWED:
+        if (p->cur_not_allowed) sc = p->cur_not_allowed;
+        break;
+    default:
+        break;
     }
     if (sc && sc != g_global_cursor) {
         SDL_SetCursor(sc);
@@ -705,8 +709,7 @@ static void sync_cursor(PcPort *p, const GuiCtx *ctx)
 /** Return true if the focused node in @p ctx is an input, textarea, or combobox. */
 static bool focused_is_text_entry(const GuiCtx *ctx)
 {
-    if (!ctx || ctx->focused_node == EGUI_NULL_IDX ||
-        ctx->focused_node >= ctx->node_count ||
+    if (!ctx || ctx->focused_node == EGUI_NULL_IDX || ctx->focused_node >= ctx->node_count ||
         (ctx->nodes[ctx->focused_node].reserved & EGUI_NODE_FREE)) {
         return false;
     }
@@ -729,7 +732,7 @@ static void sync_ime(PcPort *p, const GuiCtx *ctx)
         }
         GuiRect r;
         if (egui_input_get_ime_rect(ctx, &r)) {
-            SDL_Rect sr = { r.x1, r.y1, r.x2 - r.x1 + 1, r.y2 - r.y1 + 1 };
+            SDL_Rect sr = {r.x1, r.y1, r.x2 - r.x1 + 1, r.y2 - r.y1 + 1};
             if (!p->has_ime_rect || sr.x != p->last_ime_rect.x || sr.y != p->last_ime_rect.y ||
                 sr.w != p->last_ime_rect.w || sr.h != p->last_ime_rect.h) {
                 SDL_SetTextInputRect(&sr);
@@ -749,8 +752,7 @@ static void sync_ime(PcPort *p, const GuiCtx *ctx)
 /** Copy active selection to clipboard; returns true if cut-eligible (INPUT/TEXTAREA). */
 static bool copy_input_selection(const GuiCtx *ctx)
 {
-    if (!ctx || ctx->focused_node == EGUI_NULL_IDX ||
-        ctx->focused_node >= ctx->node_count ||
+    if (!ctx || ctx->focused_node == EGUI_NULL_IDX || ctx->focused_node >= ctx->node_count ||
         (ctx->nodes[ctx->focused_node].reserved & EGUI_NODE_FREE)) {
         return false;
     }
@@ -768,7 +770,8 @@ static bool copy_input_selection(const GuiCtx *ctx)
         if (!src) return false;
     } else if (tag == TAG_RICHTEXT) {
         uint32_t ra = 0u, rb = 0u;
-        if (!egui_richtext_get_selection(ctx, ctx->focused_node, &ra, &rb) || ra >= rb) return false;
+        if (!egui_richtext_get_selection(ctx, ctx->focused_node, &ra, &rb) || ra >= rb)
+            return false;
         uint32_t span_len = rb - ra;
         uint16_t cap = (span_len >= 65534u) ? 65535u : (uint16_t)(span_len + 1u);
         char *rt_tmp = (char *)malloc((size_t)cap);
@@ -807,9 +810,9 @@ static uint8_t sdl_to_egui_mods(Uint16 mod)
 {
     uint8_t m = EGUI_MOD_NONE;
     if (mod & KMOD_SHIFT) m = (uint8_t)(m | EGUI_MOD_SHIFT);
-    if (mod & KMOD_CTRL)  m = (uint8_t)(m | EGUI_MOD_CTRL);
-    if (mod & KMOD_ALT)   m = (uint8_t)(m | EGUI_MOD_ALT);
-    if (mod & KMOD_GUI)   m = (uint8_t)(m | EGUI_MOD_META);
+    if (mod & KMOD_CTRL) m = (uint8_t)(m | EGUI_MOD_CTRL);
+    if (mod & KMOD_ALT) m = (uint8_t)(m | EGUI_MOD_ALT);
+    if (mod & KMOD_GUI) m = (uint8_t)(m | EGUI_MOD_META);
     return m;
 }
 
@@ -900,8 +903,7 @@ static bool sdl_key_owned_by_ime(SDL_Keycode sym)
 /** Translate and dispatch one SDL_Event to @p ctx, updating @p *redraw and close state. */
 static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
 {
-    if (p->wake_event != 0u && p->wake_event != (Uint32)-1 &&
-        e->type == p->wake_event) {
+    if (p->wake_event != 0u && p->wake_event != (Uint32)-1 && e->type == p->wake_event) {
         *redraw = 1;
         return 1;
     }
@@ -1011,8 +1013,8 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
         if (sym == SDLK_ESCAPE) {
             if (egui_msgbox_is_open(ctx) || egui_cmdpalette_is_open(ctx) ||
                 egui_autocomplete_is_open(ctx) || egui_menu_is_open(ctx) ||
-                egui_has_open_popup(ctx) || egui_popover_is_open(ctx) ||
-                egui_modal_is_open(ctx) || egui_drawer_is_open(ctx)) {
+                egui_has_open_popup(ctx) || egui_popover_is_open(ctx) || egui_modal_is_open(ctx) ||
+                egui_drawer_is_open(ctx)) {
                 egui_input_key_mod(ctx, EGUI_KEY_ESCAPE, emods, true);
                 *redraw = 1;
                 break;
@@ -1026,10 +1028,10 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
             }
             break;
         }
-        if (ctrl && (sym == SDLK_b || sym == SDLK_n || sym == SDLK_f ||
-                     sym == SDLK_i || sym == SDLK_SLASH)) {
+        if (ctrl && (sym == SDLK_b || sym == SDLK_n || sym == SDLK_f || sym == SDLK_i ||
+                     sym == SDLK_SLASH)) {
             if (!e->key.repeat) {
-                GuiKey gk = (sym == SDLK_b) ? (GuiKey)'b'
+                GuiKey gk = (sym == SDLK_b)   ? (GuiKey)'b'
                             : (sym == SDLK_n) ? (GuiKey)'n'
                             : (sym == SDLK_f) ? (GuiKey)'f'
                             : (sym == SDLK_i) ? (GuiKey)'i'
@@ -1058,8 +1060,8 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
             break;
         }
         if (ctrl && sym == SDLK_z) {
-            egui_input_key_mod(ctx, (emods & EGUI_MOD_SHIFT) ? EGUI_KEY_REDO : EGUI_KEY_UNDO,
-                               emods, true);
+            egui_input_key_mod(ctx, (emods & EGUI_MOD_SHIFT) ? EGUI_KEY_REDO : EGUI_KEY_UNDO, emods,
+                               true);
             *redraw = 1;
             break;
         }
@@ -1091,8 +1093,8 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
             break;
         }
         if (sym == SDLK_TAB) {
-            egui_input_key_mod(ctx, (mod & KMOD_SHIFT) ? EGUI_KEY_SHIFT_TAB : EGUI_KEY_TAB,
-                               emods, true);
+            egui_input_key_mod(ctx, (mod & KMOD_SHIFT) ? EGUI_KEY_SHIFT_TAB : EGUI_KEY_TAB, emods,
+                               true);
             *redraw = 1;
         } else if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) {
             if (!e->key.repeat) {
@@ -1189,8 +1191,7 @@ static Uint32 event_window_id(const SDL_Event *e)
 }
 
 /** Tick UI animations/timers and tighten @p *wait_ms while active timers or drags run. */
-static void port_poll_prepare(PcPort *p, GuiCtx *ctx, int *redraw,
-                              uint32_t now, int *wait_ms)
+static void port_poll_prepare(PcPort *p, GuiCtx *ctx, int *redraw, uint32_t now, int *wait_ms)
 {
     if (p->last_tick_ms == 0u) p->last_tick_ms = now;
     uint32_t dt = now - p->last_tick_ms;
@@ -1242,8 +1243,7 @@ int pc_port_poll(PcPort *p, GuiCtx *ctx, int *redraw, int wait_ms)
     if (p->headless) return 1;
 
     SDL_Event e;
-    int have = (*redraw || wait_ms <= 0) ? SDL_PollEvent(&e)
-                                         : SDL_WaitEventTimeout(&e, wait_ms);
+    int have = (*redraw || wait_ms <= 0) ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, wait_ms);
     while (have) {
         if (!handle_event(p, ctx, &e, redraw)) return 0;
         have = SDL_PollEvent(&e);
@@ -1256,8 +1256,8 @@ int pc_port_poll(PcPort *p, GuiCtx *ctx, int *redraw, int wait_ms)
 }
 
 /** Poll and route SDL events across @p count independent port/context pairs. */
-int pc_port_poll_multi(PcPort * const *ports, GuiCtx * const *ctxs,
-                       int *redraws, int count, int wait_ms)
+int pc_port_poll_multi(PcPort *const *ports, GuiCtx *const *ctxs, int *redraws, int count,
+                       int wait_ms)
 {
     if (!ports || !ctxs || !redraws || count <= 0) return 0;
 
@@ -1279,8 +1279,8 @@ int pc_port_poll_multi(PcPort * const *ports, GuiCtx * const *ctxs,
     if (all_headless) return open_cnt;
 
     SDL_Event e;
-    int have = (any_redraw || eff_wait <= 0) ? SDL_PollEvent(&e)
-                                             : SDL_WaitEventTimeout(&e, eff_wait);
+    int have =
+        (any_redraw || eff_wait <= 0) ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, eff_wait);
     while (have) {
         if (e.type == SDL_QUIT) {
             for (int i = 0; i < count; i++) {
@@ -1306,8 +1306,7 @@ int pc_port_poll_multi(PcPort * const *ports, GuiCtx * const *ctxs,
             for (int i = 0; i < count; i++) {
                 PcPort *p = ports[i];
                 if (!p || p->closed) continue;
-                if (p->wake_event != 0u && p->wake_event != (Uint32)-1 &&
-                    e.type == p->wake_event) {
+                if (p->wake_event != 0u && p->wake_event != (Uint32)-1 && e.type == p->wake_event) {
                     redraws[i] = 1;
                 }
             }

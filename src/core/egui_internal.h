@@ -57,10 +57,10 @@ static inline int16_t egui__clamp_i16(int32_t v)
 
 static inline GuiRect egui__to_local(GuiRect r, const GuiRect *tile)
 {
-    GuiRect o = { egui__clamp_i16((int32_t)r.x1 - (int32_t)tile->x1),
-                  egui__clamp_i16((int32_t)r.y1 - (int32_t)tile->y1),
-                  egui__clamp_i16((int32_t)r.x2 - (int32_t)tile->x1),
-                  egui__clamp_i16((int32_t)r.y2 - (int32_t)tile->y1) };
+    GuiRect o = {egui__clamp_i16((int32_t)r.x1 - (int32_t)tile->x1),
+                 egui__clamp_i16((int32_t)r.y1 - (int32_t)tile->y1),
+                 egui__clamp_i16((int32_t)r.x2 - (int32_t)tile->x1),
+                 egui__clamp_i16((int32_t)r.y2 - (int32_t)tile->y1)};
     return o;
 }
 
@@ -81,8 +81,8 @@ bool egui__ancestor_hidden(const GuiCtx *ctx, GuiIdx idx);
 bool egui__ancestor_hidden_in_overlay(const GuiCtx *ctx, GuiIdx idx);
 void egui__cancel_active_drags(GuiCtx *ctx);
 void egui__set_focus(GuiCtx *ctx, GuiIdx idx);
-void egui__measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
-                              int16_t *w, int16_t *h);
+void egui__measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w, int16_t *w,
+                              int16_t *h);
 void egui__layout_node(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, int16_t w, int16_t h);
 void egui__hide_subtree(GuiCtx *ctx, GuiIdx idx);
 
@@ -108,17 +108,17 @@ uint16_t egui__utf8_prev(const char *s, uint16_t pos);
 uint16_t egui__utf8_next(const char *s, uint16_t len, uint16_t pos);
 uint16_t egui__utf8_decode_cp(const char *s, uint16_t len, uint16_t pos, uint32_t *out_cp);
 bool egui__utf8_is_word_cp(uint32_t cp);
-void egui__utf8_word_bounds(const char *s, uint16_t len, uint16_t pos,
-                             uint16_t *out_start, uint16_t *out_end);
+void egui__utf8_word_bounds(const char *s, uint16_t len, uint16_t pos, uint16_t *out_start,
+                            uint16_t *out_end);
 uint16_t egui__utf8_word_prev(const char *s, uint16_t len, uint16_t pos);
 uint16_t egui__utf8_word_next(const char *s, uint16_t len, uint16_t pos);
 int16_t egui__cp_width(const GuiCtx *ctx, const char *p, uint16_t *byte_len, uint8_t font_size);
 int16_t egui__caret_x(const GuiCtx *ctx, const char *s, uint16_t pos, uint8_t font_size);
-uint16_t egui__hit_byte(const GuiCtx *ctx, const char *s, uint16_t len,
-                        int16_t rel_x, uint8_t font_size);
+uint16_t egui__hit_byte(const GuiCtx *ctx, const char *s, uint16_t len, int16_t rel_x,
+                        uint8_t font_size);
 void egui__paint_str_at(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
-                        const GuiRect *clip, int16_t pen_x, int16_t pen_y,
-                        const char *s, uint8_t font_size, GuiColor color);
+                        const GuiRect *clip, int16_t pen_x, int16_t pen_y, const char *s,
+                        uint8_t font_size, GuiColor color);
 
 /* T2.1: Splitter (TAG_SPLITTER) internal hooks.
  *
@@ -130,17 +130,16 @@ void egui__paint_str_at(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const 
  * _paint renders both panes and the sash. */
 void egui__splitter_init(GuiCtx *ctx);
 void egui__splitter_free(GuiCtx *ctx, GuiIdx idx);
-void egui__splitter_defaults(const GuiCtx *ctx, GuiIdx idx, uint8_t *out_orient,
-                             int16_t *out_ratio, int16_t *out_sash,
-                             int16_t *out_min_a, int16_t *out_min_b);
-bool egui__splitter_compute_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_a,
-                                  GuiRect *out_sash, GuiRect *out_b);
+void egui__splitter_defaults(const GuiCtx *ctx, GuiIdx idx, uint8_t *out_orient, int16_t *out_ratio,
+                             int16_t *out_sash, int16_t *out_min_a, int16_t *out_min_b);
+bool egui__splitter_compute_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_a, GuiRect *out_sash,
+                                  GuiRect *out_b);
 GuiIdx egui__splitter_hit_sash(const GuiCtx *ctx, GuiIdx hit_leaf, int16_t x, int16_t y);
 void egui__splitter_drag_start(GuiCtx *ctx, GuiIdx sp, int16_t x, int16_t y);
 void egui__splitter_drag_move(GuiCtx *ctx, int16_t x, int16_t y);
 void egui__splitter_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          const GuiNode *n, const CssComputed *st);
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st);
 
 /* T2.2: Accordion (TAG_ACCORDION) internal hooks.
  *
@@ -152,10 +151,10 @@ void egui__splitter_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
  * _paint renders all visible sections. */
 void egui__accordion_init(GuiCtx *ctx);
 void egui__accordion_free(GuiCtx *ctx, GuiIdx idx);
-void egui__accordion_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                             int16_t avail_w, int32_t *out_w, int32_t *out_h);
-void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                            int16_t inset_x, int16_t inset_y, int16_t inner_w, int16_t inner_h);
+void egui__accordion_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                             int32_t *out_w, int32_t *out_h);
+void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t inset_x,
+                            int16_t inset_y, int16_t inner_w, int16_t inner_h);
 int16_t egui__accordion_hit_header(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__accordion_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__accordion_clear_hover(GuiCtx *ctx, GuiIdx idx);
@@ -163,8 +162,8 @@ bool egui__accordion_is_header_hovered(const GuiCtx *ctx, GuiIdx idx);
 void egui__accordion_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__accordion_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__accordion_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                           const GuiRect *tile, const GuiRect *clip,
-                           const GuiNode *n, const CssComputed *st);
+                           const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                           const CssComputed *st);
 
 /* T2.3: Tree (TAG_TREE) internal hooks.
  *
@@ -183,8 +182,8 @@ void egui__tree_clear_hover(GuiCtx *ctx, GuiIdx idx);
 void egui__tree_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__tree_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                      const GuiRect *tile, const GuiRect *clip,
-                      const GuiNode *n, const CssComputed *st);
+                      const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                      const CssComputed *st);
 
 /* T2.4: Textarea (TAG_TEXTAREA) internal hooks.
  *
@@ -194,8 +193,8 @@ void egui__tree_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
  * _paint renders the text, caret and selection highlight. */
 void egui__textarea_init(GuiCtx *ctx);
 void egui__textarea_free(GuiCtx *ctx, GuiIdx idx);
-bool egui__textarea_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                            int32_t avail_w, int32_t *out_w, int32_t *out_h);
+bool egui__textarea_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int32_t avail_w,
+                            int32_t *out_w, int32_t *out_h);
 bool egui__textarea_scrollbar_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
                                    int32_t *out_max_scroll, int64_t *out_total_h,
                                    int32_t *out_scroll_y);
@@ -207,8 +206,8 @@ void egui__textarea_text(GuiCtx *ctx, GuiIdx idx, const char *utf8);
 bool egui__textarea_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out);
 #endif
 void egui__textarea_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          const GuiNode *n, const CssComputed *st);
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st);
 
 /* T3.1: Virtual keyboard (TAG_KEYBOARD) internal hooks.
  *
@@ -222,8 +221,8 @@ void egui__keyboard_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__keyboard_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__keyboard_touch_up(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, bool inside);
 void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          const GuiNode *n, const CssComputed *st);
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st);
 
 /* T3.2: Roller picker (TAG_ROLLER) internal hooks.
  *
@@ -233,16 +232,16 @@ void egui__keyboard_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
  * _paint renders the visible rows with the center highlight. */
 void egui__roller_init(GuiCtx *ctx);
 void egui__roller_free(GuiCtx *ctx, GuiIdx idx);
-void egui__roller_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                         int32_t *out_w, int32_t *out_h);
+void egui__roller_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int32_t *out_w,
+                          int32_t *out_h);
 void egui__roller_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__roller_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__roller_touch_up(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, bool inside);
 bool egui__roller_wheel(GuiCtx *ctx, GuiIdx idx, int16_t dy);
 void egui__roller_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                        const GuiRect *tile, const GuiRect *clip,
-                        const GuiNode *n, const CssComputed *st);
+                        const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                        const CssComputed *st);
 
 /* T3.3: PageView (TAG_PAGEVIEW) internal hooks.
  *
@@ -252,10 +251,10 @@ void egui__roller_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
  * _paint renders the current page with the indicator dots. */
 void egui__pageview_init(GuiCtx *ctx);
 void egui__pageview_free(GuiCtx *ctx, GuiIdx idx);
-void egui__pageview_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                           int16_t avail_w, int32_t *out_w, int32_t *out_h);
-void egui__pageview_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                          int16_t inset_x, int16_t inset_y, int16_t inner_w, int16_t inner_h);
+void egui__pageview_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                            int32_t *out_w, int32_t *out_h);
+void egui__pageview_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t inset_x,
+                           int16_t inset_y, int16_t inner_w, int16_t inner_h);
 bool egui__pageview_content_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out);
 GuiIdx egui__pageview_find_ancestor(const GuiCtx *ctx, GuiIdx raw_hit);
 void egui__pageview_drag_begin(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
@@ -264,8 +263,8 @@ bool egui__pageview_drag_end(GuiCtx *ctx, GuiIdx idx);
 void egui__pageview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__pageview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__pageview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          const GuiNode *n, const CssComputed *st);
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st);
 
 /* T3.4: Arc knob (TAG_ARC) & status LED (TAG_LED) internal hooks.
  *
@@ -283,12 +282,12 @@ void egui__arc_touch_at(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 bool egui__arc_wheel(GuiCtx *ctx, GuiIdx idx, int16_t dy);
 void egui__arc_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__arc_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                     const GuiRect *tile, const GuiRect *clip,
-                     const GuiNode *n, const CssComputed *st);
+                     const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                     const CssComputed *st);
 bool egui__led_is_blinking(const GuiCtx *ctx, GuiIdx idx);
 void egui__led_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                     const GuiRect *tile, const GuiRect *clip,
-                     const GuiNode *n, const CssComputed *st);
+                     const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                     const CssComputed *st);
 
 /* T4.1: Multi-series chart (TAG_CHART) internal hooks.
  *
@@ -302,8 +301,8 @@ void egui__chart_clear_hover(GuiCtx *ctx, GuiIdx idx);
 void egui__chart_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__chart_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                       const GuiRect *tile, const GuiRect *clip,
-                       const GuiNode *n, const CssComputed *st);
+                       const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                       const CssComputed *st);
 
 /* T4.2: Instrument dial / gauge (TAG_GAUGE) internal hooks.
  *
@@ -312,8 +311,8 @@ void egui__chart_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
 void egui__gauge_init(GuiCtx *ctx);
 void egui__gauge_free(GuiCtx *ctx, GuiIdx idx);
 void egui__gauge_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                       const GuiRect *tile, const GuiRect *clip,
-                       const GuiNode *n, const CssComputed *st);
+                       const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                       const CssComputed *st);
 
 /* T4.3: Editable filterable combobox (TAG_COMBOBOX) internal hooks.
  *
@@ -339,8 +338,8 @@ GuiCursor egui__combobox_cursor(const GuiCtx *ctx, GuiIdx idx);
 bool egui__combobox_ime_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out);
 #endif
 void egui__combobox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          const GuiNode *n, const CssComputed *st);
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st);
 void egui__combobox_paint_popup(const GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride);
 
 /* T4.4: Datepicker (TAG_DATEPICKER) & colorpicker (TAG_COLORPICKER) internal hooks.
@@ -358,15 +357,15 @@ void egui__datepicker_clear_hover(GuiCtx *ctx, GuiIdx idx);
 void egui__datepicker_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__datepicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__datepicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                            const GuiRect *tile, const GuiRect *clip,
-                            const GuiNode *n, const CssComputed *st);
+                            const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                            const CssComputed *st);
 void egui__colorpicker_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__colorpicker_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__colorpicker_touch_up(GuiCtx *ctx, GuiIdx idx);
 void egui__colorpicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__colorpicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                             const GuiRect *tile, const GuiRect *clip,
-                             const GuiNode *n, const CssComputed *st);
+                             const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                             const CssComputed *st);
 
 /* T5.1: Anchored popover & edge-sliding drawer internal hooks.
  *
@@ -376,8 +375,8 @@ void egui__colorpicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16
  * _clear_hover clears all hover state.
  * _is_focusable checks if a node can receive keyboard focus.
  * _popover_paint / _drawer_paint render the respective overlays. */
-void egui__paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds,
-                      GuiColor *buf, int16_t stride);
+void egui__paint_node(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bounds, GuiColor *buf,
+                      int16_t stride);
 void egui__paint_backdrop(GuiRect tile, GuiColor *buf, int16_t stride);
 void egui__close_all_popups(GuiCtx *ctx);
 void egui__clear_hover(GuiCtx *ctx);
@@ -395,42 +394,42 @@ void egui__drawer_paint(GuiCtx *ctx, GuiRect tile, GuiColor *buf, int16_t stride
  * _chip_click returns true if the chip was toggled. */
 void egui__nav_init(GuiCtx *ctx);
 void egui__nav_free(GuiCtx *ctx, GuiIdx idx);
-void egui__segmented_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                             int32_t *out_w, int32_t *out_h);
+void egui__segmented_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int32_t *out_w,
+                             int32_t *out_h);
 void egui__segmented_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__segmented_clear_hover(GuiCtx *ctx, GuiIdx idx);
 void egui__segmented_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__segmented_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__segmented_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                           const GuiRect *tile, const GuiRect *clip,
-                           const GuiNode *n, const CssComputed *st);
-void egui__chip_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                        int32_t *out_w, int32_t *out_h);
+                           const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                           const CssComputed *st);
+void egui__chip_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int32_t *out_w,
+                        int32_t *out_h);
 void egui__chip_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__chip_clear_hover(GuiCtx *ctx, GuiIdx idx);
 bool egui__chip_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__chip_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__chip_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                      const GuiRect *tile, const GuiRect *clip,
-                      const GuiNode *n, const CssComputed *st);
-void egui__breadcrumb_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                              int32_t *out_w, int32_t *out_h);
+                      const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                      const CssComputed *st);
+void egui__breadcrumb_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int32_t *out_w,
+                              int32_t *out_h);
 void egui__breadcrumb_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__breadcrumb_clear_hover(GuiCtx *ctx, GuiIdx idx);
 void egui__breadcrumb_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__breadcrumb_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__breadcrumb_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                            const GuiRect *tile, const GuiRect *clip,
-                            const GuiNode *n, const CssComputed *st);
-void egui__pagination_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                              int32_t *out_w, int32_t *out_h);
+                            const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                            const CssComputed *st);
+void egui__pagination_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int32_t *out_w,
+                              int32_t *out_h);
 void egui__pagination_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__pagination_clear_hover(GuiCtx *ctx, GuiIdx idx);
 void egui__pagination_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__pagination_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__pagination_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                            const GuiRect *tile, const GuiRect *clip,
-                            const GuiNode *n, const CssComputed *st);
+                            const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                            const CssComputed *st);
 
 /* T5.3: Virtualized 2D gridview (TAG_GRIDVIEW) internal hooks.
  *
@@ -447,8 +446,8 @@ void egui__gridview_clear_hover(GuiCtx *ctx, GuiIdx idx);
 void egui__gridview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__gridview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          const GuiNode *n, const CssComputed *st);
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st);
 
 /* T5.4: Rich text, message box & file dialog internal hooks.
  *
@@ -458,8 +457,8 @@ void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
  * _paint renders the dialog. */
 void egui__richtext_init(GuiCtx *ctx);
 void egui__richtext_free(GuiCtx *ctx, GuiIdx idx);
-void egui__richtext_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                            int16_t avail_w, int32_t *out_w, int32_t *out_h);
+void egui__richtext_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                            int32_t *out_w, int32_t *out_h);
 void egui__richtext_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__richtext_clear_hover(GuiCtx *ctx, GuiIdx idx);
 void egui__richtext_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
@@ -469,8 +468,8 @@ void egui__richtext_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 bool egui__richtext_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 bool egui__richtext_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__richtext_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          const GuiNode *n, const CssComputed *st);
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st);
 bool egui__msgbox_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed);
 bool egui__msgbox_move(GuiCtx *ctx, int16_t x, int16_t y);
 bool egui__msgbox_key(GuiCtx *ctx, GuiKey key, bool pressed);
@@ -491,16 +490,16 @@ bool egui__docview_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__docview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 bool egui__docview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key);
 void egui__docview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                         const GuiRect *tile, const GuiRect *clip,
-                         const GuiNode *n, const CssComputed *st);
+                         const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                         const CssComputed *st);
 
 #if EGUI_USE_CUSTOM_WIDGETS
 void egui__custom_init(GuiCtx *ctx);
-void egui__custom_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
-                          int16_t avail_w, int32_t *out_w, int32_t *out_h);
+void egui__custom_measure(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st, int16_t avail_w,
+                          int32_t *out_w, int32_t *out_h);
 void egui__custom_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                        const GuiRect *tile, const GuiRect *clip,
-                        const GuiNode *n, const CssComputed *st);
+                        const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                        const CssComputed *st);
 bool egui__custom_touch(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, uint8_t phase);
 void egui__custom_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
 void egui__custom_clear_hover(GuiCtx *ctx, GuiIdx idx);
@@ -626,22 +625,21 @@ void egui__fill_rounded_rect(GuiColor *buf, int16_t stride, GuiRect clip, GuiRec
                              int16_t radius, GuiColor c);
 void egui__paint_background(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *clip,
                             const GuiRect *box, const CssComputed *st, const GuiRect *tile);
-void egui__paint_border(GuiColor *buf, int16_t stride, const GuiRect *clip,
-                        const GuiRect *box, const CssComputed *st, const GuiRect *tile);
+void egui__paint_border(GuiColor *buf, int16_t stride, const GuiRect *clip, const GuiRect *box,
+                        const CssComputed *st, const GuiRect *tile);
 void egui__draw_box_with_border(GuiColor *buf, int16_t stride, const GuiRect *tile,
-                                const GuiRect *clip, GuiRect box, int16_t radius,
-                                GuiColor fill_c, bool draw_fill, int16_t bw, GuiColor border_c);
-void egui__put_px_raw(GuiColor *buf, int16_t stride, const GuiRect *tile,
-                      const GuiRect *clip, int16_t x, int16_t y, GuiColor c);
+                                const GuiRect *clip, GuiRect box, int16_t radius, GuiColor fill_c,
+                                bool draw_fill, int16_t bw, GuiColor border_c);
+void egui__put_px_raw(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                      int16_t x, int16_t y, GuiColor c);
 #if EGUI_COLOR_DEPTH == 32
-void egui__put_px_cov(GuiColor *buf, int16_t stride, const GuiRect *tile,
-                      const GuiRect *clip, int16_t x, int16_t y, GuiColor c, uint8_t cov);
+void egui__put_px_cov(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                      int16_t x, int16_t y, GuiColor c, uint8_t cov);
 #endif
-void egui__put_px_clipped(GuiColor *buf, int16_t stride, const GuiRect *tile,
-                          const GuiRect *clip, int16_t x, int16_t y, GuiColor c);
-void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
-                        const GuiRect *clip, int16_t x0, int16_t y0,
-                        int16_t x1, int16_t y1, GuiColor c);
+void egui__put_px_clipped(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                          int16_t x, int16_t y, GuiColor c);
+void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                        int16_t x0, int16_t y0, int16_t x1, int16_t y1, GuiColor c);
 
 #if EGUI_DESKTOP
 void egui__dpi_begin_tile(uint16_t scale_q8, const GuiRect *phys_tile, int16_t phys_stride);
@@ -663,12 +661,10 @@ static inline bool egui__dpi_active(void)
 static inline GuiRect egui__scale_rect_q8(GuiRect r, uint16_t scale_q8)
 {
     int32_t s = (scale_q8 > 256u) ? (int32_t)scale_q8 : 256;
-    return (GuiRect){
-        egui__clamp_i16((int32_t)(((int64_t)r.x1 * s + 128) >> 8)),
-        egui__clamp_i16((int32_t)(((int64_t)r.y1 * s + 128) >> 8)),
-        egui__clamp_i16((int32_t)((((int64_t)r.x2 + 1) * s + 128) >> 8) - 1),
-        egui__clamp_i16((int32_t)((((int64_t)r.y2 + 1) * s + 128) >> 8) - 1)
-    };
+    return (GuiRect){egui__clamp_i16((int32_t)(((int64_t)r.x1 * s + 128) >> 8)),
+                     egui__clamp_i16((int32_t)(((int64_t)r.y1 * s + 128) >> 8)),
+                     egui__clamp_i16((int32_t)((((int64_t)r.x2 + 1) * s + 128) >> 8) - 1),
+                     egui__clamp_i16((int32_t)((((int64_t)r.y2 + 1) * s + 128) >> 8) - 1)};
 }
 
 static inline int16_t egui__scale_pt_q8(int16_t v, uint16_t scale_q8)
@@ -697,8 +693,8 @@ static inline int16_t egui__dpi_dim(int16_t v)
 }
 #endif
 void egui__paint_scrollbar_box(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                               const GuiRect *tile, const GuiRect *clip,
-                               GuiRect track, GuiRect thumb, uint8_t axis);
+                               const GuiRect *tile, const GuiRect *clip, GuiRect track,
+                               GuiRect thumb, uint8_t axis);
 
 /* Cross-module input, range, UTF-8, edit, and scroll helpers */
 void egui__bytes_copy(char *dst, const char *src, uint16_t n);
@@ -725,8 +721,8 @@ GuiSelectSlot *egui__find_select_slot(GuiCtx *ctx, GuiIdx idx);
 const GuiSelectSlot *egui__find_select_slot_c(const GuiCtx *ctx, GuiIdx idx);
 
 GuiInputSlot *egui__get_input_slot(GuiCtx *ctx, GuiIdx idx);
-uint16_t egui__input_hit_byte_slot(const GuiCtx *ctx, const GuiInputSlot *slot,
-                                   int16_t target_x, uint8_t font_size);
+uint16_t egui__input_hit_byte_slot(const GuiCtx *ctx, const GuiInputSlot *slot, int16_t target_x,
+                                   uint8_t font_size);
 void egui__input_sync_scroll(const GuiCtx *ctx, const GuiNode *n, GuiInputSlot *slot);
 void egui__slot_delete_range(GuiInputSlot *slot, uint16_t a, uint16_t b);
 void egui__input_undo_clear(GuiCtx *ctx, GuiIdx idx);
@@ -757,55 +753,52 @@ extern const uint8_t egui__lin_to_srgb[4096];
  * Passing TAG_ANY skips the node tag check in find_<name>.
  * EGUI_DECLARE_SLOT calls `reset_fn(s)` on a free slot and binds `s->node = idx`.
  */
-#define EGUI_DECLARE_SLOT_FIND(name, SlotType, field, TAG, MAX_CNT)         \
-    static SlotType *find_##name(GuiCtx *ctx, GuiIdx idx)                   \
-    {                                                                       \
-        if (!egui__node_alive(ctx, idx) ||                                  \
-            ((TAG) != TAG_ANY && ctx->nodes[idx].tag != (TAG))) {           \
-            return (SlotType *)0;                                           \
-        }                                                                   \
-        for (uint16_t i = 0u; i < (MAX_CNT); i++) {                         \
-            if (ctx->field[i].node == idx) return &ctx->field[i];           \
-        }                                                                   \
-        return (SlotType *)0;                                               \
-    }                                                                       \
-    static const SlotType *find_##name##_c(const GuiCtx *ctx, GuiIdx idx)   \
-    {                                                                       \
-        if (!egui__node_alive(ctx, idx) ||                                  \
-            ((TAG) != TAG_ANY && ctx->nodes[idx].tag != (TAG))) {           \
-            return (const SlotType *)0;                                     \
-        }                                                                   \
-        for (uint16_t i = 0u; i < (MAX_CNT); i++) {                         \
-            if (ctx->field[i].node == idx) return &ctx->field[i];           \
-        }                                                                   \
-        return (const SlotType *)0;                                         \
+#define EGUI_DECLARE_SLOT_FIND(name, SlotType, field, TAG, MAX_CNT)                              \
+    static SlotType *find_##name(GuiCtx *ctx, GuiIdx idx)                                        \
+    {                                                                                            \
+        if (!egui__node_alive(ctx, idx) || ((TAG) != TAG_ANY && ctx->nodes[idx].tag != (TAG))) { \
+            return (SlotType *)0;                                                                \
+        }                                                                                        \
+        for (uint16_t i = 0u; i < (MAX_CNT); i++) {                                              \
+            if (ctx->field[i].node == idx) return &ctx->field[i];                                \
+        }                                                                                        \
+        return (SlotType *)0;                                                                    \
+    }                                                                                            \
+    static const SlotType *find_##name##_c(const GuiCtx *ctx, GuiIdx idx)                        \
+    {                                                                                            \
+        if (!egui__node_alive(ctx, idx) || ((TAG) != TAG_ANY && ctx->nodes[idx].tag != (TAG))) { \
+            return (const SlotType *)0;                                                          \
+        }                                                                                        \
+        for (uint16_t i = 0u; i < (MAX_CNT); i++) {                                              \
+            if (ctx->field[i].node == idx) return &ctx->field[i];                                \
+        }                                                                                        \
+        return (const SlotType *)0;                                                              \
     }
 
-#define EGUI_DECLARE_SLOT(name, SlotType, field, TAG, MAX_CNT, reset_fn)    \
-    EGUI_DECLARE_SLOT_FIND(name, SlotType, field, TAG, MAX_CNT)             \
-    static SlotType *ensure_##name(GuiCtx *ctx, GuiIdx idx)                 \
-    {                                                                       \
-        SlotType *s = find_##name(ctx, idx);                                \
-        if (s) return s;                                                    \
-        if (!egui__node_alive(ctx, idx) ||                                  \
-            ((TAG) != TAG_ANY && ctx->nodes[idx].tag != (TAG))) {           \
-            return (SlotType *)0;                                           \
-        }                                                                   \
-        for (uint16_t i = 0u; i < (MAX_CNT); i++) {                         \
-            if (ctx->field[i].node == EGUI_NULL_IDX) {                      \
-                s = &ctx->field[i];                                         \
-                reset_fn(s);                                                \
-                s->node = idx;                                              \
-                return s;                                                   \
-            }                                                               \
-        }                                                                   \
-        return (SlotType *)0;                                               \
+#define EGUI_DECLARE_SLOT(name, SlotType, field, TAG, MAX_CNT, reset_fn)                         \
+    EGUI_DECLARE_SLOT_FIND(name, SlotType, field, TAG, MAX_CNT)                                  \
+    static SlotType *ensure_##name(GuiCtx *ctx, GuiIdx idx)                                      \
+    {                                                                                            \
+        SlotType *s = find_##name(ctx, idx);                                                     \
+        if (s) return s;                                                                         \
+        if (!egui__node_alive(ctx, idx) || ((TAG) != TAG_ANY && ctx->nodes[idx].tag != (TAG))) { \
+            return (SlotType *)0;                                                                \
+        }                                                                                        \
+        for (uint16_t i = 0u; i < (MAX_CNT); i++) {                                              \
+            if (ctx->field[i].node == EGUI_NULL_IDX) {                                           \
+                s = &ctx->field[i];                                                              \
+                reset_fn(s);                                                                     \
+                s->node = idx;                                                                   \
+                return s;                                                                        \
+            }                                                                                    \
+        }                                                                                        \
+        return (SlotType *)0;                                                                    \
     }
 
 /* Uniform widget vtable function signatures and split painter prototypes. */
 typedef void (*EguiWidgetPaintFn)(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                                  const GuiRect *tile, const GuiRect *clip,
-                                  const GuiNode *n, const CssComputed *st);
+                                  const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                                  const CssComputed *st);
 typedef void (*EguiWidgetMeasureFn)(const GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
                                     int32_t *out_w, int32_t *out_h);
 
@@ -813,8 +806,9 @@ typedef struct {
     bool interactive;
     void (*on_hover)(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y);
     void (*on_clear_hover)(GuiCtx *ctx, GuiIdx idx);
-    bool (*on_click)(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y); /* true -> fire node->on_click */
-    GuiCursor (*get_cursor)(const GuiCtx *ctx, GuiIdx idx);          /* NULL -> default/pointer */
+    bool (*on_click)(GuiCtx *ctx, GuiIdx idx, int16_t x,
+                     int16_t y);                            /* true -> fire node->on_click */
+    GuiCursor (*get_cursor)(const GuiCtx *ctx, GuiIdx idx); /* NULL -> default/pointer */
 } EguiWidgetOps;
 
 const EguiWidgetOps *egui__widget_ops(uint8_t tag);
@@ -851,8 +845,8 @@ void egui__scrollbar_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t
 void egui__select_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                         const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                         const CssComputed *st);
-void egui__select_popup_paint(const GuiCtx *ctx, GuiIdx idx, GuiRect tile,
-                              GuiColor *buf, int16_t stride);
+void egui__select_popup_paint(const GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiColor *buf,
+                              int16_t stride);
 void egui__tabs_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
                       const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                       const CssComputed *st);
@@ -881,11 +875,9 @@ static inline void egui__ime_clear(GuiCtx *ctx)
     ctx->ime_sel_len = 0u;
 }
 
-void egui__paint_ime_comp(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          int16_t x, int16_t y, int16_t lh, uint8_t font_size,
-                          GuiColor fg, GuiColor accent,
-                          int16_t *out_w, int16_t *out_caret_x);
+void egui__paint_ime_comp(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                          const GuiRect *clip, int16_t x, int16_t y, int16_t lh, uint8_t font_size,
+                          GuiColor fg, GuiColor accent, int16_t *out_w, int16_t *out_caret_x);
 #endif
 
 #endif /* EGUI_INTERNAL_H */

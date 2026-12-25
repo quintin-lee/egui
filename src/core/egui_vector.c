@@ -258,17 +258,13 @@ void egui_draw_circle(GuiColor *buf, int16_t stride, const GuiRect *tile, const 
 static int32_t sin_q12(int32_t deg)
 {
     static const int16_t k_sin_q12[91] = {
-           0,   71,  143,  214,  286,  357,  428,  499,  570,  641,
-         711,  782,  852,  921,  991, 1060, 1129, 1198, 1266, 1334,
-        1401, 1468, 1534, 1600, 1666, 1731, 1796, 1860, 1923, 1986,
-        2048, 2110, 2171, 2231, 2290, 2349, 2408, 2465, 2522, 2578,
-        2633, 2687, 2741, 2793, 2845, 2896, 2946, 2996, 3044, 3091,
-        3138, 3183, 3228, 3271, 3314, 3355, 3396, 3435, 3474, 3511,
-        3547, 3582, 3617, 3650, 3681, 3712, 3742, 3770, 3798, 3824,
-        3849, 3873, 3896, 3917, 3937, 3956, 3974, 3991, 4006, 4021,
-        4034, 4046, 4056, 4065, 4074, 4080, 4086, 4090, 4094, 4095,
-        4096
-    };
+        0,    71,   143,  214,  286,  357,  428,  499,  570,  641,  711,  782,  852,
+        921,  991,  1060, 1129, 1198, 1266, 1334, 1401, 1468, 1534, 1600, 1666, 1731,
+        1796, 1860, 1923, 1986, 2048, 2110, 2171, 2231, 2290, 2349, 2408, 2465, 2522,
+        2578, 2633, 2687, 2741, 2793, 2845, 2896, 2946, 2996, 3044, 3091, 3138, 3183,
+        3228, 3271, 3314, 3355, 3396, 3435, 3474, 3511, 3547, 3582, 3617, 3650, 3681,
+        3712, 3742, 3770, 3798, 3824, 3849, 3873, 3896, 3917, 3937, 3956, 3974, 3991,
+        4006, 4021, 4034, 4046, 4056, 4065, 4074, 4080, 4086, 4090, 4094, 4095, 4096};
     deg %= 360;
     if (deg < 0) deg += 360;
     if (deg <= 90) return k_sin_q12[deg];
@@ -331,8 +327,8 @@ void egui__arc_pt(int16_t cx, int16_t cy, int16_t r, int32_t deg, int16_t *ox, i
  * @param color      Encoded stroke color.
  */
 void egui_draw_arc(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
-                   int16_t cx, int16_t cy, int16_t radius, uint8_t thickness,
-                   int16_t start_deg, int16_t sweep_deg, GuiColor color)
+                   int16_t cx, int16_t cy, int16_t radius, uint8_t thickness, int16_t start_deg,
+                   int16_t sweep_deg, GuiColor color)
 {
     if (!buf || !tile || !clip || radius <= 0 || thickness == 0u || sweep_deg == 0) return;
 #if EGUI_DESKTOP
@@ -405,9 +401,8 @@ void egui_draw_arc(GuiColor *buf, int16_t stride, const GuiRect *tile, const Gui
  * @param x1, y1  End endpoint.
  * @param c       Encoded color value.
  */
-void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
-                         const GuiRect *clip, int16_t x0, int16_t y0,
-                         int16_t x1, int16_t y1, GuiColor c)
+void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                        int16_t x0, int16_t y0, int16_t x1, int16_t y1, GuiColor c)
 {
     if (!buf || !tile || !clip || stride <= 0) return;
 #if EGUI_DESKTOP
@@ -418,10 +413,8 @@ void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
     if (egui__dpi_active()) {
         GuiRect sclip = egui__dpi_rect(*clip);
         GuiRect phys_tile = egui__dpi_phys_tile();
-        draw_line_raw(buf, egui__dpi_phys_stride(), &phys_tile, &sclip,
-                      egui__dpi_pt(x0), egui__dpi_pt(y0),
-                      egui__dpi_pt(x1), egui__dpi_pt(y1),
-                      egui__dpi_dim(2), c);
+        draw_line_raw(buf, egui__dpi_phys_stride(), &phys_tile, &sclip, egui__dpi_pt(x0),
+                      egui__dpi_pt(y0), egui__dpi_pt(x1), egui__dpi_pt(y1), egui__dpi_dim(2), c);
         return;
     }
 #endif
@@ -473,37 +466,44 @@ void egui_paint_icon(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
 
     switch (icon) {
     case EGUI_ICON_SIDEBAR: {
-        GuiRect fr = { (int16_t)(x + p), (int16_t)(y + p), (int16_t)(x2 - p), (int16_t)(y2 - p) };
+        GuiRect fr = {(int16_t)(x + p), (int16_t)(y + p), (int16_t)(x2 - p), (int16_t)(y2 - p)};
         egui_draw_rrect_border(buf, stride, tile, clip, fr, 2u, 1u, color);
         int16_t div_x = (int16_t)(fr.x1 + (fr.x2 - fr.x1) / 3);
         egui_draw_line(buf, stride, tile, clip, div_x, fr.y1, div_x, fr.y2, 1u, color);
         break;
     }
     case EGUI_ICON_PLUS:
-        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + p + 1), cx, (int16_t)(y2 - p - 1), 2u, color);
-        egui_draw_line(buf, stride, tile, clip, (int16_t)(x + p + 1), cy, (int16_t)(x2 - p - 1), cy, 2u, color);
+        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + p + 1), cx, (int16_t)(y2 - p - 1),
+                       2u, color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(x + p + 1), cy, (int16_t)(x2 - p - 1), cy,
+                       2u, color);
         break;
     case EGUI_ICON_SEND:
-        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y2 - p - 1), cx, (int16_t)(y + p + 1), 2u, color);
-        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + p + 1), (int16_t)(x + p + 1), cy, 2u, color);
-        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + p + 1), (int16_t)(x2 - p - 1), cy, 2u, color);
+        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y2 - p - 1), cx, (int16_t)(y + p + 1),
+                       2u, color);
+        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + p + 1), (int16_t)(x + p + 1), cy,
+                       2u, color);
+        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + p + 1), (int16_t)(x2 - p - 1), cy,
+                       2u, color);
         break;
     case EGUI_ICON_STOP: {
-        GuiRect sq = { (int16_t)(x + p + 2), (int16_t)(y + p + 2),
-                       (int16_t)(x2 - p - 2), (int16_t)(y2 - p - 2) };
+        GuiRect sq = {(int16_t)(x + p + 2), (int16_t)(y + p + 2), (int16_t)(x2 - p - 2),
+                      (int16_t)(y2 - p - 2)};
         egui_draw_rrect(buf, stride, tile, clip, sq, 2u, color);
         break;
     }
     case EGUI_ICON_COPY: {
-        GuiRect back = { (int16_t)(x + p), (int16_t)(y + p), (int16_t)(x2 - p - 3), (int16_t)(y2 - p - 3) };
-        GuiRect front = { (int16_t)(x + p + 3), (int16_t)(y + p + 3), (int16_t)(x2 - p), (int16_t)(y2 - p) };
+        GuiRect back = {(int16_t)(x + p), (int16_t)(y + p), (int16_t)(x2 - p - 3),
+                        (int16_t)(y2 - p - 3)};
+        GuiRect front = {(int16_t)(x + p + 3), (int16_t)(y + p + 3), (int16_t)(x2 - p),
+                         (int16_t)(y2 - p)};
         egui_draw_rrect_border(buf, stride, tile, clip, back, 2u, 1u, color);
         egui_draw_rrect_border(buf, stride, tile, clip, front, 2u, 1u, color);
         break;
     }
     case EGUI_ICON_CHECK:
-        egui_draw_line(buf, stride, tile, clip, (int16_t)(x + p + 1), cy,
-                       (int16_t)(cx - 1), (int16_t)(y2 - p - 2), 2u, color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(x + p + 1), cy, (int16_t)(cx - 1),
+                       (int16_t)(y2 - p - 2), 2u, color);
         egui_draw_line(buf, stride, tile, clip, (int16_t)(cx - 1), (int16_t)(y2 - p - 2),
                        (int16_t)(x2 - p - 1), (int16_t)(y + p + 2), 2u, color);
         break;
@@ -514,7 +514,8 @@ void egui_paint_icon(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
                        (int16_t)(x + p + 2), (int16_t)(y2 - p - 2), 2u, color);
         break;
     case EGUI_ICON_PAPERCLIP: {
-        GuiRect r1 = { (int16_t)(cx - 3), (int16_t)(y + p + 1), (int16_t)(cx + 3), (int16_t)(y2 - p - 1) };
+        GuiRect r1 = {(int16_t)(cx - 3), (int16_t)(y + p + 1), (int16_t)(cx + 3),
+                      (int16_t)(y2 - p - 1)};
         egui_draw_rrect_border(buf, stride, tile, clip, r1, 3u, 1u, color);
         egui_draw_line(buf, stride, tile, clip, (int16_t)(cx - 1), (int16_t)(y + p + 4),
                        (int16_t)(cx - 1), (int16_t)(y2 - p - 3), 1u, color);
@@ -522,37 +523,51 @@ void egui_paint_icon(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
     }
     case EGUI_ICON_SUN:
         egui_draw_circle(buf, stride, tile, clip, cx, cy, (int16_t)(sz / 4), color, false);
-        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + 1), cx, (int16_t)(y + 2), 1u, color);
-        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y2 - 2), cx, (int16_t)(y2 - 1), 1u, color);
-        egui_draw_line(buf, stride, tile, clip, (int16_t)(x + 1), cy, (int16_t)(x + 2), cy, 1u, color);
-        egui_draw_line(buf, stride, tile, clip, (int16_t)(x2 - 2), cy, (int16_t)(x2 - 1), cy, 1u, color);
+        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + 1), cx, (int16_t)(y + 2), 1u,
+                       color);
+        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y2 - 2), cx, (int16_t)(y2 - 1), 1u,
+                       color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(x + 1), cy, (int16_t)(x + 2), cy, 1u,
+                       color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(x2 - 2), cy, (int16_t)(x2 - 1), cy, 1u,
+                       color);
         break;
     case EGUI_ICON_MOON:
         egui_draw_arc(buf, stride, tile, clip, cx, cy, (int16_t)(sz / 3), 2u, 40, 240, color);
         break;
     case EGUI_ICON_COMMAND: {
-        GuiRect cbox = { (int16_t)(cx - 3), (int16_t)(cy - 3), (int16_t)(cx + 3), (int16_t)(cy + 3) };
+        GuiRect cbox = {(int16_t)(cx - 3), (int16_t)(cy - 3), (int16_t)(cx + 3), (int16_t)(cy + 3)};
         egui_draw_rrect_border(buf, stride, tile, clip, cbox, 1u, 1u, color);
-        egui_draw_circle(buf, stride, tile, clip, (int16_t)(cx - 4), (int16_t)(cy - 4), 2, color, false);
-        egui_draw_circle(buf, stride, tile, clip, (int16_t)(cx + 4), (int16_t)(cy - 4), 2, color, false);
-        egui_draw_circle(buf, stride, tile, clip, (int16_t)(cx - 4), (int16_t)(cy + 4), 2, color, false);
-        egui_draw_circle(buf, stride, tile, clip, (int16_t)(cx + 4), (int16_t)(cy + 4), 2, color, false);
+        egui_draw_circle(buf, stride, tile, clip, (int16_t)(cx - 4), (int16_t)(cy - 4), 2, color,
+                         false);
+        egui_draw_circle(buf, stride, tile, clip, (int16_t)(cx + 4), (int16_t)(cy - 4), 2, color,
+                         false);
+        egui_draw_circle(buf, stride, tile, clip, (int16_t)(cx - 4), (int16_t)(cy + 4), 2, color,
+                         false);
+        egui_draw_circle(buf, stride, tile, clip, (int16_t)(cx + 4), (int16_t)(cy + 4), 2, color,
+                         false);
         break;
     }
     case EGUI_ICON_ARROW_DOWN:
-        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + p + 1), cx, (int16_t)(y2 - p - 1), 2u, color);
-        egui_draw_line(buf, stride, tile, clip, (int16_t)(x + p + 1), cy, cx, (int16_t)(y2 - p - 1), 2u, color);
-        egui_draw_line(buf, stride, tile, clip, (int16_t)(x2 - p - 1), cy, cx, (int16_t)(y2 - p - 1), 2u, color);
+        egui_draw_line(buf, stride, tile, clip, cx, (int16_t)(y + p + 1), cx, (int16_t)(y2 - p - 1),
+                       2u, color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(x + p + 1), cy, cx, (int16_t)(y2 - p - 1),
+                       2u, color);
+        egui_draw_line(buf, stride, tile, clip, (int16_t)(x2 - p - 1), cy, cx,
+                       (int16_t)(y2 - p - 1), 2u, color);
         break;
     case EGUI_ICON_FOLDER: {
-        GuiRect tab = { (int16_t)(x + p), (int16_t)(y + p + 1), (int16_t)(cx - 1), (int16_t)(y + p + 3) };
-        GuiRect body = { (int16_t)(x + p), (int16_t)(y + p + 3), (int16_t)(x2 - p), (int16_t)(y2 - p) };
+        GuiRect tab = {(int16_t)(x + p), (int16_t)(y + p + 1), (int16_t)(cx - 1),
+                       (int16_t)(y + p + 3)};
+        GuiRect body = {(int16_t)(x + p), (int16_t)(y + p + 3), (int16_t)(x2 - p),
+                        (int16_t)(y2 - p)};
         egui_draw_rrect(buf, stride, tile, clip, tab, 1u, color);
         egui_draw_rrect_border(buf, stride, tile, clip, body, 2u, 1u, color);
         break;
     }
     case EGUI_ICON_FILE: {
-        GuiRect page = { (int16_t)(x + p + 1), (int16_t)(y + p), (int16_t)(x2 - p - 1), (int16_t)(y2 - p) };
+        GuiRect page = {(int16_t)(x + p + 1), (int16_t)(y + p), (int16_t)(x2 - p - 1),
+                        (int16_t)(y2 - p)};
         egui_draw_rrect_border(buf, stride, tile, clip, page, 2u, 1u, color);
         egui_draw_line(buf, stride, tile, clip, (int16_t)(page.x1 + 3), (int16_t)(cy - 1),
                        (int16_t)(page.x2 - 3), (int16_t)(cy - 1), 1u, color);

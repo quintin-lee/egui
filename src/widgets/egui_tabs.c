@@ -87,12 +87,16 @@ void egui__tabs_ensure_visible(const GuiCtx *ctx, GuiIdx idx, GuiTabsSlot *ts)
     int32_t tlen = 0;
     for (uint16_t t = 0u; t <= ts->active && t < ts->count; t++) {
         int16_t len = tabs_natural_len(ctx, ts, t, st.font_size, is_vert);
-        if (t == ts->active) tlen = len;
-        else pos += len;
+        if (t == ts->active)
+            tlen = len;
+        else
+            pos += len;
     }
     int32_t off = ts->scroll_offset;
-    if (pos < off) off = pos;
-    else if (pos + tlen > off + vp_len) off = pos + tlen - vp_len;
+    if (pos < off)
+        off = pos;
+    else if (pos + tlen > off + vp_len)
+        off = pos + tlen - vp_len;
     if (off < 0) off = 0;
     if (off > max_s) off = max_s;
     ts->scroll_offset = (int16_t)off;
@@ -125,10 +129,10 @@ int16_t egui__tabs_hit_at(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y, b
         if (tr.y1 < vp.y1) tr.y1 = vp.y1;
         if (tr.x2 > vp.x2) tr.x2 = vp.x2;
         if (tr.y2 > vp.y2) tr.y2 = vp.y2;
-        if (tr.x1 <= tr.x2 && tr.y1 <= tr.y2 &&
-            x >= tr.x1 && x <= tr.x2 && y >= tr.y1 && y <= tr.y2) {
-            if ((ts->flags & EGUI_TABS_CLOSABLE) && cr.x1 <= cr.x2 &&
-                x >= cr.x1 && x <= cr.x2 && y >= cr.y1 && y <= cr.y2) {
+        if (tr.x1 <= tr.x2 && tr.y1 <= tr.y2 && x >= tr.x1 && x <= tr.x2 && y >= tr.y1 &&
+            y <= tr.y2) {
+            if ((ts->flags & EGUI_TABS_CLOSABLE) && cr.x1 <= cr.x2 && x >= cr.x1 && x <= cr.x2 &&
+                y >= cr.y1 && y <= cr.y2) {
                 if (out_close) *out_close = true;
             }
             return (int16_t)i;
@@ -179,7 +183,6 @@ void egui__tabs_commit_active(GuiCtx *ctx, GuiIdx idx, uint16_t next)
     if (changed && ts->on_change) ts->on_change(idx, next, ctx->user_data);
 }
 
-
 /* ------------------------- tabs widget API ------------------------- */
 /**
  * Configure the tab labels and active index for a TABS node.  The
@@ -193,8 +196,8 @@ void egui__tabs_commit_active(GuiCtx *ctx, GuiIdx idx, uint16_t next)
  * @param active  Initial active tab index (clamped to [0, count-1]).
  * @return        true on success.
  */
-bool egui_tabs_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *labels,
-                         uint16_t count, uint16_t active)
+bool egui_tabs_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *labels, uint16_t count,
+                         uint16_t active)
 {
     if (!ctx || !egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TABS) return false;
     GuiTabsSlot *ts = egui__tabs_find_slot(ctx, idx);
@@ -335,7 +338,8 @@ void egui_tabs_set_on_change(GuiCtx *ctx, GuiIdx idx,
 
 static GuiTabsSlot *ensure_tabs_slot(GuiCtx *ctx, GuiIdx idx)
 {
-    if (!ctx || !egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TABS) return (GuiTabsSlot *)0;
+    if (!ctx || !egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TABS)
+        return (GuiTabsSlot *)0;
     GuiTabsSlot *ts = egui__tabs_find_slot(ctx, idx);
     if (ts) return ts;
     for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
@@ -457,8 +461,8 @@ int16_t egui_tabs_get_scroll(const GuiCtx *ctx, GuiIdx idx)
  * @param out_max_scroll Output: maximum scroll offset in px.
  * @return               true if the node has a valid viewport.
  */
-bool egui_tabs_scroll_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_vp,
-                           GuiRect *out_prev, GuiRect *out_next, int16_t *out_max_scroll)
+bool egui_tabs_scroll_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_vp, GuiRect *out_prev,
+                           GuiRect *out_next, int16_t *out_max_scroll)
 {
     const GuiTabsSlot *ts = egui__tabs_find_slot_c(ctx, idx);
     if (!ts || ts->count == 0u) return false;
@@ -475,9 +479,9 @@ bool egui_tabs_scroll_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_vp,
 
     bool is_vert = (ts->flags & EGUI_TABS_VERTICAL) != 0u;
     bool is_scroll = (ts->flags & EGUI_TABS_SCROLLABLE) != 0u;
-    GuiRect vp = { ix1, iy1, ix2, iy2 };
-    GuiRect prev_r = { 0, 0, -1, -1 };
-    GuiRect next_r = { 0, 0, -1, -1 };
+    GuiRect vp = {ix1, iy1, ix2, iy2};
+    GuiRect prev_r = {0, 0, -1, -1};
+    GuiRect next_r = {0, 0, -1, -1};
     int16_t max_s = 0;
 
     if (is_scroll) {
@@ -489,18 +493,18 @@ bool egui_tabs_scroll_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_vp,
         int16_t arrow_sz = EGUI_DESKTOP ? 20 : 16;
         if (total > avail && avail > arrow_sz * 2 + 8) {
             if (is_vert) {
-                prev_r = (GuiRect) { ix1, iy1, ix2, (int16_t)(iy1 + arrow_sz - 1) };
-                next_r = (GuiRect) { ix1, (int16_t)(iy2 - arrow_sz + 1), ix2, iy2 };
-                vp = (GuiRect) { ix1, (int16_t)(iy1 + arrow_sz + 2),
-                                 ix2, (int16_t)(iy2 - arrow_sz - 2) };
+                prev_r = (GuiRect){ix1, iy1, ix2, (int16_t)(iy1 + arrow_sz - 1)};
+                next_r = (GuiRect){ix1, (int16_t)(iy2 - arrow_sz + 1), ix2, iy2};
+                vp = (GuiRect){ix1, (int16_t)(iy1 + arrow_sz + 2), ix2,
+                               (int16_t)(iy2 - arrow_sz - 2)};
                 int32_t vp_len = (int32_t)vp.y2 - vp.y1 + 1;
                 int32_t diff = total - vp_len;
                 max_s = (diff > 32767) ? 32767 : (int16_t)(diff > 0 ? diff : 0);
             } else {
-                prev_r = (GuiRect) { ix1, iy1, (int16_t)(ix1 + arrow_sz - 1), iy2 };
-                next_r = (GuiRect) { (int16_t)(ix2 - arrow_sz + 1), iy1, ix2, iy2 };
-                vp = (GuiRect) { (int16_t)(ix1 + arrow_sz + 2), iy1,
-                                 (int16_t)(ix2 - arrow_sz - 2), iy2 };
+                prev_r = (GuiRect){ix1, iy1, (int16_t)(ix1 + arrow_sz - 1), iy2};
+                next_r = (GuiRect){(int16_t)(ix2 - arrow_sz + 1), iy1, ix2, iy2};
+                vp = (GuiRect){(int16_t)(ix1 + arrow_sz + 2), iy1, (int16_t)(ix2 - arrow_sz - 2),
+                               iy2};
                 int32_t vp_len = (int32_t)vp.x2 - vp.x1 + 1;
                 int32_t diff = total - vp_len;
                 max_s = (diff > 32767) ? 32767 : (int16_t)(diff > 0 ? diff : 0);
@@ -528,8 +532,8 @@ bool egui_tabs_scroll_info(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_vp,
  *                  closable or too small).
  * @return          true if a valid tab rect was computed.
  */
-bool egui_tabs_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t tab_index,
-                         GuiRect *out_tab, GuiRect *out_close)
+bool egui_tabs_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t tab_index, GuiRect *out_tab,
+                         GuiRect *out_close)
 {
     const GuiTabsSlot *ts = egui__tabs_find_slot_c(ctx, idx);
     if (!ts || tab_index >= ts->count) return false;
@@ -543,18 +547,20 @@ bool egui_tabs_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t tab_index,
     if (off_scroll < 0) off_scroll = 0;
     if (off_scroll > max_s) off_scroll = max_s;
 
-    GuiRect seg = { 0, 0, -1, -1 };
+    GuiRect seg = {0, 0, -1, -1};
     if (!is_scroll) {
         if (is_vert) {
             int16_t vh = (int16_t)(vp.y2 - vp.y1 + 1);
             int16_t sy1 = (int16_t)(vp.y1 + (int32_t)tab_index * vh / (int32_t)ts->count);
-            int16_t sy2 = (int16_t)(vp.y1 + (int32_t)(tab_index + 1u) * vh / (int32_t)ts->count - 1);
-            seg = (GuiRect) { vp.x1, sy1, vp.x2, sy2 };
+            int16_t sy2 =
+                (int16_t)(vp.y1 + (int32_t)(tab_index + 1u) * vh / (int32_t)ts->count - 1);
+            seg = (GuiRect){vp.x1, sy1, vp.x2, sy2};
         } else {
             int16_t vw = (int16_t)(vp.x2 - vp.x1 + 1);
             int16_t sx1 = (int16_t)(vp.x1 + (int32_t)tab_index * vw / (int32_t)ts->count);
-            int16_t sx2 = (int16_t)(vp.x1 + (int32_t)(tab_index + 1u) * vw / (int32_t)ts->count - 1);
-            seg = (GuiRect) { sx1, vp.y1, sx2, vp.y2 };
+            int16_t sx2 =
+                (int16_t)(vp.x1 + (int32_t)(tab_index + 1u) * vw / (int32_t)ts->count - 1);
+            seg = (GuiRect){sx1, vp.y1, sx2, vp.y2};
         }
     } else {
         CssComputed st;
@@ -568,17 +574,17 @@ bool egui_tabs_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t tab_index,
             int32_t sy1 = (int32_t)vp.y1 + pos - off_scroll;
             int32_t sy2 = sy1 + tlen - 1;
             if (sy1 < -32000 || sy2 > 32000 || sy2 < vp.y1 || sy1 > vp.y2) return false;
-            seg = (GuiRect) { vp.x1, (int16_t)sy1, vp.x2, (int16_t)sy2 };
+            seg = (GuiRect){vp.x1, (int16_t)sy1, vp.x2, (int16_t)sy2};
         } else {
             int32_t sx1 = (int32_t)vp.x1 + pos - off_scroll;
             int32_t sx2 = sx1 + tlen - 1;
             if (sx1 < -32000 || sx2 > 32000 || sx2 < vp.x1 || sx1 > vp.x2) return false;
-            seg = (GuiRect) { (int16_t)sx1, vp.y1, (int16_t)sx2, vp.y2 };
+            seg = (GuiRect){(int16_t)sx1, vp.y1, (int16_t)sx2, vp.y2};
         }
     }
 
     if (out_close) {
-        *out_close = (GuiRect) { 0, 0, -1, -1 };
+        *out_close = (GuiRect){0, 0, -1, -1};
         if ((ts->flags & EGUI_TABS_CLOSABLE) != 0u) {
             int16_t csz = EGUI_DESKTOP ? 14 : 12;
             int16_t sw = (int16_t)(seg.x2 - seg.x1 + 1);
@@ -588,7 +594,7 @@ bool egui_tabs_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t tab_index,
                 int16_t cx1 = (int16_t)(cx2 - csz + 1);
                 int16_t cy1 = (int16_t)(seg.y1 + (sh - csz) / 2);
                 int16_t cy2 = (int16_t)(cy1 + csz - 1);
-                *out_close = (GuiRect) { cx1, cy1, cx2, cy2 };
+                *out_close = (GuiRect){cx1, cy1, cx2, cy2};
             }
         }
     }
@@ -599,4 +605,3 @@ bool egui_tabs_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t tab_index,
 #else
 typedef int egui_disabled_tu_tabs_t;
 #endif /* EGUI_USE_TABS */
-

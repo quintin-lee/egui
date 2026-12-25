@@ -9,9 +9,24 @@ static void anim_to(int16_t val)
     demo_status("Target speed: %d km/h", (int)val);
 }
 
-static void on_idle(GuiIdx n, void *u)   { (void)n; (void)u; anim_to(18);  }
-static void on_cruise(GuiIdx n, void *u) { (void)n; (void)u; anim_to(68);  }
-static void on_max(GuiIdx n, void *u)    { (void)n; (void)u; anim_to(112); }
+static void on_idle(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    anim_to(18);
+}
+static void on_cruise(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    anim_to(68);
+}
+static void on_max(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    anim_to(112);
+}
 
 static void build_demo(GuiIdx body)
 {

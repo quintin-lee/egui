@@ -19,12 +19,15 @@
 /* Syntax-only stub so the port can be checked without the vendor HAL. */
 static GuiColor s_stub_tile0[320 * EGUI_TILE_H];
 static GuiColor s_stub_tile1[320 * EGUI_TILE_H];
-static GuiColor *s_stub_ptrs[2] = { s_stub_tile0, s_stub_tile1 };
+static GuiColor *s_stub_ptrs[2] = {s_stub_tile0, s_stub_tile1};
 
 /** Syntax-only fill_rect stub for STM32 stub builds. */
 static void stub_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor c)
 {
-    (void)buf; (void)stride; (void)r; (void)c;
+    (void)buf;
+    (void)stride;
+    (void)r;
+    (void)c;
 }
 /** Syntax-only tile flush stub for STM32 stub builds. */
 static void stub_flush(const GuiRect *area, const GuiColor *pixels)
@@ -67,7 +70,7 @@ __declspec(align(32)) static GuiColor s_dma_tile1[LCD_W * EGUI_TILE_H];
 _Alignas(32) static GuiColor s_dma_tile0[LCD_W * EGUI_TILE_H];
 _Alignas(32) static GuiColor s_dma_tile1[LCD_W * EGUI_TILE_H];
 #endif
-static GuiColor *s_dma_ptrs[2] = { s_dma_tile0, s_dma_tile1 };
+static GuiColor *s_dma_ptrs[2] = {s_dma_tile0, s_dma_tile1};
 static volatile uint8_t s_spi_dma_busy;
 static const uint8_t *volatile s_spi_rem_ptr;
 static volatile uint32_t s_spi_rem_bytes;
@@ -119,7 +122,10 @@ static inline void stm32_wait_irq(void)
 /** Program the panel GRAM column/page address window via DBI/SPI commands (BSP hook). */
 static void lcd_set_window(int16_t x1, int16_t y1, int16_t x2, int16_t y2)
 {
-    (void)x1; (void)y1; (void)x2; (void)y2;
+    (void)x1;
+    (void)y1;
+    (void)x2;
+    (void)y2;
 }
 
 /** Assert or release the SPI LCD chip-select GPIO line (BSP hook). */
@@ -166,7 +172,8 @@ static void stm32_sw_fill_rect(GuiColor *buf, int16_t stride, const GuiRect *r, 
     if (x1 > x2 || r->y1 < 0 || r->y1 > r->y2) return;
     for (int32_t y = r->y1; y <= r->y2; y++) {
         GuiColor *row = buf + y * stride + x1;
-        for (int32_t x = x1; x <= x2; x++) *row++ = c;
+        for (int32_t x = x1; x <= x2; x++)
+            *row++ = c;
     }
 }
 
@@ -182,10 +189,10 @@ static void dma2d_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor
     uint32_t h = (uint32_t)(r->y2 - r->y1 + 1);
     if ((uint32_t)stride < w) return;
     GuiColor *dst = buf + (int32_t)r->y1 * stride + r->x1;
-    uint32_t span_bytes = (uint32_t)((size_t)(h - 1u) * (size_t)stride + w) *
-                          (uint32_t)sizeof(GuiColor);
+    uint32_t span_bytes =
+        (uint32_t)((size_t)(h - 1u) * (size_t)stride + w) * (uint32_t)sizeof(GuiColor);
     stm32_dcache_clean_invalidate(dst, span_bytes);
-    DMA2D_HandleTypeDef hdma2d = { 0 };
+    DMA2D_HandleTypeDef hdma2d = {0};
     hdma2d.Instance = DMA2D;
     hdma2d.Init.Mode = DMA2D_R2M;
 #if EGUI_COLOR_DEPTH == 32
@@ -214,8 +221,8 @@ static void spi_flush_tile(const GuiRect *area, const GuiColor *pixels)
     }
     lcd_set_window(area->x1, area->y1, area->x2, area->y2);
     lcd_cs_set(true);
-    uint32_t total = (uint32_t)(area->x2 - area->x1 + 1) *
-                     (uint32_t)(area->y2 - area->y1 + 1) * (uint32_t)sizeof(GuiColor);
+    uint32_t total = (uint32_t)(area->x2 - area->x1 + 1) * (uint32_t)(area->y2 - area->y1 + 1) *
+                     (uint32_t)sizeof(GuiColor);
     stm32_dcache_clean(pixels, total);
     uint16_t first = (total > 0xFFFFu) ? 0xFFFFu : (uint16_t)total;
     const uint8_t *p = (const uint8_t *)pixels;

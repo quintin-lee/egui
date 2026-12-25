@@ -109,7 +109,7 @@ bool egui_tooltip_rect(const GuiCtx *ctx, GuiRect *out_rect)
     if (x < 4) x = 4;
     if (y + h > sh - 4) y = (int16_t)(sh - 4 - h);
     if (y < 4) y = 4;
-    *out_rect = (GuiRect) { x, y, (int16_t)(x + w - 1), (int16_t)(y + h - 1) };
+    *out_rect = (GuiRect){x, y, (int16_t)(x + w - 1), (int16_t)(y + h - 1)};
     return true;
 }
 
@@ -141,8 +141,8 @@ static void toast_invalidate_all(GuiCtx *ctx)
  * @param sw, sh        Current screen dimensions.
  * @param out_w, out_h  Computed toast width/height clamped inside the viewport.
  */
-static void toast_measure_box(const GuiCtx *ctx, const GuiToastState *t,
-                              int16_t sw, int16_t sh, int16_t *out_w, int16_t *out_h)
+static void toast_measure_box(const GuiCtx *ctx, const GuiToastState *t, int16_t sw, int16_t sh,
+                              int16_t *out_w, int16_t *out_h)
 {
     int16_t max_tw = (sw - 48 < 320) ? (int16_t)(sw - 48) : 320;
     if (max_tw < 80) max_tw = 80;
@@ -221,8 +221,7 @@ void egui_toast_hide(GuiCtx *ctx)
  */
 bool egui_toast_is_visible(const GuiCtx *ctx)
 {
-    return ctx && ctx->toast_count > 0u &&
-           ctx->toasts[ctx->toast_count - 1u].visible &&
+    return ctx && ctx->toast_count > 0u && ctx->toasts[ctx->toast_count - 1u].visible &&
            ctx->toasts[ctx->toast_count - 1u].text[0] != '\0';
 }
 
@@ -271,7 +270,7 @@ bool egui_toast_rect_at(const GuiCtx *ctx, uint8_t index, GuiRect *out_rect)
             if (x2 >= sw - 4) x2 = (int32_t)sw - 5;
             if (y2 >= sh - 4) y2 = (int32_t)sh - 5;
             if (x > x2 || y1 > y2) return false;
-            *out_rect = (GuiRect) { (int16_t)x, (int16_t)y1, (int16_t)x2, (int16_t)y2 };
+            *out_rect = (GuiRect){(int16_t)x, (int16_t)y1, (int16_t)x2, (int16_t)y2};
             return true;
         }
         cur_bottom = y1 - 8;
@@ -291,7 +290,6 @@ bool egui_toast_rect(const GuiCtx *ctx, GuiRect *out_rect)
     return egui_toast_rect_at(ctx, (uint8_t)(ctx->toast_count - 1u), out_rect);
 }
 
-
 /* ------------------------- animation ------------------------- */
 /**
  * Evaluate an easing curve.  All intermediate values are computed
@@ -305,8 +303,8 @@ bool egui_toast_rect(const GuiCtx *ctx, GuiRect *out_rect)
  * @param duration_ms Total duration (0 = instant).
  * @return            Interpolated value.
  */
-int32_t egui_ease_eval(GuiEase ease, int32_t start_val, int32_t end_val,
-                       uint32_t elapsed_ms, uint32_t duration_ms)
+int32_t egui_ease_eval(GuiEase ease, int32_t start_val, int32_t end_val, uint32_t elapsed_ms,
+                       uint32_t duration_ms)
 {
     if (duration_ms == 0u || elapsed_ms >= duration_ms) return end_val;
     if (elapsed_ms == 0u) return start_val;
@@ -364,9 +362,9 @@ static void clear_anim_slot(GuiAnimSlot *a)
  * @param on_done      Called once when the animation finishes.
  * @return              true on success, false if the pool is full.
  */
-bool egui_anim_start(GuiCtx *ctx, GuiIdx node, uint16_t tag,
-                     int32_t start_val, int32_t end_val, uint32_t duration_ms,
-                     GuiEase ease, GuiAnimStepFn on_step, GuiAnimDoneFn on_done)
+bool egui_anim_start(GuiCtx *ctx, GuiIdx node, uint16_t tag, int32_t start_val, int32_t end_val,
+                     uint32_t duration_ms, GuiEase ease, GuiAnimStepFn on_step,
+                     GuiAnimDoneFn on_done)
 {
     if (!ctx) return false;
     if (node != EGUI_NULL_IDX && !egui__node_alive(ctx, node)) return false;
@@ -453,7 +451,6 @@ bool egui_anim_is_running(const GuiCtx *ctx, GuiIdx node, uint16_t tag)
     }
     return false;
 }
-
 
 #if EGUI_DESKTOP
 /**
@@ -589,7 +586,7 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
                              || (egui_popover_is_open(ctx) && ctx->popover.node == ov_anc) ||
                              (egui_drawer_is_open(ctx) && ctx->drawer.node == ov_anc)
 #endif
-                             ;
+                ;
             if (!ov_active) continue;
         } else if (modal_open) {
             continue;
@@ -613,10 +610,12 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
         }
         if (dt_ms > 0u) {
             uint32_t rem = a->duration_ms - a->elapsed_ms;
-            if (dt_ms >= rem) a->elapsed_ms = a->duration_ms;
-            else a->elapsed_ms += dt_ms;
-            int32_t val = egui_ease_eval((GuiEase)a->ease, a->start_val, a->end_val,
-                                         a->elapsed_ms, a->duration_ms);
+            if (dt_ms >= rem)
+                a->elapsed_ms = a->duration_ms;
+            else
+                a->elapsed_ms += dt_ms;
+            int32_t val = egui_ease_eval((GuiEase)a->ease, a->start_val, a->end_val, a->elapsed_ms,
+                                         a->duration_ms);
             bool finished = (a->elapsed_ms >= a->duration_ms);
             GuiIdx anode = a->node;
             GuiAnimStepFn on_step = a->on_step;
@@ -807,8 +806,7 @@ void egui__transition_commit(GuiCtx *ctx, GuiIdx idx, const EguiTransSnap *snap)
 
     uint8_t active_mask = 0u;
     if (mask & EGUI_TRANS_BG) {
-        if (snap->before.has_bg && after.has_bg &&
-            snap->before.bg_color != after.bg_color) {
+        if (snap->before.has_bg && after.has_bg && snap->before.bg_color != after.bg_color) {
             active_mask |= (uint8_t)EGUI_TRANS_BG;
         }
         if (snap->before.border_w > 0u && after.border_w > 0u &&
@@ -888,8 +886,7 @@ void egui__transition_apply(const GuiCtx *ctx, const GuiNode *n, CssComputed *ou
     }
     if (slot->mask & EGUI_TRANS_OPACITY) {
         int32_t op = egui_ease_eval(EGUI_EASE_OUT_QUAD, (int32_t)slot->from_opinv,
-                                    (int32_t)out->opacity_inv,
-                                    slot->elapsed_ms, slot->duration_ms);
+                                    (int32_t)out->opacity_inv, slot->elapsed_ms, slot->duration_ms);
         out->opacity_inv = (uint8_t)(op < 0 ? 0 : (op > 255 ? 255 : op));
     }
 }
@@ -927,4 +924,3 @@ bool egui__transition_tick(GuiCtx *ctx, uint32_t dt_ms)
     return ctx->trans_active_count > 0u;
 }
 #endif
-

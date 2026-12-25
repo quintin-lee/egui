@@ -9,28 +9,29 @@
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <sys/utime.h>
-#define test_stat_t    struct _stat
-#define test_stat_fn   _stat
+#define test_stat_t struct _stat
+#define test_stat_fn _stat
 #define test_utimbuf_t struct _utimbuf
-#define test_utime_fn  _utime
+#define test_utime_fn _utime
 #else
 #include <utime.h>
-#define test_stat_t    struct stat
-#define test_stat_fn   stat
+#define test_stat_t struct stat
+#define test_stat_fn stat
 #define test_utimbuf_t struct utimbuf
-#define test_utime_fn  utime
+#define test_utime_fn utime
 #endif
 
 static int g_fail = 0;
 static int g_checks = 0;
 
-#define CHECK(cond) do { \
-    g_checks++; \
-    if (!(cond)) { \
-        g_fail++; \
-        fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-    } \
-} while (0)
+#define CHECK(cond)                                                         \
+    do {                                                                    \
+        g_checks++;                                                         \
+        if (!(cond)) {                                                      \
+            g_fail++;                                                       \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+        }                                                                   \
+    } while (0)
 
 static void noop_flush(const GuiRect *area, const GuiColor *pixels)
 {
@@ -115,14 +116,14 @@ static void test_hotreload_poll_and_rollback(void)
     if (!tmp_dir || !tmp_dir[0]) tmp_dir = "/tmp";
 #endif
     (void)snprintf(tmp_css, sizeof(tmp_css), "%s/egui_test_hotreload.css", tmp_dir);
-    const char *v1 =
-        ":root { --bg: #112233; --pad-x: 12px; }\n"
-        "box.card { width: 200px; height: 80px; background-color: var(--bg);\n"
-        "           padding: 6px var(--pad-x); transition: background-color 150ms ease-out; }\n"
-        "box.card:hover { background-color: rgba(255, 128, 0, 0.5); }\n";
+    const char *v1 = ":root { --bg: #112233; --pad-x: 12px; }\n"
+                     "box.card { width: 200px; height: 80px; background-color: var(--bg);\n"
+                     "           padding: 6px var(--pad-x); transition: background-color 150ms "
+                     "ease-out; }\n"
+                     "box.card:hover { background-color: rgba(255, 128, 0, 0.5); }\n";
     write_file_str(tmp_css, v1);
 
-    const char *seeds[] = { "screen", "card" };
+    const char *seeds[] = {"screen", "card"};
     EguiCssHotReload *hr = egui_css_hotreload_create(tmp_css, seeds, 2u);
     CHECK(hr != NULL);
 
@@ -145,9 +146,9 @@ static void test_hotreload_poll_and_rollback(void)
     CHECK(!egui_css_hotreload_poll(hr, &ctx));
 
     /* Update file size + bump mtime -> reloads cleanly */
-    const char *v2 =
-        ":root { --bg: #445566; }\n"
-        "box.card { width: 220px; height: 90px; background-color: var(--bg); padding: 10px 20px; }\n";
+    const char *v2 = ":root { --bg: #445566; }\n"
+                     "box.card { width: 220px; height: 90px; background-color: var(--bg); padding: "
+                     "10px 20px; }\n";
     write_file_str(tmp_css, v2);
     test_stat_t stbuf;
     if (test_stat_fn(tmp_css, &stbuf) == 0) {
@@ -185,23 +186,22 @@ static void test_hotreload_poll_and_rollback(void)
 static void test_var_expansion_bomb(void)
 {
     /* Exponential var() expansion must fail cleanly without OOM or hanging. */
-    const char *bomb =
-        ":root {\n"
-        "  --v0: #112233;\n"
-        "  --v1: var(--v0) var(--v0);\n"
-        "  --v2: var(--v1) var(--v1);\n"
-        "  --v3: var(--v2) var(--v2);\n"
-        "  --v4: var(--v3) var(--v3);\n"
-        "  --v5: var(--v4) var(--v4);\n"
-        "  --v6: var(--v5) var(--v5);\n"
-        "  --v7: var(--v6) var(--v6);\n"
-        "  --v8: var(--v7) var(--v7);\n"
-        "  --v9: var(--v8) var(--v8);\n"
-        "  --v10: var(--v9) var(--v9);\n"
-        "  --v11: var(--v10) var(--v10);\n"
-        "  --v12: var(--v11) var(--v11);\n"
-        "}\n"
-        "box.x { padding: var(--v12); }\n";
+    const char *bomb = ":root {\n"
+                       "  --v0: #112233;\n"
+                       "  --v1: var(--v0) var(--v0);\n"
+                       "  --v2: var(--v1) var(--v1);\n"
+                       "  --v3: var(--v2) var(--v2);\n"
+                       "  --v4: var(--v3) var(--v3);\n"
+                       "  --v5: var(--v4) var(--v4);\n"
+                       "  --v6: var(--v5) var(--v5);\n"
+                       "  --v7: var(--v6) var(--v6);\n"
+                       "  --v8: var(--v7) var(--v7);\n"
+                       "  --v9: var(--v8) var(--v8);\n"
+                       "  --v10: var(--v9) var(--v9);\n"
+                       "  --v11: var(--v10) var(--v10);\n"
+                       "  --v12: var(--v11) var(--v11);\n"
+                       "}\n"
+                       "box.x { padding: var(--v12); }\n";
     EguiCssHotReload *hr = egui_css_hotreload_create(NULL, NULL, 0u);
     CHECK(hr != NULL);
     char err[256] = {0};
@@ -212,9 +212,8 @@ static void test_var_expansion_bomb(void)
 
 static void test_duplicate_selector_specificity(void)
 {
-    const char *css =
-        "box.btn.btn { color: #ff0000; }\n"
-        "box.btn.primary { color: #00ff00; }\n";
+    const char *css = "box.btn.btn { color: #ff0000; }\n"
+                      "box.btn.primary { color: #00ff00; }\n";
     EguiCssHotReload *hr = egui_css_hotreload_create(NULL, NULL, 0u);
     CHECK(hr != NULL);
     char err[256] = {0};
@@ -242,13 +241,13 @@ static void test_descendant_rejected_and_late_root_vars(void)
     EguiCssHotReload *hr = egui_css_hotreload_create(NULL, NULL, 0u);
     CHECK(hr != NULL);
     char err[256] = {0};
-    CHECK(!egui_css_hotreload_load_string(hr, ".card .title { color: #ffffff; }\n", err, sizeof(err)));
+    CHECK(!egui_css_hotreload_load_string(hr, ".card .title { color: #ffffff; }\n", err,
+                                          sizeof(err)));
     CHECK(err[0] != '\0');
 
     err[0] = '\0';
-    const char *late_root =
-        "box.x { background-color: var(--late); }\n"
-        ":root { --late: #123456; }\n";
+    const char *late_root = "box.x { background-color: var(--late); }\n"
+                            ":root { --late: #123456; }\n";
     CHECK(egui_css_hotreload_load_string(hr, late_root, err, sizeof(err)));
     const GuiStylesheet *sh = egui_css_hotreload_sheet(hr);
     GuiClassMask mx = egui_css_hotreload_class_mask(hr, "x");

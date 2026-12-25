@@ -47,7 +47,10 @@ static inline void egui_test_sleep_us(long usec)
     DWORD ms = (usec <= 0) ? 0u : (DWORD)((usec + 999L) / 1000L);
     Sleep(ms ? ms : 1u);
 }
-static inline void egui_test_yield(void) { SwitchToThread(); }
+static inline void egui_test_yield(void)
+{
+    SwitchToThread();
+}
 #else
 #include <pthread.h>
 #include <sched.h>
@@ -68,16 +71,23 @@ static inline void egui_test_sleep_us(long usec)
     ts.tv_nsec = usec * 1000L;
     nanosleep(&ts, NULL);
 }
-static inline void egui_test_yield(void) { (void)sched_yield(); }
+static inline void egui_test_yield(void)
+{
+    (void)sched_yield();
+}
 #endif
 
 extern int g_fail;
 extern int g_checks;
 
-#define CHECK(cond) do { \
-    g_checks++; \
-    if (!(cond)) { g_fail++; printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); } \
-} while (0)
+#define CHECK(cond)                                                \
+    do {                                                           \
+        g_checks++;                                                \
+        if (!(cond)) {                                             \
+            g_fail++;                                              \
+            printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); \
+        }                                                          \
+    } while (0)
 
 #define MAX_CAP_W 1024
 #define MAX_CAP_H 768
@@ -98,8 +108,7 @@ void run_desktop_hmi_tests(void);
 void run_desktop_ai_tests(void);
 void run_desktop_coverage_tests(void);
 
-void desk_list_cell(GuiIdx node, uint32_t row, uint8_t col,
-                    char *buf, uint16_t cap, void *user);
+void desk_list_cell(GuiIdx node, uint32_t row, uint8_t col, char *buf, uint16_t cap, void *user);
 extern int g_desk_rt_links;
 extern uint16_t g_desk_rt_link_id;
 void on_desk_rt_link(GuiIdx node, uint16_t link_id, void *user);

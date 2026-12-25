@@ -18,25 +18,26 @@
 static int g_checks;
 static int g_fail;
 
-#define CHECK(cond) do { \
-    g_checks++; \
-    if (!(cond)) { \
-        g_fail++; \
-        fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-    } \
-} while (0)
+#define CHECK(cond)                                                         \
+    do {                                                                    \
+        g_checks++;                                                         \
+        if (!(cond)) {                                                      \
+            g_fail++;                                                       \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+        }                                                                   \
+    } while (0)
 
 typedef struct {
     uint32_t job_id;
     uint32_t ev_mask;
-    uint8_t  term_kind;
-    bool     got_term;
-    bool     got_approval;
-    int32_t  appr_req_id;
-    char     tool_out[1024];
-    size_t   tool_out_len;
-    char     text_out[4096];
-    size_t   text_out_len;
+    uint8_t term_kind;
+    bool got_term;
+    bool got_approval;
+    int32_t appr_req_id;
+    char tool_out[1024];
+    size_t tool_out_len;
+    char text_out[4096];
+    size_t text_out_len;
 } WorkerCapture;
 
 static uint32_t g_wake_hits;
@@ -69,8 +70,7 @@ static void on_worker_ev(const GuiWorkerEvent *ev, void *user)
     } else if (ev->kind == EGUI_WORKER_EV_APPROVAL_REQ) {
         cap->got_approval = true;
         cap->appr_req_id = ev->code;
-    } else if (ev->kind == EGUI_WORKER_EV_DONE ||
-               ev->kind == EGUI_WORKER_EV_CANCELLED ||
+    } else if (ev->kind == EGUI_WORKER_EV_DONE || ev->kind == EGUI_WORKER_EV_CANCELLED ||
                ev->kind == EGUI_WORKER_EV_ERROR) {
         cap->got_term = true;
         cap->term_kind = ev->kind;
@@ -214,14 +214,23 @@ int main(void)
             fputs("printf '%s\\n' '{\"type\":\"thinking\",\"text\":\"plan step\"}'\n", sf);
             fputs("printf '%s\\n' '{\"type\":\"plan\",\"text\":\"[x] a\"}'\n", sf);
             fputs("printf '%s\\n' '{\"type\":\"tool_start\",\"id\":9,\"title\":\"run\"}'\n", sf);
-            fputs("printf '%s\\n' '{\"type\":\"tool_output\",\"id\":9,\"status\":\"running\",\"text\":\"busy\"}'\n", sf);
-            fputs("printf '%s\\n' '{\"type\":\"tool_output\",\"id\":9,\"status\":\"ok\",\"text\":\"ok\"}'\n", sf);
+            fputs("printf '%s\\n' "
+                  "'{\"type\":\"tool_output\",\"id\":9,\"status\":\"running\",\"text\":\"busy\"}'"
+                  "\n",
+                  sf);
+            fputs("printf '%s\\n' "
+                  "'{\"type\":\"tool_output\",\"id\":9,\"status\":\"ok\",\"text\":\"ok\"}'\n",
+                  sf);
             fputs("printf '%s\\n' '{\"type\":\"diff\",\"text\":\"+line\"}'\n", sf);
             fputs("printf '%s\\n' '{\"type\":\"status\",\"text\":\"almost\"}'\n", sf);
             fputs("printf '%s\\n' '{\"type\":\"usage\",\"tokens\":512,\"context_pct\":120}'\n", sf);
-            fputs("printf '%s\\n' '{\"type\":\"approval_request\",\"id\":77,\"title\":\"confirm\"}'\n", sf);
+            fputs("printf '%s\\n' "
+                  "'{\"type\":\"approval_request\",\"id\":77,\"title\":\"confirm\"}'\n",
+                  sf);
             fputs("IFS= read -r resp\n", sf);
-            fputs("printf '{\"type\":\"delta\",\"text\":\"RESP=%s\"}\\n' \"$(printf '%s' \"$resp\" | tr '\"\\\\' '__')\"\n", sf);
+            fputs("printf '{\"type\":\"delta\",\"text\":\"RESP=%s\"}\\n' \"$(printf '%s' \"$resp\" "
+                  "| tr '\"\\\\' '__')\"\n",
+                  sf);
             fclose(sf);
         }
 
@@ -265,7 +274,9 @@ int main(void)
         CHECK(cap.got_term && cap.term_kind == EGUI_WORKER_EV_ERROR);
 
         /* Malformed JSONL must not spin or hang json_find_key */
-        pc_worker_set_backend_cmd(w, "printf '{]}\\n{bad:1}\\n{\"type\":\"delta\",\"text\":\"ok\"}\\n' --jsonl");
+        pc_worker_set_backend_cmd(w, "printf "
+                                     "'{]}\\n{bad:1}\\n{\"type\":\"delta\",\"text\":\"ok\"}\\n' "
+                                     "--jsonl");
         uint32_t j12 = pc_worker_submit_ex(w, &opts);
         memset(&cap, 0, sizeof(cap));
         cap.job_id = j12;

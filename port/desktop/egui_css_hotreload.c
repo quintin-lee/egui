@@ -21,11 +21,11 @@
 #define egui_stat_fn stat
 #endif
 
-#define HR_MAX_CLASSES   32u
-#define HR_CLASS_LEN     64u
-#define HR_VAR_NAME_LEN  64u
-#define HR_ERR_CAP       256u
-#define HR_VAR_DEPTH     8
+#define HR_MAX_CLASSES 32u
+#define HR_CLASS_LEN 64u
+#define HR_VAR_NAME_LEN 64u
+#define HR_ERR_CAP 256u
+#define HR_VAR_DEPTH 8
 
 typedef struct {
     char name[HR_CLASS_LEN];
@@ -110,8 +110,10 @@ static char *hr_strdup_n(const char *s, size_t n)
 /** Trim leading and trailing ASCII whitespace within [@p start, @p end). */
 static char *hr_trim_span(const char *start, const char *end, size_t *out_len)
 {
-    while (start < end && isspace((unsigned char)*start)) start++;
-    while (end > start && isspace((unsigned char)end[-1])) end--;
+    while (start < end && isspace((unsigned char)*start))
+        start++;
+    while (end > start && isspace((unsigned char)end[-1]))
+        end--;
     *out_len = (size_t)(end - start);
     return (char *)(uintptr_t)start;
 }
@@ -215,22 +217,50 @@ static int hr_find_tag(const char *name, size_t len)
         const char *name;
         uint8_t tag;
     } kTags[] = {
-        {"*", 0u}, {"box", TAG_BOX}, {"btn", TAG_BTN}, {"label", TAG_LABEL},
-        {"input", TAG_INPUT}, {"checkbox", TAG_CHECKBOX}, {"switch", TAG_SWITCH},
-        {"radio", TAG_RADIO}, {"progress", TAG_PROGRESS}, {"slider", TAG_SLIDER},
-        {"select", TAG_SELECT}, {"divider", TAG_DIVIDER}, {"image", TAG_IMAGE},
-        {"modal", TAG_MODAL}, {"tabs", TAG_TABS}, {"spinbox", TAG_SPINBOX},
-        {"canvas", TAG_CANVAS}, {"spinner", TAG_SPINNER}, {"list", TAG_LIST},
-        {"menubar", TAG_MENUBAR}, {"splitter", TAG_SPLITTER}, {"accordion", TAG_ACCORDION},
-        {"tree", TAG_TREE}, {"textarea", TAG_TEXTAREA}, {"keyboard", TAG_KEYBOARD},
-        {"roller", TAG_ROLLER}, {"pageview", TAG_PAGEVIEW}, {"arc", TAG_ARC},
-        {"led", TAG_LED}, {"chart", TAG_CHART}, {"gauge", TAG_GAUGE},
-        {"combobox", TAG_COMBOBOX}, {"datepicker", TAG_DATEPICKER},
-        {"colorpicker", TAG_COLORPICKER}, {"popover", TAG_POPOVER},
-        {"drawer", TAG_DRAWER}, {"segmented", TAG_SEGMENTED}, {"chip", TAG_CHIP},
-        {"breadcrumb", TAG_BREADCRUMB}, {"pagination", TAG_PAGINATION},
-        {"gridview", TAG_GRIDVIEW}, {"richtext", TAG_RICHTEXT},
-        {"docview", TAG_DOCVIEW}, {"custom", TAG_CUSTOM},
+        {"*", 0u},
+        {"box", TAG_BOX},
+        {"btn", TAG_BTN},
+        {"label", TAG_LABEL},
+        {"input", TAG_INPUT},
+        {"checkbox", TAG_CHECKBOX},
+        {"switch", TAG_SWITCH},
+        {"radio", TAG_RADIO},
+        {"progress", TAG_PROGRESS},
+        {"slider", TAG_SLIDER},
+        {"select", TAG_SELECT},
+        {"divider", TAG_DIVIDER},
+        {"image", TAG_IMAGE},
+        {"modal", TAG_MODAL},
+        {"tabs", TAG_TABS},
+        {"spinbox", TAG_SPINBOX},
+        {"canvas", TAG_CANVAS},
+        {"spinner", TAG_SPINNER},
+        {"list", TAG_LIST},
+        {"menubar", TAG_MENUBAR},
+        {"splitter", TAG_SPLITTER},
+        {"accordion", TAG_ACCORDION},
+        {"tree", TAG_TREE},
+        {"textarea", TAG_TEXTAREA},
+        {"keyboard", TAG_KEYBOARD},
+        {"roller", TAG_ROLLER},
+        {"pageview", TAG_PAGEVIEW},
+        {"arc", TAG_ARC},
+        {"led", TAG_LED},
+        {"chart", TAG_CHART},
+        {"gauge", TAG_GAUGE},
+        {"combobox", TAG_COMBOBOX},
+        {"datepicker", TAG_DATEPICKER},
+        {"colorpicker", TAG_COLORPICKER},
+        {"popover", TAG_POPOVER},
+        {"drawer", TAG_DRAWER},
+        {"segmented", TAG_SEGMENTED},
+        {"chip", TAG_CHIP},
+        {"breadcrumb", TAG_BREADCRUMB},
+        {"pagination", TAG_PAGINATION},
+        {"gridview", TAG_GRIDVIEW},
+        {"richtext", TAG_RICHTEXT},
+        {"docview", TAG_DOCVIEW},
+        {"custom", TAG_CUSTOM},
     };
     for (size_t i = 0u; i < sizeof(kTags) / sizeof(kTags[0]); i++) {
         if (strlen(kTags[i].name) == len && memcmp(kTags[i].name, name, len) == 0) {
@@ -247,11 +277,8 @@ static int hr_find_state(const char *name, size_t len)
         const char *name;
         uint8_t bit;
     } kStates[] = {
-        {"pressed", ST_PRESSED},
-        {"focused", ST_FOCUSED},
-        {"checked", ST_CHECKED},
-        {"disabled", ST_DISABLED},
-        {"hover", ST_HOVERED},
+        {"pressed", ST_PRESSED},   {"focused", ST_FOCUSED}, {"checked", ST_CHECKED},
+        {"disabled", ST_DISABLED}, {"hover", ST_HOVERED},
     };
     for (size_t i = 0u; i < sizeof(kStates) / sizeof(kStates[0]); i++) {
         if (strlen(kStates[i].name) == len && memcmp(kStates[i].name, name, len) == 0) {
@@ -269,8 +296,7 @@ static bool hr_intern_class(HrBuild *b, const char *name, size_t len, uint32_t *
         return false;
     }
     for (uint32_t i = 0u; i < b->class_count; i++) {
-        if (strlen(b->classes[i].name) == len &&
-            memcmp(b->classes[i].name, name, len) == 0) {
+        if (strlen(b->classes[i].name) == len && memcmp(b->classes[i].name, name, len) == 0) {
             *out_bit = i;
             return true;
         }
@@ -323,12 +349,10 @@ static char *hr_strip_comments(HrBuild *b, const char *src)
 }
 
 /** Insert or overwrite a CSS custom property (--name) in @p b's variable table. */
-static bool hr_set_var(HrBuild *b, const char *name, size_t nlen,
-                       const char *val, size_t vlen)
+static bool hr_set_var(HrBuild *b, const char *name, size_t nlen, const char *val, size_t vlen)
 {
     for (size_t i = 0u; i < b->var_count; i++) {
-        if (strlen(b->vars[i].name) == nlen &&
-            memcmp(b->vars[i].name, name, nlen) == 0) {
+        if (strlen(b->vars[i].name) == nlen && memcmp(b->vars[i].name, name, nlen) == 0) {
             char *nv = hr_strdup_n(val, vlen);
             if (!nv) {
                 hr_set_err(b, "out of memory");
@@ -367,8 +391,7 @@ static bool hr_set_var(HrBuild *b, const char *name, size_t nlen,
 static const char *hr_find_var(const HrBuild *b, const char *name, size_t nlen)
 {
     for (size_t i = 0u; i < b->var_count; i++) {
-        if (strlen(b->vars[i].name) == nlen &&
-            memcmp(b->vars[i].name, name, nlen) == 0) {
+        if (strlen(b->vars[i].name) == nlen && memcmp(b->vars[i].name, name, nlen) == 0) {
             return b->vars[i].val;
         }
     }
@@ -571,8 +594,7 @@ static bool hr_parse_color(HrBuild *b, const char *val, uint32_t *out_argb)
         uint32_t r = 0u, g = 0u, bl = 0u, a = 0xFFu;
         if (hlen == 3u || hlen == 4u) {
             uint32_t d0 = 0u, d1 = 0u, d2 = 0u, d3 = 15u;
-            if (!hr_hex_digit(h[0], &d0) || !hr_hex_digit(h[1], &d1) ||
-                !hr_hex_digit(h[2], &d2) ||
+            if (!hr_hex_digit(h[0], &d0) || !hr_hex_digit(h[1], &d1) || !hr_hex_digit(h[2], &d2) ||
                 (hlen == 4u && !hr_hex_digit(h[3], &d3))) {
                 hr_set_err(b, "bad hex color '%s'", val);
                 return false;
@@ -583,8 +605,7 @@ static bool hr_parse_color(HrBuild *b, const char *val, uint32_t *out_argb)
             a = d3 * 17u;
         } else if (hlen == 6u || hlen == 8u) {
             if (!hr_parse_hex_byte(h, &r) || !hr_parse_hex_byte(h + 2, &g) ||
-                !hr_parse_hex_byte(h + 4, &bl) ||
-                (hlen == 8u && !hr_parse_hex_byte(h + 6, &a))) {
+                !hr_parse_hex_byte(h + 4, &bl) || (hlen == 8u && !hr_parse_hex_byte(h + 6, &a))) {
                 hr_set_err(b, "bad hex color '%s'", val);
                 return false;
             }
@@ -613,8 +634,8 @@ static bool hr_parse_color(HrBuild *b, const char *val, uint32_t *out_argb)
                 return false;
             }
             const char *cend = comma ? comma : pend;
-            if (!hr_parse_int_strict(p, (size_t)(cend - p), &ch[ci]) ||
-                ch[ci] < 0 || ch[ci] > 255) {
+            if (!hr_parse_int_strict(p, (size_t)(cend - p), &ch[ci]) || ch[ci] < 0 ||
+                ch[ci] > 255) {
                 hr_set_err(b, "bad color channel in '%s'", val);
                 return false;
             }
@@ -643,8 +664,7 @@ static bool hr_parse_color(HrBuild *b, const char *val, uint32_t *out_argb)
             }
             a = (uint32_t)hr_round_to_long(af * 255.0);
         }
-        *out_argb = (a << 24) | ((uint32_t)ch[0] << 16) | ((uint32_t)ch[1] << 8) |
-                    (uint32_t)ch[2];
+        *out_argb = (a << 24) | ((uint32_t)ch[0] << 16) | ((uint32_t)ch[1] << 8) | (uint32_t)ch[2];
         return true;
     }
 
@@ -653,8 +673,8 @@ static bool hr_parse_color(HrBuild *b, const char *val, uint32_t *out_argb)
 }
 
 /** Parse 'auto', '<n>%', or '<n>px' length values into int16 + UNIT_* enum. */
-static bool hr_parse_length(HrBuild *b, const char *s, size_t len,
-                            int16_t *out_val, uint8_t *out_unit, const char *prop)
+static bool hr_parse_length(HrBuild *b, const char *s, size_t len, int16_t *out_val,
+                            uint8_t *out_unit, const char *prop)
 {
     size_t tlen = 0u;
     const char *t = hr_trim_span(s, s + len, &tlen);
@@ -685,8 +705,8 @@ static bool hr_parse_length(HrBuild *b, const char *s, size_t len,
 }
 
 /** Parse a non-negative 0..255 pixel integer property value. */
-static bool hr_parse_u8_px(HrBuild *b, const char *s, size_t len,
-                           int16_t *out_val, const char *prop)
+static bool hr_parse_u8_px(HrBuild *b, const char *s, size_t len, int16_t *out_val,
+                           const char *prop)
 {
     int16_t v = 0;
     uint8_t u = 0u;
@@ -700,8 +720,8 @@ static bool hr_parse_u8_px(HrBuild *b, const char *s, size_t len,
 }
 
 /** Parse 1-value or 2-value (vertical horizontal) box shorthand properties (e.g. padding). */
-static bool hr_parse_box_2(HrBuild *b, const char *val, const char *prop,
-                           uint8_t y_pid, uint8_t x_pid)
+static bool hr_parse_box_2(HrBuild *b, const char *val, const char *prop, uint8_t y_pid,
+                           uint8_t x_pid)
 {
     size_t len = 0u;
     const char *p = hr_trim_span(val, val + strlen(val), &len);
@@ -710,10 +730,12 @@ static bool hr_parse_box_2(HrBuild *b, const char *val, const char *prop,
     size_t tlens[3];
     int ntok = 0;
     while (p < pend && ntok < 3) {
-        while (p < pend && isspace((unsigned char)*p)) p++;
+        while (p < pend && isspace((unsigned char)*p))
+            p++;
         if (p >= pend) break;
         const char *ts = p;
-        while (p < pend && !isspace((unsigned char)*p)) p++;
+        while (p < pend && !isspace((unsigned char)*p))
+            p++;
         toks[ntok] = ts;
         tlens[ntok] = (size_t)(p - ts);
         ntok++;
@@ -727,8 +749,7 @@ static bool hr_parse_box_2(HrBuild *b, const char *val, const char *prop,
         int16_t vy = 0, vx = 0;
         return hr_parse_u8_px(b, toks[0], tlens[0], &vy, prop) &&
                hr_parse_u8_px(b, toks[1], tlens[1], &vx, prop) &&
-               hr_push_prop_i16(b, y_pid, UNIT_PX, vy) &&
-               hr_push_prop_i16(b, x_pid, UNIT_PX, vx);
+               hr_push_prop_i16(b, y_pid, UNIT_PX, vy) && hr_push_prop_i16(b, x_pid, UNIT_PX, vx);
     }
     hr_set_err(b, "%s: '%s' expects 1 or 2 values", prop, val);
     return false;
@@ -761,10 +782,12 @@ static bool hr_parse_transition(HrBuild *b, const char *val)
             const char *q = cs;
             const char *qend = cs + clen;
             while (q < qend && nt < 4) {
-                while (q < qend && isspace((unsigned char)*q)) q++;
+                while (q < qend && isspace((unsigned char)*q))
+                    q++;
                 if (q >= qend) break;
                 const char *ts = q;
-                while (q < qend && !isspace((unsigned char)*q)) q++;
+                while (q < qend && !isspace((unsigned char)*q))
+                    q++;
                 toks[nt] = ts;
                 tlens[nt] = (size_t)(q - ts);
                 nt++;
@@ -785,20 +808,17 @@ static bool hr_parse_transition(HrBuild *b, const char *val)
             } else if (tlens[0] == 7u && hr_strncaseeq(toks[0], "opacity", 7u)) {
                 pbit = EGUI_TRANS_OPACITY;
             } else {
-                hr_set_err(b, "transition: unsupported property '%.*s'",
-                           (int)tlens[0], toks[0]);
+                hr_set_err(b, "transition: unsupported property '%.*s'", (int)tlens[0], toks[0]);
                 return false;
             }
             if (nt == 3) {
-                bool ok_ease =
-                    (tlens[2] == 4u && hr_strncaseeq(toks[2], "ease", 4u)) ||
-                    (tlens[2] == 8u && hr_strncaseeq(toks[2], "ease-out", 8u)) ||
-                    (tlens[2] == 7u && hr_strncaseeq(toks[2], "ease-in", 7u)) ||
-                    (tlens[2] == 11u && hr_strncaseeq(toks[2], "ease-in-out", 11u)) ||
-                    (tlens[2] == 6u && hr_strncaseeq(toks[2], "linear", 6u));
+                bool ok_ease = (tlens[2] == 4u && hr_strncaseeq(toks[2], "ease", 4u)) ||
+                               (tlens[2] == 8u && hr_strncaseeq(toks[2], "ease-out", 8u)) ||
+                               (tlens[2] == 7u && hr_strncaseeq(toks[2], "ease-in", 7u)) ||
+                               (tlens[2] == 11u && hr_strncaseeq(toks[2], "ease-in-out", 11u)) ||
+                               (tlens[2] == 6u && hr_strncaseeq(toks[2], "linear", 6u));
                 if (!ok_ease) {
-                    hr_set_err(b, "transition: unsupported easing '%.*s'",
-                               (int)tlens[2], toks[2]);
+                    hr_set_err(b, "transition: unsupported easing '%.*s'", (int)tlens[2], toks[2]);
                     return false;
                 }
             }
@@ -808,7 +828,8 @@ static bool hr_parse_transition(HrBuild *b, const char *val)
                     hr_set_err(b, "transition: bad duration");
                     return false;
                 }
-            } else if (tlens[1] > 1u && (toks[1][tlens[1] - 1u] == 's' || toks[1][tlens[1] - 1u] == 'S')) {
+            } else if (tlens[1] > 1u &&
+                       (toks[1][tlens[1] - 1u] == 's' || toks[1][tlens[1] - 1u] == 'S')) {
                 if (!hr_parse_double_strict(toks[1], tlens[1] - 1u, &ms)) {
                     hr_set_err(b, "transition: bad duration");
                     return false;
@@ -839,8 +860,7 @@ static bool hr_parse_transition(HrBuild *b, const char *val)
         return false;
     }
     if (trans_cs == 0u) trans_mask = 0u;
-    return hr_push_prop_u16(b, PROP_TRANSITION, UNIT_RAW,
-                            (uint16_t)((trans_mask << 8) | trans_cs));
+    return hr_push_prop_u16(b, PROP_TRANSITION, UNIT_RAW, (uint16_t)((trans_mask << 8) | trans_cs));
 }
 
 /** Look up and emit a keyword enum value for CSS property @p pid (flex, align, cursor, etc.). */
@@ -914,16 +934,18 @@ static bool hr_parse_prop(HrBuild *b, const char *key, const char *val)
         uint32_t c = 0u;
         return hr_parse_color(b, val, &c) && hr_push_prop_color(b, PROP_BORDER_COLOR, c);
     }
-    if (strcmp(key, "width") == 0 || strcmp(key, "height") == 0 ||
-        strcmp(key, "max-width") == 0 || strcmp(key, "min-width") == 0) {
+    if (strcmp(key, "width") == 0 || strcmp(key, "height") == 0 || strcmp(key, "max-width") == 0 ||
+        strcmp(key, "min-width") == 0) {
         uint8_t pid = PROP_WIDTH;
-        if (key[0] == 'h') pid = PROP_HEIGHT;
-        else if (key[0] == 'm' && key[1] == 'a') pid = PROP_MAX_WIDTH;
-        else if (key[0] == 'm' && key[1] == 'i') pid = PROP_MIN_WIDTH;
+        if (key[0] == 'h')
+            pid = PROP_HEIGHT;
+        else if (key[0] == 'm' && key[1] == 'a')
+            pid = PROP_MAX_WIDTH;
+        else if (key[0] == 'm' && key[1] == 'i')
+            pid = PROP_MIN_WIDTH;
         int16_t v = 0;
         uint8_t u = 0u;
-        return hr_parse_length(b, val, strlen(val), &v, &u, key) &&
-               hr_push_prop_i16(b, pid, u, v);
+        return hr_parse_length(b, val, strlen(val), &v, &u, key) && hr_push_prop_i16(b, pid, u, v);
     }
     if (strcmp(key, "left") == 0 || strcmp(key, "top") == 0) {
         uint8_t pid = (key[0] == 'l') ? PROP_LEFT : PROP_TOP;
@@ -1027,16 +1049,11 @@ static bool hr_parse_prop(HrBuild *b, const char *key, const char *val)
         const char *name;
         uint8_t pid;
     } kEnumProps[] = {
-        {"flex-direction", PROP_FLEX_DIR},
-        {"justify-content", PROP_JUSTIFY},
-        {"align-items", PROP_ALIGN},
-        {"display", PROP_DISPLAY},
-        {"position", PROP_POSITION},
-        {"text-align", PROP_TEXT_ALIGN},
-        {"overflow", PROP_OVERFLOW},
-        {"cursor", PROP_CURSOR},
-        {"white-space", PROP_WHITE_SPACE},
-        {"flex-wrap", PROP_FLEX_WRAP},
+        {"flex-direction", PROP_FLEX_DIR}, {"justify-content", PROP_JUSTIFY},
+        {"align-items", PROP_ALIGN},       {"display", PROP_DISPLAY},
+        {"position", PROP_POSITION},       {"text-align", PROP_TEXT_ALIGN},
+        {"overflow", PROP_OVERFLOW},       {"cursor", PROP_CURSOR},
+        {"white-space", PROP_WHITE_SPACE}, {"flex-wrap", PROP_FLEX_WRAP},
     };
     for (size_t i = 0u; i < sizeof(kEnumProps) / sizeof(kEnumProps[0]); i++) {
         if (strcmp(key, kEnumProps[i].name) == 0) {
@@ -1049,9 +1066,8 @@ static bool hr_parse_prop(HrBuild *b, const char *key, const char *val)
 }
 
 /** Parse one CSS selector component (tag, .class, :state) and push a compiled rule item. */
-static bool hr_parse_selector(HrBuild *b, const char *sel, size_t len,
-                              uint16_t order, uint16_t prop_offset,
-                              uint8_t prop_count)
+static bool hr_parse_selector(HrBuild *b, const char *sel, size_t len, uint16_t order,
+                              uint16_t prop_offset, uint8_t prop_count)
 {
     uint8_t tag = 0u;
     uint8_t st_mask = 0u;
@@ -1063,15 +1079,15 @@ static bool hr_parse_selector(HrBuild *b, const char *sel, size_t len,
     const char *pend = p + tlen_all;
     while (p < pend) {
         if (isspace((unsigned char)*p)) {
-            hr_set_err(b, "unsupported descendant combinator in selector '%.*s'",
-                       (int)len, sel);
+            hr_set_err(b, "unsupported descendant combinator in selector '%.*s'", (int)len, sel);
             return false;
         }
         char prefix = *p;
         if (prefix == '.' || prefix == ':') {
             p++;
             const char *ts = p;
-            while (p < pend && (isalnum((unsigned char)*p) || *p == '_' || *p == '-')) p++;
+            while (p < pend && (isalnum((unsigned char)*p) || *p == '_' || *p == '-'))
+                p++;
             size_t tlen = (size_t)(p - ts);
             if (tlen == 0u) {
                 hr_set_err(b, "malformed selector '%.*s'", (int)len, sel);
@@ -1102,7 +1118,8 @@ static bool hr_parse_selector(HrBuild *b, const char *sel, size_t len,
             tag = 0u;
         } else if (isalnum((unsigned char)prefix) || prefix == '_' || prefix == '-') {
             const char *ts = p;
-            while (p < pend && (isalnum((unsigned char)*p) || *p == '_' || *p == '-')) p++;
+            while (p < pend && (isalnum((unsigned char)*p) || *p == '_' || *p == '-'))
+                p++;
             size_t tlen = (size_t)(p - ts);
             int tid = hr_find_tag(ts, tlen);
             if (tid < 0) {
@@ -1153,7 +1170,8 @@ static bool hr_parse_css(HrBuild *b, const char *src)
     /* First pass: collect all :root custom properties so forward var() references work. */
     const char *rp = clean;
     while (*rp) {
-        while (*rp && isspace((unsigned char)*rp)) rp++;
+        while (*rp && isspace((unsigned char)*rp))
+            rp++;
         if (!*rp) break;
         const char *lbrace = strchr(rp, '{');
         if (!lbrace) {
@@ -1181,7 +1199,8 @@ static bool hr_parse_css(HrBuild *b, const char *src)
     const char *p = clean;
     uint16_t order = 0u;
     while (*p) {
-        while (*p && isspace((unsigned char)*p)) p++;
+        while (*p && isspace((unsigned char)*p))
+            p++;
         if (!*p) break;
 
         const char *lbrace = strchr(p, '{');
@@ -1272,8 +1291,8 @@ static bool hr_parse_css(HrBuild *b, const char *src)
             size_t tok_len = 0u;
             const char *tok = hr_trim_span(sp, send, &tok_len);
             if (tok_len > 0u) {
-                if (!hr_parse_selector(b, tok, tok_len, order,
-                                       (uint16_t)prop_start, (uint8_t)prop_n)) {
+                if (!hr_parse_selector(b, tok, tok_len, order, (uint16_t)prop_start,
+                                       (uint8_t)prop_n)) {
                     free(clean);
                     return false;
                 }
@@ -1292,9 +1311,8 @@ static bool hr_parse_css(HrBuild *b, const char *src)
 }
 
 /** Allocate a hot-reload context watching @p css_path and pre-seeding AOT class indices. */
-EguiCssHotReload *egui_css_hotreload_create(const char *css_path,
-                                             const char *const *seed_classes,
-                                             uint32_t seed_class_count)
+EguiCssHotReload *egui_css_hotreload_create(const char *css_path, const char *const *seed_classes,
+                                            uint32_t seed_class_count)
 {
     EguiCssHotReload *hr = (EguiCssHotReload *)calloc(1u, sizeof(EguiCssHotReload));
     if (!hr) return NULL;
@@ -1336,10 +1354,8 @@ void egui_css_hotreload_destroy(EguiCssHotReload *hr)
 }
 
 /** Parse CSS from memory and atomically swap active rules/props only on success. */
-bool egui_css_hotreload_load_string(EguiCssHotReload *hr,
-                                     const char *css_text,
-                                     char *err_buf,
-                                     size_t err_cap)
+bool egui_css_hotreload_load_string(EguiCssHotReload *hr, const char *css_text, char *err_buf,
+                                    size_t err_cap)
 {
     if (!hr || !css_text) {
         if (err_buf && err_cap > 0u) {
@@ -1482,8 +1498,7 @@ static char *hr_read_file(const char *path, int64_t *out_mtime, int64_t *out_nse
                 }
                 break;
             }
-            size_t new_cap =
-                cap < (k_max_css_bytes + 1u) / 2u ? cap * 2u : k_max_css_bytes + 1u;
+            size_t new_cap = cap < (k_max_css_bytes + 1u) / 2u ? cap * 2u : k_max_css_bytes + 1u;
             char *tmp = (char *)realloc(buf, new_cap);
             if (!tmp) {
                 free(buf);
@@ -1522,8 +1537,8 @@ bool egui_css_hotreload_reload(EguiCssHotReload *hr, GuiCtx *ctx)
     if (!hr || !hr->path) return false;
     int64_t mtime = 0, nsec = 0, fsize = 0;
     uint64_t ino = 0u;
-    char *text = hr_read_file(hr->path, &mtime, &nsec, &ino, &fsize,
-                              hr->last_error, sizeof(hr->last_error));
+    char *text =
+        hr_read_file(hr->path, &mtime, &nsec, &ino, &fsize, hr->last_error, sizeof(hr->last_error));
     if (!text) return false;
 
     bool ok = egui_css_hotreload_load_string(hr, text, NULL, 0u);
@@ -1545,8 +1560,7 @@ bool egui_css_hotreload_poll(EguiCssHotReload *hr, GuiCtx *ctx)
     if (!hr || !hr->path) return false;
     egui_stat_t st;
     if (egui_stat_fn(hr->path, &st) != 0) {
-        (void)snprintf(hr->last_error, sizeof(hr->last_error),
-                       "cannot stat '%s'", hr->path);
+        (void)snprintf(hr->last_error, sizeof(hr->last_error), "cannot stat '%s'", hr->path);
         return false;
     }
     int64_t mtime = (int64_t)st.st_mtime;

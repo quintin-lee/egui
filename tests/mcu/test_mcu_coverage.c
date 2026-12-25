@@ -59,7 +59,7 @@ static void test_init_poison_and_core_helpers_mcu(void)
     egui_set_value(&ctx, sl, 65);
     CHECK(egui_get_value(&ctx, sl) == 65);
 
-    static const char *const sel_opts[] = { "One", "Two", "Three" };
+    static const char *const sel_opts[] = {"One", "Two", "Three"};
     GuiIdx sel = egui_add_node(&ctx, root, TAG_SELECT, 0u);
     egui_select_set_options(&ctx, sel, sel_opts, 3u, 0u);
     egui_select_set_index(&ctx, sel, 2u);
@@ -101,12 +101,15 @@ static void test_init_poison_and_core_helpers_mcu(void)
     static int s_slot0 = 0;
     static int s_slot1 = 1;
     egui_set_user_data(&ctx, &s_slot0);
-    CHECK(egui_anim_start(&ctx, b1, 1u, 0, 100, 100u, EGUI_EASE_LINEAR, cov_anim_step, cov_anim_done));
-    CHECK(egui_anim_start(&ctx, b1, 2u, 10, 50, 100u, EGUI_EASE_IN_OUT_QUAD, cov_anim_step, cov_anim_done));
+    CHECK(egui_anim_start(&ctx, b1, 1u, 0, 100, 100u, EGUI_EASE_LINEAR, cov_anim_step,
+                          cov_anim_done));
+    CHECK(egui_anim_start(&ctx, b1, 2u, 10, 50, 100u, EGUI_EASE_IN_OUT_QUAD, cov_anim_step,
+                          cov_anim_done));
     egui_anim_stop_node(&ctx, b1);
     CHECK(!egui_anim_is_running(&ctx, b1, 1u) && !egui_anim_is_running(&ctx, b1, 2u));
     egui_set_user_data(&ctx, &s_slot1);
-    CHECK(egui_anim_start(&ctx, b3, 3u, 0, 100, 80u, EGUI_EASE_LINEAR, cov_anim_step, cov_anim_done));
+    CHECK(
+        egui_anim_start(&ctx, b3, 3u, 0, 100, 80u, EGUI_EASE_LINEAR, cov_anim_step, cov_anim_done));
     egui_tick(&ctx, 100u);
     CHECK(g_cov_anim_steps[0] == 0 && g_cov_anim_done[0] == 0);
     CHECK(g_cov_anim_steps[1] > 0 && g_cov_anim_done[1] == 1);
@@ -129,8 +132,8 @@ static void test_vector_and_font_public_api_mcu(void)
     egui_draw_shadow_rrect(tbuf, tw, &tile, &wide_clip, R(4, 4, 30, 18), 4u, 0u);
 
     for (uint8_t ic = (uint8_t)EGUI_ICON_NONE; ic <= (uint8_t)EGUI_ICON_SEARCH; ic++) {
-        egui_paint_icon(tbuf, tw, &tile, &wide_clip, R(2, 2, 17, 17),
-                        (GuiIconId)ic, EGUI_COL(255u, 255u, 255u));
+        egui_paint_icon(tbuf, tw, &tile, &wide_clip, R(2, 2, 17, 17), (GuiIconId)ic,
+                        EGUI_COL(255u, 255u, 255u));
     }
     egui_draw_line(tbuf, tw, &tile, &wide_clip, 0, 0, 47, 23, 2u, EGUI_COL(0u, 200u, 255u));
     egui_draw_line(tbuf, tw, &tile, &wide_clip, 20, 0, 20, 23, 3u, EGUI_COL(255u, 200u, 0u));
@@ -160,10 +163,10 @@ static void test_vector_and_font_public_api_mcu(void)
     egui_resolve_style(&ctx, &ctx.nodes[lbl], &st);
     egui_paint_text(tbuf, tw, &tile, &wide_clip, &ctx.nodes[lbl], &st, &g_font_ui);
     egui_paint_text_ex(&ctx, tbuf, tw, &tile, &wide_clip, &ctx.nodes[lbl], &st);
-    egui_paint_str_in_rect(&ctx, tbuf, tw, &tile, &wide_clip, R(2, 2, 45, 21),
-                           "Hi", 14u, EGUI_COL(255u, 255u, 255u), TEXT_ALIGN_CENTER);
-    egui_paint_str_wrapped(&ctx, tbuf, tw, &tile, &wide_clip, R(2, 2, 45, 21),
-                           "Wrap text", 14u, EGUI_COL(255u, 255u, 255u), TEXT_ALIGN_RIGHT);
+    egui_paint_str_in_rect(&ctx, tbuf, tw, &tile, &wide_clip, R(2, 2, 45, 21), "Hi", 14u,
+                           EGUI_COL(255u, 255u, 255u), TEXT_ALIGN_CENTER);
+    egui_paint_str_wrapped(&ctx, tbuf, tw, &tile, &wide_clip, R(2, 2, 45, 21), "Wrap text", 14u,
+                           EGUI_COL(255u, 255u, 255u), TEXT_ALIGN_RIGHT);
     egui_resolve_style(&ctx, &ctx.nodes[inp], &st);
     egui_paint_input(&ctx, tbuf, tw, &tile, &wide_clip, &ctx.nodes[inp], &st);
 
@@ -181,22 +184,26 @@ static void test_vector_and_font_public_api_mcu(void)
 
 typedef struct {
     GuiCtx *ctx;
-    int     starts;
-    int     moves;
-    int     cancels;
-    bool    cancel_on_start;
-    int     on_clicks;
-    int     removed_on_change;
+    int starts;
+    int moves;
+    int cancels;
+    bool cancel_on_start;
+    int on_clicks;
+    int removed_on_change;
 } CovReentState;
 
 static CovReentState g_cov_reent;
 
-static bool on_cov_dnd(GuiIdx source, GuiIdx target, GuiDndEvent ev,
-                       int16_t x, int16_t y, uint32_t payload_id,
-                       void *payload_ptr, void *user)
+static bool on_cov_dnd(GuiIdx source, GuiIdx target, GuiDndEvent ev, int16_t x, int16_t y,
+                       uint32_t payload_id, void *payload_ptr, void *user)
 {
-    (void)source; (void)target; (void)x; (void)y;
-    (void)payload_id; (void)payload_ptr; (void)user;
+    (void)source;
+    (void)target;
+    (void)x;
+    (void)y;
+    (void)payload_id;
+    (void)payload_ptr;
+    (void)user;
     if (ev == EGUI_DND_START) {
         g_cov_reent.starts++;
         if (g_cov_reent.cancel_on_start) egui_dnd_cancel(g_cov_reent.ctx);
@@ -233,7 +240,7 @@ static void test_pointer_and_dnd_reentrancy_mcu(void)
     egui_set_size(&ctx, btn, 80, 28);
     egui_set_tooltip(&ctx, btn, "Btn Tip");
 
-    static const char *const opts[] = { "A", "B", "C", "D" };
+    static const char *const opts[] = {"A", "B", "C", "D"};
     GuiIdx rl = egui_add_node(&ctx, root, TAG_ROLLER, 0u);
     egui_set_size(&ctx, rl, 90, 90);
     egui_roller_set_options(&ctx, rl, opts, 4u, 0u);
@@ -253,7 +260,7 @@ static void test_pointer_and_dnd_reentrancy_mcu(void)
     int16_t by = (int16_t)(ctx.nodes[btn].y + 10);
     egui_input_pointer_move(&ctx, bx, by);
     egui_tick(&ctx, 700u);
-    GuiRect tip_r = { 0, 0, 0, 0 };
+    GuiRect tip_r = {0, 0, 0, 0};
     CHECK(egui_tooltip_rect(&ctx, &tip_r));
     egui_input_pointer_leave(&ctx);
     CHECK(ctx.hovered_node == EGUI_NULL_IDX);
@@ -279,7 +286,7 @@ static void test_pointer_and_dnd_reentrancy_mcu(void)
     g_cov_reent.ctx = &ctx;
     egui_roller_set_on_change(&ctx, rl, on_cov_roller_kill);
     egui_set_on_click(&ctx, rl, on_cov_dead_click);
-    GuiRect next_row = { 0, 0, 0, 0 };
+    GuiRect next_row = {0, 0, 0, 0};
     CHECK(egui_roller_row_rect(&ctx, rl, 1, &next_row));
     int16_t rx = (int16_t)((next_row.x1 + next_row.x2) / 2);
     int16_t ry = (int16_t)((next_row.y1 + next_row.y2) / 2);
@@ -294,9 +301,12 @@ static void cov_grid_label(uint32_t idx, char *buf, uint16_t cap, void *user)
     snprintf(buf, cap, "G%u", (unsigned)idx);
 }
 
-static void cov_list_cell(GuiIdx node, uint32_t row, uint8_t col, char *buf, uint16_t cap, void *user)
+static void cov_list_cell(GuiIdx node, uint32_t row, uint8_t col, char *buf, uint16_t cap,
+                          void *user)
 {
-    (void)node; (void)col; (void)user;
+    (void)node;
+    (void)col;
+    (void)user;
     snprintf(buf, cap, "R%u", (unsigned)row);
 }
 
@@ -308,10 +318,10 @@ static void test_widget_api_gaps_and_regressions_mcu(void)
     GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
 
     /* Accordion */
-    static const char *const acc_titles[] = { "Sec0", "Sec1" };
+    static const char *const acc_titles[] = {"Sec0", "Sec1"};
     GuiIdx p0 = egui_add_node(&ctx, root, TAG_BOX, 0u);
     GuiIdx p1 = egui_add_node(&ctx, root, TAG_BOX, 0u);
-    GuiIdx acc_panels[2] = { p0, p1 };
+    GuiIdx acc_panels[2] = {p0, p1};
     GuiIdx acc = egui_add_node(&ctx, root, TAG_ACCORDION, 0u);
     egui_set_size(&ctx, acc, 160, 80);
     egui_accordion_set_sections(&ctx, acc, acc_titles, acc_panels, 2u);
@@ -346,7 +356,7 @@ static void test_widget_api_gaps_and_regressions_mcu(void)
     CHECK(egui_led_get_brightness(&ctx, led) == 200u);
 
     /* Chart */
-    static const int16_t ch_vals[] = { 10, 25, 40, 15 };
+    static const int16_t ch_vals[] = {10, 25, 40, 15};
     GuiIdx ch = egui_add_node(&ctx, root, TAG_CHART, 0u);
     egui_set_size(&ctx, ch, 140, 60);
     egui_chart_configure(&ctx, ch, EGUI_CHART_BAR, 0, 50, EGUI_CHART_SHOW_GRID);
@@ -356,7 +366,7 @@ static void test_widget_api_gaps_and_regressions_mcu(void)
     CHECK(egui_chart_get_selected(&ctx, ch) == 2);
 
     /* Combobox */
-    static const char *const cb_items[] = { "Alpha", "Beta", "Gamma" };
+    static const char *const cb_items[] = {"Alpha", "Beta", "Gamma"};
     char cb_buf[32] = "";
     GuiIdx cb = egui_add_node(&ctx, root, TAG_COMBOBOX, 0u);
     egui_set_size(&ctx, cb, 120, 28);
@@ -383,7 +393,8 @@ static void test_widget_api_gaps_and_regressions_mcu(void)
     egui_set_size(&ctx, dp, 180, 140);
     egui_datepicker_configure(&ctx, dp, 2024, 1, 31);
     egui_datepicker_set_date(&ctx, dp, 2024, 2, 31);
-    int16_t yy = 0; uint8_t mm = 0, dd = 0;
+    int16_t yy = 0;
+    uint8_t mm = 0, dd = 0;
     CHECK(egui_datepicker_get_date(&ctx, dp, &yy, &mm, &dd));
     CHECK(yy == 2024 && mm == 2 && dd == 29); /* 2024 leap year clamp */
     egui_datepicker_set_bounds(&ctx, dp, 1890, 1, 1, 2099, 12, 31);
@@ -401,7 +412,7 @@ static void test_widget_api_gaps_and_regressions_mcu(void)
     egui_set_font(&ctx, &g_font_ui);
     root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
 
-    static const char *const seg_opts[] = { "Day", "Week", "Month" };
+    static const char *const seg_opts[] = {"Day", "Week", "Month"};
     GuiIdx seg = egui_add_node(&ctx, root, TAG_SEGMENTED, 0u);
     egui_set_size(&ctx, seg, 150, 26);
     egui_segmented_set_options(&ctx, seg, seg_opts, 3u, 0u);
@@ -447,7 +458,7 @@ static void test_widget_api_gaps_and_regressions_mcu(void)
     egui_pageview_configure(&ctx, pv, EGUI_PAGEVIEW_INDICATORS);
     CHECK(egui_pageview_get_flags(&ctx, pv) == EGUI_PAGEVIEW_INDICATORS);
 
-    static const char *const rl_opts[] = { "X", "Y", "Z" };
+    static const char *const rl_opts[] = {"X", "Y", "Z"};
     GuiIdx rl = egui_add_node(&ctx, root, TAG_ROLLER, 0u);
     egui_set_size(&ctx, rl, 80, 60);
     egui_roller_set_options(&ctx, rl, rl_opts, 3u, 0u);
@@ -455,10 +466,7 @@ static void test_widget_api_gaps_and_regressions_mcu(void)
     CHECK(egui_roller_get_selected(&ctx, rl) == 2u);
     CHECK(egui_roller_get_flags(&ctx, rl) == 0u);
 
-    GuiTreeItem t_items[2] = {
-        { "Root", 0u, 0u, NULL, 0u },
-        { "Leaf", 1u, 0u, NULL, 0u }
-    };
+    GuiTreeItem t_items[2] = {{"Root", 0u, 0u, NULL, 0u}, {"Leaf", 1u, 0u, NULL, 0u}};
     GuiIdx tr = egui_add_node(&ctx, root, TAG_TREE, 0u);
     egui_set_size(&ctx, tr, 140, 60);
     egui_tree_set_items(&ctx, tr, t_items, 2u);
@@ -469,7 +477,7 @@ static void test_widget_api_gaps_and_regressions_mcu(void)
     GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, 0u);
     egui_set_size(&ctx, dv, 180, 90);
     static uint16_t tall_px[20000];
-    GuiImage tall_img = { 1u, 20000u, EGUI_IMG_RGB565, 0u, tall_px };
+    GuiImage tall_img = {1u, 20000u, EGUI_IMG_RGB565, 0u, tall_px};
     GuiDocBlock dvb[2];
     memset(dvb, 0, sizeof(dvb));
     dvb[0].kind = EGUI_DOC_TOOL_CALL;
@@ -482,7 +490,8 @@ static void test_widget_api_gaps_and_regressions_mcu(void)
     dvb[1].id = 2u;
     dvb[1].image = &tall_img;
     egui_docview_set_blocks(&ctx, dv, dvb, 2u);
-    CHECK(egui_docview_get_flags(&ctx, dv) == (EGUI_DOCVIEW_SELECTABLE | EGUI_DOCVIEW_FOLLOW_BOTTOM));
+    CHECK(egui_docview_get_flags(&ctx, dv) ==
+          (EGUI_DOCVIEW_SELECTABLE | EGUI_DOCVIEW_FOLLOW_BOTTOM));
     egui_docview_set_block_collapsed(&ctx, dv, 0u, true);
     CHECK(egui_docview_is_block_collapsed(&ctx, dv, 0u));
     egui_docview_scroll_to(&ctx, dv, 40);
@@ -495,12 +504,12 @@ static void test_widget_api_gaps_and_regressions_mcu(void)
     if (huge_word) {
         memset(huge_word, 'A', 70000u);
         huge_word[70000] = '\0';
-        GuiRichSpan rs = { huge_word, 0u, 0u, 0u };
+        GuiRichSpan rs = {huge_word, 0u, 0u, 0u};
         egui_richtext_set_spans(&ctx, rt, &rs, 1u);
     }
 
     egui_layout(&ctx);
-    GuiRect body = { 0, 0, 0, 0 };
+    GuiRect body = {0, 0, 0, 0};
     int32_t max_sc = 0;
     CHECK(egui_gridview_viewport(&ctx, gv, &body, &max_sc));
     CHECK(egui_tree_viewport(&ctx, tr, &body, &max_sc));
@@ -509,7 +518,7 @@ static void test_widget_api_gaps_and_regressions_mcu(void)
     free(huge_word);
 
     /* Overlays close & query APIs */
-    static const GuiCmdItem cmds[1] = { { "/help", "Help", "h", 1u } };
+    static const GuiCmdItem cmds[1] = {{"/help", "Help", "h", 1u}};
     egui_cmdpalette_open(&ctx, cmds, 1u, "Cmd", NULL, NULL);
     egui_cmdpalette_set_query(&ctx, "help");
     CHECK(egui_cmdpalette_match_count(&ctx) == 1u);
@@ -529,7 +538,7 @@ static void test_widget_api_gaps_and_regressions_mcu(void)
     CHECK(!egui_drawer_is_open(&ctx));
 
     egui_msgbox_open(&ctx, "Info", "Message", EGUI_MSGBOX_OK | EGUI_MSGBOX_CANCEL, NULL);
-    GuiRect mb_r = { 0, 0, 0, 0 };
+    GuiRect mb_r = {0, 0, 0, 0};
     CHECK(egui_msgbox_rect(&ctx, &mb_r));
     egui_msgbox_close(&ctx);
     CHECK(!egui_msgbox_is_open(&ctx));
@@ -577,7 +586,8 @@ static void test_async_queue_regressions_mcu(void)
     CHECK(tail_zero);
 
     /* Full queue drop counter */
-    for (uint32_t i = 0u; i < 4u; i++) CHECK(egui_worker_queue_push(&q, &dirty_ev));
+    for (uint32_t i = 0u; i < 4u; i++)
+        CHECK(egui_worker_queue_push(&q, &dirty_ev));
     CHECK(egui_worker_queue_is_full(&q));
     CHECK(!egui_worker_queue_push(&q, &dirty_ev));
     CHECK(egui_worker_queue_dropped(&q) == 1u);
@@ -606,7 +616,8 @@ static void test_async_queue_regressions_mcu(void)
     }
     msg[pos] = '\0';
 
-    uint32_t pushed = egui_worker_queue_push_chunked(&q, 9u, EGUI_WORKER_EV_TEXT_DELTA, 0u, 0, msg, pos);
+    uint32_t pushed =
+        egui_worker_queue_push_chunked(&q, 9u, EGUI_WORKER_EV_TEXT_DELTA, 0u, 0, msg, pos);
     CHECK(pushed == pos);
     char reassembled[360];
     uint32_t rpos = 0u;
@@ -614,7 +625,8 @@ static void test_async_queue_regressions_mcu(void)
         CHECK(out_ev.len > 0u);
         uint8_t last_b = (uint8_t)out_ev.text[out_ev.len - 1u];
         /* Last byte of chunk must not be a truncated UTF-8 lead byte */
-        CHECK(last_b < 0xC0u || (out_ev.len >= 2u && ((uint8_t)out_ev.text[out_ev.len - 1u] & 0xC0u) == 0x80u));
+        CHECK(last_b < 0xC0u ||
+              (out_ev.len >= 2u && ((uint8_t)out_ev.text[out_ev.len - 1u] & 0xC0u) == 0x80u));
         memcpy(reassembled + rpos, out_ev.text, out_ev.len);
         rpos += out_ev.len;
     }
@@ -629,27 +641,18 @@ static void test_pointer_move_overlays_and_cursors_mcu(void)
 
     GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
 
-    static const GuiMenuItem sub_items[2] = {
-        { "SubA", 0u, NULL, NULL, 0u },
-        { "SubB", 0u, NULL, NULL, 0u }
-    };
-    static const GuiMenuItem file_items[2] = {
-        { "Recent", 0u, NULL, sub_items, 2u },
-        { "Save", 0u, "Ctrl+S", NULL, 0u }
-    };
-    static const GuiMenuItem edit_items[1] = {
-        { "Copy", 0u, NULL, NULL, 0u }
-    };
-    static const GuiMenubarMenu mb_menus[2] = {
-        { "File", file_items, 2u },
-        { "Edit", edit_items, 1u }
-    };
+    static const GuiMenuItem sub_items[2] = {{"SubA", 0u, NULL, NULL, 0u},
+                                             {"SubB", 0u, NULL, NULL, 0u}};
+    static const GuiMenuItem file_items[2] = {{"Recent", 0u, NULL, sub_items, 2u},
+                                              {"Save", 0u, "Ctrl+S", NULL, 0u}};
+    static const GuiMenuItem edit_items[1] = {{"Copy", 0u, NULL, NULL, 0u}};
+    static const GuiMenubarMenu mb_menus[2] = {{"File", file_items, 2u}, {"Edit", edit_items, 1u}};
     GuiIdx mb = egui_add_node(&ctx, root, TAG_MENUBAR, 0u);
     egui_set_size(&ctx, mb, 280, 24);
     egui_menubar_set_menus(&ctx, mb, mb_menus, 2u, NULL);
 
-    static const char *const col_hdrs[2] = { "Name", "Size" };
-    static const uint16_t col_ws[2] = { 80u, 80u };
+    static const char *const col_hdrs[2] = {"Name", "Size"};
+    static const uint16_t col_ws[2] = {80u, 80u};
     GuiIdx lst = egui_add_node(&ctx, root, TAG_LIST, 0u);
     egui_set_size(&ctx, lst, 200, 72);
     egui_list_configure(&ctx, lst, 25u, 18, cov_list_cell);
@@ -680,8 +683,7 @@ static void test_pointer_move_overlays_and_cursors_mcu(void)
     egui_layout(&ctx);
 
     /* Cursor queries across node states */
-    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[inp].x + 8),
-                            (int16_t)(ctx.nodes[inp].y + 8));
+    egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[inp].x + 8), (int16_t)(ctx.nodes[inp].y + 8));
     CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_TEXT);
     egui_input_pointer_move(&ctx, (int16_t)(ctx.nodes[dis_btn].x + 8),
                             (int16_t)(ctx.nodes[dis_btn].y + 8));
@@ -689,7 +691,7 @@ static void test_pointer_move_overlays_and_cursors_mcu(void)
     CHECK(dc == EGUI_CURSOR_NOT_ALLOWED || dc == EGUI_CURSOR_DEFAULT);
 
     /* Splitter hover + drag cursors (horizontal & vertical) */
-    GuiRect sash_r = { 0, 0, 0, 0 };
+    GuiRect sash_r = {0, 0, 0, 0};
     CHECK(egui_splitter_sash_rect(&ctx, sp_h, &sash_r));
     int16_t sx = (int16_t)((sash_r.x1 + sash_r.x2) / 2);
     int16_t sy = (int16_t)((sash_r.y1 + sash_r.y2) / 2);
@@ -707,8 +709,8 @@ static void test_pointer_move_overlays_and_cursors_mcu(void)
     CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_RESIZE_V);
 
     /* List header column divider hover + resize drag + scrollbar thumb drag */
-    int16_t cx[EGUI_LIST_MAX_COLS] = { 0 };
-    int16_t cw[EGUI_LIST_MAX_COLS] = { 0 };
+    int16_t cx[EGUI_LIST_MAX_COLS] = {0};
+    int16_t cw[EGUI_LIST_MAX_COLS] = {0};
     if (egui_list_col_rects(&ctx, lst, cx, cw) >= 1u) {
         int16_t div_x = (int16_t)(cx[0] + cw[0]);
         int16_t hdr_y = (int16_t)(ctx.nodes[lst].y + 8);
@@ -720,7 +722,7 @@ static void test_pointer_move_overlays_and_cursors_mcu(void)
         egui_input_touch(&ctx, (int16_t)(div_x + 15), hdr_y, false);
     }
 
-    GuiRect sb_tr = { 0, 0, 0, 0 }, sb_th = { 0, 0, 0, 0 };
+    GuiRect sb_tr = {0, 0, 0, 0}, sb_th = {0, 0, 0, 0};
     int32_t sb_max = 0;
     if (egui_scrollbar_rects(&ctx, lst, &sb_tr, &sb_th, &sb_max) && sb_max > 0) {
         int16_t tx = (int16_t)((sb_th.x1 + sb_th.x2) / 2);
@@ -732,14 +734,16 @@ static void test_pointer_move_overlays_and_cursors_mcu(void)
     }
 
     /* Menubar + cascade submenu pointer moves */
-    GuiRect mb0 = { 0, 0, 0, 0 }, mb1 = { 0, 0, 0, 0 };
+    GuiRect mb0 = {0, 0, 0, 0}, mb1 = {0, 0, 0, 0};
     CHECK(egui_menubar_item_rect(&ctx, mb, 0u, &mb0));
     CHECK(egui_menubar_item_rect(&ctx, mb, 1u, &mb1));
-    egui_input_touch(&ctx, (int16_t)((mb0.x1 + mb0.x2) / 2), (int16_t)((mb0.y1 + mb0.y2) / 2), true);
-    egui_input_touch(&ctx, (int16_t)((mb0.x1 + mb0.x2) / 2), (int16_t)((mb0.y1 + mb0.y2) / 2), false);
+    egui_input_touch(&ctx, (int16_t)((mb0.x1 + mb0.x2) / 2), (int16_t)((mb0.y1 + mb0.y2) / 2),
+                     true);
+    egui_input_touch(&ctx, (int16_t)((mb0.x1 + mb0.x2) / 2), (int16_t)((mb0.y1 + mb0.y2) / 2),
+                     false);
     CHECK(egui_menu_is_open(&ctx));
 
-    GuiRect mr0 = { 0, 0, 0, 0 };
+    GuiRect mr0 = {0, 0, 0, 0};
     if (egui_menu_level_rect(&ctx, 0u, &mr0)) {
         egui_input_pointer_move(&ctx, (int16_t)(mr0.x1 + 10), (int16_t)(mr0.y1 + 10));
         egui_input_pointer_move(&ctx, (int16_t)(mr0.x1 + 10), (int16_t)(mr0.y2 - 6));
@@ -751,15 +755,14 @@ static void test_pointer_move_overlays_and_cursors_mcu(void)
     egui_menu_close(&ctx);
 
     /* Autocomplete pointer move & cursor */
-    static const GuiAutoItem ac_items[3] = {
-        { "/open", "Open", "/open", 1u },
-        { "/save", "Save", "/save", 2u },
-        { "/quit", "Quit", "/quit", 3u }
-    };
-    egui_autocomplete_open(&ctx, inp, (GuiRect){ 10, 40, 140, 62 }, "Actions",
-                           ac_items, 3u, "", NULL, NULL);
-    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER || egui_get_cursor(&ctx) == EGUI_CURSOR_DEFAULT);
-    GuiRect ac_r = { 0, 0, 0, 0 };
+    static const GuiAutoItem ac_items[3] = {{"/open", "Open", "/open", 1u},
+                                            {"/save", "Save", "/save", 2u},
+                                            {"/quit", "Quit", "/quit", 3u}};
+    egui_autocomplete_open(&ctx, inp, (GuiRect){10, 40, 140, 62}, "Actions", ac_items, 3u, "", NULL,
+                           NULL);
+    CHECK(egui_get_cursor(&ctx) == EGUI_CURSOR_POINTER ||
+          egui_get_cursor(&ctx) == EGUI_CURSOR_DEFAULT);
+    GuiRect ac_r = {0, 0, 0, 0};
     if (egui_autocomplete_item_rect(&ctx, 1u, &ac_r)) {
         egui_input_pointer_move(&ctx, (int16_t)((ac_r.x1 + ac_r.x2) / 2),
                                 (int16_t)((ac_r.y1 + ac_r.y2) / 2));
@@ -770,80 +773,80 @@ static void test_pointer_move_overlays_and_cursors_mcu(void)
 static void test_style_all_props_and_datepicker_deep_mcu(void)
 {
     static const CssProp all_props[] = {
-        { PROP_BG_COLOR,     UNIT_RAW, {.u16 = 0x1234u} },
-        { PROP_TEXT_COLOR,   UNIT_RAW, {.u16 = 0xFFFFu} },
-        { PROP_BORDER_COLOR, UNIT_RAW, {.u16 = 0x5678u} },
-        { PROP_WIDTH,        UNIT_PX,  {.i16 = 180} },
-        { PROP_HEIGHT,       UNIT_PX,  {.i16 = 150} },
-        { PROP_PAD,          UNIT_PX,  {.i16 = 4} },
-        { PROP_MARGIN,       UNIT_PX,  {.i16 = 2} },
-        { PROP_GAP,          UNIT_PX,  {.i16 = 3} },
-        { PROP_RADIUS,       UNIT_PX,  {.i16 = 5} },
-        { PROP_BORDER_W,     UNIT_PX,  {.i16 = 1} },
-        { PROP_FLEX_DIR,     UNIT_RAW, {.u16 = FLEX_ROW} },
-        { PROP_JUSTIFY,      UNIT_RAW, {.u16 = ALIGN_CENTER} },
-        { PROP_ALIGN,        UNIT_RAW, {.u16 = ALIGN_STRETCH} },
-        { PROP_DISPLAY,      UNIT_RAW, {.u16 = 0u} },
-        { PROP_POSITION,     UNIT_RAW, {.u16 = POS_ABSOLUTE} },
-        { PROP_LEFT,         UNIT_PX,  {.i16 = 12} },
-        { PROP_TOP,          UNIT_PX,  {.i16 = 8} },
-        { PROP_TEXT_ALIGN,   UNIT_RAW, {.u16 = TEXT_ALIGN_RIGHT} },
-        { PROP_FLEX_GROW,    UNIT_RAW, {.i16 = 2} },
-        { PROP_OVERFLOW,     UNIT_RAW, {.u16 = OVERFLOW_HIDDEN} },
-        { PROP_FONT_SIZE,    UNIT_PX,  {.i16 = 14} },
-        { PROP_FONT_WEIGHT,  UNIT_RAW, {.u16 = 1u} },
-        { PROP_CURSOR,       UNIT_RAW, {.u16 = EGUI_CURSOR_GRAB} },
-        { PROP_WHITE_SPACE,  UNIT_RAW, {.u16 = WHITE_SPACE_NORMAL} },
-        { PROP_FLEX_WRAP,    UNIT_RAW, {.u16 = FLEX_WRAP} },
-        { PROP_MAX_WIDTH,    UNIT_PX,  {.i16 = 240} },
-        { PROP_MIN_WIDTH,    UNIT_PX,  {.i16 = 60} },
-        { PROP_ELEVATION,    UNIT_RAW, {.i16 = 9} }, /* clamped to 3 */
-        { PROP_OPACITY,      UNIT_RAW, {.i16 = 128} },
+        {PROP_BG_COLOR, UNIT_RAW, {.u16 = 0x1234u}},
+        {PROP_TEXT_COLOR, UNIT_RAW, {.u16 = 0xFFFFu}},
+        {PROP_BORDER_COLOR, UNIT_RAW, {.u16 = 0x5678u}},
+        {PROP_WIDTH, UNIT_PX, {.i16 = 180}},
+        {PROP_HEIGHT, UNIT_PX, {.i16 = 150}},
+        {PROP_PAD, UNIT_PX, {.i16 = 4}},
+        {PROP_MARGIN, UNIT_PX, {.i16 = 2}},
+        {PROP_GAP, UNIT_PX, {.i16 = 3}},
+        {PROP_RADIUS, UNIT_PX, {.i16 = 5}},
+        {PROP_BORDER_W, UNIT_PX, {.i16 = 1}},
+        {PROP_FLEX_DIR, UNIT_RAW, {.u16 = FLEX_ROW}},
+        {PROP_JUSTIFY, UNIT_RAW, {.u16 = ALIGN_CENTER}},
+        {PROP_ALIGN, UNIT_RAW, {.u16 = ALIGN_STRETCH}},
+        {PROP_DISPLAY, UNIT_RAW, {.u16 = 0u}},
+        {PROP_POSITION, UNIT_RAW, {.u16 = POS_ABSOLUTE}},
+        {PROP_LEFT, UNIT_PX, {.i16 = 12}},
+        {PROP_TOP, UNIT_PX, {.i16 = 8}},
+        {PROP_TEXT_ALIGN, UNIT_RAW, {.u16 = TEXT_ALIGN_RIGHT}},
+        {PROP_FLEX_GROW, UNIT_RAW, {.i16 = 2}},
+        {PROP_OVERFLOW, UNIT_RAW, {.u16 = OVERFLOW_HIDDEN}},
+        {PROP_FONT_SIZE, UNIT_PX, {.i16 = 14}},
+        {PROP_FONT_WEIGHT, UNIT_RAW, {.u16 = 1u}},
+        {PROP_CURSOR, UNIT_RAW, {.u16 = EGUI_CURSOR_GRAB}},
+        {PROP_WHITE_SPACE, UNIT_RAW, {.u16 = WHITE_SPACE_NORMAL}},
+        {PROP_FLEX_WRAP, UNIT_RAW, {.u16 = FLEX_WRAP}},
+        {PROP_MAX_WIDTH, UNIT_PX, {.i16 = 240}},
+        {PROP_MIN_WIDTH, UNIT_PX, {.i16 = 60}},
+        {PROP_ELEVATION, UNIT_RAW, {.i16 = 9}}, /* clamped to 3 */
+        {PROP_OPACITY, UNIT_RAW, {.i16 = 128}},
     };
     static const CssProp neg_elev[] = {
-        { PROP_ELEVATION,    UNIT_RAW, {.i16 = -2} }, /* clamped to 0 */
-        { PROP_OPACITY,      UNIT_RAW, {.i16 = 300} },
+        {PROP_ELEVATION, UNIT_RAW, {.i16 = -2}}, /* clamped to 0 */
+        {PROP_OPACITY, UNIT_RAW, {.i16 = 300}},
     };
     static const CssRule all_rules[] = {
-        { 0x0010u, TAG_BOX, 0u, 0x0001u, 0, (uint8_t)(sizeof(all_props) / sizeof(all_props[0])) },
-        { 0x0011u, TAG_BOX, 0u, 0x0002u, (uint16_t)(sizeof(all_props) / sizeof(all_props[0])), 2u },
+        {0x0010u, TAG_BOX, 0u, 0x0001u, 0, (uint8_t)(sizeof(all_props) / sizeof(all_props[0]))},
+        {0x0011u, TAG_BOX, 0u, 0x0002u, (uint16_t)(sizeof(all_props) / sizeof(all_props[0])), 2u},
     };
     static const CssProp combined_props[] = {
-        { PROP_BG_COLOR,     UNIT_RAW, {.u16 = 0x1234u} },
-        { PROP_TEXT_COLOR,   UNIT_RAW, {.u16 = 0xFFFFu} },
-        { PROP_BORDER_COLOR, UNIT_RAW, {.u16 = 0x5678u} },
-        { PROP_WIDTH,        UNIT_PX,  {.i16 = 180} },
-        { PROP_HEIGHT,       UNIT_PX,  {.i16 = 150} },
-        { PROP_PAD,          UNIT_PX,  {.i16 = 4} },
-        { PROP_MARGIN,       UNIT_PX,  {.i16 = 2} },
-        { PROP_GAP,          UNIT_PX,  {.i16 = 3} },
-        { PROP_RADIUS,       UNIT_PX,  {.i16 = 5} },
-        { PROP_BORDER_W,     UNIT_PX,  {.i16 = 1} },
-        { PROP_FLEX_DIR,     UNIT_RAW, {.u16 = FLEX_ROW} },
-        { PROP_JUSTIFY,      UNIT_RAW, {.u16 = ALIGN_CENTER} },
-        { PROP_ALIGN,        UNIT_RAW, {.u16 = ALIGN_STRETCH} },
-        { PROP_DISPLAY,      UNIT_RAW, {.u16 = 0u} },
-        { PROP_POSITION,     UNIT_RAW, {.u16 = POS_ABSOLUTE} },
-        { PROP_LEFT,         UNIT_PX,  {.i16 = 12} },
-        { PROP_TOP,          UNIT_PX,  {.i16 = 8} },
-        { PROP_TEXT_ALIGN,   UNIT_RAW, {.u16 = TEXT_ALIGN_RIGHT} },
-        { PROP_FLEX_GROW,    UNIT_RAW, {.i16 = 2} },
-        { PROP_OVERFLOW,     UNIT_RAW, {.u16 = OVERFLOW_HIDDEN} },
-        { PROP_FONT_SIZE,    UNIT_PX,  {.i16 = 14} },
-        { PROP_FONT_WEIGHT,  UNIT_RAW, {.u16 = 1u} },
-        { PROP_CURSOR,       UNIT_RAW, {.u16 = EGUI_CURSOR_GRAB} },
-        { PROP_WHITE_SPACE,  UNIT_RAW, {.u16 = WHITE_SPACE_NORMAL} },
-        { PROP_FLEX_WRAP,    UNIT_RAW, {.u16 = FLEX_WRAP} },
-        { PROP_MAX_WIDTH,    UNIT_PX,  {.i16 = 240} },
-        { PROP_MIN_WIDTH,    UNIT_PX,  {.i16 = 60} },
-        { PROP_ELEVATION,    UNIT_RAW, {.i16 = 9} },
-        { PROP_OPACITY,      UNIT_RAW, {.i16 = 128} },
-        { PROP_ELEVATION,    UNIT_RAW, {.i16 = -2} },
-        { PROP_OPACITY,      UNIT_RAW, {.i16 = 300} },
+        {PROP_BG_COLOR, UNIT_RAW, {.u16 = 0x1234u}},
+        {PROP_TEXT_COLOR, UNIT_RAW, {.u16 = 0xFFFFu}},
+        {PROP_BORDER_COLOR, UNIT_RAW, {.u16 = 0x5678u}},
+        {PROP_WIDTH, UNIT_PX, {.i16 = 180}},
+        {PROP_HEIGHT, UNIT_PX, {.i16 = 150}},
+        {PROP_PAD, UNIT_PX, {.i16 = 4}},
+        {PROP_MARGIN, UNIT_PX, {.i16 = 2}},
+        {PROP_GAP, UNIT_PX, {.i16 = 3}},
+        {PROP_RADIUS, UNIT_PX, {.i16 = 5}},
+        {PROP_BORDER_W, UNIT_PX, {.i16 = 1}},
+        {PROP_FLEX_DIR, UNIT_RAW, {.u16 = FLEX_ROW}},
+        {PROP_JUSTIFY, UNIT_RAW, {.u16 = ALIGN_CENTER}},
+        {PROP_ALIGN, UNIT_RAW, {.u16 = ALIGN_STRETCH}},
+        {PROP_DISPLAY, UNIT_RAW, {.u16 = 0u}},
+        {PROP_POSITION, UNIT_RAW, {.u16 = POS_ABSOLUTE}},
+        {PROP_LEFT, UNIT_PX, {.i16 = 12}},
+        {PROP_TOP, UNIT_PX, {.i16 = 8}},
+        {PROP_TEXT_ALIGN, UNIT_RAW, {.u16 = TEXT_ALIGN_RIGHT}},
+        {PROP_FLEX_GROW, UNIT_RAW, {.i16 = 2}},
+        {PROP_OVERFLOW, UNIT_RAW, {.u16 = OVERFLOW_HIDDEN}},
+        {PROP_FONT_SIZE, UNIT_PX, {.i16 = 14}},
+        {PROP_FONT_WEIGHT, UNIT_RAW, {.u16 = 1u}},
+        {PROP_CURSOR, UNIT_RAW, {.u16 = EGUI_CURSOR_GRAB}},
+        {PROP_WHITE_SPACE, UNIT_RAW, {.u16 = WHITE_SPACE_NORMAL}},
+        {PROP_FLEX_WRAP, UNIT_RAW, {.u16 = FLEX_WRAP}},
+        {PROP_MAX_WIDTH, UNIT_PX, {.i16 = 240}},
+        {PROP_MIN_WIDTH, UNIT_PX, {.i16 = 60}},
+        {PROP_ELEVATION, UNIT_RAW, {.i16 = 9}},
+        {PROP_OPACITY, UNIT_RAW, {.i16 = 128}},
+        {PROP_ELEVATION, UNIT_RAW, {.i16 = -2}},
+        {PROP_OPACITY, UNIT_RAW, {.i16 = 300}},
     };
     (void)all_props;
     (void)neg_elev;
-    static const GuiStylesheet full_sheet = { all_rules, 2u, combined_props };
+    static const GuiStylesheet full_sheet = {all_rules, 2u, combined_props};
 
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &full_sheet);
@@ -866,13 +869,14 @@ static void test_style_all_props_and_datepicker_deep_mcu(void)
     egui_datepicker_configure(&ctx, dp, 2024, 12, 31);
     egui_datepicker_set_bounds(&ctx, dp, 2024, 11, 5, 2025, 2, 15);
     egui_datepicker_set_view(&ctx, dp, 2024, 12);
-    int16_t vy = 0; uint8_t vm = 0;
+    int16_t vy = 0;
+    uint8_t vm = 0;
     CHECK(egui_datepicker_get_view(&ctx, dp, &vy, &vm) && vy == 2024 && vm == 12);
     egui_layout(&ctx);
     cap_clear(0u);
     egui_render_frame(&ctx, g_tile_ptrs);
 
-    GuiRect nav_prev = { 0, 0, 0, 0 }, nav_next = { 0, 0, 0, 0 }, day_r = { 0, 0, 0, 0 };
+    GuiRect nav_prev = {0, 0, 0, 0}, nav_next = {0, 0, 0, 0}, day_r = {0, 0, 0, 0};
     CHECK(egui_datepicker_nav_rect(&ctx, dp, false, &nav_prev));
     CHECK(egui_datepicker_nav_rect(&ctx, dp, true, &nav_next));
     /* Click next month: 2024-12 -> 2025-01 */
@@ -892,7 +896,8 @@ static void test_style_all_props_and_datepicker_deep_mcu(void)
                      (int16_t)((day_r.y1 + day_r.y2) / 2), true);
     egui_input_touch(&ctx, (int16_t)((day_r.x1 + day_r.x2) / 2),
                      (int16_t)((day_r.y1 + day_r.y2) / 2), false);
-    int16_t sy = 0; uint8_t sm = 0, sd = 0;
+    int16_t sy = 0;
+    uint8_t sm = 0, sd = 0;
     CHECK(egui_datepicker_get_date(&ctx, dp, &sy, &sm, &sd) && sy == 2025 && sm == 1 && sd == 10);
 
     /* Navigate back twice to Nov 2024 and try out-of-bounds day 1 (< Nov 5) */
@@ -929,10 +934,8 @@ static void test_palette_combobox_nav_deep_mcu(void)
     egui_set_font(&ctx, &g_font_ui);
     GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
 
-    static const char *const cb_items[10] = {
-        "Apple", "Apricot", "Banana", "Blueberry", "Cherry",
-        "Date", "Fig", "Grape", "Kiwi", "Mango"
-    };
+    static const char *const cb_items[10] = {"Apple", "Apricot", "Banana", "Blueberry", "Cherry",
+                                             "Date",  "Fig",     "Grape",  "Kiwi",      "Mango"};
     char cb_buf[32] = "";
     GuiIdx cb = egui_add_node(&ctx, root, TAG_COMBOBOX, 0u);
     egui_set_size(&ctx, cb, 160, 26);
@@ -945,7 +948,7 @@ static void test_palette_combobox_nav_deep_mcu(void)
     egui_set_text(&ctx, chip, "Tag");
     egui_chip_set_flags(&ctx, chip, EGUI_CHIP_CHECKABLE | EGUI_CHIP_CLOSABLE);
 
-    static const char *const bc_items[3] = { "Home", "Src", "Core" };
+    static const char *const bc_items[3] = {"Home", "Src", "Core"};
     GuiIdx bc = egui_add_node(&ctx, root, TAG_BREADCRUMB, 0u);
     egui_set_size(&ctx, bc, 200, 24);
     egui_breadcrumb_set_items(&ctx, bc, bc_items, 3u);
@@ -969,7 +972,7 @@ static void test_palette_combobox_nav_deep_mcu(void)
     egui_input_key(&ctx, EGUI_KEY_DOWN, true);
     egui_input_key(&ctx, EGUI_KEY_PAGE_DOWN, true);
     egui_input_key(&ctx, EGUI_KEY_PAGE_UP, true);
-    GuiRect pop_r = { 0, 0, 0, 0 };
+    GuiRect pop_r = {0, 0, 0, 0};
     int16_t item_h = 0;
     uint16_t vis_cnt = 0u;
     if (egui_combobox_popup_rect(&ctx, cb, &pop_r, &item_h, &vis_cnt) && item_h > 0) {
@@ -987,7 +990,7 @@ static void test_palette_combobox_nav_deep_mcu(void)
     egui_input_key(&ctx, EGUI_KEY_ENTER, true);
 
     /* Chip body toggle & close button click */
-    GuiRect c_close = { 0, 0, 0, 0 };
+    GuiRect c_close = {0, 0, 0, 0};
     CHECK(egui_chip_close_rect(&ctx, chip, &c_close));
     int16_t body_x = (int16_t)(ctx.nodes[chip].x + 10);
     int16_t body_y = (int16_t)(ctx.nodes[chip].y + 10);
@@ -998,7 +1001,7 @@ static void test_palette_combobox_nav_deep_mcu(void)
                             (int16_t)((c_close.y1 + c_close.y2) / 2));
 
     /* Breadcrumb item hover/click */
-    GuiRect bc_r = { 0, 0, 0, 0 };
+    GuiRect bc_r = {0, 0, 0, 0};
     if (egui_breadcrumb_item_rect(&ctx, bc, 1u, &bc_r)) {
         egui_input_pointer_move(&ctx, (int16_t)((bc_r.x1 + bc_r.x2) / 2),
                                 (int16_t)((bc_r.y1 + bc_r.y2) / 2));
@@ -1009,7 +1012,7 @@ static void test_palette_combobox_nav_deep_mcu(void)
     }
 
     /* Pagination prev/next click & render with ellipses */
-    GuiRect pg_next = { 0, 0, 0, 0 };
+    GuiRect pg_next = {0, 0, 0, 0};
     if (egui_pagination_btn_rect(&ctx, pg, -2, &pg_next)) {
         egui_input_touch(&ctx, (int16_t)((pg_next.x1 + pg_next.x2) / 2),
                          (int16_t)((pg_next.y1 + pg_next.y2) / 2), true);
@@ -1022,18 +1025,12 @@ static void test_palette_combobox_nav_deep_mcu(void)
 
     /* Command palette 12 items: filter, page scroll, pointer hover, no-match render */
     static const GuiCmdItem cmds[12] = {
-        { "Open File", "Ctrl+O", "open", 1u },
-        { "Save File", "Ctrl+S", "save", 2u },
-        { "Save All", "Ctrl+Shift+S", "save", 3u },
-        { "Close Tab", "Ctrl+W", "close", 4u },
-        { "Find Symbol", "Ctrl+T", "find", 5u },
-        { "Format Doc", "Shift+Alt+F", "fmt", 6u },
-        { "Git Diff", "Alt+D", "git", 7u },
-        { "Git Status", "Alt+S", "git", 8u },
-        { "Run Build", "F7", "build", 9u },
-        { "Run Tests", "F8", "test", 10u },
-        { "Toggle Theme", "Alt+T", "theme", 11u },
-        { "Quit App", "Ctrl+Q", "quit", 12u },
+        {"Open File", "Ctrl+O", "open", 1u},      {"Save File", "Ctrl+S", "save", 2u},
+        {"Save All", "Ctrl+Shift+S", "save", 3u}, {"Close Tab", "Ctrl+W", "close", 4u},
+        {"Find Symbol", "Ctrl+T", "find", 5u},    {"Format Doc", "Shift+Alt+F", "fmt", 6u},
+        {"Git Diff", "Alt+D", "git", 7u},         {"Git Status", "Alt+S", "git", 8u},
+        {"Run Build", "F7", "build", 9u},         {"Run Tests", "F8", "test", 10u},
+        {"Toggle Theme", "Alt+T", "theme", 11u},  {"Quit App", "Ctrl+Q", "quit", 12u},
     };
     egui_cmdpalette_open(&ctx, cmds, 12u, "Type command...", NULL, NULL);
     egui_input_key(&ctx, EGUI_KEY_PAGE_DOWN, true);
@@ -1045,7 +1042,7 @@ static void test_palette_combobox_nav_deep_mcu(void)
     egui_render_frame(&ctx, g_tile_ptrs);
     egui_cmdpalette_set_query(&ctx, "git");
     CHECK(egui_cmdpalette_match_count(&ctx) == 2u);
-    GuiRect cmd_it = { 0, 0, 0, 0 };
+    GuiRect cmd_it = {0, 0, 0, 0};
     if (egui_cmdpalette_item_rect(&ctx, 1u, &cmd_it)) {
         egui_input_pointer_move(&ctx, (int16_t)((cmd_it.x1 + cmd_it.x2) / 2),
                                 (int16_t)((cmd_it.y1 + cmd_it.y2) / 2));
@@ -1066,12 +1063,12 @@ static void test_richtext_and_docview_blocks_deep_mcu(void)
 
     /* RichText covering all EGUI_RICH_* flags + selection APIs + hit-link */
     static const GuiRichSpan spans[] = {
-        { "Bold ", EGUI_COL(255u, 0u, 0u), (uint8_t)(EGUI_RICH_BOLD | EGUI_RICH_HAS_COLOR), 0u },
-        { "Under ", 0u, EGUI_RICH_UNDERLINE, 0u },
-        { "Strike ", 0u, EGUI_RICH_STRIKE, 0u },
-        { "Mono ", 0u, EGUI_RICH_MONO, 0u },
-        { "code()", 0u, EGUI_RICH_CODE, 0u },
-        { "Click", 0u, (uint8_t)(EGUI_RICH_LINK | EGUI_RICH_NEWLINE), 42u },
+        {"Bold ", EGUI_COL(255u, 0u, 0u), (uint8_t)(EGUI_RICH_BOLD | EGUI_RICH_HAS_COLOR), 0u},
+        {"Under ", 0u, EGUI_RICH_UNDERLINE, 0u},
+        {"Strike ", 0u, EGUI_RICH_STRIKE, 0u},
+        {"Mono ", 0u, EGUI_RICH_MONO, 0u},
+        {"code()", 0u, EGUI_RICH_CODE, 0u},
+        {"Click", 0u, (uint8_t)(EGUI_RICH_LINK | EGUI_RICH_NEWLINE), 42u},
     };
     GuiIdx rt = egui_add_node(&ctx, root, TAG_RICHTEXT, 0u);
     egui_set_size(&ctx, rt, 220, 64);
@@ -1081,15 +1078,14 @@ static void test_richtext_and_docview_blocks_deep_mcu(void)
 
     /* DocView covering every GuiDocBlockKind + actions + roles + status badges */
     static const GuiDocAction acts[2] = {
-        { "Approve", 1u, EGUI_DOC_ACT_PRIMARY, 0u },
-        { "Skip",    2u, EGUI_DOC_ACT_DANGER,  1u },
+        {"Approve", 1u, EGUI_DOC_ACT_PRIMARY, 0u},
+        {"Skip", 2u, EGUI_DOC_ACT_DANGER, 1u},
     };
-    static const char k_md[] =
-        "# Title\n## Sub\n\n---\n\n> Nested quote\n\n- item 1\n1. step 1\n\n"
-        "Paragraph **bold** `code` [ref](https://x.io)\n\n"
-        "```c\nint f(void) { return 1; }\n```\n\n"
-        "```diff\n@@ -1 +1 @@\n-a\n+b\n```\n\n"
-        "| A | B |\n| :--- | ---: |\n| 1 | 2 |\n";
+    static const char k_md[] = "# Title\n## Sub\n\n---\n\n> Nested quote\n\n- item 1\n1. step 1\n\n"
+                               "Paragraph **bold** `code` [ref](https://x.io)\n\n"
+                               "```c\nint f(void) { return 1; }\n```\n\n"
+                               "```diff\n@@ -1 +1 @@\n-a\n+b\n```\n\n"
+                               "| A | B |\n| :--- | ---: |\n| 1 | 2 |\n";
     static GuiDocBlock blocks[16];
     uint32_t bc = egui_md_parse_blocks(k_md, (uint32_t)(sizeof(k_md) - 1u), blocks, 13u);
     blocks[bc].kind = EGUI_DOC_TOOL_CALL;
@@ -1166,9 +1162,8 @@ static void ms_click_remove_node(GuiIdx node, void *user)
     if (ctx && node != EGUI_NULL_IDX) egui_remove_node(ctx, node);
 }
 
-static bool ms_dnd_cancel_on_move(GuiIdx src, GuiIdx tgt, GuiDndEvent ev,
-                                  int16_t x, int16_t y, uint32_t pid,
-                                  void *pptr, void *user)
+static bool ms_dnd_cancel_on_move(GuiIdx src, GuiIdx tgt, GuiDndEvent ev, int16_t x, int16_t y,
+                                  uint32_t pid, void *pptr, void *user)
 {
     (void)src;
     (void)tgt;
@@ -1189,7 +1184,8 @@ static void test_memory_safety_hardening_mcu(void)
     /* 1. Rasterizer negative coordinate, stride <= 0, narrow-stride canary checks */
     GuiColor guard_buf[32];
     const GuiColor k_canary = (GuiColor)0xA55Au;
-    for (int i = 0; i < 32; i++) guard_buf[i] = k_canary;
+    for (int i = 0; i < 32; i++)
+        guard_buf[i] = k_canary;
     GuiColor *work = &guard_buf[12]; /* 4x2 pixels at work[0..7], 12 before & 12 after */
     GuiRect small_tile = R(10, 20, 13, 21);
     GuiRect huge_clip = R(-100, -100, 500, 500);
@@ -1200,29 +1196,39 @@ static void test_memory_safety_hardening_mcu(void)
     egui_hal_draw_hline(work, 0, 0, 3, 0, (GuiColor)0x2222u);
     egui_hal_draw_hline(work, 4, -4, 20, -1, (GuiColor)0x2222u);
     egui_hal_draw_hline(work, 4, -2, 10, 0, (GuiColor)0x2222u);
-    for (int i = 0; i < 12; i++) CHECK(guard_buf[i] == k_canary);
-    for (int i = 20; i < 32; i++) CHECK(guard_buf[i] == k_canary);
+    for (int i = 0; i < 12; i++)
+        CHECK(guard_buf[i] == k_canary);
+    for (int i = 20; i < 32; i++)
+        CHECK(guard_buf[i] == k_canary);
 
     /* 2. Vector & rounded rect extreme int16 coordinates (zero UBSan / OOB) */
-    for (int i = 0; i < 32; i++) guard_buf[i] = k_canary;
-    egui_draw_circle(work, 4, &small_tile, &huge_clip, 32760, 32760, 30000, (GuiColor)0x3333u, true);
-    egui_draw_circle(work, 4, &small_tile, &huge_clip, -32760, -32760, 30000, (GuiColor)0x3333u, false);
+    for (int i = 0; i < 32; i++)
+        guard_buf[i] = k_canary;
+    egui_draw_circle(work, 4, &small_tile, &huge_clip, 32760, 32760, 30000, (GuiColor)0x3333u,
+                     true);
+    egui_draw_circle(work, 4, &small_tile, &huge_clip, -32760, -32760, 30000, (GuiColor)0x3333u,
+                     false);
     egui_draw_circle(work, 0, &small_tile, &huge_clip, 11, 20, 2, (GuiColor)0x3333u, true);
     egui_draw_line(work, 0, &small_tile, &huge_clip, 10, 20, 13, 21, 3u, (GuiColor)0x4444u);
-    egui_draw_line(work, 4, &small_tile, &huge_clip, -32760, -32760, 32760, 32767, 4u, (GuiColor)0x4444u);
-    egui_paint_icon(work, 0, &small_tile, &huge_clip, R(0, 0, 20, 20), EGUI_ICON_CHECK, (GuiColor)0x5555u);
+    egui_draw_line(work, 4, &small_tile, &huge_clip, -32760, -32760, 32760, 32767, 4u,
+                   (GuiColor)0x4444u);
+    egui_paint_icon(work, 0, &small_tile, &huge_clip, R(0, 0, 20, 20), EGUI_ICON_CHECK,
+                    (GuiColor)0x5555u);
     egui_paint_icon(work, 4, &small_tile, &huge_clip, R(32750, 32750, 32767, 32767),
                     EGUI_ICON_CLOSE, (GuiColor)0x5555u);
     egui_draw_rrect(work, 0, &small_tile, &huge_clip, R(0, 0, 20, 20), 6u, (GuiColor)0x6666u);
-    egui_draw_rrect(work, 4, &small_tile, &huge_clip, R(-10000, -10000, 25000, 25000), 255u, (GuiColor)0x6666u);
-    egui_draw_rrect_border(work, 4, &small_tile, &huge_clip, R(-10000, -10000, 25000, 25000),
-                           255u, 4u, (GuiColor)0x7777u);
-    static const uint16_t img_px[4] = { 0x1111u, 0x2222u, 0x3333u, 0x4444u };
-    GuiImage tiny_img = { 2u, 2u, EGUI_IMG_RGB565, 0u, img_px };
+    egui_draw_rrect(work, 4, &small_tile, &huge_clip, R(-10000, -10000, 25000, 25000), 255u,
+                    (GuiColor)0x6666u);
+    egui_draw_rrect_border(work, 4, &small_tile, &huge_clip, R(-10000, -10000, 25000, 25000), 255u,
+                           4u, (GuiColor)0x7777u);
+    static const uint16_t img_px[4] = {0x1111u, 0x2222u, 0x3333u, 0x4444u};
+    GuiImage tiny_img = {2u, 2u, EGUI_IMG_RGB565, 0u, img_px};
     egui_draw_image(work, 0, &small_tile, &huge_clip, 10, 20, &tiny_img, (GuiColor)0u);
     egui_draw_image(work, 4, &small_tile, &huge_clip, 32767, 32767, &tiny_img, (GuiColor)0u);
-    for (int i = 0; i < 12; i++) CHECK(guard_buf[i] == k_canary);
-    for (int i = 20; i < 32; i++) CHECK(guard_buf[i] == k_canary);
+    for (int i = 0; i < 12; i++)
+        CHECK(guard_buf[i] == k_canary);
+    for (int i = 20; i < 32; i++)
+        CHECK(guard_buf[i] == k_canary);
 
     /* 3. NULL tile buffers / flush_cb & anim/key/DnD callback re-entrancy */
     GuiCtx ctx;
@@ -1234,20 +1240,20 @@ static void test_memory_safety_hardening_mcu(void)
     egui_render_rect(&ctx, R(0, 0, 15, 7), g_tile_ptrs);
     ctx.hal.flush_cb = cap_flush;
     egui_render_rect(&ctx, R(0, 0, 15, 7), NULL);
-    GuiColor *half_null[2] = { g_tile_ptrs[0], NULL };
+    GuiColor *half_null[2] = {g_tile_ptrs[0], NULL};
     egui_render_rect(&ctx, R(0, 0, 15, 7), half_null);
 
     /* on_step frees node -> on_done must NOT run for dead node */
     g_ms_done_hits = 0;
     GuiIdx a1 = egui_add_node(&ctx, root, TAG_BOX, 0u);
-    CHECK(egui_anim_start(&ctx, a1, 1u, 0, 10, 0u, EGUI_EASE_LINEAR,
-                          ms_anim_step_remove, ms_anim_done_count));
+    CHECK(egui_anim_start(&ctx, a1, 1u, 0, 10, 0u, EGUI_EASE_LINEAR, ms_anim_step_remove,
+                          ms_anim_done_count));
     CHECK((ctx.nodes[a1].reserved & EGUI_NODE_FREE) != 0u);
     CHECK(g_ms_done_hits == 0);
 
     GuiIdx a2 = egui_add_node(&ctx, root, TAG_BOX, 0u);
-    CHECK(egui_anim_start(&ctx, a2, 2u, 0, 10, 50u, EGUI_EASE_LINEAR,
-                          ms_anim_step_remove, ms_anim_done_count));
+    CHECK(egui_anim_start(&ctx, a2, 2u, 0, 10, 50u, EGUI_EASE_LINEAR, ms_anim_step_remove,
+                          ms_anim_done_count));
     egui_tick(&ctx, 100u);
     CHECK((ctx.nodes[a2].reserved & EGUI_NODE_FREE) != 0u);
     CHECK(g_ms_done_hits == 0);

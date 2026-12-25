@@ -13,7 +13,7 @@ static void build_demo(GuiIdx body)
     demo_label(c2, CLS_DIM, "accent");
 
     GuiIdx wrap = demo_node(body, TAG_BOX, CLS_CARD | CLS_ROW | CLS_WRAP);
-    static const char *const k_tags[5] = { "Flex", "Row", "Wrap", "Gap", "Pad" };
+    static const char *const k_tags[5] = {"Flex", "Row", "Wrap", "Gap", "Pad"};
     for (int i = 0; i < 5; i++) {
         GuiIdx pill = demo_node(wrap, TAG_BOX, CLS_ACCENT | CLS_PILL);
         demo_label(pill, 0, k_tags[i]);

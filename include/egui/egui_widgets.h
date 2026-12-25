@@ -31,9 +31,8 @@ typedef enum {
 } GuiDndEvent;
 
 /* Drag & Drop callback. For EGUI_DND_MOVE, return true when `target` accepts the drop. */
-typedef bool (*GuiDndFn)(GuiIdx source, GuiIdx target, GuiDndEvent ev,
-                         int16_t x, int16_t y, uint32_t payload_id,
-                         void *payload_ptr, void *user);
+typedef bool (*GuiDndFn)(GuiIdx source, GuiIdx target, GuiDndEvent ev, int16_t x, int16_t y,
+                         uint32_t payload_id, void *payload_ptr, void *user);
 
 /* Zero-malloc Drag & Drop engine state (embedded in GuiCtx). */
 typedef struct {
@@ -73,14 +72,14 @@ typedef struct {
  * `dual` enables the dual-thumb range variant (value = low, high_value = high,
  * active_thumb = the thumb currently being dragged). */
 typedef struct {
-    GuiIdx node;           /* owning node index */
-    int16_t min_val;       /* lower bound of the value range */
-    int16_t max_val;       /* upper bound of the value range */
-    int16_t value;         /* current value; low thumb when dual */
-    int16_t step;          /* discrete increment per click/drag step */
-    int16_t high_value;    /* high thumb value (dual mode only) */
-    uint8_t dual;          /* 1 = dual-thumb range slider */
-    uint8_t active_thumb;  /* 0 = low thumb, 1 = high thumb (dual mode) */
+    GuiIdx node;          /* owning node index */
+    int16_t min_val;      /* lower bound of the value range */
+    int16_t max_val;      /* upper bound of the value range */
+    int16_t value;        /* current value; low thumb when dual */
+    int16_t step;         /* discrete increment per click/drag step */
+    int16_t high_value;   /* high thumb value (dual mode only) */
+    uint8_t dual;         /* 1 = dual-thumb range slider */
+    uint8_t active_thumb; /* 0 = low thumb, 1 = high thumb (dual mode) */
     void (*on_change)(GuiIdx node, int16_t value, void *user);
     void (*on_range_change)(GuiIdx node, int16_t low, int16_t high, void *user);
 } GuiRangeSlot;
@@ -118,9 +117,9 @@ typedef enum {
 /* Modal dialog stack entry (stored in GuiCtx.modal_stack). `prev_focus`
  * restores keyboard focus when this modal pops. */
 typedef struct {
-    GuiIdx node;             /* the TAG_MODAL node being shown */
-    GuiIdx prev_focus;       /* focused node before the modal opened */
-    bool dismiss_backdrop;   /* tapping the backdrop closes the modal */
+    GuiIdx node;           /* the TAG_MODAL node being shown */
+    GuiIdx prev_focus;     /* focused node before the modal opened */
+    bool dismiss_backdrop; /* tapping the backdrop closes the modal */
     void (*on_close)(GuiIdx modal_node, void *user);
 } GuiModalState;
 
@@ -145,12 +144,12 @@ typedef enum {
 /* Anchored popover state (stored in GuiCtx.popover). `placement` is a
  * GuiPopoverPlacement; `resolved_side` is the side AUTO actually chose. */
 typedef struct {
-    GuiIdx node;             /* the TAG_POPOVER node */
-    GuiIdx anchor;           /* node the popover is anchored to */
-    GuiIdx prev_focus;       /* focused node before the popover opened */
-    uint8_t placement;       /* requested GuiPopoverPlacement */
-    uint8_t resolved_side;   /* side resolved for AUTO placement */
-    bool show_arrow;         /* draw the pointer arrow toward the anchor */
+    GuiIdx node;           /* the TAG_POPOVER node */
+    GuiIdx anchor;         /* node the popover is anchored to */
+    GuiIdx prev_focus;     /* focused node before the popover opened */
+    uint8_t placement;     /* requested GuiPopoverPlacement */
+    uint8_t resolved_side; /* side resolved for AUTO placement */
+    bool show_arrow;       /* draw the pointer arrow toward the anchor */
     void (*on_close)(GuiIdx popover_node, void *user);
 } GuiPopoverState;
 
@@ -158,29 +157,29 @@ typedef struct {
  * drawer extends from its edge; `anim_offset` is the current slide offset
  * during an open/close animation. */
 typedef struct {
-    GuiIdx node;             /* the TAG_DRAWER node */
-    GuiIdx prev_focus;       /* focused node before the drawer opened */
-    uint8_t edge;            /* GuiDrawerEdge */
-    bool dismiss_backdrop;   /* tapping the backdrop closes the drawer */
-    bool closing;            /* a close animation is in flight */
-    int16_t size_px;         /* drawer thickness in px */
-    int16_t anim_offset;     /* current animation offset in px */
+    GuiIdx node;           /* the TAG_DRAWER node */
+    GuiIdx prev_focus;     /* focused node before the drawer opened */
+    uint8_t edge;          /* GuiDrawerEdge */
+    bool dismiss_backdrop; /* tapping the backdrop closes the drawer */
+    bool closing;          /* a close animation is in flight */
+    int16_t size_px;       /* drawer thickness in px */
+    int16_t anim_offset;   /* current animation offset in px */
     void (*on_close)(GuiIdx drawer_node, void *user);
 } GuiDrawerState;
 
 /* Context menu item flags (GuiMenuItem.flags). */
-#define EGUI_MENU_DISABLED  0x01u /* item greyed out, not clickable */
+#define EGUI_MENU_DISABLED 0x01u  /* item greyed out, not clickable */
 #define EGUI_MENU_SEPARATOR 0x02u /* no label; draws a separator line */
-#define EGUI_MENU_CHECKED   0x04u /* item shows a check mark */
+#define EGUI_MENU_CHECKED 0x04u   /* item shows a check mark */
 
 /* A (recursively nested) context-menu item. `submenu` points at a static
  * array of `submenu_count` items; both NULL/0 for leaf items. */
 typedef struct GuiMenuItem {
-    const char *label;        /* item text; ignored when EGUI_MENU_SEPARATOR */
-    uint8_t flags;            /* EGUI_MENU_* flags */
-    const char *shortcut;     /* optional shortcut hint, e.g. "Ctrl+S" */
+    const char *label;    /* item text; ignored when EGUI_MENU_SEPARATOR */
+    uint8_t flags;        /* EGUI_MENU_* flags */
+    const char *shortcut; /* optional shortcut hint, e.g. "Ctrl+S" */
     const struct GuiMenuItem *submenu;
-    uint16_t submenu_count;   /* number of items in `submenu` */
+    uint16_t submenu_count; /* number of items in `submenu` */
 } GuiMenuItem;
 
 /* One cascade level of an open context menu. `x,y` is the level's
@@ -204,8 +203,8 @@ typedef struct {
 
 /* Menubar leaf-selection callback: `path` indexes the chosen cascade
  * (path[0] = top-level menu index, path[1] = item, ...), `depth` its length. */
-typedef void (*GuiMenubarSelectFn)(GuiIdx node, uint16_t menu_idx,
-                                   const uint16_t *path, uint8_t depth, void *user);
+typedef void (*GuiMenubarSelectFn)(GuiIdx node, uint16_t menu_idx, const uint16_t *path,
+                                   uint8_t depth, void *user);
 
 /* TAG_MENUBAR slot: the static menu definitions plus open/hover state. */
 typedef struct {
@@ -219,80 +218,76 @@ typedef struct {
 
 /* Open context menu state (stored in GuiCtx.menu). */
 typedef struct {
-    const GuiMenuItem *items;   /* first-level items */
+    const GuiMenuItem *items; /* first-level items */
     uint16_t count;
-    int16_t x, y;               /* top-left screen position */
-    int16_t hover_item;         /* hovered item in the current level */
-    bool open;                  /* menu visible */
+    int16_t x, y;       /* top-left screen position */
+    int16_t hover_item; /* hovered item in the current level */
+    bool open;          /* menu visible */
     void (*on_select)(uint16_t index, void *user);
-    uint8_t depth;              /* number of open levels */
+    uint8_t depth; /* number of open levels */
     GuiMenuLevel sub[EGUI_MENU_MAX_DEPTH - 1];
-    GuiIdx owner_menubar;       /* menubar node that opened this menu, if any */
-    int16_t owner_bar_idx;      /* index of the top-level menu item */
-    uint16_t scroll_item;       /* first visible item index when menu overflows */
+    GuiIdx owner_menubar;  /* menubar node that opened this menu, if any */
+    int16_t owner_bar_idx; /* index of the top-level menu item */
+    uint16_t scroll_item;  /* first visible item index when menu overflows */
     void (*on_select_path)(const uint16_t *path, uint8_t depth, void *user);
 } GuiMenuState;
 
 /* Auto-dismissing toast notification state (stored in GuiCtx.toast). */
 typedef struct {
-    char text[96];            /* message text */
-    uint8_t kind;             /* GuiToastKind */
-    uint32_t remaining_ms;    /* time left before auto-hide */
-    uint16_t elapsed_ms;      /* time since shown (for entrance slide/fade) */
-    uint16_t total_ms;        /* initial duration_ms */
-    bool visible;             /* currently on screen */
+    char text[96];         /* message text */
+    uint8_t kind;          /* GuiToastKind */
+    uint32_t remaining_ms; /* time left before auto-hide */
+    uint16_t elapsed_ms;   /* time since shown (for entrance slide/fade) */
+    uint16_t total_ms;     /* initial duration_ms */
+    bool visible;          /* currently on screen */
 } GuiToastState;
 
 /* TAG_TABS slot flags. */
-#define EGUI_TABS_CLOSABLE   0x01u /* each tab shows a close button */
-#define EGUI_TABS_VERTICAL   0x02u /* tabs stacked vertically */
+#define EGUI_TABS_CLOSABLE 0x01u   /* each tab shows a close button */
+#define EGUI_TABS_VERTICAL 0x02u   /* tabs stacked vertically */
 #define EGUI_TABS_SCROLLABLE 0x04u /* tab strip scrolls horizontally */
 
 /* Tab strip state (TAG_TABS). */
 typedef struct {
-    GuiIdx node;                  /* owning node index */
-    const char *const *labels;    /* tab header labels */
-    uint16_t count;               /* number of tabs */
-    uint16_t active;              /* active tab index */
-    int16_t hover_tab;            /* hovered tab (-1 = none) */
-    int16_t hover_close;          /* hovered tab's close button (-1 = none) */
-    uint8_t flags;                /* EGUI_TABS_* flags */
-    int16_t scroll_offset;        /* horizontal scroll of the tab strip */
-    const GuiIdx *panels;         /* child node per tab */
-    uint16_t panel_count;         /* number of panels */
+    GuiIdx node;               /* owning node index */
+    const char *const *labels; /* tab header labels */
+    uint16_t count;            /* number of tabs */
+    uint16_t active;           /* active tab index */
+    int16_t hover_tab;         /* hovered tab (-1 = none) */
+    int16_t hover_close;       /* hovered tab's close button (-1 = none) */
+    uint8_t flags;             /* EGUI_TABS_* flags */
+    int16_t scroll_offset;     /* horizontal scroll of the tab strip */
+    const GuiIdx *panels;      /* child node per tab */
+    uint16_t panel_count;      /* number of panels */
     void (*on_change)(GuiIdx node, uint16_t index, void *user);
     void (*on_close)(GuiIdx node, uint16_t index, void *user);
 } GuiTabsSlot;
 
 /* Integer easing curves used by the pure-integer animation engine. */
-typedef enum {
-    EGUI_EASE_LINEAR = 0,
-    EGUI_EASE_OUT_QUAD = 1,
-    EGUI_EASE_IN_OUT_QUAD = 2
-} GuiEase;
+typedef enum { EGUI_EASE_LINEAR = 0, EGUI_EASE_OUT_QUAD = 1, EGUI_EASE_IN_OUT_QUAD = 2 } GuiEase;
 
 typedef void (*GuiAnimStepFn)(struct GuiCtx *ctx, GuiIdx node, int32_t value, void *user);
 typedef void (*GuiAnimDoneFn)(struct GuiCtx *ctx, GuiIdx node, void *user);
 
 /* One running animation. Identifications are (node, tag). */
 typedef struct {
-    GuiIdx node;                 /* node being animated */
-    uint8_t ease;                /* GuiEase */
-    uint8_t active;              /* 1 while running */
-    uint16_t tag;                /* user tag for (node, tag) lookup */
-    uint16_t gen;                /* generation ID to guard tick slot reuse */
+    GuiIdx node;    /* node being animated */
+    uint8_t ease;   /* GuiEase */
+    uint8_t active; /* 1 while running */
+    uint16_t tag;   /* user tag for (node, tag) lookup */
+    uint16_t gen;   /* generation ID to guard tick slot reuse */
     int32_t start_val;
     int32_t end_val;
-    uint32_t elapsed_ms;         /* time advanced by egui_tick */
-    uint32_t duration_ms;        /* total animation duration */
+    uint32_t elapsed_ms;  /* time advanced by egui_tick */
+    uint32_t duration_ms; /* total animation duration */
     GuiAnimStepFn on_step;
     GuiAnimDoneFn on_done;
 } GuiAnimSlot;
 
 /* Custom canvas draw callback (TAG_CANVAS). */
-typedef void (*GuiCanvasDrawFn)(const struct GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t stride,
-                                const GuiRect *tile, const GuiRect *clip, GuiRect bounds,
-                                void *user);
+typedef void (*GuiCanvasDrawFn)(const struct GuiCtx *ctx, GuiIdx node, GuiColor *buf,
+                                int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                                GuiRect bounds, void *user);
 
 /* TAG_CANVAS slot: the user draw callback plus its owning node. */
 typedef struct {
@@ -301,39 +296,35 @@ typedef struct {
 } GuiCanvasSlot;
 
 /* Column sort directions for virtualized lists. */
-typedef enum {
-    EGUI_SORT_NONE = 0,
-    EGUI_SORT_ASC = 1,
-    EGUI_SORT_DESC = 2
-} GuiSortDir;
+typedef enum { EGUI_SORT_NONE = 0, EGUI_SORT_ASC = 1, EGUI_SORT_DESC = 2 } GuiSortDir;
 
-typedef void (*GuiListCellFn)(GuiIdx node, uint32_t row, uint8_t col,
-                              char *buf, uint16_t cap, void *user);
+typedef void (*GuiListCellFn)(GuiIdx node, uint32_t row, uint8_t col, char *buf, uint16_t cap,
+                              void *user);
 
-typedef bool (*GuiListDrawCellFn)(const struct GuiCtx *ctx, GuiIdx node, uint32_t row,
-                                  uint8_t col, GuiColor *buf, int16_t stride,
-                                  const GuiRect *tile, const GuiRect *clip, GuiRect cell_rect,
-                                  bool selected, void *user);
+typedef bool (*GuiListDrawCellFn)(const struct GuiCtx *ctx, GuiIdx node, uint32_t row, uint8_t col,
+                                  GuiColor *buf, int16_t stride, const GuiRect *tile,
+                                  const GuiRect *clip, GuiRect cell_rect, bool selected,
+                                  void *user);
 
 /* Virtualized table state (TAG_LIST). */
 typedef struct {
-    GuiIdx node;                       /* owning node index */
-    uint32_t row_count;                /* total (virtual) rows */
-    uint8_t col_count;                 /* number of columns */
-    int8_t sort_col;                   /* sorted column index (-1 = none) */
-    uint8_t sort_dir;                  /* GuiSortDir of sort_col */
-    bool resizable;                    /* column dividers can be dragged */
-    bool multi_select;                 /* multi-row selection enabled */
-    uint16_t multi_count;              /* number of entries in multi_rows */
+    GuiIdx node;                              /* owning node index */
+    uint32_t row_count;                       /* total (virtual) rows */
+    uint8_t col_count;                        /* number of columns */
+    int8_t sort_col;                          /* sorted column index (-1 = none) */
+    uint8_t sort_dir;                         /* GuiSortDir of sort_col */
+    bool resizable;                           /* column dividers can be dragged */
+    bool multi_select;                        /* multi-row selection enabled */
+    uint16_t multi_count;                     /* number of entries in multi_rows */
     uint32_t multi_rows[EGUI_LIST_MAX_MULTI]; /* multi-selected row indices */
-    int16_t row_height;                /* px height per row */
-    int16_t header_height;             /* px height of the header row */
-    const char *const *headers;        /* column header labels */
-    uint16_t col_widths[EGUI_LIST_MAX_COLS]; /* column widths in px */
-    int32_t scroll_y;                  /* vertical scroll in px */
-    int32_t scroll_x;                  /* horizontal scroll in px */
-    int32_t selected_row;              /* single-selected row (-1 = none) */
-    int32_t hover_row;                 /* hovered row (-1 = none) */
+    int16_t row_height;                       /* px height per row */
+    int16_t header_height;                    /* px height of the header row */
+    const char *const *headers;               /* column header labels */
+    uint16_t col_widths[EGUI_LIST_MAX_COLS];  /* column widths in px */
+    int32_t scroll_y;                         /* vertical scroll in px */
+    int32_t scroll_x;                         /* horizontal scroll in px */
+    int32_t selected_row;                     /* single-selected row (-1 = none) */
+    int32_t hover_row;                        /* hovered row (-1 = none) */
     GuiListCellFn get_cell;
     GuiListDrawCellFn draw_cell;
     void (*on_select)(GuiIdx node, uint32_t row, void *user);
@@ -343,7 +334,7 @@ typedef struct {
 
 /* Splitter orientation (GuiSplitterSlot.orientation). */
 #define EGUI_SPLIT_HORIZONTAL 0u /* panes side by side, sash is vertical */
-#define EGUI_SPLIT_VERTICAL   1u /* panes stacked, sash is horizontal */
+#define EGUI_SPLIT_VERTICAL 1u   /* panes stacked, sash is horizontal */
 
 /* Splitter container state (TAG_SPLITTER). */
 typedef struct {
@@ -377,8 +368,8 @@ typedef struct {
     const char *label;
     uint8_t depth;
     uint8_t flags;
-    const char *badge;     /* optional status tag drawn right-aligned (NULL = none) */
-    GuiColor badge_color;  /* badge pill color (0 = theme accent) */
+    const char *badge;    /* optional status tag drawn right-aligned (NULL = none) */
+    GuiColor badge_color; /* badge pill color (0 = theme accent) */
 } GuiTreeItem;
 
 /* Virtualized tree view state (TAG_TREE). */
@@ -703,23 +694,23 @@ typedef struct {
 /* Block kind for virtualized streaming documents (TAG_DOCVIEW). */
 typedef enum {
     EGUI_DOC_PARAGRAPH = 0,
-    EGUI_DOC_HEADING   = 1,
-    EGUI_DOC_CODE      = 2,
-    EGUI_DOC_QUOTE     = 3,
+    EGUI_DOC_HEADING = 1,
+    EGUI_DOC_CODE = 2,
+    EGUI_DOC_QUOTE = 3,
     EGUI_DOC_LIST_ITEM = 4,
     EGUI_DOC_TOOL_CALL = 5,
-    EGUI_DOC_DIVIDER   = 6,
-    EGUI_DOC_DIFF      = 7,
-    EGUI_DOC_TABLE     = 8,
-    EGUI_DOC_IMAGE     = 9
+    EGUI_DOC_DIVIDER = 6,
+    EGUI_DOC_DIFF = 7,
+    EGUI_DOC_TABLE = 8,
+    EGUI_DOC_IMAGE = 9
 } GuiDocBlockKind;
 
 /* Caller-owned inline action button descriptor attached to a GuiDocBlock. */
 typedef struct {
-    const char *label;  /* button caption (NUL-terminated) */
-    uint32_t id;        /* caller-defined action id */
-    uint8_t style;      /* EGUI_DOC_ACT_* */
-    uint8_t disabled;   /* non-zero dims button and ignores clicks */
+    const char *label; /* button caption (NUL-terminated) */
+    uint32_t id;       /* caller-defined action id */
+    uint8_t style;     /* EGUI_DOC_ACT_* */
+    uint8_t disabled;  /* non-zero dims button and ignores clicks */
 } GuiDocAction;
 
 /* Caller-owned block descriptor rendered inside TAG_DOCVIEW (zero-malloc). */
@@ -778,8 +769,8 @@ typedef struct {
     void (*on_toggle_block)(GuiIdx node, uint32_t block_idx, bool collapsed, void *user);
     void (*on_link_click)(GuiIdx node, uint32_t block_idx, const char *url, uint32_t url_len,
                           const char *label, uint32_t label_len, void *user);
-    void (*on_block_action)(GuiIdx node, uint32_t block_idx, uint32_t block_id,
-                            uint32_t action_id, void *user);
+    void (*on_block_action)(GuiIdx node, uint32_t block_idx, uint32_t block_id, uint32_t action_id,
+                            void *user);
 } GuiDocViewSlot;
 
 /* MessageBox overlay state (stored in GuiCtx.msgbox). */
@@ -798,10 +789,10 @@ typedef struct {
 
 /* Command Palette entry (caller-owned const/static array). */
 typedef struct {
-    const char *label;     /* primary command title (required) */
-    const char *category;  /* optional category tag (may be NULL) */
-    const char *shortcut;  /* optional right-aligned shortcut badge (may be NULL) */
-    uint32_t id;           /* caller-defined command id */
+    const char *label;    /* primary command title (required) */
+    const char *category; /* optional category tag (may be NULL) */
+    const char *shortcut; /* optional right-aligned shortcut badge (may be NULL) */
+    uint32_t id;          /* caller-defined command id */
 } GuiCmdItem;
 
 typedef void (*GuiCmdSelectFn)(uint16_t item_idx, uint32_t id, void *user);
@@ -817,20 +808,20 @@ typedef struct {
     uint16_t matches[EGUI_CMDPALETTE_MAX_MATCHES];
     uint16_t scores[EGUI_CMDPALETTE_MAX_MATCHES];
     uint16_t match_count;
-    int16_t selected;     /* index into matches[], -1 if match_count == 0 */
-    int16_t hover_row;    /* index into matches[], -1 if none */
-    int16_t press_row;    /* index into matches[], -1 if none */
-    uint16_t scroll_row;  /* first visible row in matches[] */
+    int16_t selected;    /* index into matches[], -1 if match_count == 0 */
+    int16_t hover_row;   /* index into matches[], -1 if none */
+    int16_t press_row;   /* index into matches[], -1 if none */
+    uint16_t scroll_row; /* first visible row in matches[] */
     GuiCmdSelectFn on_select;
     void (*on_close)(void *user);
 } GuiCmdPaletteState;
 
 /* Prompt / input autocomplete suggestion entry. */
 typedef struct {
-    const char *label;   /* display text (e.g. "/diff", "@src/egui_docview.c") */
-    const char *detail;  /* optional muted description (may be NULL) */
-    const char *insert;  /* optional replacement text (NULL -> uses label) */
-    uint32_t id;         /* caller-defined id */
+    const char *label;  /* display text (e.g. "/diff", "@src/egui_docview.c") */
+    const char *detail; /* optional muted description (may be NULL) */
+    const char *insert; /* optional replacement text (NULL -> uses label) */
+    uint32_t id;        /* caller-defined id */
 } GuiAutoItem;
 
 typedef void (*GuiAutoSelectFn)(uint16_t item_idx, const GuiAutoItem *item, void *user);
@@ -855,11 +846,7 @@ typedef struct {
 } GuiAutoCompleteState;
 
 /* Platform file-dialog modes requested via egui_open_file_dialog. */
-typedef enum {
-    EGUI_FILE_OPEN = 0,
-    EGUI_FILE_SAVE = 1,
-    EGUI_FILE_DIR = 2
-} GuiFileDialogMode;
+typedef enum { EGUI_FILE_OPEN = 0, EGUI_FILE_SAVE = 1, EGUI_FILE_DIR = 2 } GuiFileDialogMode;
 
 /* Request options for a platform file dialog. All strings are optional. */
 typedef struct {
@@ -874,11 +861,7 @@ typedef bool (*GuiFileDialogFn)(const GuiFileDialogOpts *opts, char *out_path, u
 
 #if EGUI_USE_CUSTOM_WIDGETS
 /* Touch event phases passed to GuiCustomWidgetOps.on_touch. */
-enum {
-    EGUI_TOUCH_DOWN = 0,
-    EGUI_TOUCH_DRAG = 1,
-    EGUI_TOUCH_UP = 2
-};
+enum { EGUI_TOUCH_DOWN = 0, EGUI_TOUCH_DRAG = 1, EGUI_TOUCH_UP = 2 };
 
 /* Sentinel returned by egui_custom_register / egui_custom_get_type on error. */
 #define EGUI_CUSTOM_TYPE_INVALID 0xFFu
@@ -890,11 +873,11 @@ typedef struct {
     int16_t default_h;
     bool interactive;
     bool focusable;
-    void (*measure)(const struct GuiCtx *ctx, GuiIdx node, const CssComputed *st,
-                    int16_t avail_w, int32_t *out_w, int32_t *out_h, void *widget_user);
+    void (*measure)(const struct GuiCtx *ctx, GuiIdx node, const CssComputed *st, int16_t avail_w,
+                    int32_t *out_w, int32_t *out_h, void *widget_user);
     void (*paint)(const struct GuiCtx *ctx, GuiIdx node, GuiColor *buf, int16_t stride,
-                  const GuiRect *tile, const GuiRect *clip, GuiRect bounds,
-                  const CssComputed *st, void *widget_user);
+                  const GuiRect *tile, const GuiRect *clip, GuiRect bounds, const CssComputed *st,
+                  void *widget_user);
     bool (*on_touch)(struct GuiCtx *ctx, GuiIdx node, int16_t x, int16_t y, uint8_t phase,
                      void *widget_user);
     bool (*on_hover)(struct GuiCtx *ctx, GuiIdx node, int16_t x, int16_t y, void *widget_user);
@@ -941,27 +924,27 @@ typedef struct {
  * node tree it owns) once, initialize with egui_init, and pass it to all
  * egui_* calls. Contains no pointers to heap memory. */
 typedef struct GuiCtx {
-    GuiNode nodes[EGUI_MAX_NODES];   /* static node pool */
-    uint16_t node_count;             /* high-water mark of used slots */
-    GuiIdx root;                     /* root node (EGUI_NULL_IDX if empty) */
-    GuiIdx free_head;                /* head of the free-list chain */
-    GuiIdx pressed_node;             /* node under a pressed pointer */
-    GuiIdx touch_node;               /* node that started the touch */
-    GuiIdx focused_node;             /* node with keyboard focus */
-    GuiIdx hovered_node;             /* node under the pointer */
-    const GuiStylesheet *sheet;      /* active AOT stylesheet */
-    const GuiFont *font;             /* active static font atlas */
+    GuiNode nodes[EGUI_MAX_NODES]; /* static node pool */
+    uint16_t node_count;           /* high-water mark of used slots */
+    GuiIdx root;                   /* root node (EGUI_NULL_IDX if empty) */
+    GuiIdx free_head;              /* head of the free-list chain */
+    GuiIdx pressed_node;           /* node under a pressed pointer */
+    GuiIdx touch_node;             /* node that started the touch */
+    GuiIdx focused_node;           /* node with keyboard focus */
+    GuiIdx hovered_node;           /* node under the pointer */
+    const GuiStylesheet *sheet;    /* active AOT stylesheet */
+    const GuiFont *font;           /* active static font atlas */
 #if EGUI_DESKTOP
-    const GuiFontBackend *font_backend; /* optional dynamic backend (FreeType) */
+    const GuiFontBackend *font_backend;            /* optional dynamic backend (FreeType) */
     const struct GuiRenderBackend *render_backend; /* optional GPU render backend */
-    char ime_comp[128];              /* IME composition buffer (desktop) */
-    uint16_t ime_cursor;             /* byte offset of caret inside ime_comp */
-    uint16_t ime_sel_len;            /* byte length of target clause in ime_comp */
-    uint16_t dpi_scale_q8;           /* HiDPI scale in Q8 (256 = 1.0x; 0 = 1.0x) */
-    uint32_t sb_clock_ms;            /* desktop monotonic clock for scrollbar fade */
-    uint32_t sb_last_ms;             /* last scroll/hover/drag timestamp */
-    GuiIdx sb_active_node;           /* node with active overlay scrollbar */
-    uint8_t sb_alpha;                /* overlay scrollbar alpha (0..255) */
+    char ime_comp[128];                            /* IME composition buffer (desktop) */
+    uint16_t ime_cursor;                           /* byte offset of caret inside ime_comp */
+    uint16_t ime_sel_len;                          /* byte length of target clause in ime_comp */
+    uint16_t dpi_scale_q8;                         /* HiDPI scale in Q8 (256 = 1.0x; 0 = 1.0x) */
+    uint32_t sb_clock_ms;                          /* desktop monotonic clock for scrollbar fade */
+    uint32_t sb_last_ms;                           /* last scroll/hover/drag timestamp */
+    GuiIdx sb_active_node;                         /* node with active overlay scrollbar */
+    uint8_t sb_alpha;                              /* overlay scrollbar alpha (0..255) */
 #endif
     GuiInputSlot inputs[EGUI_MAX_INPUTS];
     GuiInputUndoState input_undo;
@@ -1037,14 +1020,14 @@ typedef struct GuiCtx {
     uint8_t custom_type_count;
     GuiCustomSlot custom_slots[EGUI_MAX_CUSTOM_NODES];
 #endif
-    GuiMsgBoxState msgbox;            /* message-box overlay state */
+    GuiMsgBoxState msgbox; /* message-box overlay state */
 #if EGUI_USE_OVERLAYS
-    GuiCmdPaletteState cmdpalette;    /* modal command palette overlay state */
-    GuiAutoCompleteState autocomplete;/* anchored prompt autocomplete popup */
+    GuiCmdPaletteState cmdpalette;     /* modal command palette overlay state */
+    GuiAutoCompleteState autocomplete; /* anchored prompt autocomplete popup */
 #endif
-    GuiShortcutFn on_shortcut;        /* optional global key shortcut hook */
-    GuiFileDialogFn file_dialog_fn;   /* platform file-dialog handler */
-    void *file_dialog_user;           /* its user pointer */
+    GuiShortcutFn on_shortcut;         /* optional global key shortcut hook */
+    GuiFileDialogFn file_dialog_fn;    /* platform file-dialog handler */
+    void *file_dialog_user;            /* its user pointer */
     GuiAnimSlot anims[EGUI_MAX_ANIMS]; /* running animations */
     uint16_t anim_gen;                 /* monotonic generation counter for anim slots */
     GuiIdx anim_tick_node;             /* node of currently executing anim on_step */
@@ -1053,66 +1036,66 @@ typedef struct GuiCtx {
     GuiTransitionSlot transitions[EGUI_MAX_TRANSITIONS];
     uint8_t trans_active_count;
 #endif
-    GuiIdx open_select;               /* open TAG_SELECT node (or EGUI_NULL_IDX) */
-    int16_t select_hover_item;        /* hovered item of the open select */
-    uint16_t select_scroll;           /* first visible item index of open select */
+    GuiIdx open_select;        /* open TAG_SELECT node (or EGUI_NULL_IDX) */
+    int16_t select_hover_item; /* hovered item of the open select */
+    uint16_t select_scroll;    /* first visible item index of open select */
 #if EGUI_USE_COMBOBOX
-    GuiIdx open_combo;                /* open TAG_COMBOBOX node */
+    GuiIdx open_combo; /* open TAG_COMBOBOX node */
 #endif
-    int8_t spin_hover_part;           /* spinbox part under hover (-1 = none) */
-    int8_t spin_press_part;           /* spinbox part pressed */
-    GuiIdx sb_drag_node;              /* scrollbar node being dragged */
-    GuiIdx sb_hover_node;             /* scrollbar node under the pointer */
-    int16_t sb_drag_offset;           /* pointer offset inside the thumb */
-    uint8_t sb_drag_axis;             /* 0 = vertical, 1 = horizontal */
-    uint8_t sb_hover_axis;            /* 0 = vertical, 1 = horizontal */
+    int8_t spin_hover_part; /* spinbox part under hover (-1 = none) */
+    int8_t spin_press_part; /* spinbox part pressed */
+    GuiIdx sb_drag_node;    /* scrollbar node being dragged */
+    GuiIdx sb_hover_node;   /* scrollbar node under the pointer */
+    int16_t sb_drag_offset; /* pointer offset inside the thumb */
+    uint8_t sb_drag_axis;   /* 0 = vertical, 1 = horizontal */
+    uint8_t sb_hover_axis;  /* 0 = vertical, 1 = horizontal */
 #if EGUI_USE_LIST
-    GuiIdx list_resize_node;          /* list with a column being resized */
-    int8_t list_resize_col;           /* the column being resized */
-    int8_t list_hover_div;            /* hovered column divider */
-    int16_t list_resize_start_x;      /* drag start x */
-    uint16_t list_resize_start_w;     /* column width at drag start */
+    GuiIdx list_resize_node;      /* list with a column being resized */
+    int8_t list_resize_col;       /* the column being resized */
+    int8_t list_hover_div;        /* hovered column divider */
+    int16_t list_resize_start_x;  /* drag start x */
+    uint16_t list_resize_start_w; /* column width at drag start */
 #endif
 #if EGUI_USE_SPLITTER
-    GuiIdx split_drag_node;           /* splitter being dragged */
-    GuiIdx split_hover_node;          /* splitter under the pointer */
-    int16_t split_drag_offset;        /* pointer offset inside the sash */
+    GuiIdx split_drag_node;    /* splitter being dragged */
+    GuiIdx split_hover_node;   /* splitter under the pointer */
+    int16_t split_drag_offset; /* pointer offset inside the sash */
 #endif
 #if EGUI_USE_PAGEVIEW
-    GuiIdx pv_drag_node;              /* pageview being swiped */
+    GuiIdx pv_drag_node; /* pageview being swiped */
 #endif
     GuiModalState modal_stack[EGUI_MODAL_MAX_DEPTH]; /* stacked modal dialogs */
-    uint8_t modal_depth;              /* active modal depth (0..EGUI_MODAL_MAX_DEPTH) */
+    uint8_t modal_depth; /* active modal depth (0..EGUI_MODAL_MAX_DEPTH) */
 #if EGUI_USE_POPOVER_DRAWER
-    GuiPopoverState popover;          /* popover state */
-    GuiDrawerState drawer;            /* drawer state */
+    GuiPopoverState popover; /* popover state */
+    GuiDrawerState drawer;   /* drawer state */
 #endif
 #if EGUI_USE_MENU
-    GuiMenuState menu;                /* open context menu state */
+    GuiMenuState menu; /* open context menu state */
     void (*on_context_menu)(GuiIdx hit_node, int16_t x, int16_t y, void *user);
 #endif
-    GuiIdx tooltip_node;              /* node whose tooltip is shown */
-    uint16_t tooltip_hover_ms;        /* continuous hover time on that node */
-    int16_t pointer_x, pointer_y;     /* last pointer position (screen px) */
-    uint32_t click_age_ms;            /* elapsed ms since previous pointer press */
-    int16_t last_click_x, last_click_y; /* coordinates of previous press */
-    GuiIdx last_click_node;           /* node hit on previous press */
-    uint8_t click_count;              /* multi-click count: 1=single, 2=double, 3=triple */
+    GuiIdx tooltip_node;                  /* node whose tooltip is shown */
+    uint16_t tooltip_hover_ms;            /* continuous hover time on that node */
+    int16_t pointer_x, pointer_y;         /* last pointer position (screen px) */
+    uint32_t click_age_ms;                /* elapsed ms since previous pointer press */
+    int16_t last_click_x, last_click_y;   /* coordinates of previous press */
+    GuiIdx last_click_node;               /* node hit on previous press */
+    uint8_t click_count;                  /* multi-click count: 1=single, 2=double, 3=triple */
     GuiToastState toasts[EGUI_TOAST_MAX]; /* toast stack queue (oldest=0 .. newest=toast_count-1) */
-    uint8_t toast_count;              /* active toast count in toasts[] */
-    GuiDndState dnd;                  /* drag & drop session state */
-    uint32_t anim_ms;                 /* accumulated time driving egui_tick */
-    GuiHal hal;                       /* hardware abstraction (from egui_init) */
-    void *user_data;                  /* app pointer passed to every callback */
-    GuiRect dirty_rect;               /* bounding union of invalidated regions */
+    uint8_t toast_count;                  /* active toast count in toasts[] */
+    GuiDndState dnd;                      /* drag & drop session state */
+    uint32_t anim_ms;                     /* accumulated time driving egui_tick */
+    GuiHal hal;                           /* hardware abstraction (from egui_init) */
+    void *user_data;                      /* app pointer passed to every callback */
+    GuiRect dirty_rect;                   /* bounding union of invalidated regions */
     GuiRect dirty_rects[EGUI_MAX_DIRTY_RECTS]; /* coalesced disjoint dirty sub-regions */
-    uint8_t dirty_count;              /* active entries in dirty_rects[] */
-    bool has_dirty;                   /* a repaint is pending */
-    bool relayout;                    /* a re-layout is pending */
-    bool touch_active;                /* a touch is in flight */
-    uint8_t key_mods;                 /* active EGUI_MOD_* mask during key dispatch */
-    uint8_t debug_flags;              /* EGUI_DEBUG_* overlay flags */
-    uint8_t tile_buf_idx;             /* persistent ping-pong tile buffer index across frames */
+    uint8_t dirty_count;                       /* active entries in dirty_rects[] */
+    bool has_dirty;                            /* a repaint is pending */
+    bool relayout;                             /* a re-layout is pending */
+    bool touch_active;                         /* a touch is in flight */
+    uint8_t key_mods;                          /* active EGUI_MOD_* mask during key dispatch */
+    uint8_t debug_flags;                       /* EGUI_DEBUG_* overlay flags */
+    uint8_t tile_buf_idx; /* persistent ping-pong tile buffer index across frames */
 } GuiCtx;
 
 #ifdef __cplusplus

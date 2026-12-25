@@ -7,7 +7,8 @@ static GuiIdx g_led_err = EGUI_NULL_IDX;
 
 static void on_toggle_power(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     bool on = !egui_led_is_on(&g_ctx, g_led_power);
     egui_led_set_on(&g_ctx, g_led_power, on);
     demo_status("Power LED: %s", on ? "ON" : "OFF");
@@ -15,7 +16,8 @@ static void on_toggle_power(GuiIdx n, void *u)
 
 static void on_toggle_blink(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     static bool fast = false;
     fast = !fast;
     egui_led_set_blink(&g_ctx, g_led_err, fast ? 250u : 600u);

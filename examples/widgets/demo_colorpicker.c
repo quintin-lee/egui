@@ -11,13 +11,16 @@ static void update_color_info(void)
     uint8_t s = 0, v = 0;
     egui_colorpicker_get_hsv(&g_ctx, g_cp, &h, &s, &v);
     GuiColor c = egui_colorpicker_get_color(&g_ctx, g_cp);
-    demo_set_text_fmt(g_hsv_lbl, &g_hsv_slot, "H:%u S:%u V:%u", (unsigned)h, (unsigned)s, (unsigned)v);
+    demo_set_text_fmt(g_hsv_lbl, &g_hsv_slot, "H:%u S:%u V:%u", (unsigned)h, (unsigned)s,
+                      (unsigned)v);
     demo_status("RGB565: 0x%04X", (unsigned)c);
 }
 
 static void on_color_change(GuiIdx n, GuiColor c, void *u)
 {
-    (void)n; (void)c; (void)u;
+    (void)n;
+    (void)c;
+    (void)u;
     update_color_info();
 }
 

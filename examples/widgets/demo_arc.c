@@ -5,13 +5,15 @@ static GuiIdx g_arc = EGUI_NULL_IDX;
 
 static void on_arc_change(GuiIdx n, int16_t val, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     demo_status("Arc value: %d / 100", (int)val);
 }
 
 static void on_arc_dec(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     int16_t v = egui_arc_get_value(&g_ctx, g_arc);
     egui_arc_set_value(&g_ctx, g_arc, (int16_t)(v - 10));
     demo_status("Arc value: %d / 100", (int)egui_arc_get_value(&g_ctx, g_arc));
@@ -19,7 +21,8 @@ static void on_arc_dec(GuiIdx n, void *u)
 
 static void on_arc_inc(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     int16_t v = egui_arc_get_value(&g_ctx, g_arc);
     egui_arc_set_value(&g_ctx, g_arc, (int16_t)(v + 10));
     demo_status("Arc value: %d / 100", (int)egui_arc_get_value(&g_ctx, g_arc));

@@ -28,13 +28,14 @@ esp_lcd_panel_handle_t g_panel = &g_fake_panel_obj;
 static int g_checks;
 static int g_fail;
 
-#define CHECK(cond) do { \
-    g_checks++; \
-    if (!(cond)) { \
-        g_fail++; \
-        fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-    } \
-} while (0)
+#define CHECK(cond)                                                         \
+    do {                                                                    \
+        g_checks++;                                                         \
+        if (!(cond)) {                                                      \
+            g_fail++;                                                       \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+        }                                                                   \
+    } while (0)
 
 static bool g_sem_create_fail;
 static int g_alloc_fail_after = -1;
@@ -69,7 +70,8 @@ BaseType_t xSemaphoreTake(SemaphoreHandle_t xSemaphore, uint32_t xBlockTime)
     return pdTRUE;
 }
 
-BaseType_t xSemaphoreGiveFromISR(SemaphoreHandle_t xSemaphore, BaseType_t *pxHigherPriorityTaskWoken)
+BaseType_t xSemaphoreGiveFromISR(SemaphoreHandle_t xSemaphore,
+                                 BaseType_t *pxHigherPriorityTaskWoken)
 {
     if (!xSemaphore) return pdFALSE;
     xSemaphore->count = 1;
@@ -131,8 +133,8 @@ int main(void)
     CHECK(egui_port_tile_bufs() == NULL);
     GuiHal hal = egui_port_hal();
     CHECK(hal.screen_w == 320 && hal.screen_h == 240 && hal.flush_cb != NULL);
-    GuiRect r = { 0, 0, 15, 7 };
-    GuiColor dummy_px[16 * 8] = { 0 };
+    GuiRect r = {0, 0, 15, 7};
+    GuiColor dummy_px[16 * 8] = {0};
     hal.flush_cb(&r, dummy_px); /* safe no-op without semaphore */
     CHECK(g_draw_calls == 0);
 
@@ -154,7 +156,8 @@ int main(void)
 
     /* 4. Normal flush + ISR completion */
     hal.flush_cb(&r, bufs[0]);
-    CHECK(g_draw_calls == 1 && g_draw_x1 == 0 && g_draw_y1 == 0 && g_draw_x2 == 16 && g_draw_y2 == 8);
+    CHECK(g_draw_calls == 1 && g_draw_x1 == 0 && g_draw_y1 == 0 && g_draw_x2 == 16 &&
+          g_draw_y2 == 8);
     CHECK(g_draw_data == bufs[0] && g_sem_obj.count == 0);
     CHECK(egui_port_on_color_trans_done(NULL, NULL, NULL));
     CHECK(g_sem_obj.count == 1);

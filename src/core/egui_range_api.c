@@ -182,9 +182,12 @@ void egui__slider_update_from_x(GuiCtx *ctx, GuiIdx idx, int16_t x, bool pick_th
         int32_t hi_x = (int32_t)tx1 + span * ((int32_t)s->high_value - s->min_val) / rng;
         int32_t dlo = (x >= lo_x) ? (x - lo_x) : (lo_x - x);
         int32_t dhi = (x >= hi_x) ? (x - hi_x) : (hi_x - x);
-        if (dlo < dhi) s->active_thumb = 0u;
-        else if (dhi < dlo) s->active_thumb = 1u;
-        else s->active_thumb = (x >= hi_x) ? 1u : 0u;
+        if (dlo < dhi)
+            s->active_thumb = 0u;
+        else if (dhi < dlo)
+            s->active_thumb = 1u;
+        else
+            s->active_thumb = (x >= hi_x) ? 1u : 0u;
     }
 
     int32_t rel = (int32_t)x - tx1;
@@ -198,8 +201,6 @@ void egui__slider_update_from_x(GuiCtx *ctx, GuiIdx idx, int16_t x, bool pick_th
     }
     egui__slider_apply_value(ctx, idx, s, raw);
 }
-
-
 
 /* ------------------------- range / slider / select / image setters ------------------------- */
 /**
@@ -215,8 +216,8 @@ void egui__slider_update_from_x(GuiCtx *ctx, GuiIdx idx, int16_t x, bool pick_th
  * @param step    Step size (clamped to >= 1).
  * @return         true on success.
  */
-bool egui_set_range(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_val,
-                    int16_t value, int16_t step)
+bool egui_set_range(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_val, int16_t value,
+                    int16_t step)
 {
     GuiRangeSlot *s = egui__ensure_range_slot(ctx, idx);
     if (!s) return false;
@@ -392,8 +393,8 @@ void egui_slider_set_on_range_change(GuiCtx *ctx, GuiIdx idx,
  * @param selected  Initial selected index.
  * @return          true on success.
  */
-bool egui_select_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options,
-                             uint16_t count, uint16_t selected)
+bool egui_select_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options, uint16_t count,
+                             uint16_t selected)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_SELECT) return false;
     GuiSelectSlot *s = egui__find_select_slot(ctx, idx);
@@ -409,7 +410,7 @@ bool egui_select_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options
     }
     if (!s) return false;
     bool was_open = (ctx->open_select == idx);
-    GuiRect old_pr = { 0, 0, -1, -1 };
+    GuiRect old_pr = {0, 0, -1, -1};
     int16_t old_ih = 0;
     bool had_old_pr = was_open && egui_select_popup_rect(ctx, idx, &old_pr, &old_ih);
     if (had_old_pr) egui_invalidate(ctx, old_pr);
@@ -524,5 +525,3 @@ const GuiImage *egui_image_get(const GuiCtx *ctx, GuiIdx idx)
     }
     return (const GuiImage *)0;
 }
-
-

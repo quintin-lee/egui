@@ -35,9 +35,7 @@ static bool dp_is_leap(int16_t y)
  */
 static uint8_t dp_days_in_month(int16_t y, uint8_t m)
 {
-    static const uint8_t k_dim[12] = {
-        31u, 28u, 31u, 30u, 31u, 30u, 31u, 31u, 30u, 31u, 30u, 31u
-    };
+    static const uint8_t k_dim[12] = {31u, 28u, 31u, 30u, 31u, 30u, 31u, 31u, 30u, 31u, 30u, 31u};
     if (m < 1u || m > 12u) return 30u;
     uint8_t d = k_dim[m - 1u];
     if (m == 2u && dp_is_leap(y)) d++;
@@ -52,9 +50,7 @@ static uint8_t dp_days_in_month(int16_t y, uint8_t m)
  */
 static uint8_t dp_weekday(int16_t y, uint8_t m, uint8_t d)
 {
-    static const uint8_t k_t[12] = {
-        0u, 3u, 2u, 5u, 0u, 3u, 5u, 1u, 4u, 6u, 2u, 4u
-    };
+    static const uint8_t k_t[12] = {0u, 3u, 2u, 5u, 0u, 3u, 5u, 1u, 4u, 6u, 2u, 4u};
     int32_t yy = (int32_t)y;
     /* Sakamoto: January/February belong to the previous calendar year. */
     if (m < 3u) yy -= 1;
@@ -196,7 +192,8 @@ static void dp_reset_slot(GuiDatePickerSlot *s)
     s->on_change = (void (*)(GuiIdx, int16_t, uint8_t, uint8_t, void *))0;
 }
 
-EGUI_DECLARE_SLOT(dp_slot, GuiDatePickerSlot, datepickers, TAG_DATEPICKER, EGUI_MAX_DATEPICKERS, dp_reset_slot)
+EGUI_DECLARE_SLOT(dp_slot, GuiDatePickerSlot, datepickers, TAG_DATEPICKER, EGUI_MAX_DATEPICKERS,
+                  dp_reset_slot)
 
 /*
  * Compute the widget sub-rects for one datepicker render.
@@ -221,17 +218,19 @@ static bool dp_layout_geom(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_prev, Gui
     int16_t nav_w = EGUI_LAYOUT_ROW_H;
     int16_t wk_h = EGUI_DESKTOP ? 18 : 14;
 
-    if (out_prev) *out_prev = (GuiRect) { ix1, iy1, (int16_t)(ix1 + nav_w - 1), (int16_t)(iy1 + hdr_h - 1) };
-    if (out_next) *out_next = (GuiRect) { (int16_t)(ix2 - nav_w + 1), iy1, ix2, (int16_t)(iy1 + hdr_h - 1) };
+    if (out_prev)
+        *out_prev = (GuiRect){ix1, iy1, (int16_t)(ix1 + nav_w - 1), (int16_t)(iy1 + hdr_h - 1)};
+    if (out_next)
+        *out_next = (GuiRect){(int16_t)(ix2 - nav_w + 1), iy1, ix2, (int16_t)(iy1 + hdr_h - 1)};
     if (out_title) {
-        *out_title = (GuiRect) { (int16_t)(ix1 + nav_w + 2), iy1,
-                                 (int16_t)(ix2 - nav_w - 2), (int16_t)(iy1 + hdr_h - 1) };
+        *out_title = (GuiRect){(int16_t)(ix1 + nav_w + 2), iy1, (int16_t)(ix2 - nav_w - 2),
+                               (int16_t)(iy1 + hdr_h - 1)};
     }
     int16_t wy1 = (int16_t)(iy1 + hdr_h + 2);
-    if (out_wk) *out_wk = (GuiRect) { ix1, wy1, ix2, (int16_t)(wy1 + wk_h - 1) };
+    if (out_wk) *out_wk = (GuiRect){ix1, wy1, ix2, (int16_t)(wy1 + wk_h - 1)};
     int16_t gy1 = (int16_t)(wy1 + wk_h + 1);
     if (gy1 >= iy2) return false;
-    if (out_grid) *out_grid = (GuiRect) { ix1, gy1, ix2, iy2 };
+    if (out_grid) *out_grid = (GuiRect){ix1, gy1, ix2, iy2};
     return true;
 }
 
@@ -246,7 +245,7 @@ static GuiRect dp_cell_rect(GuiRect grid, uint8_t row, uint8_t col)
     int16_t y2 = (int16_t)(grid.y1 + (((int32_t)row + 1) * gh) / 6 - 1);
     if (x2 < x1) x2 = x1;
     if (y2 < y1) y2 = y1;
-    return (GuiRect) { x1, y1, x2, y2 };
+    return (GuiRect){x1, y1, x2, y2};
 }
 
 /** Format `(year, month)` as `"YYYY-MM"` into 8-byte `buf` without `snprintf`. */
@@ -289,7 +288,8 @@ static void dp_step_view_month(GuiDatePickerSlot *s, int32_t delta)
     s->view_month = (uint8_t)(ym % 12 + 1);
 }
 
-/** Compute screen rectangle for the previous (`next == false`) or next (`next == true`) month button. */
+/** Compute screen rectangle for the previous (`next == false`) or next (`next == true`) month
+ * button. */
 bool egui_datepicker_nav_rect(const GuiCtx *ctx, GuiIdx idx, bool next, GuiRect *out_rect)
 {
     GuiRect prev_r, next_r;
@@ -320,7 +320,8 @@ bool egui_datepicker_day_rect(const GuiCtx *ctx, GuiIdx idx, uint8_t day, GuiRec
     return true;
 }
 
-/** Track hovered prev/next navigation button (`100`/`101`) or selectable day grid cell (`0..41`). */
+/** Track hovered prev/next navigation button (`100`/`101`) or selectable day grid cell (`0..41`).
+ */
 void egui__datepicker_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
     GuiDatePickerSlot *s = find_dp_slot(ctx, idx);
@@ -328,8 +329,10 @@ void egui__datepicker_hover(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     GuiRect prev_r, next_r, grid;
     int8_t nh = -1;
     if (dp_layout_geom(ctx, idx, &prev_r, &next_r, (GuiRect *)0, (GuiRect *)0, &grid)) {
-        if (egui__pt_in_rect(prev_r, x, y)) nh = 100;
-        else if (egui__pt_in_rect(next_r, x, y)) nh = 101;
+        if (egui__pt_in_rect(prev_r, x, y))
+            nh = 100;
+        else if (egui__pt_in_rect(next_r, x, y))
+            nh = 101;
         else if (egui__pt_in_rect(grid, x, y)) {
             uint8_t first_wd = dp_weekday(s->view_year, s->view_month, 1u);
             uint8_t dim = dp_days_in_month(s->view_year, s->view_month);
@@ -384,7 +387,8 @@ void egui__datepicker_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
             GuiRect cr = dp_cell_rect(grid, (uint8_t)(cell / 7u), (uint8_t)(cell % 7u));
             if (egui__pt_in_rect(cr, x, y)) {
                 if (!dp_in_bounds(s, s->view_year, s->view_month, d)) return;
-                bool changed = (s->year != s->view_year || s->month != s->view_month || s->day != d);
+                bool changed =
+                    (s->year != s->view_year || s->month != s->view_month || s->day != d);
                 s->year = s->view_year;
                 s->month = s->view_month;
                 s->day = d;
@@ -398,7 +402,8 @@ void egui__datepicker_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     }
 }
 
-/** Step selected date via Left/Right (+/-1 day), Up/Down (+/-7 days), or PageUp/Down (+/-1 month). */
+/** Step selected date via Left/Right (+/-1 day), Up/Down (+/-7 days), or PageUp/Down (+/-1 month).
+ */
 void egui__datepicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 {
     GuiDatePickerSlot *s = ensure_dp_slot(ctx, idx);
@@ -407,10 +412,14 @@ void egui__datepicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     uint8_t nm = s->month;
     uint8_t nd = s->day;
 
-    if (key == EGUI_KEY_LEFT) dp_step_days(&ny, &nm, &nd, -1);
-    else if (key == EGUI_KEY_RIGHT) dp_step_days(&ny, &nm, &nd, 1);
-    else if (key == EGUI_KEY_UP) dp_step_days(&ny, &nm, &nd, -7);
-    else if (key == EGUI_KEY_DOWN) dp_step_days(&ny, &nm, &nd, 7);
+    if (key == EGUI_KEY_LEFT)
+        dp_step_days(&ny, &nm, &nd, -1);
+    else if (key == EGUI_KEY_RIGHT)
+        dp_step_days(&ny, &nm, &nd, 1);
+    else if (key == EGUI_KEY_UP)
+        dp_step_days(&ny, &nm, &nd, -7);
+    else if (key == EGUI_KEY_DOWN)
+        dp_step_days(&ny, &nm, &nd, 7);
     else if (key == EGUI_KEY_PAGE_UP || key == EGUI_KEY_PAGE_DOWN) {
         int32_t ym = (int32_t)ny * 12 + (int32_t)(nm - 1u) + ((key == EGUI_KEY_PAGE_DOWN) ? 1 : -1);
         ny = (int16_t)(ym / 12);
@@ -434,19 +443,18 @@ void egui__datepicker_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
 
 /** Paint calendar header (`YYYY-MM` + `<` / `>` buttons), weekday labels, and 6x7 day grid. */
 void egui__datepicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                            const GuiRect *tile, const GuiRect *clip,
-                            const GuiNode *n, const CssComputed *st)
+                            const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                            const CssComputed *st)
 {
-    static const char *const k_wk[7] = { "Su", "Mo", "Tu", "We", "Th", "Fr", "Sa" };
+    static const char *const k_wk[7] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
     GuiColor bg = st->has_bg ? st->bg_color : EGUI_COL(0xFF, 0xFF, 0xFF);
     GuiColor bd = st->border_w ? st->border_color : EGUI_COL(0xCB, 0xD5, 0xE1);
     if (n->state & ST_FOCUSED) bd = EGUI_COL(0x25, 0x63, 0xEB);
 
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     uint8_t rad = st->radius ? st->radius : (EGUI_DESKTOP ? 6u : 4u);
     egui_draw_rrect(buf, stride, tile, clip, nb, rad, bg);
-    egui_draw_rrect_border(buf, stride, tile, clip, nb, rad,
-                           st->border_w ? st->border_w : 1u, bd);
+    egui_draw_rrect_border(buf, stride, tile, clip, nb, rad, st->border_w ? st->border_w : 1u, bd);
 
     GuiRect prev_r, next_r, title_r, wk_r, grid_r;
     if (!dp_layout_geom(ctx, idx, &prev_r, &next_r, &title_r, &wk_r, &grid_r)) return;
@@ -455,7 +463,8 @@ void egui__datepicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
     int16_t vy = s ? s->view_year : 2025;
     uint8_t vm = s ? s->view_month : 1u;
 
-    GuiColor fg = (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor fg =
+        (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : EGUI_COL(0x0F, 0x17, 0x2A);
     GuiColor muted = EGUI_COL(0x94, 0xA3, 0xB8);
     GuiColor accent = EGUI_COL(0x25, 0x63, 0xEB);
     GuiColor nav_bg = EGUI_COL(0xF1, 0xF5, 0xF9);
@@ -465,22 +474,22 @@ void egui__datepicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
                     (s && s->hover_part == 100) ? hi_bg : nav_bg);
     egui_draw_rrect(buf, stride, tile, clip, next_r, 4u,
                     (s && s->hover_part == 101) ? hi_bg : nav_bg);
-    egui_paint_str_in_rect(ctx, buf, stride, tile, clip, prev_r, "<",
-                           st->font_size, fg, TEXT_ALIGN_CENTER);
-    egui_paint_str_in_rect(ctx, buf, stride, tile, clip, next_r, ">",
-                           st->font_size, fg, TEXT_ALIGN_CENTER);
+    egui_paint_str_in_rect(ctx, buf, stride, tile, clip, prev_r, "<", st->font_size, fg,
+                           TEXT_ALIGN_CENTER);
+    egui_paint_str_in_rect(ctx, buf, stride, tile, clip, next_r, ">", st->font_size, fg,
+                           TEXT_ALIGN_CENTER);
 
     char ym_buf[8];
     dp_fmt_ym(vy, vm, ym_buf);
-    egui_paint_str_in_rect(ctx, buf, stride, tile, clip, title_r, ym_buf,
-                           st->font_size, fg, TEXT_ALIGN_CENTER);
+    egui_paint_str_in_rect(ctx, buf, stride, tile, clip, title_r, ym_buf, st->font_size, fg,
+                           TEXT_ALIGN_CENTER);
 
     int32_t wkw = (int32_t)wk_r.x2 - (int32_t)wk_r.x1 + 1;
     for (uint8_t c = 0u; c < 7u; c++) {
-        GuiRect wr = { (int16_t)(wk_r.x1 + ((int32_t)c * wkw) / 7), wk_r.y1,
-                       (int16_t)(wk_r.x1 + (((int32_t)c + 1) * wkw) / 7 - 1), wk_r.y2 };
-        egui_paint_str_in_rect(ctx, buf, stride, tile, clip, wr, k_wk[c],
-                               st->font_size, muted, TEXT_ALIGN_CENTER);
+        GuiRect wr = {(int16_t)(wk_r.x1 + ((int32_t)c * wkw) / 7), wk_r.y1,
+                      (int16_t)(wk_r.x1 + (((int32_t)c + 1) * wkw) / 7 - 1), wk_r.y2};
+        egui_paint_str_in_rect(ctx, buf, stride, tile, clip, wr, k_wk[c], st->font_size, muted,
+                               TEXT_ALIGN_CENTER);
     }
 
     uint8_t first_wd = dp_weekday(vy, vm, 1u);
@@ -500,8 +509,8 @@ void egui__datepicker_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_
         char dbuf[4];
         dp_fmt_day(d, dbuf);
         GuiColor dc = is_sel ? EGUI_COLOR_WHITE : (in_b ? fg : muted);
-        egui_paint_str_in_rect(ctx, buf, stride, tile, &cclip, cr, dbuf,
-                               st->font_size, dc, TEXT_ALIGN_CENTER);
+        egui_paint_str_in_rect(ctx, buf, stride, tile, &cclip, cr, dbuf, st->font_size, dc,
+                               TEXT_ALIGN_CENTER);
     }
 }
 
@@ -535,8 +544,8 @@ void egui_datepicker_set_date(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t mon
 }
 
 /** Read currently selected `(year, month, day)`; returns false if `idx` has no bound slot. */
-bool egui_datepicker_get_date(const GuiCtx *ctx, GuiIdx idx, int16_t *out_year,
-                              uint8_t *out_month, uint8_t *out_day)
+bool egui_datepicker_get_date(const GuiCtx *ctx, GuiIdx idx, int16_t *out_year, uint8_t *out_month,
+                              uint8_t *out_day)
 {
     const GuiDatePickerSlot *s = find_dp_slot_c(ctx, idx);
     if (!s) return false;
@@ -559,8 +568,7 @@ void egui_datepicker_set_view(GuiCtx *ctx, GuiIdx idx, int16_t year, uint8_t mon
 }
 
 /** Read currently displayed `(view_year, view_month)`. */
-bool egui_datepicker_get_view(const GuiCtx *ctx, GuiIdx idx, int16_t *out_year,
-                              uint8_t *out_month)
+bool egui_datepicker_get_view(const GuiCtx *ctx, GuiIdx idx, int16_t *out_year, uint8_t *out_month)
 {
     const GuiDatePickerSlot *s = find_dp_slot_c(ctx, idx);
     if (!s) return false;
@@ -595,8 +603,8 @@ void egui_datepicker_set_bounds(GuiCtx *ctx, GuiIdx idx, int16_t min_year, uint8
 
 /** Register callback invoked when user clicks or keyboard-navigates to a different date. */
 void egui_datepicker_set_on_change(GuiCtx *ctx, GuiIdx idx,
-                                   void (*on_change)(GuiIdx node, int16_t year,
-                                                     uint8_t month, uint8_t day, void *user))
+                                   void (*on_change)(GuiIdx node, int16_t year, uint8_t month,
+                                                     uint8_t day, void *user))
 {
     GuiDatePickerSlot *s = ensure_dp_slot(ctx, idx);
     if (s) s->on_change = on_change;
@@ -605,7 +613,8 @@ void egui_datepicker_set_on_change(GuiCtx *ctx, GuiIdx idx,
 /** Initialize all datepicker slots during context setup. */
 void egui__datepicker_init(GuiCtx *ctx)
 {
-    for (uint16_t i = 0u; i < EGUI_MAX_DATEPICKERS; i++) dp_reset_slot(&ctx->datepickers[i]);
+    for (uint16_t i = 0u; i < EGUI_MAX_DATEPICKERS; i++)
+        dp_reset_slot(&ctx->datepickers[i]);
 }
 
 /** Release datepicker slot owned by destroyed node `idx`. */

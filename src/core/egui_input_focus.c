@@ -155,5 +155,3 @@ void egui_input_focus_prev(GuiCtx *ctx)
     if (prv == ctx->focused_node) return;
     egui__set_focus(ctx, prv);
 }
-
-

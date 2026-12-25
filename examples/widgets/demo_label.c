@@ -7,7 +7,8 @@ static int g_count = 0;
 
 static void on_inc(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     g_count++;
     demo_set_text_fmt(g_dyn_lbl, &g_dyn_slot, "Dynamic count: %d", g_count);
     demo_status("Updated label (%d)", g_count);
@@ -21,7 +22,8 @@ static void build_demo(GuiIdx body)
     demo_label(card, CLS_DIM, "Muted dim secondary label");
 
     GuiIdx wrap = demo_label(card, CLS_WRAP,
-                             "Wrapped multi-line label text automatically flows across lines inside a constrained MCU box.");
+                             "Wrapped multi-line label text automatically flows across lines "
+                             "inside a constrained MCU box.");
     egui_set_size(&g_ctx, wrap, 290, 44);
 
     GuiIdx row = demo_node(card, TAG_BOX, CLS_ROW);

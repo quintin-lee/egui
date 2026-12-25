@@ -16,7 +16,8 @@
  */
 static GuiIdx prev_sibling(const GuiCtx *ctx, GuiIdx parent, GuiIdx idx)
 {
-    for (GuiIdx c = ctx->nodes[parent].first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+    for (GuiIdx c = ctx->nodes[parent].first_child; c != EGUI_NULL_IDX;
+         c = ctx->nodes[c].next_sibling) {
         if (ctx->nodes[c].next_sibling == idx) return c;
     }
     return EGUI_NULL_IDX;
@@ -57,7 +58,8 @@ static GuiIdx hit_test_children(const GuiCtx *ctx, GuiIdx parent, int16_t x, int
                                 GuiRect clip, bool want_abs)
 {
     GuiIdx last = EGUI_NULL_IDX;
-    for (GuiIdx c = ctx->nodes[parent].first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+    for (GuiIdx c = ctx->nodes[parent].first_child; c != EGUI_NULL_IDX;
+         c = ctx->nodes[c].next_sibling) {
         last = c;
     }
     for (GuiIdx c = last; c != EGUI_NULL_IDX; c = prev_sibling(ctx, parent, c)) {
@@ -110,7 +112,7 @@ static GuiIdx hit_test_node(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y,
         }
     } else
 #endif
-    if (st.overflow != OVERFLOW_VISIBLE) {
+        if (st.overflow != OVERFLOW_VISIBLE) {
         int16_t ins_x = (int16_t)(st.pad_x + st.border_w);
         int16_t ins_y = (int16_t)(st.pad + st.border_w);
         int16_t ix1 = egui__clamp_i16((int32_t)n->x + ins_x);
@@ -150,7 +152,7 @@ GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y)
     if (!ctx || ctx->root == EGUI_NULL_IDX || ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) {
         return EGUI_NULL_IDX;
     }
-    GuiRect screen = { 0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1) };
+    GuiRect screen = {0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1)};
 #if EGUI_USE_POPOVER_DRAWER
     if (egui_popover_is_open(ctx)) {
         GuiIdx ph = hit_test_node(ctx, ctx->popover.node, x, y, screen);
@@ -164,7 +166,6 @@ GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y)
 #endif
     return hit_test_node(ctx, ctx->root, x, y, screen);
 }
-
 
 /* ------------------------- interaction helpers ------------------------- */
 /**
@@ -505,109 +506,118 @@ static GuiCursor ops_docview_cursor(const GuiCtx *ctx, GuiIdx idx)
 #endif
 
 static const EguiWidgetOps k_widget_ops[TAG_CUSTOM + 1u] = {
-    [TAG_BTN]        = { true, NULL, NULL, NULL, NULL },
-    [TAG_INPUT]      = { true, NULL, NULL, NULL, ops_input_cursor },
-    [TAG_CHECKBOX]   = { true, NULL, NULL, NULL, NULL },
-    [TAG_SWITCH]     = { true, NULL, NULL, NULL, NULL },
-    [TAG_RADIO]      = { true, NULL, NULL, NULL, NULL },
-    [TAG_SLIDER]     = { true, NULL, NULL, NULL, NULL },
-    [TAG_SELECT]     = { true, NULL, NULL, ops_select_click, NULL },
+    [TAG_BTN] = {true, NULL, NULL, NULL, NULL},
+    [TAG_INPUT] = {true, NULL, NULL, NULL, ops_input_cursor},
+    [TAG_CHECKBOX] = {true, NULL, NULL, NULL, NULL},
+    [TAG_SWITCH] = {true, NULL, NULL, NULL, NULL},
+    [TAG_RADIO] = {true, NULL, NULL, NULL, NULL},
+    [TAG_SLIDER] = {true, NULL, NULL, NULL, NULL},
+    [TAG_SELECT] = {true, NULL, NULL, ops_select_click, NULL},
 #if EGUI_USE_TABS
-    [TAG_TABS]       = { true, ops_tabs_hover, ops_tabs_clear_hover, ops_tabs_click, NULL },
+    [TAG_TABS] = {true, ops_tabs_hover, ops_tabs_clear_hover, ops_tabs_click, NULL},
 #else
-    [TAG_TABS]       = { true, NULL, NULL, NULL, NULL },
+    [TAG_TABS] = {true, NULL, NULL, NULL, NULL},
 #endif
-    [TAG_SPINBOX]    = { true, ops_spinbox_hover, NULL, ops_spinbox_click, NULL },
+    [TAG_SPINBOX] = {true, ops_spinbox_hover, NULL, ops_spinbox_click, NULL},
 #if EGUI_USE_LIST
-    [TAG_LIST]       = { true, ops_list_hover, ops_list_clear_hover, ops_list_click, NULL },
+    [TAG_LIST] = {true, ops_list_hover, ops_list_clear_hover, ops_list_click, NULL},
 #else
-    [TAG_LIST]       = { true, NULL, NULL, NULL, NULL },
+    [TAG_LIST] = {true, NULL, NULL, NULL, NULL},
 #endif
 #if EGUI_USE_MENU
-    [TAG_MENUBAR]    = { true, ops_menubar_hover, ops_menubar_clear_hover, ops_menubar_click, NULL },
+    [TAG_MENUBAR] = {true, ops_menubar_hover, ops_menubar_clear_hover, ops_menubar_click, NULL},
 #else
-    [TAG_MENUBAR]    = { true, NULL, NULL, NULL, NULL },
+    [TAG_MENUBAR] = {true, NULL, NULL, NULL, NULL},
 #endif
 #if EGUI_USE_ACCORDION
-    [TAG_ACCORDION]  = { true, egui__accordion_hover, egui__accordion_clear_hover, ops_accordion_click, ops_accordion_cursor },
+    [TAG_ACCORDION] = {true, egui__accordion_hover, egui__accordion_clear_hover,
+                       ops_accordion_click, ops_accordion_cursor},
 #else
-    [TAG_ACCORDION]  = { true, NULL, NULL, NULL, NULL },
+    [TAG_ACCORDION] = {true, NULL, NULL, NULL, NULL},
 #endif
 #if EGUI_USE_TREE
-    [TAG_TREE]       = { true, egui__tree_hover, egui__tree_clear_hover, ops_tree_click, NULL },
+    [TAG_TREE] = {true, egui__tree_hover, egui__tree_clear_hover, ops_tree_click, NULL},
 #else
-    [TAG_TREE]       = { true, NULL, NULL, NULL, NULL },
+    [TAG_TREE] = {true, NULL, NULL, NULL, NULL},
 #endif
-    [TAG_TEXTAREA]   = { true, NULL, NULL, NULL, ops_textarea_cursor },
+    [TAG_TEXTAREA] = {true, NULL, NULL, NULL, ops_textarea_cursor},
 #if EGUI_USE_KEYBOARD
-    [TAG_KEYBOARD]   = { true, egui__keyboard_hover, egui__keyboard_clear_hover, NULL, NULL },
+    [TAG_KEYBOARD] = {true, egui__keyboard_hover, egui__keyboard_clear_hover, NULL, NULL},
 #else
-    [TAG_KEYBOARD]   = { true, NULL, NULL, NULL, NULL },
+    [TAG_KEYBOARD] = {true, NULL, NULL, NULL, NULL},
 #endif
-    [TAG_ROLLER]     = { true, NULL, NULL, NULL, NULL },
+    [TAG_ROLLER] = {true, NULL, NULL, NULL, NULL},
 #if EGUI_USE_PAGEVIEW
-    [TAG_PAGEVIEW]   = { true, NULL, NULL, ops_pageview_click, NULL },
+    [TAG_PAGEVIEW] = {true, NULL, NULL, ops_pageview_click, NULL},
 #else
-    [TAG_PAGEVIEW]   = { true, NULL, NULL, NULL, NULL },
+    [TAG_PAGEVIEW] = {true, NULL, NULL, NULL, NULL},
 #endif
 #if EGUI_USE_ARC_LED
-    [TAG_ARC]        = { true, NULL, NULL, NULL, ops_arc_cursor },
+    [TAG_ARC] = {true, NULL, NULL, NULL, ops_arc_cursor},
 #else
-    [TAG_ARC]        = { true, NULL, NULL, NULL, NULL },
+    [TAG_ARC] = {true, NULL, NULL, NULL, NULL},
 #endif
 #if EGUI_USE_CHART
-    [TAG_CHART]      = { true, egui__chart_hover, egui__chart_clear_hover, ops_chart_click, NULL },
+    [TAG_CHART] = {true, egui__chart_hover, egui__chart_clear_hover, ops_chart_click, NULL},
 #else
-    [TAG_CHART]      = { true, NULL, NULL, NULL, NULL },
+    [TAG_CHART] = {true, NULL, NULL, NULL, NULL},
 #endif
 #if EGUI_USE_COMBOBOX
-    [TAG_COMBOBOX]   = { true, NULL, NULL, NULL, egui__combobox_cursor },
+    [TAG_COMBOBOX] = {true, NULL, NULL, NULL, egui__combobox_cursor},
 #else
-    [TAG_COMBOBOX]   = { true, NULL, NULL, NULL, NULL },
+    [TAG_COMBOBOX] = {true, NULL, NULL, NULL, NULL},
 #endif
 #if EGUI_USE_PICKERS
-    [TAG_DATEPICKER] = { true, egui__datepicker_hover, egui__datepicker_clear_hover, ops_datepicker_click, NULL },
+    [TAG_DATEPICKER] = {true, egui__datepicker_hover, egui__datepicker_clear_hover,
+                        ops_datepicker_click, NULL},
 #else
-    [TAG_DATEPICKER] = { true, NULL, NULL, NULL, NULL },
+    [TAG_DATEPICKER] = {true, NULL, NULL, NULL, NULL},
 #endif
-    [TAG_COLORPICKER]= { true, NULL, NULL, NULL, NULL },
+    [TAG_COLORPICKER] = {true, NULL, NULL, NULL, NULL},
 #if EGUI_USE_NAV
-    [TAG_SEGMENTED]  = { true, egui__segmented_hover, egui__segmented_clear_hover, ops_segmented_click, NULL },
-    [TAG_CHIP]       = { true, egui__chip_hover, egui__chip_clear_hover, ops_chip_click, NULL },
-    [TAG_BREADCRUMB] = { true, egui__breadcrumb_hover, egui__breadcrumb_clear_hover, ops_breadcrumb_click, NULL },
-    [TAG_PAGINATION] = { true, egui__pagination_hover, egui__pagination_clear_hover, ops_pagination_click, NULL },
+    [TAG_SEGMENTED] = {true, egui__segmented_hover, egui__segmented_clear_hover,
+                       ops_segmented_click, NULL},
+    [TAG_CHIP] = {true, egui__chip_hover, egui__chip_clear_hover, ops_chip_click, NULL},
+    [TAG_BREADCRUMB] = {true, egui__breadcrumb_hover, egui__breadcrumb_clear_hover,
+                        ops_breadcrumb_click, NULL},
+    [TAG_PAGINATION] = {true, egui__pagination_hover, egui__pagination_clear_hover,
+                        ops_pagination_click, NULL},
 #else
-    [TAG_SEGMENTED]  = { true, NULL, NULL, NULL, NULL },
-    [TAG_CHIP]       = { true, NULL, NULL, NULL, NULL },
-    [TAG_BREADCRUMB] = { true, NULL, NULL, NULL, NULL },
-    [TAG_PAGINATION] = { true, NULL, NULL, NULL, NULL },
+    [TAG_SEGMENTED] = {true, NULL, NULL, NULL, NULL},
+    [TAG_CHIP] = {true, NULL, NULL, NULL, NULL},
+    [TAG_BREADCRUMB] = {true, NULL, NULL, NULL, NULL},
+    [TAG_PAGINATION] = {true, NULL, NULL, NULL, NULL},
 #endif
 #if EGUI_USE_GRIDVIEW
-    [TAG_GRIDVIEW]   = { true, egui__gridview_hover, egui__gridview_clear_hover, ops_gridview_click, ops_gridview_cursor },
+    [TAG_GRIDVIEW] = {true, egui__gridview_hover, egui__gridview_clear_hover, ops_gridview_click,
+                      ops_gridview_cursor},
 #else
-    [TAG_GRIDVIEW]   = { true, NULL, NULL, NULL, NULL },
+    [TAG_GRIDVIEW] = {true, NULL, NULL, NULL, NULL},
 #endif
 #if EGUI_USE_RICHTEXT
-    [TAG_RICHTEXT]   = { true, egui__richtext_hover, egui__richtext_clear_hover, ops_richtext_click, ops_richtext_cursor },
+    [TAG_RICHTEXT] = {true, egui__richtext_hover, egui__richtext_clear_hover, ops_richtext_click,
+                      ops_richtext_cursor},
 #else
-    [TAG_RICHTEXT]   = { true, NULL, NULL, NULL, NULL },
+    [TAG_RICHTEXT] = {true, NULL, NULL, NULL, NULL},
 #endif
 #if EGUI_USE_DOCVIEW
-    [TAG_DOCVIEW]    = { true, egui__docview_hover, egui__docview_clear_hover, ops_docview_click, ops_docview_cursor },
+    [TAG_DOCVIEW] = {true, egui__docview_hover, egui__docview_clear_hover, ops_docview_click,
+                     ops_docview_cursor},
 #else
-    [TAG_DOCVIEW]    = { true, NULL, NULL, NULL, NULL },
+    [TAG_DOCVIEW] = {true, NULL, NULL, NULL, NULL},
 #endif
 #if EGUI_USE_CUSTOM_WIDGETS
-    [TAG_CUSTOM]     = { true, egui__custom_hover, egui__custom_clear_hover, NULL, egui__custom_cursor },
+    [TAG_CUSTOM] = {true, egui__custom_hover, egui__custom_clear_hover, NULL, egui__custom_cursor},
 #else
-    [TAG_CUSTOM]     = { false, NULL, NULL, NULL, NULL },
+    [TAG_CUSTOM] = {false, NULL, NULL, NULL, NULL},
 #endif
 };
 
-EGUI_STATIC_ASSERT(TAG_CUSTOM + 1u == TAG_COUNT,
-                   "TAG_CUSTOM must remain the last tag or update k_widget_ops");
-EGUI_STATIC_ASSERT(sizeof(k_widget_ops) / sizeof(k_widget_ops[0]) == TAG_COUNT,
-                   "k_widget_ops size must match TAG_COUNT");
+EGUI_STATIC_ASSERT(TAG_CUSTOM + 1u == TAG_COUNT, "TAG_CUSTOM must remain the last tag or update "
+                                                 "k_widget_ops");
+EGUI_STATIC_ASSERT(sizeof(k_widget_ops) / sizeof(k_widget_ops[0]) == TAG_COUNT, "k_widget_ops size "
+                                                                                "must match "
+                                                                                "TAG_COUNT");
 
 /** Look up the O(1) interaction ops vtable entry for widget `tag`. */
 const EguiWidgetOps *egui__widget_ops(uint8_t tag)
@@ -690,8 +700,6 @@ void egui__set_hover(GuiCtx *ctx, GuiIdx idx)
     }
 }
 
-
-
 /* ------------------------- popup (select / combobox) helpers ------------------------- */
 /**
  * @return true if a select popup or combobox popup is currently open.
@@ -753,7 +761,7 @@ bool egui_select_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect, in
     if (y2 >= ctx->hal.screen_h) y2 = (int32_t)ctx->hal.screen_h - 1;
     if (x1 > x2 || y1 > y2) return false;
 
-    if (out_rect) *out_rect = (GuiRect) { (int16_t)x1, (int16_t)y1, (int16_t)x2, (int16_t)y2 };
+    if (out_rect) *out_rect = (GuiRect){(int16_t)x1, (int16_t)y1, (int16_t)x2, (int16_t)y2};
     if (out_item_h) *out_item_h = ih;
     return true;
 }

@@ -20,13 +20,14 @@
 static int g_checks;
 static int g_fail;
 
-#define CHECK(cond) do { \
-    g_checks++; \
-    if (!(cond)) { \
-        g_fail++; \
-        fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-    } \
-} while (0)
+#define CHECK(cond)                                                         \
+    do {                                                                    \
+        g_checks++;                                                         \
+        if (!(cond)) {                                                      \
+            g_fail++;                                                       \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+        }                                                                   \
+    } while (0)
 
 static void test_agent_buf(void)
 {
@@ -78,7 +79,8 @@ static void test_agent_store_lifecycle_and_persist(void)
     s1->active_job_id = 101u;
     snprintf(s1->draft, sizeof(s1->draft), "draft \"text\"\nline2");
 
-    AgentTurn *t1 = agent_session_add_turn(s1, "Explain \"quotes\" \\ slashes\tand newlines\nplease");
+    AgentTurn *t1 = agent_session_add_turn(s1, "Explain \"quotes\" \\ slashes\tand "
+                                               "newlines\nplease");
     CHECK(t1 != NULL);
     CHECK(agent_buf_set(&t1->thinking, "step 1\nstep 2", 13u));
     CHECK(agent_buf_set(&t1->plan, "1. read\n2. edit", 15u));
@@ -125,13 +127,14 @@ static void test_agent_store_lifecycle_and_persist(void)
     CHECK(loaded.sessions[0].turn_count == 1u);
     CHECK(strcmp(loaded.sessions[0].title, "Session One") == 0);
     CHECK(strcmp(loaded.sessions[0].branch, "main") == 0);
-    CHECK(strcmp(loaded.sessions[0].turns[0].user_prompt.data,
-                 "Explain \"quotes\" \\ slashes\tand newlines\nplease") == 0);
+    CHECK(strcmp(loaded.sessions[0].turns[0].user_prompt.data, "Explain \"quotes\" \\ slashes\tand "
+                                                               "newlines\nplease") == 0);
     CHECK(strcmp(loaded.sessions[0].turns[0].thinking.data, "step 1\nstep 2") == 0);
     CHECK(strcmp(loaded.sessions[0].turns[0].reply_md.data, "## Done\n`code`") == 0);
     CHECK(loaded.sessions[0].turns[0].tool_count == 1u);
     CHECK(strcmp(loaded.sessions[0].turns[0].tools[0].output.data, "line1\nline2") == 0);
-    CHECK(loaded.sessions[0].turns[0].tokens == 420u && loaded.sessions[0].turns[0].context_pct == 37u);
+    CHECK(loaded.sessions[0].turns[0].tokens == 420u &&
+          loaded.sessions[0].turns[0].context_pct == 37u);
     CHECK(strcmp(loaded.sessions[2].turns[0].reply_md.data, "forked-only") == 0);
 
     /* Delete middle, active, and last sessions */
@@ -155,8 +158,12 @@ static void test_agent_store_lifecycle_and_persist(void)
         fputs("{\"type\":\"meta\",\"active\":99,\"model\":\"M\"}\n", fp);
         fputs("{\"type\":\"session\",\"id\":5,\"title\":\"Recovered\",\"turns\":[]}\n", fp);
         fputs("{\"type\":\"session\",\"id\":6,\"title\":\"BadTurns\",\"turns\":\"oops\"}\n", fp);
-        fputs("{\"turns\":[{\"prompt\":\"hi\\u0000bad\"}],\"type\":\"session\",\"id\":7,\"title\":\"NullEsc\"}\n", fp);
-        fputs("{\"turns\":[{\"prompt\":\"ok\\u4e2d\"}],\"type\":\"session\",\"id\":8,\"title\":\"LateType\"}\n", fp);
+        fputs("{\"turns\":[{\"prompt\":\"hi\\u0000bad\"}],\"type\":\"session\",\"id\":7,\"title\":"
+              "\"NullEsc\"}\n",
+              fp);
+        fputs("{\"turns\":[{\"prompt\":\"ok\\u4e2d\"}],\"type\":\"session\",\"id\":8,\"title\":"
+              "\"LateType\"}\n",
+              fp);
         fputs("{\"type\":\"session\",\"id\":9,\"title\":\"Broken\",bad:1}\n", fp);
         fclose(fp);
     }
@@ -170,9 +177,10 @@ static void test_agent_store_lifecycle_and_persist(void)
     bool found_late = false;
     for (uint32_t i = 0u; i < corrupt.count; i++) {
         if (strcmp(corrupt.sessions[i].title, "LateType") == 0) {
-            found_late = (corrupt.sessions[i].turn_count == 1u &&
-                          corrupt.sessions[i].turns[0].user_prompt.data != NULL &&
-                          strcmp(corrupt.sessions[i].turns[0].user_prompt.data, "ok\xE4\xB8\xAD") == 0);
+            found_late =
+                (corrupt.sessions[i].turn_count == 1u &&
+                 corrupt.sessions[i].turns[0].user_prompt.data != NULL &&
+                 strcmp(corrupt.sessions[i].turns[0].user_prompt.data, "ok\xE4\xB8\xAD") == 0);
         }
     }
     CHECK(found_late);
@@ -233,7 +241,7 @@ static void test_agent_git_helpers(void)
     snprintf(bin_path, sizeof(bin_path), "%s/bin.dat", dir);
     fp = fopen(bin_path, "wb");
     if (fp) {
-        static const unsigned char raw[4] = { 0x01u, 0x00u, 0x02u, 0x03u };
+        static const unsigned char raw[4] = {0x01u, 0x00u, 0x02u, 0x03u};
         fwrite(raw, 1u, sizeof(raw), fp);
         fclose(fp);
     }

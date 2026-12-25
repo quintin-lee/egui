@@ -162,9 +162,8 @@ void egui__splitter_free(GuiCtx *ctx, GuiIdx idx)
  * never reported below 2 px.
  * All out_* parameters may be 0 to skip.
  */
-void egui__splitter_defaults(const GuiCtx *ctx, GuiIdx idx, uint8_t *out_orient,
-                             int16_t *out_ratio, int16_t *out_sash,
-                             int16_t *out_min_a, int16_t *out_min_b)
+void egui__splitter_defaults(const GuiCtx *ctx, GuiIdx idx, uint8_t *out_orient, int16_t *out_ratio,
+                             int16_t *out_sash, int16_t *out_min_a, int16_t *out_min_b)
 {
     const GuiSplitterSlot *sp = find_splitter_slot_c(ctx, idx);
     uint8_t orient = sp ? sp->orientation : EGUI_SPLIT_HORIZONTAL;
@@ -191,8 +190,8 @@ void egui__splitter_defaults(const GuiCtx *ctx, GuiIdx idx, uint8_t *out_orient,
  * @return true when rects were computed, false if the node is not an
  *         alive splitter, has zero area, or its interior is empty.
  */
-bool egui__splitter_compute_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_a,
-                                  GuiRect *out_sash, GuiRect *out_b)
+bool egui__splitter_compute_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_a, GuiRect *out_sash,
+                                  GuiRect *out_b)
 {
     if (!egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_SPLITTER) return false;
     const GuiNode *n = &ctx->nodes[idx];
@@ -235,9 +234,9 @@ bool egui__splitter_compute_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_a,
         int16_t bx1 = (int16_t)(sx2 + 1);
         int16_t bx2 = (int16_t)(bx1 + size_b - 1);
         int16_t y2 = (int16_t)(iy + ih - 1);
-        if (out_a) *out_a = (GuiRect){ ix, iy, ax2, y2 };
-        if (out_sash) *out_sash = (GuiRect){ sx1, iy, sx2, y2 };
-        if (out_b) *out_b = (GuiRect){ bx1, iy, bx2, y2 };
+        if (out_a) *out_a = (GuiRect){ix, iy, ax2, y2};
+        if (out_sash) *out_sash = (GuiRect){sx1, iy, sx2, y2};
+        if (out_b) *out_b = (GuiRect){bx1, iy, bx2, y2};
     } else {
         int16_t ay2 = (int16_t)(iy + size_a - 1);
         int16_t sy1 = (int16_t)(iy + size_a);
@@ -245,9 +244,9 @@ bool egui__splitter_compute_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_a,
         int16_t by1 = (int16_t)(sy2 + 1);
         int16_t by2 = (int16_t)(by1 + size_b - 1);
         int16_t x2 = (int16_t)(ix + iw - 1);
-        if (out_a) *out_a = (GuiRect){ ix, iy, x2, ay2 };
-        if (out_sash) *out_sash = (GuiRect){ ix, sy1, x2, sy2 };
-        if (out_b) *out_b = (GuiRect){ ix, by1, x2, by2 };
+        if (out_a) *out_a = (GuiRect){ix, iy, x2, ay2};
+        if (out_sash) *out_sash = (GuiRect){ix, sy1, x2, sy2};
+        if (out_b) *out_b = (GuiRect){ix, by1, x2, by2};
     }
     return true;
 }
@@ -270,8 +269,8 @@ GuiIdx egui__splitter_hit_sash(const GuiCtx *ctx, GuiIdx hit_leaf, int16_t x, in
         if (!egui__splitter_compute_rects(ctx, cur, (GuiRect *)0, &sash, (GuiRect *)0)) continue;
         if (sash.x1 > sash.x2 || sash.y1 > sash.y2) continue;
         uint8_t orient = EGUI_SPLIT_HORIZONTAL;
-        egui__splitter_defaults(ctx, cur, &orient, (int16_t *)0, (int16_t *)0,
-                                (int16_t *)0, (int16_t *)0);
+        egui__splitter_defaults(ctx, cur, &orient, (int16_t *)0, (int16_t *)0, (int16_t *)0,
+                                (int16_t *)0);
         GuiRect hit_r = sash;
         if (orient == EGUI_SPLIT_HORIZONTAL) {
             hit_r.x1 = (int16_t)(hit_r.x1 - 2);
@@ -303,9 +302,8 @@ void egui__splitter_drag_start(GuiCtx *ctx, GuiIdx sp, int16_t x, int16_t y)
     if (!egui__splitter_compute_rects(ctx, sp, (GuiRect *)0, &sash, (GuiRect *)0)) return;
     ctx->split_drag_node = sp;
     ctx->split_hover_node = sp;
-    ctx->split_drag_offset = (slot->orientation == EGUI_SPLIT_HORIZONTAL)
-                                 ? (int16_t)(x - sash.x1)
-                                 : (int16_t)(y - sash.y1);
+    ctx->split_drag_offset = (slot->orientation == EGUI_SPLIT_HORIZONTAL) ? (int16_t)(x - sash.x1)
+                                                                          : (int16_t)(y - sash.y1);
 }
 
 /*
@@ -363,10 +361,10 @@ void egui__splitter_drag_move(GuiCtx *ctx, int16_t x, int16_t y)
  * centered on the sash, and clipped to the sash rect.
  */
 void egui__splitter_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          const GuiNode *n, const CssComputed *st)
+                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                          const CssComputed *st)
 {
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     if (st->has_bg) egui_draw_rrect(buf, stride, tile, clip, nb, st->radius, st->bg_color);
     if (st->border_w) {
         egui_draw_rrect_border(buf, stride, tile, clip, nb, st->radius, st->border_w,
@@ -378,19 +376,17 @@ void egui__splitter_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     if (sash.x1 > sash.x2 || sash.y1 > sash.y2) return;
 
     // Hot = hovered or actively dragged; colors switch on EGUI_COLOR_DEPTH.
-    bool hot = !(n->state & ST_DISABLED) &&
-               (ctx->split_hover_node == idx || ctx->split_drag_node == idx);
-    GuiColor sash_c = hot
-                          ? (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF2563EBu : 0x1A7Bu)
+    bool hot =
+        !(n->state & ST_DISABLED) && (ctx->split_hover_node == idx || ctx->split_drag_node == idx);
+    GuiColor sash_c = hot ? (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF2563EBu : 0x1A7Bu)
                           : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFE2E8F0u : 0xDEFBu);
-    GuiColor dot_c = hot
-                         ? (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFFFFFFFu : 0xFFFFu)
+    GuiColor dot_c = hot ? (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFFFFFFFu : 0xFFFFu)
                          : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF64748Bu : 0x7BEFu);
     egui_draw_rect(buf, stride, tile, clip, sash, sash_c);
 
     uint8_t orient = EGUI_SPLIT_HORIZONTAL;
-    egui__splitter_defaults(ctx, idx, &orient, (int16_t *)0, (int16_t *)0,
-                            (int16_t *)0, (int16_t *)0);
+    egui__splitter_defaults(ctx, idx, &orient, (int16_t *)0, (int16_t *)0, (int16_t *)0,
+                            (int16_t *)0);
     // Three grip dots centered on the sash, spaced 6 px apart, oriented
     // perpendicular to the split axis.
     int16_t cx = (int16_t)((sash.x1 + sash.x2) / 2);
@@ -398,7 +394,7 @@ void egui__splitter_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
     for (int16_t d = -1; d <= 1; d++) {
         int16_t dx = (orient == EGUI_SPLIT_HORIZONTAL) ? cx : (int16_t)(cx + d * 6);
         int16_t dy = (orient == EGUI_SPLIT_HORIZONTAL) ? (int16_t)(cy + d * 6) : cy;
-        GuiRect dot = { dx, dy, (int16_t)(dx + 1), (int16_t)(dy + 1) };
+        GuiRect dot = {dx, dy, (int16_t)(dx + 1), (int16_t)(dy + 1)};
         if (dot.x2 > sash.x2) dot.x2 = sash.x2;
         if (dot.y2 > sash.y2) dot.y2 = sash.y2;
         if (dot.x1 >= sash.x1 && dot.y1 >= sash.y1 && dot.x1 <= dot.x2 && dot.y1 <= dot.y2) {
@@ -428,7 +424,8 @@ bool egui_splitter_configure(GuiCtx *ctx, GuiIdx idx, uint8_t orientation, int16
     GuiSplitterSlot *sp = ensure_splitter_slot(ctx, idx, &fresh);
     if (!sp) return false;
     ratio = clamp_ratio(ratio);
-    sp->orientation = (orientation == EGUI_SPLIT_VERTICAL) ? EGUI_SPLIT_VERTICAL : EGUI_SPLIT_HORIZONTAL;
+    sp->orientation =
+        (orientation == EGUI_SPLIT_VERTICAL) ? EGUI_SPLIT_VERTICAL : EGUI_SPLIT_HORIZONTAL;
     sp->ratio = ratio;
     sp->default_ratio = ratio;
     if (ctx->nodes[idx].w > 0 && ctx->nodes[idx].h > 0) {

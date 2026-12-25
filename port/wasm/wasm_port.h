@@ -48,12 +48,13 @@ EGUI_PORT_API void wasm_port_present(WasmPort *p, const char *canvas_id);
 EGUI_PORT_API const uint32_t *wasm_port_rgba_pixels(const WasmPort *p, int *out_w, int *out_h);
 
 /** Forward DOM pointer move/down/up/leave events (@p kind = EguiWasmPtrKind) to @p ctx. */
-EGUI_PORT_API void wasm_port_on_pointer(WasmPort *p, GuiCtx *ctx, int16_t x, int16_t y, uint8_t kind);
+EGUI_PORT_API void wasm_port_on_pointer(WasmPort *p, GuiCtx *ctx, int16_t x, int16_t y,
+                                        uint8_t kind);
 /** Forward vertical mouse-wheel deltas from the browser canvas to @p ctx. */
 EGUI_PORT_API void wasm_port_on_wheel(WasmPort *p, GuiCtx *ctx, int16_t x, int16_t y, int16_t dy);
 /** Translate a DOM keyCode and EGUI_MOD_* bitmask into GuiKey and dispatch to @p ctx. */
-EGUI_PORT_API void wasm_port_on_key(WasmPort *p, GuiCtx *ctx, uint32_t dom_key_code,
-                                    uint8_t mods, bool pressed);
+EGUI_PORT_API void wasm_port_on_key(WasmPort *p, GuiCtx *ctx, uint32_t dom_key_code, uint8_t mods,
+                                    bool pressed);
 /** Forward committed UTF-8 text input from the DOM to @p ctx. */
 EGUI_PORT_API void wasm_port_on_text(WasmPort *p, GuiCtx *ctx, const char *utf8);
 /** Advance UI animations and timers by @p dt_ms milliseconds; returns true while active. */

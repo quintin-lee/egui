@@ -16,15 +16,15 @@ void cap_flush(const GuiRect *area, const GuiColor *px)
     for (int16_t y = area->y1; y <= area->y2; y++) {
         for (int16_t x = area->x1; x <= area->x2; x++) {
             if (x < 0 || x >= g_cap_w || y < 0 || y >= g_cap_h) continue;
-            g_cap[(int32_t)y * g_cap_w + x] =
-                px[(int32_t)(y - area->y1) * stride + (x - area->x1)];
+            g_cap[(int32_t)y * g_cap_w + x] = px[(int32_t)(y - area->y1) * stride + (x - area->x1)];
         }
     }
 }
 
 void cap_clear(GuiColor c)
 {
-    for (int32_t i = 0; i < (int32_t)g_cap_w * g_cap_h; i++) g_cap[i] = c;
+    for (int32_t i = 0; i < (int32_t)g_cap_w * g_cap_h; i++)
+        g_cap[i] = c;
 }
 
 GuiColor px_at(int x, int y)

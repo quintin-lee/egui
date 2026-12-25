@@ -6,7 +6,7 @@
 #include <string.h>
 
 #define FUZZ_MAX_BLOCKS 64u
-#define FUZZ_MAX_SRC    4096u
+#define FUZZ_MAX_SRC 4096u
 
 static void noop_flush(const GuiRect *area, const GuiColor *pixels)
 {
@@ -23,8 +23,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     /* Exact-sized heap buffer (no trailing NUL) so ASan catches any 1-byte slice over-read. */
     char *buf = (char *)malloc(n > 0u ? n : 1u);
     if (!buf) return 0;
-    if (n > 0u) memcpy(buf, data, n);
-    else buf[0] = '\0';
+    if (n > 0u)
+        memcpy(buf, data, n);
+    else
+        buf[0] = '\0';
 
     static GuiDocBlock blocks[FUZZ_MAX_BLOCKS];
     uint32_t count = egui_md_parse_blocks(buf, (uint32_t)n, blocks, FUZZ_MAX_BLOCKS);
@@ -42,8 +44,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     static GuiCtx ctx;
     static GuiColor tile0[320 * EGUI_TILE_H];
     static GuiColor tile1[320 * EGUI_TILE_H];
-    GuiColor *ptrs[2] = { tile0, tile1 };
-    GuiHal hal = { 320, 240, noop_flush, NULL };
+    GuiColor *ptrs[2] = {tile0, tile1};
+    GuiHal hal = {320, 240, noop_flush, NULL};
     egui_init(&ctx, hal, NULL);
     GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0u);
     egui_set_size(&ctx, root, 320, 240);

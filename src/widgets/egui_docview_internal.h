@@ -15,24 +15,24 @@
 #include <string.h>
 
 /** Vertical spacing in pixels between consecutive document blocks. */
-#define DV_DOC_GAP     (EGUI_DESKTOP ? 8 : 6)
+#define DV_DOC_GAP (EGUI_DESKTOP ? 8 : 6)
 /** Minimum content column width in pixels before wrapping clamps. */
-#define DV_MIN_COL_W   24
+#define DV_MIN_COL_W 24
 /** Saturation ceiling used when accumulating 64-bit cumulative Y offsets into `int32_t`. */
-#define DV_MAX_INT32   2147483000
+#define DV_MAX_INT32 2147483000
 /** Horizontal padding in pixels around inline Markdown code pills. */
-#define DV_CODE_PAD    3
+#define DV_CODE_PAD 3
 /** Maximum nested inline Markdown emphasis recursion depth (`DV_MD_MAX_DEPTH`). */
 #define DV_MD_MAX_DEPTH 4u
 /** Lookahead byte budget for matching unescaped inline emphasis closing delimiters. */
-#define DV_MD_MAX_SPAN  1024u
+#define DV_MD_MAX_SPAN 1024u
 
 /** Bitmask style flags emitted by `egui__dv_md_scan_range` on `DvInlineRun::style`. */
-#define DV_RUN_BOLD   0x01u
+#define DV_RUN_BOLD 0x01u
 #define DV_RUN_ITALIC 0x02u
-#define DV_RUN_CODE   0x04u
+#define DV_RUN_CODE 0x04u
 #define DV_RUN_STRIKE 0x08u
-#define DV_RUN_LINK   0x10u
+#define DV_RUN_LINK 0x10u
 
 /** Byte slices locating a `[label](url)` link within a block's text buffer. */
 typedef struct {
@@ -52,11 +52,7 @@ typedef struct {
 } DvInlineRun;
 
 /** Traversal mode shared by measure, paint, and coordinate-to-offset hit-testing walkers. */
-typedef enum {
-    DV_WALK_MEASURE = 0,
-    DV_WALK_PAINT   = 1,
-    DV_WALK_HIT     = 2
-} DvWalkMode;
+typedef enum { DV_WALK_MEASURE = 0, DV_WALK_PAINT = 1, DV_WALK_HIT = 2 } DvWalkMode;
 
 /**
  * Per-block relative bounding geometry computed by `egui__dv_block_metrics()` inside a known
@@ -102,11 +98,7 @@ typedef void (*DvRunEmitFn)(const DvInlineRun *run, void *user);
 #define DV_TABLE_MAX_COLS 12u
 
 /** Column horizontal alignment parsed from GFM separator rows (`:---`, `:---:`, `---:`). */
-typedef enum {
-    DV_ALIGN_LEFT = 0,
-    DV_ALIGN_CENTER = 1,
-    DV_ALIGN_RIGHT = 2
-} DvColAlign;
+typedef enum { DV_ALIGN_LEFT = 0, DV_ALIGN_CENTER = 1, DV_ALIGN_RIGHT = 2 } DvColAlign;
 
 /** Clamp 64-bit integer coordinate `v` to signed 16-bit screen range `[-32768, 32767]`. */
 static inline int16_t dv_clamp_i16(int64_t v)
@@ -166,7 +158,8 @@ static inline bool dv_is_dark_color(GuiColor c)
 static inline uint32_t md_line_end(const char *src, uint32_t len, uint32_t pos, uint32_t *out_next)
 {
     uint32_t p = pos;
-    while (p < len && src[p] != '\n' && src[p] != '\r') p++;
+    while (p < len && src[p] != '\n' && src[p] != '\r')
+        p++;
     uint32_t next = p;
     if (next < len && src[next] == '\r') next++;
     if (next < len && src[next] == '\n') next++;
@@ -177,14 +170,16 @@ static inline uint32_t md_line_end(const char *src, uint32_t len, uint32_t pos, 
 /** Skip horizontal spaces/tabs starting at `pos` up to `end`. */
 static inline uint32_t md_skip_hs(const char *src, uint32_t pos, uint32_t end)
 {
-    while (pos < end && (src[pos] == ' ' || src[pos] == '\t')) pos++;
+    while (pos < end && (src[pos] == ' ' || src[pos] == '\t'))
+        pos++;
     return pos;
 }
 
 /** Trim trailing spaces/tabs backward from `end` down to `start`. */
 static inline uint32_t md_trim_right(const char *src, uint32_t start, uint32_t end)
 {
-    while (end > start && (src[end - 1u] == ' ' || src[end - 1u] == '\t')) end--;
+    while (end > start && (src[end - 1u] == ' ' || src[end - 1u] == '\t'))
+        end--;
     return end;
 }
 
@@ -222,57 +217,43 @@ static inline bool dv_starts_lit(const char *s, uint32_t len, const char *lit, u
 /* Core text-slice & plain-text walker (egui_docview.c) */
 int16_t egui__dv_cp_width_bounded(const GuiCtx *ctx, const char *text, uint32_t text_len,
                                   uint32_t off, uint16_t *out_clen, uint8_t fs);
-int32_t egui__dv_slice_width(const GuiCtx *ctx, const char *text, uint32_t start,
-                             uint32_t end, uint8_t fs);
-void egui__dv_paint_slice(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          int16_t pen_x, int16_t pen_y,
-                          const char *text, uint32_t len, uint8_t fs,
-                          GuiColor color, bool bold);
-DvWalkRes egui__dv_text_walk(const GuiCtx *ctx, DvWalkMode mode,
-                             const char *text, uint32_t text_len,
-                             uint8_t fs, int16_t max_w, bool bold,
-                             GuiColor fg, bool has_sel,
-                             uint32_t sel_a, uint32_t sel_b, GuiColor sel_bg,
-                             GuiColor *buf, int16_t stride,
-                             const GuiRect *tile, const GuiRect *clip,
-                             int16_t x0, int64_t y0_64,
-                             int16_t hit_x, int64_t hit_y64);
+int32_t egui__dv_slice_width(const GuiCtx *ctx, const char *text, uint32_t start, uint32_t end,
+                             uint8_t fs);
+void egui__dv_paint_slice(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                          const GuiRect *clip, int16_t pen_x, int16_t pen_y, const char *text,
+                          uint32_t len, uint8_t fs, GuiColor color, bool bold);
+DvWalkRes egui__dv_text_walk(const GuiCtx *ctx, DvWalkMode mode, const char *text,
+                             uint32_t text_len, uint8_t fs, int16_t max_w, bool bold, GuiColor fg,
+                             bool has_sel, uint32_t sel_a, uint32_t sel_b, GuiColor sel_bg,
+                             GuiColor *buf, int16_t stride, const GuiRect *tile,
+                             const GuiRect *clip, int16_t x0, int64_t y0_64, int16_t hit_x,
+                             int64_t hit_y64);
 DvWalkRes egui__dv_text_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
-                                DvWalkMode mode, const char *text, uint32_t text_len,
-                                uint8_t fs, int16_t max_w, bool bold,
-                                GuiColor fg, bool has_sel,
-                                uint32_t sel_a, uint32_t sel_b, GuiColor sel_bg,
-                                GuiColor *buf, int16_t stride,
-                                const GuiRect *tile, const GuiRect *clip,
-                                int16_t x0, int64_t y0_64,
+                                DvWalkMode mode, const char *text, uint32_t text_len, uint8_t fs,
+                                int16_t max_w, bool bold, GuiColor fg, bool has_sel, uint32_t sel_a,
+                                uint32_t sel_b, GuiColor sel_bg, GuiColor *buf, int16_t stride,
+                                const GuiRect *tile, const GuiRect *clip, int16_t x0, int64_t y0_64,
                                 int16_t hit_x, int64_t hit_y64);
-bool egui__dv_ci_match_at(const char *hay, uint32_t hay_len, uint32_t pos,
-                          const char *needle, uint16_t nlen);
+bool egui__dv_ci_match_at(const char *hay, uint32_t hay_len, uint32_t pos, const char *needle,
+                          uint16_t nlen);
 void egui__dv_paint_search_range(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
-                                 const char *text, uint32_t text_len,
-                                 uint32_t range_start, uint32_t range_end,
-                                 uint8_t fs, int16_t x0, int16_t ly, int16_t ly2,
-                                 GuiColor *buf, int16_t stride,
-                                 const GuiRect *tile, const GuiRect *clip);
+                                 const char *text, uint32_t text_len, uint32_t range_start,
+                                 uint32_t range_end, uint8_t fs, int16_t x0, int16_t ly,
+                                 int16_t ly2, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                                 const GuiRect *clip);
 
 /* Inline Markdown scanner & walker (egui_docview_md.c) */
 bool egui__dv_use_inline_md(const GuiDocViewSlot *s, const GuiDocBlock *b);
 bool egui__dv_has_md_special(const char *text, uint32_t len);
-void egui__dv_md_scan_range(const char *text, uint32_t start, uint32_t end,
-                            uint8_t style, const DvLinkInfo *link, uint8_t depth,
-                            DvRunEmitFn emit, void *user);
-DvWalkRes egui__dv_walk_block_text(const GuiCtx *ctx, const GuiDocViewSlot *s,
-                                   const GuiDocBlock *b, DvWalkMode mode,
-                                   const char *text, uint32_t text_len,
-                                   uint8_t fs, int16_t max_w, bool bold,
-                                   GuiColor fg, bool is_dark_bg,
-                                   bool hover_link_active, uint32_t hover_link_s,
-                                   bool has_sel, uint32_t sel_a, uint32_t sel_b,
-                                   GuiColor sel_bg, GuiColor *buf, int16_t stride,
-                                   const GuiRect *tile, const GuiRect *clip,
-                                   int16_t x0, int64_t y0_64,
-                                   int16_t hit_x, int64_t hit_y64);
+void egui__dv_md_scan_range(const char *text, uint32_t start, uint32_t end, uint8_t style,
+                            const DvLinkInfo *link, uint8_t depth, DvRunEmitFn emit, void *user);
+DvWalkRes egui__dv_walk_block_text(const GuiCtx *ctx, const GuiDocViewSlot *s, const GuiDocBlock *b,
+                                   DvWalkMode mode, const char *text, uint32_t text_len, uint8_t fs,
+                                   int16_t max_w, bool bold, GuiColor fg, bool is_dark_bg,
+                                   bool hover_link_active, uint32_t hover_link_s, bool has_sel,
+                                   uint32_t sel_a, uint32_t sel_b, GuiColor sel_bg, GuiColor *buf,
+                                   int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                                   int16_t x0, int64_t y0_64, int16_t hit_x, int64_t hit_y64);
 
 /* Diff, GFM table, syntax-highlighted code & ANSI walkers (egui_docview_blocks.c) */
 typedef enum {
@@ -286,67 +267,48 @@ typedef enum {
 } DvSyntaxLang;
 
 DvSyntaxLang egui__dv_detect_lang(const char *title, uint16_t title_len);
-void egui__dv_paint_code_line(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
-                              const GuiRect *tile, const GuiRect *clip,
-                              int16_t x0, int16_t ly,
-                              const char *line, uint32_t len, uint8_t fs,
-                              GuiColor def_fg, DvSyntaxLang lang,
+void egui__dv_paint_code_line(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                              const GuiRect *clip, int16_t x0, int16_t ly, const char *line,
+                              uint32_t len, uint8_t fs, GuiColor def_fg, DvSyntaxLang lang,
                               bool *io_in_block_comment);
-DvWalkRes egui__dv_code_walk(const GuiCtx *ctx, DvWalkMode mode,
-                             const char *text, uint32_t text_len,
-                             uint8_t fs, int16_t max_w,
-                             GuiColor fg, DvSyntaxLang lang,
-                             bool has_sel, uint32_t sel_a, uint32_t sel_b,
-                             GuiColor sel_bg, GuiColor *buf, int16_t stride,
-                             const GuiRect *tile, const GuiRect *clip,
-                             int16_t x0, int64_t y0_64,
-                             int16_t hit_x, int64_t hit_y64);
+DvWalkRes egui__dv_code_walk(const GuiCtx *ctx, DvWalkMode mode, const char *text,
+                             uint32_t text_len, uint8_t fs, int16_t max_w, GuiColor fg,
+                             DvSyntaxLang lang, bool has_sel, uint32_t sel_a, uint32_t sel_b,
+                             GuiColor sel_bg, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                             const GuiRect *clip, int16_t x0, int64_t y0_64, int16_t hit_x,
+                             int64_t hit_y64);
 DvWalkRes egui__dv_code_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
-                                DvWalkMode mode, const char *text, uint32_t text_len,
-                                uint8_t fs, int16_t max_w,
-                                GuiColor fg, DvSyntaxLang lang,
-                                bool has_sel, uint32_t sel_a, uint32_t sel_b,
-                                GuiColor sel_bg, GuiColor *buf, int16_t stride,
-                                const GuiRect *tile, const GuiRect *clip,
-                                int16_t x0, int64_t y0_64,
-                                int16_t hit_x, int64_t hit_y64);
-DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
-                             const char *text, uint32_t text_len,
-                             uint8_t fs, int16_t max_w,
-                             GuiColor fg, bool is_dark_bg,
-                             bool has_sel, uint32_t sel_a, uint32_t sel_b,
-                             GuiColor sel_bg, GuiColor *buf, int16_t stride,
-                             const GuiRect *tile, const GuiRect *clip,
-                             int16_t x0, int64_t y0_64,
-                             int16_t hit_x, int64_t hit_y64);
-uint32_t egui__dv_ansi_copy_clean(const char *src, uint32_t start, uint32_t end,
-                                  char *dst, uint32_t cap, bool *out_truncated);
+                                DvWalkMode mode, const char *text, uint32_t text_len, uint8_t fs,
+                                int16_t max_w, GuiColor fg, DvSyntaxLang lang, bool has_sel,
+                                uint32_t sel_a, uint32_t sel_b, GuiColor sel_bg, GuiColor *buf,
+                                int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                                int16_t x0, int64_t y0_64, int16_t hit_x, int64_t hit_y64);
+DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode, const char *text,
+                             uint32_t text_len, uint8_t fs, int16_t max_w, GuiColor fg,
+                             bool is_dark_bg, bool has_sel, uint32_t sel_a, uint32_t sel_b,
+                             GuiColor sel_bg, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                             const GuiRect *clip, int16_t x0, int64_t y0_64, int16_t hit_x,
+                             int64_t hit_y64);
+uint32_t egui__dv_ansi_copy_clean(const char *src, uint32_t start, uint32_t end, char *dst,
+                                  uint32_t cap, bool *out_truncated);
 void egui__dv_diff_stats(const char *text, uint32_t len, uint32_t *out_add, uint32_t *out_del);
 int16_t egui__dv_diff_gutter_w(const GuiCtx *ctx, int16_t cw, uint8_t hdr_fs);
-DvWalkRes egui__dv_diff_walk(const GuiCtx *ctx, DvWalkMode mode,
-                             const char *text, uint32_t tlen,
-                             uint8_t code_fs, uint8_t hdr_fs,
-                             int16_t cw, bool has_sel,
-                             uint32_t sel_a, uint32_t sel_b,
-                             GuiColor *buf, int16_t stride,
-                             const GuiRect *tile, const GuiRect *clip,
-                             int16_t card_x1, int64_t y0_64,
-                             int16_t hit_x, int64_t hit_y64);
+DvWalkRes egui__dv_diff_walk(const GuiCtx *ctx, DvWalkMode mode, const char *text, uint32_t tlen,
+                             uint8_t code_fs, uint8_t hdr_fs, int16_t cw, bool has_sel,
+                             uint32_t sel_a, uint32_t sel_b, GuiColor *buf, int16_t stride,
+                             const GuiRect *tile, const GuiRect *clip, int16_t card_x1,
+                             int64_t y0_64, int16_t hit_x, int64_t hit_y64);
 bool egui__dv_table_has_unescaped_pipe(const char *s, uint32_t a, uint32_t b);
 uint32_t egui__dv_table_split_row(const char *s, uint32_t ls, uint32_t le,
                                   uint32_t out_cs[DV_TABLE_MAX_COLS],
                                   uint32_t out_ce[DV_TABLE_MAX_COLS]);
 bool egui__dv_table_parse_sep(const char *s, uint32_t ls, uint32_t le,
-                              DvColAlign out_align[DV_TABLE_MAX_COLS],
-                              uint32_t *out_ncols);
-DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
-                              const char *text, uint32_t tlen,
-                              uint8_t fs, int16_t cw, GuiColor fg, bool is_dark,
-                              bool has_sel, uint32_t sel_a, uint32_t sel_b,
-                              GuiColor sel_bg, GuiColor *buf, int16_t stride,
-                              const GuiRect *tile, const GuiRect *clip,
-                              int16_t card_x1, int64_t y0_64,
-                              int16_t hit_x, int64_t hit_y64);
+                              DvColAlign out_align[DV_TABLE_MAX_COLS], uint32_t *out_ncols);
+DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode, const char *text, uint32_t tlen,
+                              uint8_t fs, int16_t cw, GuiColor fg, bool is_dark, bool has_sel,
+                              uint32_t sel_a, uint32_t sel_b, GuiColor sel_bg, GuiColor *buf,
+                              int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                              int16_t card_x1, int64_t y0_64, int16_t hit_x, int64_t hit_y64);
 
 /* Core layout/cache/selection helpers shared with egui_docview_input.c */
 GuiDocViewSlot *egui__dv_find_slot(GuiCtx *ctx, GuiIdx idx);
@@ -354,21 +316,19 @@ const GuiDocViewSlot *egui__dv_find_slot_c(const GuiCtx *ctx, GuiIdx idx);
 GuiDocViewSlot *egui__dv_ensure_slot(GuiCtx *ctx, GuiIdx idx);
 bool egui__dv_block_collapsed_raw(const GuiDocViewSlot *s, uint32_t bi);
 void egui__dv_set_block_collapsed_raw(GuiDocViewSlot *s, uint32_t bi, bool collapsed);
-bool egui__dv_geometry(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body,
-                       int16_t *out_cx1, int16_t *out_cw, int16_t *out_pad_y,
-                       uint8_t *out_base_fs, CssComputed *out_st);
-void egui__dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
-                            int16_t cw, uint8_t base_fs, DvBlockMetrics *out);
-int32_t egui__dv_compute_total_h(const GuiCtx *ctx, const GuiDocViewSlot *s,
-                                 int16_t cw, int16_t pad_y, uint8_t base_fs);
-void egui__dv_find_start_block(const GuiDocViewSlot *s, int16_t cw, int16_t pad_y,
-                               uint8_t base_fs, int32_t target_y,
-                               uint32_t *out_bi, int64_t *out_y);
+bool egui__dv_geometry(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_body, int16_t *out_cx1,
+                       int16_t *out_cw, int16_t *out_pad_y, uint8_t *out_base_fs,
+                       CssComputed *out_st);
+void egui__dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi, int16_t cw,
+                            uint8_t base_fs, DvBlockMetrics *out);
+int32_t egui__dv_compute_total_h(const GuiCtx *ctx, const GuiDocViewSlot *s, int16_t cw,
+                                 int16_t pad_y, uint8_t base_fs);
+void egui__dv_find_start_block(const GuiDocViewSlot *s, int16_t cw, int16_t pad_y, uint8_t base_fs,
+                               int32_t target_y, uint32_t *out_bi, int64_t *out_y);
 int32_t egui__dv_max_scroll(const GuiCtx *ctx, GuiIdx idx, const GuiDocViewSlot *s,
                             GuiRect *out_body, int32_t *out_total_h);
 void egui__dv_sync_scroll(GuiCtx *ctx, GuiIdx idx, GuiDocViewSlot *s, bool pin_if_sticky);
-bool egui__dv_has_nonempty_sel(const GuiDocViewSlot *s,
-                               uint32_t *out_sb, uint32_t *out_so,
+bool egui__dv_has_nonempty_sel(const GuiDocViewSlot *s, uint32_t *out_sb, uint32_t *out_so,
                                uint32_t *out_eb, uint32_t *out_eo);
 
 #endif /* EGUI_DOCVIEW_INTERNAL_H */

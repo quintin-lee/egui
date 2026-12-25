@@ -26,7 +26,8 @@ static void gauge_fmt_val_unit(int16_t val, const char *unit, char *buf, uint16_
     }
     uint16_t pos = 0u;
     if (neg && pos + 1u < cap) buf[pos++] = '-';
-    while (rn > 0u && pos + 1u < cap) buf[pos++] = rev[--rn];
+    while (rn > 0u && pos + 1u < cap)
+        buf[pos++] = rev[--rn];
     if (unit && unit[0] && pos + 2u < cap) {
         buf[pos++] = ' ';
         for (uint16_t i = 0u; unit[i] && pos + 1u < cap; i++) {
@@ -87,7 +88,8 @@ static int32_t gauge_val_deg(const GuiGaugeSlot *s, int16_t v)
 /** Initialize all gauge slots during context setup. */
 void egui__gauge_init(GuiCtx *ctx)
 {
-    for (uint16_t i = 0u; i < EGUI_MAX_GAUGES; i++) gauge_reset_slot(&ctx->gauges[i]);
+    for (uint16_t i = 0u; i < EGUI_MAX_GAUGES; i++)
+        gauge_reset_slot(&ctx->gauges[i]);
 }
 
 /** Stop any active needle animation and release the gauge slot owned by node `idx`. */
@@ -154,14 +156,15 @@ bool egui_gauge_geometry(const GuiCtx *ctx, GuiIdx idx, int16_t *out_cx, int16_t
  *    below the needle.
  */
 void egui__gauge_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,
-                       const GuiRect *tile, const GuiRect *clip,
-                       const GuiNode *n, const CssComputed *st)
+                       const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
+                       const CssComputed *st)
 {
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     uint8_t rad_box = st->radius ? st->radius : (EGUI_DESKTOP ? 8u : 6u);
     if (st->has_bg) egui_draw_rrect(buf, stride, tile, clip, nb, rad_box, st->bg_color);
     if (st->border_w) {
-        egui_draw_rrect_border(buf, stride, tile, clip, nb, rad_box, st->border_w, st->border_color);
+        egui_draw_rrect_border(buf, stride, tile, clip, nb, rad_box, st->border_w,
+                               st->border_color);
     }
 
     int16_t cx = 0, cy = 0, rad = 0, tip_x = 0, tip_y = 0;
@@ -181,9 +184,8 @@ void egui__gauge_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
     GuiColor tick_min_c = EGUI_COL(0x94, 0xA3, 0xB8);
     GuiColor needle_c = s ? s->needle_color : EGUI_COL(0xEF, 0x44, 0x44);
     GuiColor hub_c = EGUI_COL(0x1E, 0x29, 0x3B);
-    GuiColor fg_c = (st->text_color != EGUI_COLOR_WHITE)
-                        ? st->text_color
-                        : EGUI_COL(0x0F, 0x17, 0x2A);
+    GuiColor fg_c =
+        (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : EGUI_COL(0x0F, 0x17, 0x2A);
 
     egui_draw_arc(buf, stride, tile, clip, cx, cy, rad, arc_w, start_d, sweep_d, track_c);
 
@@ -199,8 +201,8 @@ void egui__gauge_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
             int32_t zd1 = (int32_t)start_d + ((zt - min_v) * (int32_t)sweep_d) / rng;
             int16_t z_sweep = (int16_t)(zd1 - zd0);
             if (z_sweep != 0) {
-                egui_draw_arc(buf, stride, tile, clip, cx, cy, rad, arc_w,
-                              (int16_t)zd0, z_sweep, z->color);
+                egui_draw_arc(buf, stride, tile, clip, cx, cy, rad, arc_w, (int16_t)zd0, z_sweep,
+                              z->color);
             }
         }
     }
@@ -218,12 +220,13 @@ void egui__gauge_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
                     int16_t tlen = is_maj ? (EGUI_DESKTOP ? 7 : 5) : (EGUI_DESKTOP ? 4 : 3);
                     int16_t r_in = (int16_t)(r_out - tlen);
                     if (r_in < 2) r_in = 2;
-                    int32_t tdeg = (int32_t)start_d + ((int32_t)k * (int32_t)sweep_d) / (int32_t)total;
+                    int32_t tdeg =
+                        (int32_t)start_d + ((int32_t)k * (int32_t)sweep_d) / (int32_t)total;
                     int16_t ox = 0, oy = 0, ix = 0, iy = 0;
                     egui__arc_pt(cx, cy, r_out, tdeg, &ox, &oy);
                     egui__arc_pt(cx, cy, r_in, tdeg, &ix, &iy);
-                    egui_draw_line(buf, stride, tile, clip, ox, oy, ix, iy,
-                                   is_maj ? 2u : 1u, is_maj ? tick_maj_c : tick_min_c);
+                    egui_draw_line(buf, stride, tile, clip, ox, oy, ix, iy, is_maj ? 2u : 1u,
+                                   is_maj ? tick_maj_c : tick_min_c);
                 }
             }
         }
@@ -257,16 +260,15 @@ void egui__gauge_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t str
         int16_t ty1 = (int16_t)(cy + hub_r + 5);
         int16_t ty2 = (int16_t)(n->y + n->h - 1 - inset);
         if (ty1 + lh / 2 <= ty2) {
-            GuiRect tb = { (int16_t)(n->x + inset), ty1, (int16_t)(n->x + n->w - 1 - inset), ty2 };
-            egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tb, txt,
-                                   st->font_size, fg_c, TEXT_ALIGN_CENTER);
+            GuiRect tb = {(int16_t)(n->x + inset), ty1, (int16_t)(n->x + n->w - 1 - inset), ty2};
+            egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tb, txt, st->font_size, fg_c,
+                                   TEXT_ALIGN_CENTER);
         }
     }
 }
 
 /** Configure gauge `[min_val, max_val]` bounds and initial needle reading. */
-bool egui_gauge_configure(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_val,
-                          int16_t value)
+bool egui_gauge_configure(GuiCtx *ctx, GuiIdx idx, int16_t min_val, int16_t max_val, int16_t value)
 {
     GuiGaugeSlot *s = ensure_gauge_slot(ctx, idx);
     if (!s) return false;
@@ -312,8 +314,8 @@ static void gauge_anim_step(GuiCtx *ctx, GuiIdx node, int32_t value, void *user)
 }
 
 /** Smoothly animate the gauge needle from current value to `target_value` over `duration_ms`. */
-bool egui_gauge_animate_to(GuiCtx *ctx, GuiIdx idx, int16_t target_value,
-                           uint32_t duration_ms, GuiEase ease)
+bool egui_gauge_animate_to(GuiCtx *ctx, GuiIdx idx, int16_t target_value, uint32_t duration_ms,
+                           GuiEase ease)
 {
     GuiGaugeSlot *s = ensure_gauge_slot(ctx, idx);
     if (!s) return false;
@@ -359,8 +361,8 @@ void egui_gauge_set_ticks(GuiCtx *ctx, GuiIdx idx, uint8_t major_ticks, uint8_t 
  * for the needle color and the tick color when the value falls in
  * that range.
  */
-bool egui_gauge_set_zone(GuiCtx *ctx, GuiIdx idx, uint8_t zone_idx,
-                         int16_t from_val, int16_t to_val, GuiColor color)
+bool egui_gauge_set_zone(GuiCtx *ctx, GuiIdx idx, uint8_t zone_idx, int16_t from_val,
+                         int16_t to_val, GuiColor color)
 {
     if (zone_idx >= EGUI_GAUGE_MAX_ZONES) return false;
     GuiGaugeSlot *s = ensure_gauge_slot(ctx, idx);

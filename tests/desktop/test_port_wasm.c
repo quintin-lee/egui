@@ -10,13 +10,14 @@
 static int g_fail = 0;
 static int g_checks = 0;
 
-#define CHECK(cond) do { \
-    g_checks++; \
-    if (!(cond)) { \
-        g_fail++; \
-        fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-    } \
-} while (0)
+#define CHECK(cond)                                                         \
+    do {                                                                    \
+        g_checks++;                                                         \
+        if (!(cond)) {                                                      \
+            g_fail++;                                                       \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+        }                                                                   \
+    } while (0)
 
 static int g_btn_clicks = 0;
 static char g_input_buf[32];
@@ -31,24 +32,24 @@ static void on_wasm_btn_click(GuiIdx node, void *user)
 int main(void)
 {
     static const CssProp props[] = {
-        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
-        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
-        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFF112233u} },
-        { PROP_PAD, UNIT_PX, {.i16 = 8} },
-        { PROP_GAP, UNIT_PX, {.i16 = 8} },
+        {PROP_WIDTH, UNIT_PCT, {.i16 = 100}},
+        {PROP_HEIGHT, UNIT_PCT, {.i16 = 100}},
+        {PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFF112233u}},
+        {PROP_PAD, UNIT_PX, {.i16 = 8}},
+        {PROP_GAP, UNIT_PX, {.i16 = 8}},
 
-        { PROP_WIDTH, UNIT_PX, {.i16 = 100} },
-        { PROP_HEIGHT, UNIT_PX, {.i16 = 32} },
-        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFAA5511u} },
+        {PROP_WIDTH, UNIT_PX, {.i16 = 100}},
+        {PROP_HEIGHT, UNIT_PX, {.i16 = 32}},
+        {PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFAA5511u}},
     };
     static const CssRule rules[] = {
-        { (0u << 8) | 0u, TAG_BOX, 0u, 0u, 0u, 5u },
-        { (1u << 8) | 1u, TAG_BTN, 0u, 0u, 5u, 3u },
-        { (1u << 8) | 2u, TAG_INPUT, 0u, 0u, 5u, 3u },
+        {(0u << 8) | 0u, TAG_BOX, 0u, 0u, 0u, 5u},
+        {(1u << 8) | 1u, TAG_BTN, 0u, 0u, 5u, 3u},
+        {(1u << 8) | 2u, TAG_INPUT, 0u, 0u, 5u, 3u},
     };
-    static const GuiStylesheet sheet = { rules, 3u, props };
+    static const GuiStylesheet sheet = {rules, 3u, props};
 
-    WasmPortConfig cfg = { 320, 200 };
+    WasmPortConfig cfg = {320, 200};
     WasmPort *p = wasm_port_create(&cfg);
     CHECK(p != NULL);
 

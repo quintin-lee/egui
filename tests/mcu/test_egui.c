@@ -25,10 +25,14 @@ void cap_flush(const GuiRect *area, const GuiColor *px)
 
 void cap_clear(GuiColor c)
 {
-    for (int i = 0; i < CAP_W * CAP_H; i++) g_cap[i] = c;
+    for (int i = 0; i < CAP_W * CAP_H; i++)
+        g_cap[i] = c;
 }
 
-GuiColor px(int x, int y) { return g_cap[y * CAP_W + x]; }
+GuiColor px(int x, int y)
+{
+    return g_cap[y * CAP_W + x];
+}
 
 static void hw_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor c)
 {
@@ -47,7 +51,7 @@ GuiHal cap_hal(void)
 
 GuiRect R(int16_t x1, int16_t y1, int16_t x2, int16_t y2)
 {
-    GuiRect r = { x1, y1, x2, y2 };
+    GuiRect r = {x1, y1, x2, y2};
     return r;
 }
 

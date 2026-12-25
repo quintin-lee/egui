@@ -11,13 +11,14 @@
 static int g_fail = 0;
 static int g_checks = 0;
 
-#define CHECK(cond) do { \
-    g_checks++; \
-    if (!(cond)) { \
-        g_fail++; \
-        fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-    } \
-} while (0)
+#define CHECK(cond)                                                         \
+    do {                                                                    \
+        g_checks++;                                                         \
+        if (!(cond)) {                                                      \
+            g_fail++;                                                       \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+        }                                                                   \
+    } while (0)
 
 static bool read_ppm_pixel(const char *path, int want_w, int want_h, int px_x, int px_y,
                            uint8_t out_rgb[3])
@@ -28,7 +29,8 @@ static bool read_ppm_pixel(const char *path, int want_w, int want_h, int px_x, i
     size_t n = fread(hdr, 1u, sizeof(hdr) - 1u, f);
     hdr[n] = '\0';
     int w = 0, h = 0, maxv = 0;
-    if (sscanf(hdr, "P6 %d %d %d", &w, &h, &maxv) != 3 || w != want_w || h != want_h || maxv != 255) {
+    if (sscanf(hdr, "P6 %d %d %d", &w, &h, &maxv) != 3 || w != want_w || h != want_h ||
+        maxv != 255) {
         fclose(f);
         return false;
     }
@@ -52,24 +54,24 @@ static bool read_ppm_pixel(const char *path, int want_w, int want_h, int px_x, i
 int main(void)
 {
     static const CssProp props_a[] = {
-        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
-        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
-        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFF1020F0u} },
+        {PROP_WIDTH, UNIT_PCT, {.i16 = 100}},
+        {PROP_HEIGHT, UNIT_PCT, {.i16 = 100}},
+        {PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFF1020F0u}},
     };
     static const CssRule rules_a[] = {
-        { 0x0000u, TAG_BOX, 0u, 0u, 0u, 3u },
+        {0x0000u, TAG_BOX, 0u, 0u, 0u, 3u},
     };
-    static const GuiStylesheet sheet_a = { rules_a, 1u, props_a };
+    static const GuiStylesheet sheet_a = {rules_a, 1u, props_a};
 
     static const CssProp props_b[] = {
-        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
-        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
-        { PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFE04020u} },
+        {PROP_WIDTH, UNIT_PCT, {.i16 = 100}},
+        {PROP_HEIGHT, UNIT_PCT, {.i16 = 100}},
+        {PROP_BG_COLOR, UNIT_RAW, {.u32 = 0xFFE04020u}},
     };
     static const CssRule rules_b[] = {
-        { 0x0000u, TAG_BOX, 0u, 0u, 0u, 3u },
+        {0x0000u, TAG_BOX, 0u, 0u, 0u, 3u},
     };
-    static const GuiStylesheet sheet_b = { rules_b, 1u, props_b };
+    static const GuiStylesheet sheet_b = {rules_b, 1u, props_b};
 
     PcPortConfig ca = {
         .title = "Win A",
@@ -110,7 +112,7 @@ int main(void)
     pc_port_dump_ppm(pa, ppm_a);
     pc_port_dump_ppm(pb, ppm_b);
 
-    uint8_t rgb_a[3] = { 0 }, rgb_b[3] = { 0 };
+    uint8_t rgb_a[3] = {0}, rgb_b[3] = {0};
     CHECK(read_ppm_pixel(ppm_a, 320, 200, 50, 50, rgb_a));
     CHECK(rgb_a[0] == 0x10u && rgb_a[1] == 0x20u && rgb_a[2] == 0xF0u);
     CHECK(read_ppm_pixel(ppm_b, 480, 260, 400, 220, rgb_b));
@@ -120,16 +122,16 @@ int main(void)
     remove(ppm_b);
 
     /* Poll both ports cleanly, wake only B, destroy A while B keeps working. */
-    PcPort *ports[2] = { pa, pb };
-    GuiCtx *ctxs[2] = { &ctx_a, &ctx_b };
-    int redraws[2] = { 0, 0 };
+    PcPort *ports[2] = {pa, pb};
+    GuiCtx *ctxs[2] = {&ctx_a, &ctx_b};
+    int redraws[2] = {0, 0};
     pc_port_wake(pb);
     int open_cnt = pc_port_poll_multi(ports, ctxs, redraws, 2, 0);
     CHECK(open_cnt == 2);
     CHECK(redraws[0] == 0 && redraws[1] == 1);
 
     pc_port_destroy(pa);
-    egui_invalidate(&ctx_b, (GuiRect){ 0, 0, 479, 259 });
+    egui_invalidate(&ctx_b, (GuiRect){0, 0, 479, 259});
     pc_port_render(pb, &ctx_b);
     pc_port_destroy(pb);
 

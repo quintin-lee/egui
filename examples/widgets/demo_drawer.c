@@ -5,7 +5,8 @@ static GuiIdx g_drawer = EGUI_NULL_IDX;
 
 static void on_drawer_closed(GuiIdx n, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     demo_status("Drawer closed");
 }
 
@@ -15,11 +16,36 @@ static void open_edge(GuiDrawerEdge edge, int16_t size_px, const char *name)
     demo_status("Drawer opened from %s", name);
 }
 
-static void on_left(GuiIdx n, void *u)   { (void)n; (void)u; open_edge(EGUI_DRAWER_LEFT,   150, "Left");   }
-static void on_right(GuiIdx n, void *u)  { (void)n; (void)u; open_edge(EGUI_DRAWER_RIGHT,  150, "Right");  }
-static void on_top(GuiIdx n, void *u)    { (void)n; (void)u; open_edge(EGUI_DRAWER_TOP,    104, "Top");    }
-static void on_bottom(GuiIdx n, void *u) { (void)n; (void)u; open_edge(EGUI_DRAWER_BOTTOM, 104, "Bottom"); }
-static void on_close_dr(GuiIdx n, void *u) { (void)n; (void)u; egui_drawer_close_animated(&g_ctx, 140u); }
+static void on_left(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    open_edge(EGUI_DRAWER_LEFT, 150, "Left");
+}
+static void on_right(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    open_edge(EGUI_DRAWER_RIGHT, 150, "Right");
+}
+static void on_top(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    open_edge(EGUI_DRAWER_TOP, 104, "Top");
+}
+static void on_bottom(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    open_edge(EGUI_DRAWER_BOTTOM, 104, "Bottom");
+}
+static void on_close_dr(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    egui_drawer_close_animated(&g_ctx, 140u);
+}
 
 static void build_demo(GuiIdx body)
 {
@@ -44,7 +70,8 @@ static void build_demo(GuiIdx body)
     GuiIdx cb = demo_btn(g_drawer, CLS_PRIMARY, "Close", on_close_dr);
     egui_set_size(&g_ctx, cb, 96, 26);
 
-    egui_drawer_open_animated(&g_ctx, g_drawer, EGUI_DRAWER_LEFT, 150, true, 160u, on_drawer_closed);
+    egui_drawer_open_animated(&g_ctx, g_drawer, EGUI_DRAWER_LEFT, 150, true, 160u,
+                              on_drawer_closed);
     demo_status("Drawer opened from Left");
 }
 

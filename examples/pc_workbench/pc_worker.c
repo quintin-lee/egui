@@ -64,9 +64,9 @@ static bool worker_push_chunked_code_blocking(PcWorker *w, uint32_t job_id, uint
                                               uint32_t len, uint32_t chunk_bytes,
                                               uint32_t step_delay_ms);
 
-static bool worker_push_chunked_blocking(PcWorker *w, uint32_t job_id, uint8_t kind,
-                                         uint8_t flags, const char *text, uint32_t len,
-                                         uint32_t chunk_bytes, uint32_t step_delay_ms)
+static bool worker_push_chunked_blocking(PcWorker *w, uint32_t job_id, uint8_t kind, uint8_t flags,
+                                         const char *text, uint32_t len, uint32_t chunk_bytes,
+                                         uint32_t step_delay_ms)
 {
     return worker_push_chunked_code_blocking(w, job_id, kind, flags, 0, text, len, chunk_bytes,
                                              step_delay_ms);
@@ -138,8 +138,8 @@ static bool worker_wait_approval(PcWorker *w, uint32_t job_id, int32_t req_id, c
 }
 
 #if defined(__linux__) || defined(__APPLE__)
-static bool worker_emit_text(PcWorker *w, uint32_t job_id, uint8_t kind,
-                             uint8_t flags, const char *text)
+static bool worker_emit_text(PcWorker *w, uint32_t job_id, uint8_t kind, uint8_t flags,
+                             const char *text)
 {
     GuiWorkerEvent ev;
     memset(&ev, 0, sizeof(ev));
@@ -165,10 +165,11 @@ static size_t utf8_safe_prefix(const char *buf, size_t total)
     }
     if (emit_len == 0u) return total;
     uint8_t lead = (uint8_t)buf[emit_len - 1u];
-    size_t expect = (lead < 0x80u) ? 1u
-                  : ((lead & 0xE0u) == 0xC0u) ? 2u
-                  : ((lead & 0xF0u) == 0xE0u) ? 3u
-                  : ((lead & 0xF8u) == 0xF0u) ? 4u : 1u;
+    size_t expect = (lead < 0x80u)              ? 1u
+                    : ((lead & 0xE0u) == 0xC0u) ? 2u
+                    : ((lead & 0xF0u) == 0xE0u) ? 3u
+                    : ((lead & 0xF8u) == 0xF0u) ? 4u
+                                                : 1u;
     if (total - (emit_len - 1u) < expect) return emit_len - 1u;
     return total;
 }
@@ -178,16 +179,20 @@ static bool write_all_fd(int fd, const char *buf, size_t len)
     size_t off = 0u;
     while (off < len) {
         ssize_t wn = write(fd, buf + off, len - off);
-        if (wn > 0) off += (size_t)wn;
-        else if (wn < 0 && errno == EINTR) continue;
-        else return false;
+        if (wn > 0)
+            off += (size_t)wn;
+        else if (wn < 0 && errno == EINTR)
+            continue;
+        else
+            return false;
     }
     return true;
 }
 
 static const char *json_skip_ws(const char *p)
 {
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+        p++;
     return p;
 }
 
@@ -197,8 +202,10 @@ static const char *json_skip_value(const char *p)
     if (*p == '"') {
         p++;
         while (*p && *p != '"') {
-            if (*p == '\\' && p[1]) p += 2;
-            else p++;
+            if (*p == '\\' && p[1])
+                p += 2;
+            else
+                p++;
         }
         if (*p == '"') p++;
         return p;
@@ -214,13 +221,16 @@ static const char *json_skip_value(const char *p)
                 p = next;
                 continue;
             }
-            if (*p == open_c) depth++;
-            else if (*p == close_c) depth--;
+            if (*p == open_c)
+                depth++;
+            else if (*p == close_c)
+                depth--;
             p++;
         }
         return p;
     }
-    while (*p && *p != ',' && *p != '}' && *p != ']') p++;
+    while (*p && *p != ',' && *p != '}' && *p != ']')
+        p++;
     return p;
 }
 
@@ -246,8 +256,10 @@ static const char *json_find_key(const char *obj, const char *key)
         const char *ks = p + 1;
         const char *ke = ks;
         while (*ke && *ke != '"') {
-            if (*ke == '\\' && ke[1]) ke += 2;
-            else ke++;
+            if (*ke == '\\' && ke[1])
+                ke += 2;
+            else
+                ke++;
         }
         size_t cur_klen = (size_t)(ke - ks);
         p = (*ke == '"') ? (ke + 1) : ke;
@@ -268,10 +280,14 @@ static bool parse_hex4(const char *p, uint32_t *out)
     for (int i = 0; i < 4; i++) {
         char hx = p[i];
         uint32_t d;
-        if (hx >= '0' && hx <= '9') d = (uint32_t)(hx - '0');
-        else if (hx >= 'a' && hx <= 'f') d = (uint32_t)(hx - 'a' + 10);
-        else if (hx >= 'A' && hx <= 'F') d = (uint32_t)(hx - 'A' + 10);
-        else return false;
+        if (hx >= '0' && hx <= '9')
+            d = (uint32_t)(hx - '0');
+        else if (hx >= 'a' && hx <= 'f')
+            d = (uint32_t)(hx - 'a' + 10);
+        else if (hx >= 'A' && hx <= 'F')
+            d = (uint32_t)(hx - 'A' + 10);
+        else
+            return false;
         code = (code << 4) | d;
     }
     *out = code;
@@ -315,18 +331,22 @@ static bool json_get_str(const char *obj, const char *key, char *out, size_t cap
         char ch = *v++;
         if (ch == '\\' && *v) {
             char esc = *v++;
-            if (esc == 'n') ch = '\n';
-            else if (esc == 'r') ch = '\r';
-            else if (esc == 't') ch = '\t';
-            else if (esc == 'b') ch = '\b';
-            else if (esc == 'f') ch = '\f';
+            if (esc == 'n')
+                ch = '\n';
+            else if (esc == 'r')
+                ch = '\r';
+            else if (esc == 't')
+                ch = '\t';
+            else if (esc == 'b')
+                ch = '\b';
+            else if (esc == 'f')
+                ch = '\f';
             else if (esc == 'u' && v[0] && v[1] && v[2] && v[3]) {
                 uint32_t cp = 0u;
                 if (parse_hex4(v, &cp)) {
                     v += 4;
-                    if (cp >= 0xD800u && cp <= 0xDBFFu &&
-                        v[0] == '\\' && v[1] == 'u' &&
-                        v[2] && v[3] && v[4] && v[5]) {
+                    if (cp >= 0xD800u && cp <= 0xDBFFu && v[0] == '\\' && v[1] == 'u' && v[2] &&
+                        v[3] && v[4] && v[5]) {
                         uint32_t lo = 0u;
                         if (parse_hex4(v + 2, &lo) && lo >= 0xDC00u && lo <= 0xDFFFu) {
                             v += 6;
@@ -389,8 +409,8 @@ static void json_escape_into(const char *src, char *dst, size_t cap)
     dst[o] = '\0';
 }
 
-static bool worker_dispatch_jsonl_line(PcWorker *w, uint32_t job_id, const char *line,
-                                       int in_wr_fd, bool *ok_out)
+static bool worker_dispatch_jsonl_line(PcWorker *w, uint32_t job_id, const char *line, int in_wr_fd,
+                                       bool *ok_out)
 {
     const char *s = json_skip_ws(line);
     if (*s != '{') return false;
@@ -409,12 +429,12 @@ static bool worker_dispatch_jsonl_line(PcWorker *w, uint32_t job_id, const char 
     bool ok = true;
     if (strcmp(ev_type, "thinking") == 0) {
         const char *msg = has_text ? text_buf : (has_title ? title_buf : "");
-        ok = worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_THINKING, 0u, ev_id,
-                                               msg, (uint32_t)strlen(msg), 96u, 0u);
+        ok = worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_THINKING, 0u, ev_id, msg,
+                                               (uint32_t)strlen(msg), 96u, 0u);
     } else if (strcmp(ev_type, "plan") == 0) {
         const char *msg = has_text ? text_buf : (has_title ? title_buf : "");
-        ok = worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_PLAN, 0u, ev_id,
-                                               msg, (uint32_t)strlen(msg), 96u, 0u);
+        ok = worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_PLAN, 0u, ev_id, msg,
+                                               (uint32_t)strlen(msg), 96u, 0u);
     } else if (strcmp(ev_type, "tool_start") == 0) {
         const char *msg = has_title ? title_buf : (has_text ? text_buf : "tool");
         GuiWorkerEvent ev;
@@ -431,7 +451,8 @@ static bool worker_dispatch_jsonl_line(PcWorker *w, uint32_t job_id, const char 
     } else if (strcmp(ev_type, "tool_output") == 0) {
         uint8_t fl = (uint8_t)EGUI_DOC_STATUS_OK;
         if (has_status) {
-            if (strcmp(status_buf, "running") == 0) fl = (uint8_t)EGUI_DOC_STATUS_RUNNING;
+            if (strcmp(status_buf, "running") == 0)
+                fl = (uint8_t)EGUI_DOC_STATUS_RUNNING;
             else if (strcmp(status_buf, "error") == 0 || strcmp(status_buf, "err") == 0) {
                 fl = (uint8_t)EGUI_DOC_STATUS_ERR;
             }
@@ -441,12 +462,12 @@ static bool worker_dispatch_jsonl_line(PcWorker *w, uint32_t job_id, const char 
                                                msg, (uint32_t)strlen(msg), 96u, 0u);
     } else if (strcmp(ev_type, "diff") == 0) {
         const char *msg = has_text ? text_buf : "";
-        ok = worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_DIFF, 0u, ev_id,
-                                               msg, (uint32_t)strlen(msg), 96u, 0u);
+        ok = worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_DIFF, 0u, ev_id, msg,
+                                               (uint32_t)strlen(msg), 96u, 0u);
     } else if (strcmp(ev_type, "delta") == 0 || strcmp(ev_type, "text") == 0) {
         const char *msg = has_text ? text_buf : "";
-        ok = worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_TEXT_DELTA, 0u, ev_id,
-                                               msg, (uint32_t)strlen(msg), 96u, 0u);
+        ok = worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_TEXT_DELTA, 0u, ev_id, msg,
+                                               (uint32_t)strlen(msg), 96u, 0u);
     } else if (strcmp(ev_type, "status") == 0) {
         const char *msg = has_text ? text_buf : (has_title ? title_buf : "");
         ok = worker_emit_text(w, job_id, EGUI_WORKER_EV_STATUS, 0u, msg);
@@ -511,10 +532,8 @@ static char *alloc_env_kv(const char *k, const char *v)
 
 static bool is_egui_override_env(const char *entry)
 {
-    static const char *const k_ov[] = {
-        "EGUI_CWD=", "EGUI_PROMPT=", "EGUI_ATTACH=",
-        "EGUI_MODEL=", "EGUI_EFFORT=", "EGUI_SANDBOX="
-    };
+    static const char *const k_ov[] = {"EGUI_CWD=",   "EGUI_PROMPT=", "EGUI_ATTACH=",
+                                       "EGUI_MODEL=", "EGUI_EFFORT=", "EGUI_SANDBOX="};
     for (size_t i = 0u; i < sizeof(k_ov) / sizeof(k_ov[0]); i++) {
         size_t kl = strlen(k_ov[i]);
         if (strncmp(entry, k_ov[i], kl) == 0) return true;
@@ -524,7 +543,8 @@ static bool is_egui_override_env(const char *entry)
 
 static void free_child_envp(char **envp, char *owned[6], size_t owned_cnt)
 {
-    for (size_t i = 0u; i < owned_cnt; i++) free(owned[i]);
+    for (size_t i = 0u; i < owned_cnt; i++)
+        free(owned[i]);
     free(envp);
 }
 
@@ -533,7 +553,8 @@ static char **build_child_envp(const PcWorker *w, char *owned[6], size_t *owned_
     *owned_cnt = 0u;
     size_t base_cnt = 0u;
     if (environ) {
-        while (environ[base_cnt] != NULL) base_cnt++;
+        while (environ[base_cnt] != NULL)
+            base_cnt++;
     }
     char **envp = (char **)calloc(base_cnt + 7u, sizeof(char *));
     if (!envp) return NULL;
@@ -548,12 +569,12 @@ static char **build_child_envp(const PcWorker *w, char *owned[6], size_t *owned_
         const char *k;
         const char *v;
     } kvs[6] = {
-        { "EGUI_CWD", w->work_cwd[0] ? w->work_cwd : NULL },
-        { "EGUI_PROMPT", w->work_prompt },
-        { "EGUI_ATTACH", w->work_attach[0] ? w->work_attach : NULL },
-        { "EGUI_MODEL", w->work_model[0] ? w->work_model : NULL },
-        { "EGUI_EFFORT", w->work_effort[0] ? w->work_effort : NULL },
-        { "EGUI_SANDBOX", w->work_sandbox[0] ? w->work_sandbox : NULL },
+        {"EGUI_CWD", w->work_cwd[0] ? w->work_cwd : NULL},
+        {"EGUI_PROMPT", w->work_prompt},
+        {"EGUI_ATTACH", w->work_attach[0] ? w->work_attach : NULL},
+        {"EGUI_MODEL", w->work_model[0] ? w->work_model : NULL},
+        {"EGUI_EFFORT", w->work_effort[0] ? w->work_effort : NULL},
+        {"EGUI_SANDBOX", w->work_sandbox[0] ? w->work_sandbox : NULL},
     };
     for (size_t i = 0u; i < 6u; i++) {
         if (!kvs[i].v) continue;
@@ -587,15 +608,14 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
         return 0;
     }
 
-    int in_pipe[2] = { -1, -1 };
-    int out_pipe[2] = { -1, -1 };
+    int in_pipe[2] = {-1, -1};
+    int out_pipe[2] = {-1, -1};
     if (pipe(in_pipe) != 0 || pipe(out_pipe) != 0) {
         if (in_pipe[0] >= 0) close(in_pipe[0]);
         if (in_pipe[1] >= 0) close(in_pipe[1]);
         if (out_pipe[0] >= 0) close(out_pipe[0]);
         if (out_pipe[1] >= 0) close(out_pipe[1]);
-        (void)worker_emit_text(w, job_id, EGUI_WORKER_EV_ERROR, 0u,
-                               "Failed to open backend pipes");
+        (void)worker_emit_text(w, job_id, EGUI_WORKER_EV_ERROR, 0u, "Failed to open backend pipes");
         return -1;
     }
     (void)fcntl(in_pipe[0], F_SETFD, FD_CLOEXEC);
@@ -603,24 +623,25 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
     (void)fcntl(out_pipe[0], F_SETFD, FD_CLOEXEC);
     (void)fcntl(out_pipe[1], F_SETFD, FD_CLOEXEC);
 
-    char *owned_env[6] = { NULL };
+    char *owned_env[6] = {NULL};
     size_t owned_env_cnt = 0u;
     char **child_envp = build_child_envp(w, owned_env, &owned_env_cnt);
-    char *const sh_argv[] = { (char *)"sh", (char *)"-c", w->work_backend_cmd, NULL };
+    char *const sh_argv[] = {(char *)"sh", (char *)"-c", w->work_backend_cmd, NULL};
 
     pid_t pid = fork();
     if (pid < 0) {
         free_child_envp(child_envp, owned_env, owned_env_cnt);
-        close(in_pipe[0]); close(in_pipe[1]);
-        close(out_pipe[0]); close(out_pipe[1]);
+        close(in_pipe[0]);
+        close(in_pipe[1]);
+        close(out_pipe[0]);
+        close(out_pipe[1]);
         (void)worker_emit_text(w, job_id, EGUI_WORKER_EV_ERROR, 0u,
                                "fork() failed for backend command");
         return -1;
     }
     if (pid == 0) {
         (void)setpgid(0, 0);
-        if (dup2(in_pipe[0], STDIN_FILENO) < 0 ||
-            dup2(out_pipe[1], STDOUT_FILENO) < 0 ||
+        if (dup2(in_pipe[0], STDIN_FILENO) < 0 || dup2(out_pipe[1], STDOUT_FILENO) < 0 ||
             dup2(out_pipe[1], STDERR_FILENO) < 0) {
             _exit(126);
         }
@@ -629,7 +650,8 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
         if (out_pipe[0] > STDERR_FILENO) close(out_pipe[0]);
         if (out_pipe[1] > STDERR_FILENO) close(out_pipe[1]);
         if (w->work_cwd[0]) {
-            if (chdir(w->work_cwd) != 0) { /* keep parent cwd */ }
+            if (chdir(w->work_cwd) != 0) { /* keep parent cwd */
+            }
         }
         execve("/bin/sh", sh_argv, child_envp ? child_envp : environ);
         _exit(127);
@@ -735,7 +757,8 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
                         line_len += take;
                     }
                     if (line_len + 1u >= sizeof(line_buf)) {
-                        /* Discard oversized JSONL objects until newline instead of dumping raw JSON. */
+                        /* Discard oversized JSONL objects until newline instead of dumping raw
+                         * JSON. */
                         discard_jsonl = true;
                         line_len = 0u;
                     }
@@ -762,8 +785,8 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
         line_buf[line_len] = '\0';
         bool ok = true;
         if (!worker_dispatch_jsonl_line(w, job_id, line_buf, in_wr_fd, &ok)) {
-            (void)worker_push_chunked_blocking(w, job_id, EGUI_WORKER_EV_TEXT_DELTA, 0u,
-                                               line_buf, (uint32_t)line_len, 96u, 0u);
+            (void)worker_push_chunked_blocking(w, job_id, EGUI_WORKER_EV_TEXT_DELTA, 0u, line_buf,
+                                               (uint32_t)line_len, 96u, 0u);
         }
     }
 
@@ -776,14 +799,16 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
             SDL_Delay(20u);
             if (waitpid_nohang_eintr(pid, &st) == 0) {
                 if (kill(-pid, SIGKILL) < 0 && errno == ESRCH) (void)kill(pid, SIGKILL);
-                while (waitpid(pid, &st, 0) < 0 && errno == EINTR) { }
+                while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
+                }
             }
         }
         return 0;
     }
 
     int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
     int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     snprintf(w->work_tool_output, sizeof(w->work_tool_output),
              "Backend process exited with status %d", code);
@@ -791,8 +816,8 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
         (void)worker_emit_text(w, job_id, EGUI_WORKER_EV_ERROR, 0u, w->work_tool_output);
         return -1;
     }
-    return worker_emit_text(w, job_id, EGUI_WORKER_EV_TOOL_OUTPUT,
-                            (uint8_t)EGUI_DOC_STATUS_OK, w->work_tool_output)
+    return worker_emit_text(w, job_id, EGUI_WORKER_EV_TOOL_OUTPUT, (uint8_t)EGUI_DOC_STATUS_OK,
+                            w->work_tool_output)
                ? 1
                : 0;
 }
@@ -866,7 +891,8 @@ static void worker_build_payload(PcWorker *w, uint32_t variant, bool mono_loaded
     if (is_help && !att_base) {
         snprintf(w->work_tool_title, sizeof(w->work_tool_title), "list_commands(\"/\")");
         snprintf(w->work_tool_output, sizeof(w->work_tool_output),
-                 "Command Palette: Ctrl+K | Slash commands: /help /diff /table /verify /theme /clear\n"
+                 "Command Palette: Ctrl+K | Slash commands: /help /diff /table /verify /theme "
+                 "/clear\n"
                  "File mentions: @src/egui_docview.c @src/egui_palette.c @include/egui.h");
         snprintf(w->work_reply_md, sizeof(w->work_reply_md),
                  "## AI Worker Shortcuts & Commands\n"
@@ -886,7 +912,8 @@ static void worker_build_payload(PcWorker *w, uint32_t variant, bool mono_loaded
                  "Prompt received: **%.320s**\n\n"
                  "> Streaming through `egui_md_parse_blocks()` from background worker thread "
                  "renders *partial* code fences and inline ~~drafts~~ without flicker.\n\n"
-                 "- Routed via `SDL_DROPFILE` -> [drop hook](egui://drop) (`pc_set_drop_file_cb()`)\n"
+                 "- Routed via `SDL_DROPFILE` -> [drop hook](egui://drop) "
+                 "(`pc_set_drop_file_cb()`)\n"
                  "- Delivered over lock-free `GuiWorkerQueue` + `pc_wake()`\n\n"
                  "```c\n"
                  "/* Zero-malloc SPSC event drain on GUI thread */\n"
@@ -941,15 +968,16 @@ static void worker_build_payload(PcWorker *w, uint32_t variant, bool mono_loaded
         snprintf(w->work_reply_md, sizeof(w->work_reply_md),
                  "## Worker Notes\n"
                  "Request: %.320s\n\n"
-                 "> Press Enter to send, Shift+Enter for newline, or Ctrl+Z / Ctrl+Y in the composer.\n\n"
+                 "> Press Enter to send, Shift+Enter for newline, or Ctrl+Z / Ctrl+Y in the "
+                 "composer.\n\n"
                  "- Background thread wakes SDL via `pc_wake()` on every SPSC push\n"
                  "- Code pills copy directly via `SDL_SetClipboardText()`",
                  w->work_prompt);
     }
 }
 
-static bool worker_emit_tool_step(PcWorker *w, uint32_t job_id, int32_t tool_id,
-                                  const char *title, const char *output, uint32_t step_ms)
+static bool worker_emit_tool_step(PcWorker *w, uint32_t job_id, int32_t tool_id, const char *title,
+                                  const char *output, uint32_t step_ms)
 {
     GuiWorkerEvent tev;
     memset(&tev, 0, sizeof(tev));
@@ -963,10 +991,9 @@ static bool worker_emit_tool_step(PcWorker *w, uint32_t job_id, int32_t tool_id,
     if (tl > 0u) memcpy(tev.text, title, tl);
     if (!worker_push_blocking(w, job_id, &tev)) return false;
     if (step_ms > 2u && !worker_sleep_cancelable(w, job_id, step_ms * 2u)) return false;
-    return worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_TOOL_OUTPUT,
-                                             (uint8_t)EGUI_DOC_STATUS_OK, tool_id, output,
-                                             (uint32_t)strlen(output), 96u,
-                                             step_ms > 2u ? step_ms : 0u);
+    return worker_push_chunked_code_blocking(
+        w, job_id, EGUI_WORKER_EV_TOOL_OUTPUT, (uint8_t)EGUI_DOC_STATUS_OK, tool_id, output,
+        (uint32_t)strlen(output), 96u, step_ms > 2u ? step_ms : 0u);
 }
 
 static bool worker_run_structured_demo(PcWorker *w, uint32_t job_id, uint32_t variant,
@@ -981,18 +1008,17 @@ static bool worker_run_structured_demo(PcWorker *w, uint32_t job_id, uint32_t va
              w->work_model[0] ? w->work_model : "Nova-Pro",
              w->work_effort[0] ? w->work_effort : "medium",
              w->work_sandbox[0] ? w->work_sandbox : "workspace-write");
-    if (!worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_THINKING, 0u, 0,
-                                           think_msg, (uint32_t)strlen(think_msg), 96u,
+    if (!worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_THINKING, 0u, 0, think_msg,
+                                           (uint32_t)strlen(think_msg), 96u,
                                            step_ms > 2u ? step_ms : 0u)) {
         return false;
     }
 
-    static const char k_plan[] =
-        "[x] Inspect workspace symbols and call sites\n"
-        "[x] Verify zero-malloc / MCU footprint invariants\n"
-        "[x] Stream diff & markdown summary";
-    if (!worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_PLAN, 0u, 0,
-                                           k_plan, (uint32_t)(sizeof(k_plan) - 1u), 96u, 0u)) {
+    static const char k_plan[] = "[x] Inspect workspace symbols and call sites\n"
+                                 "[x] Verify zero-malloc / MCU footprint invariants\n"
+                                 "[x] Stream diff & markdown summary";
+    if (!worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_PLAN, 0u, 0, k_plan,
+                                           (uint32_t)(sizeof(k_plan) - 1u), 96u, 0u)) {
         return false;
     }
 
@@ -1019,8 +1045,8 @@ static bool worker_run_structured_demo(PcWorker *w, uint32_t job_id, uint32_t va
         }
         int dec = 0;
         char fb[256];
-        if (!worker_wait_approval(w, job_id, 42, "shell: cmake --build build && ctest",
-                                  &dec, fb, sizeof(fb))) {
+        if (!worker_wait_approval(w, job_id, 42, "shell: cmake --build build && ctest", &dec, fb,
+                                  sizeof(fb))) {
             return false;
         }
         if (dec == 0) {
@@ -1029,9 +1055,9 @@ static bool worker_run_structured_demo(PcWorker *w, uint32_t job_id, uint32_t va
                                                     (uint8_t)EGUI_DOC_STATUS_ERR, 2, rej,
                                                     (uint32_t)strlen(rej), 96u, 0u);
         } else {
-            (void)worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_TOOL_OUTPUT,
-                                                    (uint8_t)EGUI_DOC_STATUS_OK, 2,
-                                                    "\nApproved -> 100% tests passed", 30u, 96u, 0u);
+            (void)worker_push_chunked_code_blocking(
+                w, job_id, EGUI_WORKER_EV_TOOL_OUTPUT, (uint8_t)EGUI_DOC_STATUS_OK, 2,
+                "\nApproved -> 100% tests passed", 30u, 96u, 0u);
         }
     } else {
         if (!worker_emit_tool_step(w, job_id, 2, "read_file(\"include/egui/egui_types.h\")",
@@ -1042,15 +1068,14 @@ static bool worker_run_structured_demo(PcWorker *w, uint32_t job_id, uint32_t va
     }
 
     if (variant == 0u || strncmp(w->work_prompt, "/diff", 5) == 0) {
-        static const char k_patch[] =
-            "@@ -1798,3 +1798,4 @@\n"
-            "     if (follow_bottom && sticky_bottom) {\n"
-            "-        egui_docview_set_scroll(ctx, dv, max_s);\n"
-            "+        egui_docview_scroll_to_bottom(ctx, dv);\n"
-            "+        egui_invalidate_node(ctx, dv);\n"
-            "     }\n";
-        if (!worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_DIFF, 0u, 0,
-                                               k_patch, (uint32_t)(sizeof(k_patch) - 1u), 96u, 0u)) {
+        static const char k_patch[] = "@@ -1798,3 +1798,4 @@\n"
+                                      "     if (follow_bottom && sticky_bottom) {\n"
+                                      "-        egui_docview_set_scroll(ctx, dv, max_s);\n"
+                                      "+        egui_docview_scroll_to_bottom(ctx, dv);\n"
+                                      "+        egui_invalidate_node(ctx, dv);\n"
+                                      "     }\n";
+        if (!worker_push_chunked_code_blocking(w, job_id, EGUI_WORKER_EV_DIFF, 0u, 0, k_patch,
+                                               (uint32_t)(sizeof(k_patch) - 1u), 96u, 0u)) {
             return false;
         }
     }
@@ -1133,7 +1158,7 @@ static int pc_worker_thread_fn(void *arg)
             res = worker_run_posix_backend(w, job_id);
         } else
 #endif
-        if (structured_demo) {
+            if (structured_demo) {
             res = worker_run_structured_demo(w, job_id, variant, mono_loaded, step_ms) ? 1 : 0;
         } else {
             worker_build_payload(w, variant, mono_loaded);
@@ -1159,8 +1184,7 @@ static int pc_worker_thread_fn(void *arg)
             if (ok) {
                 uint32_t out_len = (uint32_t)strlen(w->work_tool_output);
                 ok = worker_push_chunked_blocking(w, job_id, EGUI_WORKER_EV_TOOL_OUTPUT,
-                                                  (uint8_t)EGUI_DOC_STATUS_OK,
-                                                  w->work_tool_output,
+                                                  (uint8_t)EGUI_DOC_STATUS_OK, w->work_tool_output,
                                                   out_len, 96u, step_ms > 2u ? step_ms : 0u);
             }
 
@@ -1168,9 +1192,8 @@ static int pc_worker_thread_fn(void *arg)
             if (ok) {
                 uint32_t md_len = (uint32_t)strlen(w->work_reply_md);
                 uint32_t chunk_sz = (step_ms > 2u) ? 28u : 96u;
-                ok = worker_push_chunked_blocking(w, job_id, EGUI_WORKER_EV_TEXT_DELTA,
-                                                  0u, w->work_reply_md, md_len,
-                                                  chunk_sz, step_ms);
+                ok = worker_push_chunked_blocking(w, job_id, EGUI_WORKER_EV_TEXT_DELTA, 0u,
+                                                  w->work_reply_md, md_len, chunk_sz, step_ms);
             }
             res = ok ? 1 : 0;
         }
@@ -1180,8 +1203,7 @@ static int pc_worker_thread_fn(void *arg)
             GuiWorkerEvent fin;
             memset(&fin, 0, sizeof(fin));
             fin.job_id = job_id;
-            fin.kind = (res > 0) ? (uint8_t)EGUI_WORKER_EV_DONE
-                                 : (uint8_t)EGUI_WORKER_EV_CANCELLED;
+            fin.kind = (res > 0) ? (uint8_t)EGUI_WORKER_EV_DONE : (uint8_t)EGUI_WORKER_EV_CANCELLED;
             while (!egui_worker_queue_push(&w->queue, &fin)) {
                 SDL_LockMutex(w->req_mu);
                 bool run = w->running;
@@ -1263,10 +1285,22 @@ void pc_worker_shutdown(PcWorker *w)
         SDL_WaitThread(w->thread, NULL);
         w->thread = NULL;
     }
-    if (w->appr_cv) { SDL_DestroyCond(w->appr_cv); w->appr_cv = NULL; }
-    if (w->appr_mu) { SDL_DestroyMutex(w->appr_mu); w->appr_mu = NULL; }
-    if (w->req_cv) { SDL_DestroyCond(w->req_cv); w->req_cv = NULL; }
-    if (w->req_mu) { SDL_DestroyMutex(w->req_mu); w->req_mu = NULL; }
+    if (w->appr_cv) {
+        SDL_DestroyCond(w->appr_cv);
+        w->appr_cv = NULL;
+    }
+    if (w->appr_mu) {
+        SDL_DestroyMutex(w->appr_mu);
+        w->appr_mu = NULL;
+    }
+    if (w->req_cv) {
+        SDL_DestroyCond(w->req_cv);
+        w->req_cv = NULL;
+    }
+    if (w->req_mu) {
+        SDL_DestroyMutex(w->req_mu);
+        w->req_mu = NULL;
+    }
 }
 
 uint32_t pc_worker_submit_ex(PcWorker *w, const PcWorkerSubmitOpts *opts)
@@ -1289,18 +1323,14 @@ uint32_t pc_worker_submit_ex(PcWorker *w, const PcWorkerSubmitOpts *opts)
     w->pending_variant = opts->variant;
     w->pending_mono_loaded = opts->mono_loaded;
     w->pending_structured_demo = opts->structured_demo;
-    snprintf(w->pending_prompt, sizeof(w->pending_prompt), "%s",
-             opts->prompt ? opts->prompt : "");
+    snprintf(w->pending_prompt, sizeof(w->pending_prompt), "%s", opts->prompt ? opts->prompt : "");
     snprintf(w->pending_attach, sizeof(w->pending_attach), "%s",
              opts->attach_paths ? opts->attach_paths : "");
-    snprintf(w->pending_model, sizeof(w->pending_model), "%s",
-             opts->model ? opts->model : "");
-    snprintf(w->pending_effort, sizeof(w->pending_effort), "%s",
-             opts->effort ? opts->effort : "");
+    snprintf(w->pending_model, sizeof(w->pending_model), "%s", opts->model ? opts->model : "");
+    snprintf(w->pending_effort, sizeof(w->pending_effort), "%s", opts->effort ? opts->effort : "");
     snprintf(w->pending_sandbox, sizeof(w->pending_sandbox), "%s",
              opts->sandbox ? opts->sandbox : "");
-    snprintf(w->pending_cwd, sizeof(w->pending_cwd), "%s",
-             opts->cwd ? opts->cwd : "");
+    snprintf(w->pending_cwd, sizeof(w->pending_cwd), "%s", opts->cwd ? opts->cwd : "");
     w->has_pending = true;
 
     atomic_store_explicit(&w->active_job_id, job_id, memory_order_release);
@@ -1323,8 +1353,8 @@ uint32_t pc_worker_submit(PcWorker *w, const char *prompt, const char *attach_pa
     return pc_worker_submit_ex(w, &opts);
 }
 
-void pc_worker_respond_approval(PcWorker *w, uint32_t job_id, int32_t req_id,
-                                int decision, const char *feedback)
+void pc_worker_respond_approval(PcWorker *w, uint32_t job_id, int32_t req_id, int decision,
+                                const char *feedback)
 {
     if (!w || !w->appr_mu || !w->appr_cv) return;
     SDL_LockMutex(w->appr_mu);

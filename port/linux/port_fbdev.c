@@ -79,9 +79,8 @@ static uint16_t gui_color_to_rgb565(GuiColor c)
 }
 
 /** Blit clipped @p area tile pixels into @p fb_mem using 16-bpp or 32-bpp format conversion. */
-void egui_fbdev_blit_tile(uint8_t *fb_mem, uint32_t line_len, uint32_t bpp,
-                          int16_t fb_w, int16_t fb_h,
-                          const GuiRect *area, const GuiColor *pixels)
+void egui_fbdev_blit_tile(uint8_t *fb_mem, uint32_t line_len, uint32_t bpp, int16_t fb_w,
+                          int16_t fb_h, const GuiRect *area, const GuiColor *pixels)
 {
     if (!fb_mem || !area || !pixels || fb_w <= 0 || fb_h <= 0) return;
     if (area->x2 < area->x1 || area->y2 < area->y1) return;
@@ -138,10 +137,10 @@ static void fbdev_flush_cb(const GuiRect *area, const GuiColor *pixels)
     EguiFbdevPort *p = g_active_fbdev;
     if (!p || !p->fb_mem || !area || !pixels) return;
     bool std_fmt = (p->r_len == 0u) ||
-                   (p->bpp == 32u && p->r_off == 16u && p->r_len == 8u &&
-                    p->g_off == 8u && p->g_len == 8u && p->b_off == 0u && p->b_len == 8u) ||
-                   (p->bpp == 16u && p->r_off == 11u && p->r_len == 5u &&
-                    p->g_off == 5u && p->g_len == 6u && p->b_off == 0u && p->b_len == 5u);
+                   (p->bpp == 32u && p->r_off == 16u && p->r_len == 8u && p->g_off == 8u &&
+                    p->g_len == 8u && p->b_off == 0u && p->b_len == 8u) ||
+                   (p->bpp == 16u && p->r_off == 11u && p->r_len == 5u && p->g_off == 5u &&
+                    p->g_len == 6u && p->b_off == 0u && p->b_len == 5u);
     if (std_fmt) {
         egui_fbdev_blit_tile(p->fb_mem, p->line_len, p->bpp, p->width, p->height, area, pixels);
         return;
@@ -158,9 +157,9 @@ static void fbdev_flush_cb(const GuiRect *area, const GuiColor *pixels)
             const GuiColor *src = pixels + (x1 - area->x1);
             for (int16_t x = x1; x <= x2; x++) {
                 uint32_t xrgb = gui_color_to_xrgb8888(*src++);
-                uint32_t px = pack_fb_pixel(p, (uint8_t)((xrgb >> 16) & 0xFFu),
-                                            (uint8_t)((xrgb >> 8) & 0xFFu),
-                                            (uint8_t)(xrgb & 0xFFu));
+                uint32_t px =
+                    pack_fb_pixel(p, (uint8_t)((xrgb >> 16) & 0xFFu),
+                                  (uint8_t)((xrgb >> 8) & 0xFFu), (uint8_t)(xrgb & 0xFFu));
                 if (p->bpp == 16u) {
                     uint16_t px16 = (uint16_t)px;
                     memcpy(dst, &px16, sizeof(px16));
@@ -234,8 +233,8 @@ EguiFbdevPort *egui_fbdev_open(const EguiFbdevConfig *cfg)
         close(fb_fd);
         return NULL;
     }
-    if (vinfo.xres == 0u || vinfo.yres == 0u ||
-        vinfo.xres > (uint32_t)INT16_MAX || vinfo.yres > (uint32_t)INT16_MAX ||
+    if (vinfo.xres == 0u || vinfo.yres == 0u || vinfo.xres > (uint32_t)INT16_MAX ||
+        vinfo.yres > (uint32_t)INT16_MAX ||
         (vinfo.bits_per_pixel != 16u && vinfo.bits_per_pixel != 32u)) {
         close(fb_fd);
         return NULL;
@@ -260,9 +259,8 @@ EguiFbdevPort *egui_fbdev_open(const EguiFbdevConfig *cfg)
         close(fb_fd);
         return NULL;
     }
-    if ((vinfo.red.length > 0u &&
-         (vinfo.red.offset >= vinfo.bits_per_pixel ||
-          vinfo.red.length > vinfo.bits_per_pixel - vinfo.red.offset)) ||
+    if ((vinfo.red.length > 0u && (vinfo.red.offset >= vinfo.bits_per_pixel ||
+                                   vinfo.red.length > vinfo.bits_per_pixel - vinfo.red.offset)) ||
         (vinfo.green.length > 0u &&
          (vinfo.green.offset >= vinfo.bits_per_pixel ||
           vinfo.green.length > vinfo.bits_per_pixel - vinfo.green.offset)) ||
@@ -296,9 +294,12 @@ EguiFbdevPort *egui_fbdev_open(const EguiFbdevConfig *cfg)
     p->width = (int16_t)vinfo.xres;
     p->height = (int16_t)vinfo.yres;
     p->owns_mmap = true;
-    p->r_off = vinfo.red.offset;   p->r_len = vinfo.red.length;
-    p->g_off = vinfo.green.offset; p->g_len = vinfo.green.length;
-    p->b_off = vinfo.blue.offset;  p->b_len = vinfo.blue.length;
+    p->r_off = vinfo.red.offset;
+    p->r_len = vinfo.red.length;
+    p->g_off = vinfo.green.offset;
+    p->g_len = vinfo.green.length;
+    p->b_off = vinfo.blue.offset;
+    p->b_len = vinfo.blue.length;
 
     if (alloc_fbdev_tiles(p) != 0) {
         egui_fbdev_close(p);
@@ -323,8 +324,8 @@ EguiFbdevPort *egui_fbdev_open(const EguiFbdevConfig *cfg)
 }
 
 /** Wrap caller-supplied backing RAM as a testable EguiFbdevPort without mmap/evdev. */
-EguiFbdevPort *egui_fbdev_create_memory_mock(int16_t w, int16_t h, uint32_t bpp,
-                                             uint8_t *backing, uint32_t line_len)
+EguiFbdevPort *egui_fbdev_create_memory_mock(int16_t w, int16_t h, uint32_t bpp, uint8_t *backing,
+                                             uint32_t line_len)
 {
     if (!backing || w <= 0 || h <= 0 || (bpp != 16u && bpp != 32u)) return NULL;
     if (line_len < (uint32_t)w * (bpp / 8u)) return NULL;
@@ -369,8 +370,8 @@ void egui_fbdev_close(EguiFbdevPort *port)
 GuiHal egui_fbdev_hal(EguiFbdevPort *port)
 {
     g_active_fbdev = port;
-    if (!port) return (GuiHal){ 0, 0, NULL, NULL };
-    return (GuiHal){ port->width, port->height, fbdev_flush_cb, NULL };
+    if (!port) return (GuiHal){0, 0, NULL, NULL};
+    return (GuiHal){port->width, port->height, fbdev_flush_cb, NULL};
 }
 
 /** Return the pair of tile scratch buffers allocated for @p port. */
@@ -392,8 +393,8 @@ int16_t egui_fbdev_height(const EguiFbdevPort *port)
 }
 
 /** Set manual EV_ABS calibration bounds used by calibrate_abs(). */
-void egui_fbdev_set_abs_range(EguiFbdevPort *port, int32_t min_x, int32_t max_x,
-                              int32_t min_y, int32_t max_y)
+void egui_fbdev_set_abs_range(EguiFbdevPort *port, int32_t min_x, int32_t max_x, int32_t min_y,
+                              int32_t max_y)
 {
     if (!port) return;
     port->abs_min_x = min_x;
@@ -419,11 +420,16 @@ GuiKey egui_evdev_keycode_to_egui(uint16_t linux_code, uint8_t mods, bool *out_v
     GuiKey res = EGUI_KEY_ENTER;
     bool ctrl = (mods & (EGUI_MOD_CTRL | EGUI_MOD_META)) != 0u;
     if (ctrl) {
-        if (linux_code == KEY_A) res = EGUI_KEY_SELECT_ALL;
-        else if (linux_code == KEY_Y) res = EGUI_KEY_REDO;
-        else if (linux_code == KEY_Z) res = (mods & EGUI_MOD_SHIFT) ? EGUI_KEY_REDO : EGUI_KEY_UNDO;
-        else if (linux_code == KEY_K) res = EGUI_KEY_CMD_PALETTE;
-        else valid = false;
+        if (linux_code == KEY_A)
+            res = EGUI_KEY_SELECT_ALL;
+        else if (linux_code == KEY_Y)
+            res = EGUI_KEY_REDO;
+        else if (linux_code == KEY_Z)
+            res = (mods & EGUI_MOD_SHIFT) ? EGUI_KEY_REDO : EGUI_KEY_UNDO;
+        else if (linux_code == KEY_K)
+            res = EGUI_KEY_CMD_PALETTE;
+        else
+            valid = false;
         if (valid) {
             if (out_valid) *out_valid = true;
             return res;
@@ -432,28 +438,59 @@ GuiKey egui_evdev_keycode_to_egui(uint16_t linux_code, uint8_t mods, bool *out_v
     }
 
     switch (linux_code) {
-    case KEY_TAB:        res = (mods & EGUI_MOD_SHIFT) ? EGUI_KEY_SHIFT_TAB : EGUI_KEY_TAB; break;
+    case KEY_TAB:
+        res = (mods & EGUI_MOD_SHIFT) ? EGUI_KEY_SHIFT_TAB : EGUI_KEY_TAB;
+        break;
     case KEY_ENTER:
-    case KEY_KPENTER:    res = EGUI_KEY_ENTER; break;
-    case KEY_SPACE:      res = EGUI_KEY_SPACE; break;
-    case KEY_BACKSPACE:  res = EGUI_KEY_BACKSPACE; break;
-    case KEY_DELETE:     res = EGUI_KEY_DELETE; break;
-    case KEY_LEFT:       res = EGUI_KEY_LEFT; break;
-    case KEY_RIGHT:      res = EGUI_KEY_RIGHT; break;
-    case KEY_HOME:       res = EGUI_KEY_HOME; break;
-    case KEY_END:        res = EGUI_KEY_END; break;
-    case KEY_PAGEUP:     res = EGUI_KEY_PAGE_UP; break;
-    case KEY_PAGEDOWN:   res = EGUI_KEY_PAGE_DOWN; break;
-    case KEY_UP:         res = EGUI_KEY_UP; break;
-    case KEY_DOWN:       res = EGUI_KEY_DOWN; break;
-    case KEY_ESC:        res = EGUI_KEY_ESCAPE; break;
-    default:             valid = false; break;
+    case KEY_KPENTER:
+        res = EGUI_KEY_ENTER;
+        break;
+    case KEY_SPACE:
+        res = EGUI_KEY_SPACE;
+        break;
+    case KEY_BACKSPACE:
+        res = EGUI_KEY_BACKSPACE;
+        break;
+    case KEY_DELETE:
+        res = EGUI_KEY_DELETE;
+        break;
+    case KEY_LEFT:
+        res = EGUI_KEY_LEFT;
+        break;
+    case KEY_RIGHT:
+        res = EGUI_KEY_RIGHT;
+        break;
+    case KEY_HOME:
+        res = EGUI_KEY_HOME;
+        break;
+    case KEY_END:
+        res = EGUI_KEY_END;
+        break;
+    case KEY_PAGEUP:
+        res = EGUI_KEY_PAGE_UP;
+        break;
+    case KEY_PAGEDOWN:
+        res = EGUI_KEY_PAGE_DOWN;
+        break;
+    case KEY_UP:
+        res = EGUI_KEY_UP;
+        break;
+    case KEY_DOWN:
+        res = EGUI_KEY_DOWN;
+        break;
+    case KEY_ESC:
+        res = EGUI_KEY_ESCAPE;
+        break;
+    default:
+        valid = false;
+        break;
     }
     if (out_valid) *out_valid = valid;
     return res;
 }
 
-/** Scale raw EV_ABS coordinate [@p lo, @p hi] into [0, @p max_dim - 1] (clamped pass-through if lo >= hi). */
+/** Scale raw EV_ABS coordinate [@p lo, @p hi] into [0, @p max_dim - 1] (clamped pass-through if lo
+ * >= hi). */
 static int16_t calibrate_abs(int32_t val, int32_t lo, int32_t hi, int16_t max_dim)
 {
     if (max_dim <= 1) return 0;
@@ -472,18 +509,24 @@ static int16_t calibrate_abs(int32_t val, int32_t lo, int32_t hi, int16_t max_di
 static void update_mod_bit(EguiFbdevPort *port, uint16_t code, int32_t value)
 {
     uint8_t bit = 0u;
-    if (code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT) bit = EGUI_MOD_SHIFT;
-    else if (code == KEY_LEFTCTRL || code == KEY_RIGHTCTRL) bit = EGUI_MOD_CTRL;
-    else if (code == KEY_LEFTALT || code == KEY_RIGHTALT) bit = EGUI_MOD_ALT;
-    else if (code == KEY_LEFTMETA || code == KEY_RIGHTMETA) bit = EGUI_MOD_META;
+    if (code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT)
+        bit = EGUI_MOD_SHIFT;
+    else if (code == KEY_LEFTCTRL || code == KEY_RIGHTCTRL)
+        bit = EGUI_MOD_CTRL;
+    else if (code == KEY_LEFTALT || code == KEY_RIGHTALT)
+        bit = EGUI_MOD_ALT;
+    else if (code == KEY_LEFTMETA || code == KEY_RIGHTMETA)
+        bit = EGUI_MOD_META;
     if (!bit) return;
-    if (value != 0) port->mods |= bit;
-    else port->mods &= (uint8_t)~bit;
+    if (value != 0)
+        port->mods |= bit;
+    else
+        port->mods &= (uint8_t)~bit;
 }
 
 /** State-machine decoder processing EV_ABS/EV_REL/EV_KEY/EV_SYN input events for @p ctx. */
-void egui_evdev_feed_raw(EguiFbdevPort *port, GuiCtx *ctx,
-                         uint16_t type, uint16_t code, int32_t value, int *redraw)
+void egui_evdev_feed_raw(EguiFbdevPort *port, GuiCtx *ctx, uint16_t type, uint16_t code,
+                         int32_t value, int *redraw)
 {
     if (!port || !ctx) return;
 

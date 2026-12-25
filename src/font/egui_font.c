@@ -30,8 +30,7 @@ static uint32_t next_utf8_cp(const char *s, uint16_t *out_len)
             *out_len = 2u;
             return cp;
         }
-    } else if ((b0 & 0xF0u) == 0xE0u &&
-               ((uint8_t)s[1] & 0xC0u) == 0x80u &&
+    } else if ((b0 & 0xF0u) == 0xE0u && ((uint8_t)s[1] & 0xC0u) == 0x80u &&
                ((uint8_t)s[2] & 0xC0u) == 0x80u) {
         uint32_t cp = (((uint32_t)(b0 & 0x0Fu)) << 12) |
                       (((uint32_t)((uint8_t)s[1] & 0x3Fu)) << 6) |
@@ -40,14 +39,11 @@ static uint32_t next_utf8_cp(const char *s, uint16_t *out_len)
             *out_len = 3u;
             return cp;
         }
-    } else if ((b0 & 0xF8u) == 0xF0u &&
-               ((uint8_t)s[1] & 0xC0u) == 0x80u &&
-               ((uint8_t)s[2] & 0xC0u) == 0x80u &&
-               ((uint8_t)s[3] & 0xC0u) == 0x80u) {
-        uint32_t cp = (((uint32_t)(b0 & 0x07u)) << 18) |
-                      (((uint32_t)((uint8_t)s[1] & 0x3Fu)) << 12) |
-                      (((uint32_t)((uint8_t)s[2] & 0x3Fu)) << 6) |
-                      (uint32_t)((uint8_t)s[3] & 0x3Fu);
+    } else if ((b0 & 0xF8u) == 0xF0u && ((uint8_t)s[1] & 0xC0u) == 0x80u &&
+               ((uint8_t)s[2] & 0xC0u) == 0x80u && ((uint8_t)s[3] & 0xC0u) == 0x80u) {
+        uint32_t cp =
+            (((uint32_t)(b0 & 0x07u)) << 18) | (((uint32_t)((uint8_t)s[1] & 0x3Fu)) << 12) |
+            (((uint32_t)((uint8_t)s[2] & 0x3Fu)) << 6) | (uint32_t)((uint8_t)s[3] & 0x3Fu);
         if (cp >= 0x10000u && cp <= 0x10FFFFu) {
             *out_len = 4u;
             return cp;
@@ -69,8 +65,10 @@ static int32_t sparse_cp_lookup(const uint32_t *cps, uint16_t count, uint32_t cp
         uint32_t mid = lo + (hi - lo) / 2u;
         uint32_t v = cps[mid];
         if (v == cp) return (int32_t)mid;
-        if (v < cp) lo = mid + 1u;
-        else hi = mid;
+        if (v < cp)
+            lo = mid + 1u;
+        else
+            hi = mid;
     }
     return -1;
 }
@@ -160,9 +158,9 @@ static uint8_t glyph_cov(const GuiFont *f, int32_t slot, uint8_t gx, uint8_t gy)
  * Rasterize NUL-terminated UTF-8 string `s` at `(pen_x, pen_y)` using static bitmap font `f`.
  * Supports 1bpp mono and 4bpp A4 anti-aliased glyphs, plus desktop GPU/HiDPI pixel emission.
  */
-static void blit_bitmap_str(GuiColor *buf, int16_t stride, const GuiRect *tile,
-                            const GuiRect *clip, int16_t pen_x, int16_t pen_y,
-                            const char *s, GuiColor color, const GuiFont *f)
+static void blit_bitmap_str(GuiColor *buf, int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                            int16_t pen_x, int16_t pen_y, const char *s, GuiColor color,
+                            const GuiFont *f)
 {
     if (!buf || !tile || !clip || !f || !f->glyphs || !s || !s[0]) return;
 #if EGUI_DESKTOP
@@ -252,8 +250,8 @@ static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const
 
     int16_t ins_x = (int16_t)(st->pad_x + st->border_w);
     int16_t ins_y = (int16_t)(st->pad + st->border_w);
-    GuiRect cb = { (int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
-                   (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y) };
+    GuiRect cb = {(int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
+                  (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y)};
     GuiRect c = *clip;
     if (cb.x1 > c.x1) c.x1 = cb.x1;
     if (cb.y1 > c.y1) c.y1 = cb.y1;
@@ -272,8 +270,10 @@ static void paint_text(GuiColor *buf, int16_t stride, const GuiRect *tile, const
     uint8_t ta = st->text_align;
     if (ta == TEXT_ALIGN_AUTO) ta = (n->tag == TAG_BTN) ? TEXT_ALIGN_CENTER : TEXT_ALIGN_LEFT;
     int16_t pen_x = cb.x1;
-    if (ta == TEXT_ALIGN_CENTER && tw < cw) pen_x = (int16_t)(cb.x1 + (cw - tw) / 2);
-    else if (ta == TEXT_ALIGN_RIGHT && tw < cw) pen_x = (int16_t)(cb.x1 + (cw - tw));
+    if (ta == TEXT_ALIGN_CENTER && tw < cw)
+        pen_x = (int16_t)(cb.x1 + (cw - tw) / 2);
+    else if (ta == TEXT_ALIGN_RIGHT && tw < cw)
+        pen_x = (int16_t)(cb.x1 + (cw - tw));
     int16_t pen_y = (int16_t)(cb.y1 + (chh - th) / 2);
     if (pen_y < cb.y1 && n->tag != TAG_BTN) pen_y = cb.y1;
 
@@ -315,9 +315,12 @@ static uint16_t utf8_cp_bytes(const char *p)
     if (b == 0u) return 0u;
     if ((b & 0x80u) == 0u) return 1u;
     uint16_t len = 1u;
-    if ((b & 0xE0u) == 0xC0u) len = 2u;
-    else if ((b & 0xF0u) == 0xE0u) len = 3u;
-    else if ((b & 0xF8u) == 0xF0u) len = 4u;
+    if ((b & 0xE0u) == 0xC0u)
+        len = 2u;
+    else if ((b & 0xF0u) == 0xE0u)
+        len = 3u;
+    else if ((b & 0xF8u) == 0xF0u)
+        len = 4u;
     for (uint16_t i = 1u; i < len; i++) {
         if ((((unsigned char)p[i]) & 0xC0u) != 0x80u) return i;
     }
@@ -346,7 +349,8 @@ static int16_t measure_cp_w(const GuiCtx *ctx, const char *p, uint16_t *byte_len
     if (ctx && ctx->font_backend && ctx->font_backend->measure) {
         uint16_t len = utf8_cp_bytes(p);
         char tmp[8];
-        for (uint16_t i = 0; i < len && i < 7u; i++) tmp[i] = p[i];
+        for (uint16_t i = 0; i < len && i < 7u; i++)
+            tmp[i] = p[i];
         tmp[len < 7u ? len : 7u] = '\0';
         int16_t tw = 0, th = 0;
         ctx->font_backend->measure(ctx->font_backend->user, tmp, font_size, &tw, &th);
@@ -453,7 +457,8 @@ static bool next_wrapped_line(const GuiCtx *ctx, const char **p_cursor, uint8_t 
             if (is_space) {
                 /* consume trailing spaces across line break */
                 const char *sp = p + cp_len;
-                while (*sp == ' ') sp++;
+                while (*sp == ' ')
+                    sp++;
                 *out_start = start;
                 *out_bytes = (uint16_t)(nonspace_end - start);
                 *out_w = nonspace_w;
@@ -522,8 +527,8 @@ static bool next_wrapped_line(const GuiCtx *ctx, const char **p_cursor, uint8_t 
  * (egui_font_line_height, minimum 14 px when the font is unattached).
  * Empty/NULL input measures as 0x0.
  */
-void egui_measure_text_wrapped(const GuiCtx *ctx, const char *s, uint8_t font_size,
-                               int16_t max_w, int16_t *w, int16_t *h)
+void egui_measure_text_wrapped(const GuiCtx *ctx, const char *s, uint8_t font_size, int16_t max_w,
+                               int16_t *w, int16_t *h)
 {
     int16_t lh = egui_font_line_height(ctx, font_size);
     if (lh <= 0) lh = 14;
@@ -608,7 +613,7 @@ void egui_measure_text(const GuiCtx *ctx, const char *s, uint8_t font_size, int1
             ctx->font_backend->measure(ctx->font_backend->user, s, font_size, &tw, &th);
         } else
 #endif
-        if (ctx && ctx->font) {
+            if (ctx && ctx->font) {
             tw = (int16_t)egui_text_width(ctx->font, s);
             th = (int16_t)ctx->font->height;
         }
@@ -643,8 +648,8 @@ void egui_paint_text_ex(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const 
     if (st->white_space == WHITE_SPACE_NORMAL || has_newline_text(n->text)) {
         int16_t ins_x = (int16_t)(st->pad_x + st->border_w);
         int16_t ins_y = (int16_t)(st->pad + st->border_w);
-        GuiRect cb = { (int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
-                       (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y) };
+        GuiRect cb = {(int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
+                      (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y)};
         uint8_t ta = st->text_align;
         if (ta == TEXT_ALIGN_AUTO) ta = (n->tag == TAG_BTN) ? TEXT_ALIGN_CENTER : TEXT_ALIGN_LEFT;
         egui_paint_str_wrapped(ctx, buf, stride, tile, clip, cb, n->text, st->font_size,
@@ -655,8 +660,8 @@ void egui_paint_text_ex(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const 
     if (ctx && ctx->font_backend && ctx->font_backend->paint && n->text && n->text[0]) {
         int16_t ins_x = (int16_t)(st->pad_x + st->border_w);
         int16_t ins_y = (int16_t)(st->pad + st->border_w);
-        GuiRect cb = { (int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
-                       (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y) };
+        GuiRect cb = {(int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
+                      (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y)};
         GuiRect c = *clip;
         if (cb.x1 > c.x1) c.x1 = cb.x1;
         if (cb.y1 > c.y1) c.y1 = cb.y1;
@@ -671,12 +676,14 @@ void egui_paint_text_ex(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const 
         uint8_t ta = st->text_align;
         if (ta == TEXT_ALIGN_AUTO) ta = (n->tag == TAG_BTN) ? TEXT_ALIGN_CENTER : TEXT_ALIGN_LEFT;
         int16_t pen_x = cb.x1;
-        if (ta == TEXT_ALIGN_CENTER && tw < cw) pen_x = (int16_t)(cb.x1 + (cw - tw) / 2);
-        else if (ta == TEXT_ALIGN_RIGHT && tw < cw) pen_x = (int16_t)(cb.x1 + (cw - tw));
+        if (ta == TEXT_ALIGN_CENTER && tw < cw)
+            pen_x = (int16_t)(cb.x1 + (cw - tw) / 2);
+        else if (ta == TEXT_ALIGN_RIGHT && tw < cw)
+            pen_x = (int16_t)(cb.x1 + (cw - tw));
         int16_t pen_y = (int16_t)(cb.y1 + (chh - th) / 2);
         if (pen_y < cb.y1 && n->tag != TAG_BTN) pen_y = cb.y1;
-        ctx->font_backend->paint(ctx->font_backend->user, buf, stride, tile, &c,
-                                 pen_x, pen_y, n->text, st->font_size, st->text_color);
+        ctx->font_backend->paint(ctx->font_backend->user, buf, stride, tile, &c, pen_x, pen_y,
+                                 n->text, st->font_size, st->text_color);
         return;
     }
 #endif
@@ -698,8 +705,8 @@ void egui_paint_text_ex(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const 
  * clip's right edge.  Out-of-range codepoints fall back to '?'.
  */
 static void paint_bitmap_str_at(GuiColor *buf, int16_t stride, const GuiRect *tile,
-                                const GuiRect *clip, int16_t pen_x, int16_t pen_y,
-                                const char *s, GuiColor color, const GuiFont *f)
+                                const GuiRect *clip, int16_t pen_x, int16_t pen_y, const char *s,
+                                GuiColor color, const GuiFont *f)
 {
     blit_bitmap_str(buf, stride, tile, clip, pen_x, pen_y, s, color, f);
 }
@@ -718,14 +725,14 @@ static void paint_bitmap_str_at(GuiColor *buf, int16_t stride, const GuiRect *ti
  * ctx with empty input is a no-op).
  */
 static void paint_str_at(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
-                         const GuiRect *clip, int16_t pen_x, int16_t pen_y,
-                         const char *s, uint8_t font_size, GuiColor color)
+                         const GuiRect *clip, int16_t pen_x, int16_t pen_y, const char *s,
+                         uint8_t font_size, GuiColor color)
 {
     if (!s || !s[0]) return;
 #if EGUI_DESKTOP
     if (ctx && ctx->font_backend && ctx->font_backend->paint) {
-        ctx->font_backend->paint(ctx->font_backend->user, buf, stride, tile, clip,
-                                 pen_x, pen_y, s, font_size, color);
+        ctx->font_backend->paint(ctx->font_backend->user, buf, stride, tile, clip, pen_x, pen_y, s,
+                                 font_size, color);
         return;
     }
 #else
@@ -755,8 +762,8 @@ int16_t egui__cp_width(const GuiCtx *ctx, const char *p, uint16_t *byte_len, uin
  * All parameters as paint_str_at.
  */
 void egui__paint_str_at(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
-                        const GuiRect *clip, int16_t pen_x, int16_t pen_y,
-                        const char *s, uint8_t font_size, GuiColor color)
+                        const GuiRect *clip, int16_t pen_x, int16_t pen_y, const char *s,
+                        uint8_t font_size, GuiColor color)
 {
     paint_str_at(ctx, buf, stride, tile, clip, pen_x, pen_y, s, font_size, color);
 }
@@ -794,8 +801,10 @@ void egui_paint_str_in_rect(const GuiCtx *ctx, GuiColor *buf, int16_t stride, co
     int16_t cw = (int16_t)(box.x2 - box.x1 + 1);
     int16_t chh = (int16_t)(box.y2 - box.y1 + 1);
     int16_t pen_x = box.x1;
-    if (text_align == TEXT_ALIGN_CENTER && tw < cw) pen_x = (int16_t)(box.x1 + (cw - tw) / 2);
-    else if (text_align == TEXT_ALIGN_RIGHT && tw < cw) pen_x = (int16_t)(box.x1 + (cw - tw));
+    if (text_align == TEXT_ALIGN_CENTER && tw < cw)
+        pen_x = (int16_t)(box.x1 + (cw - tw) / 2);
+    else if (text_align == TEXT_ALIGN_RIGHT && tw < cw)
+        pen_x = (int16_t)(box.x1 + (cw - tw));
     int16_t pen_y = (int16_t)(box.y1 + (chh - th) / 2);
     if (pen_y < box.y1) pen_y = box.y1;
     paint_str_at(ctx, buf, stride, tile, &c, pen_x, pen_y, text, font_size, color);
@@ -854,13 +863,17 @@ void egui_paint_str_wrapped(const GuiCtx *ctx, GuiColor *buf, int16_t stride, co
         if (pen_y + lh - 1 >= c.y1 && lb > 0) {
             uint16_t copy_n = (lb < sizeof(tmp) - 1u) ? lb : (uint16_t)(sizeof(tmp) - 1u);
             if (copy_n < lb) {
-                while (copy_n > 0u && ((uint8_t)ls[copy_n] & 0xC0u) == 0x80u) copy_n--;
+                while (copy_n > 0u && ((uint8_t)ls[copy_n] & 0xC0u) == 0x80u)
+                    copy_n--;
             }
-            for (uint16_t i = 0; i < copy_n; i++) tmp[i] = ls[i];
+            for (uint16_t i = 0; i < copy_n; i++)
+                tmp[i] = ls[i];
             tmp[copy_n] = '\0';
             int16_t pen_x = box.x1;
-            if (text_align == TEXT_ALIGN_CENTER && lw < cw) pen_x = (int16_t)(box.x1 + (cw - lw) / 2);
-            else if (text_align == TEXT_ALIGN_RIGHT && lw < cw) pen_x = (int16_t)(box.x1 + (cw - lw));
+            if (text_align == TEXT_ALIGN_CENTER && lw < cw)
+                pen_x = (int16_t)(box.x1 + (cw - lw) / 2);
+            else if (text_align == TEXT_ALIGN_RIGHT && lw < cw)
+                pen_x = (int16_t)(box.x1 + (cw - lw));
             paint_str_at(ctx, buf, stride, tile, &c, pen_x, (int16_t)pen_y, tmp, font_size, color);
         }
         pen_y += (int32_t)lh + 2;
@@ -982,16 +995,17 @@ static int16_t input_slot_caret_px(const GuiCtx *ctx, const GuiInputSlot *slot, 
  * from input_caret_px(ctx, "*", 1u) so it matches the caret math used by
  * input_slot_caret_px.
  */
-static void paint_mask_stars(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
-                             const GuiRect *tile, const GuiRect *clip, int16_t pen_x,
-                             int16_t pen_y, uint16_t count, uint8_t font_size, GuiColor color)
+static void paint_mask_stars(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                             const GuiRect *clip, int16_t pen_x, int16_t pen_y, uint16_t count,
+                             uint8_t font_size, GuiColor color)
 {
     if (count == 0u) return;
     int16_t sw = input_caret_px(ctx, "*", 1u, font_size);
     if (sw <= 0) sw = 8;
     char stars[65];
     uint16_t chunk = count < 64u ? count : 64u;
-    for (uint16_t i = 0u; i < chunk; i++) stars[i] = '*';
+    for (uint16_t i = 0u; i < chunk; i++)
+        stars[i] = '*';
     uint16_t rem = count;
     int16_t x = pen_x;
     while (rem > 0u) {
@@ -1023,7 +1037,7 @@ static void fill_clipped_argb(GuiColor *buf, int16_t stride, const GuiRect *tile
                               const GuiRect *clip, int16_t x1, int16_t y1, int16_t x2, int16_t y2,
                               GuiColor color)
 {
-    egui_draw_rect(buf, stride, tile, clip, (GuiRect){ x1, y1, x2, y2 }, color);
+    egui_draw_rect(buf, stride, tile, clip, (GuiRect){x1, y1, x2, y2}, color);
 }
 
 /*
@@ -1063,11 +1077,9 @@ static void fill_clipped_argb(GuiColor *buf, int16_t stride, const GuiRect *tile
  *     when composing), spanning the line height minus 1 px top/bottom.
  */
 #if EGUI_DESKTOP
-void egui__paint_ime_comp(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
-                          const GuiRect *tile, const GuiRect *clip,
-                          int16_t x, int16_t y, int16_t lh, uint8_t font_size,
-                          GuiColor fg, GuiColor accent,
-                          int16_t *out_w, int16_t *out_caret_x)
+void egui__paint_ime_comp(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                          const GuiRect *clip, int16_t x, int16_t y, int16_t lh, uint8_t font_size,
+                          GuiColor fg, GuiColor accent, int16_t *out_w, int16_t *out_caret_x)
 {
     if (out_w) *out_w = 0;
     if (out_caret_x) *out_caret_x = x;
@@ -1075,7 +1087,8 @@ void egui__paint_ime_comp(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
 
     uint16_t comp_len = 0u;
     uint16_t max_len = (uint16_t)(sizeof(ctx->ime_comp) - 1u);
-    while (comp_len < max_len && ctx->ime_comp[comp_len] != '\0') comp_len++;
+    while (comp_len < max_len && ctx->ime_comp[comp_len] != '\0')
+        comp_len++;
 
     int16_t ime_w = 0, ime_h = 0;
     egui_measure_text(ctx, ctx->ime_comp, font_size, &ime_w, &ime_h);
@@ -1083,8 +1096,7 @@ void egui__paint_ime_comp(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
     uint16_t cur = (ctx->ime_cursor <= comp_len) ? ctx->ime_cursor : comp_len;
     uint16_t avail = (uint16_t)(comp_len - cur);
     uint16_t slen = (ctx->ime_sel_len <= avail) ? ctx->ime_sel_len : avail;
-    int16_t cur_px = (cur == comp_len) ? ime_w
-                                       : egui__caret_x(ctx, ctx->ime_comp, cur, font_size);
+    int16_t cur_px = (cur == comp_len) ? ime_w : egui__caret_x(ctx, ctx->ime_comp, cur, font_size);
     if (out_w) *out_w = ime_w;
     if (out_caret_x) *out_caret_x = (int16_t)(x + cur_px);
 
@@ -1095,9 +1107,8 @@ void egui__paint_ime_comp(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
     int16_t sel_end_px = cur_px;
     if (slen > 0u) {
         uint16_t sel_end = (uint16_t)(cur + slen);
-        sel_end_px = (sel_end == comp_len)
-                         ? ime_w
-                         : egui__caret_x(ctx, ctx->ime_comp, sel_end, font_size);
+        sel_end_px =
+            (sel_end == comp_len) ? ime_w : egui__caret_x(ctx, ctx->ime_comp, sel_end, font_size);
         if (sel_end_px > cur_px) {
 #if EGUI_COLOR_DEPTH == 32
             GuiColor hi_c = (accent & 0x00FFFFFFu) | 0x38000000u;
@@ -1110,8 +1121,8 @@ void egui__paint_ime_comp(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
     }
 
     paint_str_at(ctx, buf, stride, tile, &c, x, y, ctx->ime_comp, font_size, fg);
-    fill_clipped_argb(buf, stride, tile, &c, x, (int16_t)(y + lh - 1),
-                      (int16_t)(x + ime_w - 1), (int16_t)(y + lh - 1), fg);
+    fill_clipped_argb(buf, stride, tile, &c, x, (int16_t)(y + lh - 1), (int16_t)(x + ime_w - 1),
+                      (int16_t)(y + lh - 1), fg);
     if (slen > 0u && sel_end_px > cur_px) {
         int16_t uy1 = (lh >= 2) ? (int16_t)(y + lh - 2) : (int16_t)(y + lh - 1);
         fill_clipped_argb(buf, stride, tile, &c, (int16_t)(x + cur_px), uy1,
@@ -1151,8 +1162,8 @@ void egui_paint_input(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const Gu
 
     int16_t ins_x = (int16_t)(st->pad_x + st->border_w);
     int16_t ins_y = (int16_t)(st->pad + st->border_w);
-    GuiRect cb = { (int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
-                   (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y) };
+    GuiRect cb = {(int16_t)(n->x + ins_x), (int16_t)(n->y + ins_y),
+                  (int16_t)(n->x + n->w - 1 - ins_x), (int16_t)(n->y + n->h - 1 - ins_y)};
     GuiRect c = *clip;
     if (cb.x1 > c.x1) c.x1 = cb.x1;
     if (cb.y1 > c.y1) c.y1 = cb.y1;
@@ -1170,8 +1181,7 @@ void egui_paint_input(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const Gu
     if (pen_y < cb.y1) pen_y = cb.y1;
     int16_t pen_x = (int16_t)(cb.x1 - slot->scroll_x);
 
-    bool focused = ((n->state & ST_FOCUSED) != 0) &&
-                   (ctx->focused_node < ctx->node_count) &&
+    bool focused = ((n->state & ST_FOCUSED) != 0) && (ctx->focused_node < ctx->node_count) &&
                    (&ctx->nodes[ctx->focused_node] == n);
     bool masked = ((slot->flags & EGUI_INPUT_PASSWORD) != 0u);
 #if EGUI_DESKTOP
@@ -1201,8 +1211,8 @@ void egui_paint_input(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const Gu
                                  count_utf8_cps(slot->buf, slot->len), st->font_size,
                                  st->text_color);
             } else {
-                paint_str_at(ctx, buf, stride, tile, &c, pen_x, pen_y, slot->buf,
-                             st->font_size, st->text_color);
+                paint_str_at(ctx, buf, stride, tile, &c, pen_x, pen_y, slot->buf, st->font_size,
+                             st->text_color);
             }
         }
 #if EGUI_DESKTOP
@@ -1219,18 +1229,20 @@ void egui_paint_input(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const Gu
                                     ? slot->caret
                                     : (uint16_t)(sizeof(prefix) - 1);
                 if (plen < slot->caret) {
-                    while (plen > 0u && ((uint8_t)slot->buf[plen] & 0xC0u) == 0x80u) plen--;
+                    while (plen > 0u && ((uint8_t)slot->buf[plen] & 0xC0u) == 0x80u)
+                        plen--;
                 }
-                for (uint16_t i = 0; i < plen; i++) prefix[i] = slot->buf[i];
+                for (uint16_t i = 0; i < plen; i++)
+                    prefix[i] = slot->buf[i];
                 prefix[plen] = '\0';
-                paint_str_at(ctx, buf, stride, tile, &c, pen_x, pen_y, prefix,
-                             st->font_size, st->text_color);
+                paint_str_at(ctx, buf, stride, tile, &c, pen_x, pen_y, prefix, st->font_size,
+                             st->text_color);
                 cx = (int16_t)(pen_x + input_slot_caret_px(ctx, slot, plen, st->font_size));
             }
             int16_t ime_w = 0;
             egui__paint_ime_comp(ctx, buf, stride, tile, &c, cx, pen_y, lh, st->font_size,
-                                 st->text_color, EGUI_COL(0x25u, 0x63u, 0xEBu),
-                                 &ime_w, &ime_caret_x);
+                                 st->text_color, EGUI_COL(0x25u, 0x63u, 0xEBu), &ime_w,
+                                 &ime_caret_x);
             if (slot->caret < slot->len) {
                 if (masked) {
                     paint_mask_stars(ctx, buf, stride, tile, &c, (int16_t)(cx + ime_w), pen_y,
@@ -1250,15 +1262,15 @@ void egui_paint_input(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const Gu
 #else
         GuiColor ph_c = 0x8410u;
 #endif
-        paint_str_at(ctx, buf, stride, tile, &c, cb.x1, pen_y, slot->placeholder,
-                     st->font_size, ph_c);
+        paint_str_at(ctx, buf, stride, tile, &c, cb.x1, pen_y, slot->placeholder, st->font_size,
+                     ph_c);
     }
 
     if (focused) {
-        int16_t cx = has_ime
-                         ? ime_caret_x
-                         : (int16_t)(pen_x + input_slot_caret_px(ctx, slot, slot->caret, st->font_size));
-        fill_clipped_argb(buf, stride, tile, &c, cx, (int16_t)(pen_y + 1),
-                          (int16_t)(cx + 1), (int16_t)(pen_y + lh - 2), st->text_color);
+        int16_t cx =
+            has_ime ? ime_caret_x
+                    : (int16_t)(pen_x + input_slot_caret_px(ctx, slot, slot->caret, st->font_size));
+        fill_clipped_argb(buf, stride, tile, &c, cx, (int16_t)(pen_y + 1), (int16_t)(cx + 1),
+                          (int16_t)(pen_y + lh - 2), st->text_color);
     }
 }

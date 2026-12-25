@@ -53,13 +53,13 @@ EGUI_PORT_API int egui_fbdev_poll(EguiFbdevPort *port, GuiCtx *ctx, int *redraw)
 /* Pure testable helpers shared with mock & hardware pipelines. */
 /** Blit an eGUI tile rectangle into a 16-bpp RGB565 or 32-bpp XRGB8888 linear framebuffer. */
 EGUI_PORT_API void egui_fbdev_blit_tile(uint8_t *fb_mem, uint32_t line_len, uint32_t bpp,
-                                        int16_t fb_w, int16_t fb_h,
-                                        const GuiRect *area, const GuiColor *pixels);
+                                        int16_t fb_w, int16_t fb_h, const GuiRect *area,
+                                        const GuiColor *pixels);
 /** Map a Linux KEY_* code and active modifier mask to GuiKey; sets *out_valid. */
 EGUI_PORT_API GuiKey egui_evdev_keycode_to_egui(uint16_t linux_code, uint8_t mods, bool *out_valid);
 /** Feed a single raw input_event tuple (type, code, value) into @p port and @p ctx. */
-EGUI_PORT_API void egui_evdev_feed_raw(EguiFbdevPort *port, GuiCtx *ctx,
-                                       uint16_t type, uint16_t code, int32_t value, int *redraw);
+EGUI_PORT_API void egui_evdev_feed_raw(EguiFbdevPort *port, GuiCtx *ctx, uint16_t type,
+                                       uint16_t code, int32_t value, int *redraw);
 
 #ifdef __cplusplus
 }

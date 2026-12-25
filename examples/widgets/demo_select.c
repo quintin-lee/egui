@@ -3,12 +3,14 @@
 
 static GuiIdx g_sel_baud = EGUI_NULL_IDX;
 static GuiIdx g_sel_par = EGUI_NULL_IDX;
-static const char *const k_bauds[4] = { "9600", "38400", "115200", "921600" };
-static const char *const k_parity[3] = { "None", "Even", "Odd" };
+static const char *const k_bauds[4] = {"9600", "38400", "115200", "921600"};
+static const char *const k_parity[3] = {"None", "Even", "Odd"};
 
 static void on_sel_change(GuiIdx n, uint16_t idx, void *u)
 {
-    (void)n; (void)idx; (void)u;
+    (void)n;
+    (void)idx;
+    (void)u;
     uint16_t b = egui_select_get_index(&g_ctx, g_sel_baud);
     uint16_t p = egui_select_get_index(&g_ctx, g_sel_par);
     demo_status("UART: %s baud, %s parity", k_bauds[b], k_parity[p]);

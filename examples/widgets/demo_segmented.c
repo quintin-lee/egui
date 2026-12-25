@@ -2,7 +2,7 @@
 #include "demo_common.h"
 
 static GuiIdx g_sum_lbl = EGUI_NULL_IDX;
-static const char *const k_periods[4] = { "Day", "Week", "Month", "Year" };
+static const char *const k_periods[4] = {"Day", "Week", "Month", "Year"};
 static const char *const k_summary[4] = {
     "Today: 428 events (avg 18/hr)",
     "This Week: 2,940 events (+12%)",
@@ -12,7 +12,8 @@ static const char *const k_summary[4] = {
 
 static void on_seg_change(GuiIdx n, uint16_t idx, void *u)
 {
-    (void)n; (void)u;
+    (void)n;
+    (void)u;
     if (idx < 4u) {
         egui_set_text(&g_ctx, g_sum_lbl, k_summary[idx]);
         demo_status("Range: %s", k_periods[idx]);

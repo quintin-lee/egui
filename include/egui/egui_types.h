@@ -17,17 +17,14 @@ extern "C" {
 typedef uint16_t GuiIdx; /* pool index, never a pointer */
 #if EGUI_COLOR_DEPTH == 32
 typedef uint32_t GuiColor; /* ARGB8888 (0xAARRGGBB) */
-#define EGUI_COLA(r, g, b, a) \
-    ((GuiColor)((((uint32_t)(a) & 0xFFu) << 24) | \
-                (((uint32_t)(r) & 0xFFu) << 16) | \
-                (((uint32_t)(g) & 0xFFu) << 8)  | \
-                ((uint32_t)(b) & 0xFFu)))
+#define EGUI_COLA(r, g, b, a)                                                       \
+    ((GuiColor)((((uint32_t)(a) & 0xFFu) << 24) | (((uint32_t)(r) & 0xFFu) << 16) | \
+                (((uint32_t)(g) & 0xFFu) << 8) | ((uint32_t)(b) & 0xFFu)))
 #define EGUI_COL_RGB(r, g, b) EGUI_COLA(r, g, b, 0xFFu)
 #else
 typedef uint16_t GuiColor; /* RGB565 by default */
-#define EGUI_COL_RGB(r, g, b) \
-    ((GuiColor)((((uint16_t)(r) & 0xF8u) << 8) | \
-                (((uint16_t)(g) & 0xFCu) << 3) | \
+#define EGUI_COL_RGB(r, g, b)                                                     \
+    ((GuiColor)((((uint16_t)(r) & 0xF8u) << 8) | (((uint16_t)(g) & 0xFCu) << 3) | \
                 (((uint16_t)(b) & 0xF8u) >> 3)))
 #define EGUI_COLA(r, g, b, a) EGUI_COL_RGB(r, g, b)
 #endif
@@ -127,11 +124,11 @@ typedef enum {
 } GuiCursor;
 
 /* Modifier bitmask passed to egui_input_key_mod / queried by egui_input_get_mods. */
-#define EGUI_MOD_NONE  0x00u
+#define EGUI_MOD_NONE 0x00u
 #define EGUI_MOD_SHIFT 0x01u
-#define EGUI_MOD_CTRL  0x02u
-#define EGUI_MOD_ALT   0x04u
-#define EGUI_MOD_META  0x08u
+#define EGUI_MOD_CTRL 0x02u
+#define EGUI_MOD_ALT 0x04u
+#define EGUI_MOD_META 0x08u
 
 /* Logical keys forwarded to widgets via egui_input_key (no raw scancodes). */
 typedef enum {
@@ -293,12 +290,12 @@ typedef struct {
  * - bpp == 0 or 1: 1bpp mono, MSB-first, row-padded to whole bytes.
  * - bpp == 4: 4bpp A4 anti-aliased, 2 px/byte (high nibble first), row-padded to bytes. */
 typedef struct {
-    const uint8_t *glyphs;      /* packed glyph bitmap rows */
-    const uint16_t *rows;       /* 16-bit byte offset per glyph (NULL when rows32 != NULL) */
-    const uint16_t *adv;        /* pixel advance per glyph */
+    const uint8_t *glyphs; /* packed glyph bitmap rows */
+    const uint16_t *rows;  /* 16-bit byte offset per glyph (NULL when rows32 != NULL) */
+    const uint16_t *adv;   /* pixel advance per glyph */
     const uint8_t first_code, last_code;
     const uint8_t height, max_width;
-    uint8_t bpp;                /* 0 or 1 = 1bpp mono; 4 = 4bpp A4 */
+    uint8_t bpp; /* 0 or 1 = 1bpp mono; 4 = 4bpp A4 */
     uint8_t reserved;
     uint16_t glyph_count;       /* entries in codepoints[] when codepoints != NULL */
     const uint32_t *codepoints; /* sorted UTF-32 codepoints (NULL = dense ASCII) */
@@ -307,8 +304,8 @@ typedef struct {
 
 /* High bits of font_size select the monospace (0x80) and bold (0x40) faces
  * on desktop vector backends. Pixel sizes occupy bits 0..5 (0..63). */
-#define EGUI_FONT_MONO      0x80u
-#define EGUI_FONT_BOLD      0x40u
+#define EGUI_FONT_MONO 0x80u
+#define EGUI_FONT_BOLD 0x40u
 #define EGUI_FONT_SIZE_MASK 0x3Fu
 
 /* Desktop font backend vtable (e.g. the FreeType implementation in egui_ft.h):
@@ -322,17 +319,13 @@ typedef struct {
     int16_t (*caret_x)(void *user, const char *utf8, uint16_t byte_pos, uint8_t font_size);
     uint16_t (*hit_byte)(void *user, const char *utf8, int16_t target_x, uint8_t font_size);
     void (*paint)(void *user, GuiColor *buf, int16_t stride, const GuiRect *tile,
-                  const GuiRect *clip, int16_t pen_x, int16_t pen_y,
-                  const char *utf8, uint8_t font_size, GuiColor color);
+                  const GuiRect *clip, int16_t pen_x, int16_t pen_y, const char *utf8,
+                  uint8_t font_size, GuiColor color);
 } GuiFontBackend;
 #endif
 
 /* Pixel formats accepted by GuiImage / egui_draw_image. */
-typedef enum {
-    EGUI_IMG_RGB565 = 0,
-    EGUI_IMG_ARGB8888 = 1,
-    EGUI_IMG_A8 = 2
-} GuiImgFormat;
+typedef enum { EGUI_IMG_RGB565 = 0, EGUI_IMG_ARGB8888 = 1, EGUI_IMG_A8 = 2 } GuiImgFormat;
 
 /* Bitmap image source. `pixels` points at w*h samples of the given format;
  * format must be a GuiImgFormat value. */
@@ -349,17 +342,17 @@ typedef struct GuiRenderBackend {
     void *user;
     void (*begin_frame)(void *user, int16_t log_w, int16_t log_h, uint16_t scale_q8);
     void (*end_frame)(void *user);
-    void (*draw_rrect)(void *user, GuiRect clip, GuiRect box, int16_t radius,
-                       GuiColor fill_c, bool draw_fill, int16_t border_w, GuiColor border_c);
+    void (*draw_rrect)(void *user, GuiRect clip, GuiRect box, int16_t radius, GuiColor fill_c,
+                       bool draw_fill, int16_t border_w, GuiColor border_c);
     void (*draw_shadow)(void *user, GuiRect clip, GuiRect box, uint8_t radius, uint8_t elevation);
     void (*draw_glyph)(void *user, GuiRect clip, int16_t x, int16_t y, uint16_t w, uint16_t h,
                        const uint8_t *alpha, uint64_t glyph_key, GuiColor color);
-    void (*draw_image)(void *user, GuiRect clip, int16_t x, int16_t y,
-                       const GuiImage *img, GuiColor tint);
-    void (*draw_line)(void *user, GuiRect clip, int16_t x0, int16_t y0,
-                      int16_t x1, int16_t y1, int16_t thickness, GuiColor color);
-    void (*draw_circle)(void *user, GuiRect clip, int16_t cx, int16_t cy,
-                        int16_t radius, GuiColor color, bool filled);
+    void (*draw_image)(void *user, GuiRect clip, int16_t x, int16_t y, const GuiImage *img,
+                       GuiColor tint);
+    void (*draw_line)(void *user, GuiRect clip, int16_t x0, int16_t y0, int16_t x1, int16_t y1,
+                      int16_t thickness, GuiColor color);
+    void (*draw_circle)(void *user, GuiRect clip, int16_t cx, int16_t cy, int16_t radius,
+                        GuiColor color, bool filled);
 } GuiRenderBackend;
 #endif
 
@@ -384,7 +377,7 @@ typedef enum {
 
 /* `reserved` bit flags on GuiNode. */
 #define EGUI_SIZE_PINNED 0x01u /* w/h pinned by the caller */
-#define EGUI_NODE_FREE   0x02u /* node slot is free (linked on free_head) */
+#define EGUI_NODE_FREE 0x02u   /* node slot is free (linked on free_head) */
 #define EGUI_NODE_HIDDEN 0x04u /* node (and its subtree) is hidden */
 
 /* One entry of the node pool. The tree is stored as sibling/child

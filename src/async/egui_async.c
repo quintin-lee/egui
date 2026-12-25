@@ -129,8 +129,7 @@ bool egui_worker_queue_push(GuiWorkerQueue *q, const GuiWorkerEvent *ev)
  * @return        Total input bytes successfully enqueued.
  */
 uint32_t egui_worker_queue_push_chunked(GuiWorkerQueue *q, uint32_t job_id, uint8_t kind,
-                                        uint8_t flags, int32_t code, const char *text,
-                                        uint32_t len)
+                                        uint8_t flags, int32_t code, const char *text, uint32_t len)
 {
     if (!q || !q->slots) return 0u;
     if (!text || len == 0u) {
@@ -208,8 +207,8 @@ bool egui_worker_queue_pop(GuiWorkerQueue *q, GuiWorkerEvent *out_ev)
  * @param user        Opaque context passed to `on_event`.
  * @return            Number of events popped.
  */
-uint32_t egui_worker_queue_poll(GuiWorkerQueue *q, uint32_t max_events,
-                                GuiWorkerEventFn on_event, void *user)
+uint32_t egui_worker_queue_poll(GuiWorkerQueue *q, uint32_t max_events, GuiWorkerEventFn on_event,
+                                void *user)
 {
     if (!q || !q->slots) return 0u;
     uint32_t cap = (max_events == 0u) ? (q->mask + 1u) : max_events;

@@ -151,9 +151,11 @@ static void test_textarea_undo_redo(void)
     CHECK(egui_textarea_get_caret(&ctx, ta) == 0u);
     CHECK(egui_textarea_can_redo(&ctx, ta));
 
-    CHECK(egui_textarea_undo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "initab\nc") == 0);
+    CHECK(egui_textarea_undo(&ctx, ta) &&
+          strcmp(egui_textarea_get_text(&ctx, ta), "initab\nc") == 0);
     CHECK(egui_textarea_get_caret(&ctx, ta) == 8u);
-    CHECK(egui_textarea_undo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "initab\n") == 0);
+    CHECK(egui_textarea_undo(&ctx, ta) &&
+          strcmp(egui_textarea_get_text(&ctx, ta), "initab\n") == 0);
     CHECK(egui_textarea_get_caret(&ctx, ta) == 7u);
     CHECK(egui_textarea_undo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "initab") == 0);
     CHECK(egui_textarea_get_caret(&ctx, ta) == 6u);
@@ -166,7 +168,8 @@ static void test_textarea_undo_redo(void)
     /* Redo three steps then branch with a new edit */
     CHECK(egui_textarea_redo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "inita") == 0);
     CHECK(egui_textarea_redo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "initab") == 0);
-    CHECK(egui_textarea_redo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "initab\n") == 0);
+    CHECK(egui_textarea_redo(&ctx, ta) &&
+          strcmp(egui_textarea_get_text(&ctx, ta), "initab\n") == 0);
     CHECK(egui_textarea_can_redo(&ctx, ta));
     egui_input_text(&ctx, "X");
     CHECK(!egui_textarea_can_redo(&ctx, ta));
@@ -176,24 +179,29 @@ static void test_textarea_undo_redo(void)
     egui_textarea_set_text(&ctx, ta, "hello world");
     CHECK(!egui_textarea_can_undo(&ctx, ta));
     egui_input_key(&ctx, EGUI_KEY_HOME, true);
-    for (int i = 0; i < 5; i++) egui_input_key_mod(&ctx, EGUI_KEY_RIGHT, EGUI_MOD_SHIFT, true);
+    for (int i = 0; i < 5; i++)
+        egui_input_key_mod(&ctx, EGUI_KEY_RIGHT, EGUI_MOD_SHIFT, true);
     egui_input_text(&ctx, "HI");
     CHECK(strcmp(egui_textarea_get_text(&ctx, ta), "HI world") == 0);
-    CHECK(egui_textarea_undo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "hello world") == 0);
+    CHECK(egui_textarea_undo(&ctx, ta) &&
+          strcmp(egui_textarea_get_text(&ctx, ta), "hello world") == 0);
     uint16_t s0 = 0u, s1 = 0u;
     CHECK(egui_textarea_get_selection(&ctx, ta, &s0, &s1) && s0 == 0u && s1 == 5u);
-    CHECK(egui_textarea_redo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "HI world") == 0);
-    CHECK(!egui_textarea_get_selection(&ctx, ta, &s0, &s1) && egui_textarea_get_caret(&ctx, ta) == 2u);
+    CHECK(egui_textarea_redo(&ctx, ta) &&
+          strcmp(egui_textarea_get_text(&ctx, ta), "HI world") == 0);
+    CHECK(!egui_textarea_get_selection(&ctx, ta, &s0, &s1) &&
+          egui_textarea_get_caret(&ctx, ta) == 2u);
 
     /* Multi-byte UTF-8 undo / redo */
     egui_textarea_set_text(&ctx, ta, "");
     egui_input_text(&ctx, "\xE4\xB8\xAD\xE6\x96\x87");
     egui_input_key(&ctx, EGUI_KEY_BACKSPACE, true);
     CHECK(strcmp(egui_textarea_get_text(&ctx, ta), "\xE4\xB8\xAD") == 0);
-    CHECK(egui_textarea_undo(&ctx, ta) &&
-          strcmp(egui_textarea_get_text(&ctx, ta), "\xE4\xB8\xAD\xE6\x96\x87") == 0);
-    CHECK(egui_textarea_redo(&ctx, ta) &&
-          strcmp(egui_textarea_get_text(&ctx, ta), "\xE4\xB8\xAD") == 0);
+    CHECK(egui_textarea_undo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "\xE4\xB8\xAD"
+                                                                                   "\xE6\x96"
+                                                                                   "\x87") == 0);
+    CHECK(egui_textarea_redo(&ctx, ta) && strcmp(egui_textarea_get_text(&ctx, ta), "\xE4\xB8"
+                                                                                   "\xAD") == 0);
 
     /* Readonly blocks undo/redo and append resets history */
     egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_READONLY);
@@ -211,13 +219,15 @@ static void test_textarea_undo_redo(void)
         egui_input_text(&ctx, ch);
     }
     int undone = 0;
-    while (egui_textarea_undo(&ctx, ta)) undone++;
+    while (egui_textarea_undo(&ctx, ta))
+        undone++;
     CHECK(undone == EGUI_TEXTAREA_UNDO_MAX);
     CHECK(strcmp(egui_textarea_get_text(&ctx, ta), "abcd") == 0);
 
     /* Oversized edit > EGUI_TEXTAREA_UNDO_BYTES clears history without corrupting later edits */
     char big[300];
-    for (int i = 0; i < 280; i++) big[i] = 'x';
+    for (int i = 0; i < 280; i++)
+        big[i] = 'x';
     big[280] = '\0';
     egui_textarea_set_text(&ctx, ta, "");
     egui_input_text(&ctx, "ok");
@@ -239,18 +249,14 @@ static void test_textarea_undo_redo(void)
 
 static void test_richtext_code_and_selection(void)
 {
-    static const GuiRichSpan plain_sp[1] = { { "foo", 0u, 0u, 0u } };
-    static const GuiRichSpan code_sp[1]  = { { "foo", 0u, EGUI_RICH_CODE, 0u } };
-    static const GuiRichSpan rich_spans[4] = {
-        { "Hi ", 0u, 0u, 0u },
-        { "code", 0u, EGUI_RICH_CODE, 0u },
-        { " 中文 ", 0u, EGUI_RICH_STRIKE, 0u },
-        { "Link", 0u, EGUI_RICH_LINK | EGUI_RICH_NEWLINE, 9u }
-    };
-    static const GuiRichSpan prefix_spans[2] = {
-        { "Hi ", 0u, 0u, 0u },
-        { "code", 0u, EGUI_RICH_CODE, 0u }
-    };
+    static const GuiRichSpan plain_sp[1] = {{"foo", 0u, 0u, 0u}};
+    static const GuiRichSpan code_sp[1] = {{"foo", 0u, EGUI_RICH_CODE, 0u}};
+    static const GuiRichSpan rich_spans[4] = {{"Hi ", 0u, 0u, 0u},
+                                              {"code", 0u, EGUI_RICH_CODE, 0u},
+                                              {" 中文 ", 0u, EGUI_RICH_STRIKE, 0u},
+                                              {"Link", 0u, EGUI_RICH_LINK | EGUI_RICH_NEWLINE, 9u}};
+    static const GuiRichSpan prefix_spans[2] = {{"Hi ", 0u, 0u, 0u},
+                                                {"code", 0u, EGUI_RICH_CODE, 0u}};
 
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &g_ui_sheet);
@@ -383,8 +389,8 @@ static int g_mcu_dv_toggle_cnt = 0;
 static uint32_t g_mcu_dv_toggle_idx = 0u;
 static bool g_mcu_dv_toggle_state = false;
 
-static void on_mcu_dv_copy(GuiIdx node, uint32_t block_idx, const char *code,
-                           uint32_t len, void *user)
+static void on_mcu_dv_copy(GuiIdx node, uint32_t block_idx, const char *code, uint32_t len,
+                           void *user)
 {
     (void)node;
     (void)user;
@@ -434,15 +440,16 @@ static void on_mcu_dv_link(GuiIdx node, uint32_t block_idx, const char *url, uin
 static void test_docview_and_markdown_mcu(void)
 {
     static const GuiDocBlock k_blocks[7] = {
-        { EGUI_DOC_HEADING, 0u, 1u, (const char *)0, 0u, 0u, "Session Title", 13u, 1u, NULL, NULL },
-        { EGUI_DOC_PARAGRAPH, 0u, EGUI_DOC_ROLE_USER, "User", 4u, 0u, "Summarize diff", 14u, 2u, NULL, NULL },
-        { EGUI_DOC_TOOL_CALL, 0u, EGUI_DOC_COLLAPSED | EGUI_DOC_STATUS_OK, "read_file", 9u, 0u,
-          "src/egui_docview.c lines 1-40\nok", 32u, 3u, NULL, NULL },
-        { EGUI_DOC_CODE, 0u, 0u, "c", 1u, 0u, "int x = 1;\nreturn x;", 20u, 4u, NULL, NULL },
-        { EGUI_DOC_QUOTE, 0u, 0u, (const char *)0, 0u, 0u, "Zero malloc inside src/", 23u, 5u, NULL, NULL },
-        { EGUI_DOC_LIST_ITEM, 0u, 0u, "1.", 2u, 0u, "First item in stream", 20u, 6u, NULL, NULL },
-        { EGUI_DOC_DIVIDER, 0u, 0u, (const char *)0, 0u, 0u, (const char *)0, 0u, 7u, NULL, NULL }
-    };
+        {EGUI_DOC_HEADING, 0u, 1u, (const char *)0, 0u, 0u, "Session Title", 13u, 1u, NULL, NULL},
+        {EGUI_DOC_PARAGRAPH, 0u, EGUI_DOC_ROLE_USER, "User", 4u, 0u, "Summarize diff", 14u, 2u,
+         NULL, NULL},
+        {EGUI_DOC_TOOL_CALL, 0u, EGUI_DOC_COLLAPSED | EGUI_DOC_STATUS_OK, "read_file", 9u, 0u,
+         "src/egui_docview.c lines 1-40\nok", 32u, 3u, NULL, NULL},
+        {EGUI_DOC_CODE, 0u, 0u, "c", 1u, 0u, "int x = 1;\nreturn x;", 20u, 4u, NULL, NULL},
+        {EGUI_DOC_QUOTE, 0u, 0u, (const char *)0, 0u, 0u, "Zero malloc inside src/", 23u, 5u, NULL,
+         NULL},
+        {EGUI_DOC_LIST_ITEM, 0u, 0u, "1.", 2u, 0u, "First item in stream", 20u, 6u, NULL, NULL},
+        {EGUI_DOC_DIVIDER, 0u, 0u, (const char *)0, 0u, 0u, (const char *)0, 0u, 7u, NULL, NULL}};
 
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &g_ui_sheet);
@@ -459,7 +466,7 @@ static void test_docview_and_markdown_mcu(void)
     egui_docview_set_on_toggle_block(&ctx, dv, on_mcu_dv_toggle);
     egui_layout(&ctx);
 
-    GuiRect body = { 0, 0, 0, 0 };
+    GuiRect body = {0, 0, 0, 0};
     int32_t max_s = 0, total_h = 0;
     CHECK(egui_docview_viewport(&ctx, dv, &body, &max_s, &total_h));
     CHECK(total_h > 100 && max_s > 0);
@@ -472,7 +479,7 @@ static void test_docview_and_markdown_mcu(void)
     CHECK(egui_docview_get_scroll(&ctx, dv) == 0);
     CHECK(egui_docview_is_block_collapsed(&ctx, dv, 2u));
 
-    GuiRect tool_r = { 0, 0, 0, 0 };
+    GuiRect tool_r = {0, 0, 0, 0};
     CHECK(egui_docview_block_rect(&ctx, dv, 2u, &tool_r));
     int16_t tx = (int16_t)(tool_r.x1 + 12);
     int16_t ty = (int16_t)(tool_r.y1 + 6);
@@ -496,7 +503,7 @@ static void test_docview_and_markdown_mcu(void)
     CHECK(total_recollapsed == total_h);
 
     /* Code block Copy button click triggers on_copy_code with exact slice */
-    GuiRect copy_r = { 0, 0, 0, 0 };
+    GuiRect copy_r = {0, 0, 0, 0};
     CHECK(egui_docview_copy_btn_rect(&ctx, dv, 3u, &copy_r));
     int16_t cx = (int16_t)((copy_r.x1 + copy_r.x2) / 2);
     int16_t cy = (int16_t)((copy_r.y1 + copy_r.y2) / 2);
@@ -525,9 +532,10 @@ static void test_docview_and_markdown_mcu(void)
     CHECK(!egui_docview_get_selection(&ctx, dv, &sb, &so, &eb, &eo));
 
     /* UTF-8 boundary-safe copy check */
-    static const GuiDocBlock k_utf8[1] = {
-        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u, "A\xE4\xB8\xAD" "B", 5u, 1u, NULL, NULL }
-    };
+    static const GuiDocBlock k_utf8[1] = {{EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
+                                           "A\xE4\xB8\xAD"
+                                           "B",
+                                           5u, 1u, NULL, NULL}};
     CHECK(egui_docview_set_blocks(&ctx, dv, k_utf8, 1u));
     egui_docview_set_selection(&ctx, dv, 0u, 0u, 0u, 5u);
     char utf8_out[4]; /* room for 3 bytes + NUL -> must copy only 'A' (1 byte), not split '中' */
@@ -535,8 +543,8 @@ static void test_docview_and_markdown_mcu(void)
     CHECK(strcmp(utf8_out, "A") == 0);
 
     /* Large virtualized document (> 40000px total_h) + auto-stick-to-bottom pause/resume */
-    static const char k_big_line[] =
-        "Streaming message line 1\nStreaming message line 2\nStreaming message line 3";
+    static const char k_big_line[] = "Streaming message line 1\nStreaming message line "
+                                     "2\nStreaming message line 3";
     static GuiDocBlock k_big[2000];
     for (uint32_t i = 0u; i < 2000u; i++) {
         k_big[i].kind = (i % 10u == 0u) ? EGUI_DOC_HEADING : EGUI_DOC_PARAGRAPH;
@@ -574,7 +582,7 @@ static void test_docview_and_markdown_mcu(void)
     /* scroll_to_bottom resumes stickiness, notify_changed follows again */
     egui_docview_scroll_to_bottom(&ctx, dv);
     CHECK(egui_docview_is_at_bottom(&ctx, dv));
-    GuiRect last_r = { 0, 0, 0, 0 };
+    GuiRect last_r = {0, 0, 0, 0};
     CHECK(egui_docview_block_rect(&ctx, dv, 1959u, &last_r));
     CHECK(last_r.y2 <= body.y2);
     k_big[1959].text = "Expanded line 1\nExpanded line 2\nExpanded line 3\nExpanded line 4";
@@ -594,32 +602,33 @@ static void test_docview_and_markdown_mcu(void)
     CHECK(egui_docview_is_at_bottom(&ctx, dv));
 
     /* Zero-malloc incremental Markdown parser (closed + unclosed streaming fence) */
-    static const char k_md[] =
-        "# Heading One\n"
-        "## Heading Two\n"
-        "\n"
-        "First line\n"
-        "second line\n"
-        "\n"
-        "> Quoted text\n"
-        "- Bullet item\n"
-        "2. Ordered item\n"
-        "---\n"
-        "```python\n"
-        "print('ok')\n"
-        "```\n"
-        "```c\n"
-        "streaming_half_line";
+    static const char k_md[] = "# Heading One\n"
+                               "## Heading Two\n"
+                               "\n"
+                               "First line\n"
+                               "second line\n"
+                               "\n"
+                               "> Quoted text\n"
+                               "- Bullet item\n"
+                               "2. Ordered item\n"
+                               "---\n"
+                               "```python\n"
+                               "print('ok')\n"
+                               "```\n"
+                               "```c\n"
+                               "streaming_half_line";
     GuiDocBlock md_blocks[16];
     uint32_t md_n = egui_md_parse_blocks(k_md, (uint32_t)(sizeof(k_md) - 1u), md_blocks, 16u);
     CHECK(md_n == 9u);
-    CHECK(md_blocks[0].kind == EGUI_DOC_HEADING && (md_blocks[0].flags & EGUI_DOC_HEADING_MASK) == 1u);
+    CHECK(md_blocks[0].kind == EGUI_DOC_HEADING &&
+          (md_blocks[0].flags & EGUI_DOC_HEADING_MASK) == 1u);
     CHECK(md_blocks[0].text_len == 11u && strncmp(md_blocks[0].text, "Heading One", 11u) == 0);
-    CHECK(md_blocks[1].kind == EGUI_DOC_HEADING && (md_blocks[1].flags & EGUI_DOC_HEADING_MASK) == 2u);
-    CHECK(md_blocks[2].kind == EGUI_DOC_PARAGRAPH &&
-          md_blocks[2].text_len == 22u && strncmp(md_blocks[2].text, "First line\nsecond line", 22u) == 0);
-    CHECK(md_blocks[3].kind == EGUI_DOC_QUOTE &&
-          md_blocks[3].text_len == 11u && strncmp(md_blocks[3].text, "Quoted text", 11u) == 0);
+    CHECK(md_blocks[1].kind == EGUI_DOC_HEADING &&
+          (md_blocks[1].flags & EGUI_DOC_HEADING_MASK) == 2u);
+    CHECK(md_blocks[2].kind == EGUI_DOC_PARAGRAPH && md_blocks[2].text_len == 22u &&
+          strncmp(md_blocks[2].text, "First line\nsecond line", 22u) == 0);
+    CHECK(md_blocks[3].kind == EGUI_DOC_QUOTE && md_blocks[3].text_len == 11u &&
+          strncmp(md_blocks[3].text, "Quoted text", 11u) == 0);
     CHECK(md_blocks[4].kind == EGUI_DOC_LIST_ITEM && md_blocks[4].title_len == 0u &&
           strncmp(md_blocks[4].text, "Bullet item", 11u) == 0);
     CHECK(md_blocks[5].kind == EGUI_DOC_LIST_ITEM && md_blocks[5].title_len == 2u &&
@@ -627,33 +636,30 @@ static void test_docview_and_markdown_mcu(void)
           strncmp(md_blocks[5].text, "Ordered item", 12u) == 0);
     CHECK(md_blocks[6].kind == EGUI_DOC_DIVIDER);
     CHECK(md_blocks[7].kind == EGUI_DOC_CODE && md_blocks[7].title_len == 6u &&
-          strncmp(md_blocks[7].title, "python", 6u) == 0 &&
-          md_blocks[7].text_len == 11u && strncmp(md_blocks[7].text, "print('ok')", 11u) == 0);
+          strncmp(md_blocks[7].title, "python", 6u) == 0 && md_blocks[7].text_len == 11u &&
+          strncmp(md_blocks[7].text, "print('ok')", 11u) == 0);
     CHECK(md_blocks[8].kind == EGUI_DOC_CODE && md_blocks[8].title_len == 1u &&
-          strncmp(md_blocks[8].title, "c", 1u) == 0 &&
-          md_blocks[8].text_len == 19u &&
+          strncmp(md_blocks[8].title, "c", 1u) == 0 && md_blocks[8].text_len == 19u &&
           strncmp(md_blocks[8].text, "streaming_half_line", 19u) == 0);
 }
 
 static void test_docview_inline_markdown_mcu(void)
 {
-    static const char k_rich[] =
-        "**bold** *italic* ***both*** `code_pill` ~~strike~~ "
-        "[eGUI](https://egui.dev/a_(b)) \\*escaped\\* snake_case_var";
+    static const char k_rich[] = "**bold** *italic* ***both*** `code_pill` ~~strike~~ "
+                                 "[eGUI](https://egui.dev/a_(b)) \\*escaped\\* snake_case_var";
     static const GuiDocBlock k_blocks[6] = {
-        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
-          k_rich, (uint32_t)(sizeof(k_rich) - 1u), 1u, NULL, NULL },
-        { EGUI_DOC_PARAGRAPH, 0u, EGUI_DOC_PLAIN_TEXT, (const char *)0, 0u, 0u,
-          "**raw**", 0u, 2u, NULL, NULL },
-        { EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u,
-          "Streaming **open and `code", 0u, 3u, NULL, NULL },
-        { EGUI_DOC_HEADING, 0u, 2u, (const char *)0, 0u, 0u,
-          "Title `fn()` **now**", 0u, 4u, NULL, NULL },
-        { EGUI_DOC_QUOTE, 0u, 0u, (const char *)0, 0u, 0u,
-          "Quoted ~~old~~ *new*", 0u, 5u, NULL, NULL },
-        { EGUI_DOC_LIST_ITEM, 0u, 0u, (const char *)0, 0u, 0u,
-          "Item [doc](https://egui.dev)", 0u, 6u, NULL, NULL }
-    };
+        {EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u, k_rich,
+         (uint32_t)(sizeof(k_rich) - 1u), 1u, NULL, NULL},
+        {EGUI_DOC_PARAGRAPH, 0u, EGUI_DOC_PLAIN_TEXT, (const char *)0, 0u, 0u, "**raw**", 0u, 2u,
+         NULL, NULL},
+        {EGUI_DOC_PARAGRAPH, 0u, 0u, (const char *)0, 0u, 0u, "Streaming **open and `code", 0u, 3u,
+         NULL, NULL},
+        {EGUI_DOC_HEADING, 0u, 2u, (const char *)0, 0u, 0u, "Title `fn()` **now**", 0u, 4u, NULL,
+         NULL},
+        {EGUI_DOC_QUOTE, 0u, 0u, (const char *)0, 0u, 0u, "Quoted ~~old~~ *new*", 0u, 5u, NULL,
+         NULL},
+        {EGUI_DOC_LIST_ITEM, 0u, 0u, (const char *)0, 0u, 0u, "Item [doc](https://egui.dev)", 0u,
+         6u, NULL, NULL}};
 
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &g_ui_sheet);
@@ -679,7 +685,7 @@ static void test_docview_inline_markdown_mcu(void)
     egui_docview_clear_selection(&ctx, dv);
 
     /* Find and click link across block 0; drag across same point must select without link click */
-    GuiRect r0 = { 0, 0, 0, 0 };
+    GuiRect r0 = {0, 0, 0, 0};
     CHECK(egui_docview_block_rect(&ctx, dv, 0u, &r0));
     bool clicked_link = false;
     int16_t lx = 0, ly = 0;
@@ -728,34 +734,33 @@ static void test_docview_inline_markdown_mcu(void)
 
 static void test_docview_diff_and_table_mcu(void)
 {
-    static const char k_md[] =
-        "Before table\n"
-        "| Feature | Align | Bytes |\n"
-        "| :--- | :---: | ---: |\n"
-        "| Diff | mid | 0 |\n"
-        "| Table | right | 86 |\n"
-        "\n"
-        "```diff\n"
-        "--- a/src/foo.c\n"
-        "+++ b/src/foo.c\n"
-        "@@ -10,2 +10,3 @@\n"
-        " int a = 1;\n"
-        "-int b = 2;\n"
-        "+int b = 3;\n"
-        "+int c = 4;\n"
-        "```\n"
-        "```patch custom.h\n"
-        "-old\n"
-        "+new\n"
-        "```\n"
-        "```diff\n"
-        "@@ -1 +1 @@\n"
-        "+stream_line";
+    static const char k_md[] = "Before table\n"
+                               "| Feature | Align | Bytes |\n"
+                               "| :--- | :---: | ---: |\n"
+                               "| Diff | mid | 0 |\n"
+                               "| Table | right | 86 |\n"
+                               "\n"
+                               "```diff\n"
+                               "--- a/src/foo.c\n"
+                               "+++ b/src/foo.c\n"
+                               "@@ -10,2 +10,3 @@\n"
+                               " int a = 1;\n"
+                               "-int b = 2;\n"
+                               "+int b = 3;\n"
+                               "+int c = 4;\n"
+                               "```\n"
+                               "```patch custom.h\n"
+                               "-old\n"
+                               "+new\n"
+                               "```\n"
+                               "```diff\n"
+                               "@@ -1 +1 @@\n"
+                               "+stream_line";
     GuiDocBlock md_blocks[8];
     uint32_t n = egui_md_parse_blocks(k_md, (uint32_t)(sizeof(k_md) - 1u), md_blocks, 8u);
     CHECK(n == 5u);
-    CHECK(md_blocks[0].kind == EGUI_DOC_PARAGRAPH &&
-          md_blocks[0].text_len == 12u && strncmp(md_blocks[0].text, "Before table", 12u) == 0);
+    CHECK(md_blocks[0].kind == EGUI_DOC_PARAGRAPH && md_blocks[0].text_len == 12u &&
+          strncmp(md_blocks[0].text, "Before table", 12u) == 0);
     CHECK(md_blocks[1].kind == EGUI_DOC_TABLE);
     CHECK(md_blocks[2].kind == EGUI_DOC_DIFF && md_blocks[2].title_len == 9u &&
           strncmp(md_blocks[2].title, "src/foo.c", 9u) == 0);
@@ -767,8 +772,8 @@ static void test_docview_diff_and_table_mcu(void)
     /* Streaming header-only table stays paragraph until separator row arrives */
     static const char k_half_tbl[] = "| Col A | Col B |";
     GuiDocBlock half_blk[4];
-    uint32_t hn = egui_md_parse_blocks(k_half_tbl, (uint32_t)(sizeof(k_half_tbl) - 1u),
-                                       half_blk, 4u);
+    uint32_t hn =
+        egui_md_parse_blocks(k_half_tbl, (uint32_t)(sizeof(k_half_tbl) - 1u), half_blk, 4u);
     CHECK(hn == 1u && half_blk[0].kind == EGUI_DOC_PARAGRAPH);
 
     GuiCtx ctx;
@@ -785,7 +790,7 @@ static void test_docview_diff_and_table_mcu(void)
     egui_layout(&ctx);
     egui_docview_set_scroll(&ctx, dv, 0);
 
-    GuiRect copy_r = { 0, 0, 0, 0 };
+    GuiRect copy_r = {0, 0, 0, 0};
     CHECK(!egui_docview_copy_btn_rect(&ctx, dv, 1u, &copy_r));
     CHECK(egui_docview_copy_btn_rect(&ctx, dv, 2u, &copy_r));
 
@@ -808,7 +813,7 @@ static void test_docview_diff_and_table_mcu(void)
     CHECK(strstr(all_out, "+int b = 3;") != NULL);
 
     /* Drag selection inside table row */
-    GuiRect tbl_r = { 0, 0, 0, 0 };
+    GuiRect tbl_r = {0, 0, 0, 0};
     CHECK(egui_docview_block_rect(&ctx, dv, 1u, &tbl_r));
     egui_docview_clear_selection(&ctx, dv);
     egui_input_touch(&ctx, (int16_t)(tbl_r.x1 + 4), (int16_t)(tbl_r.y1 + 6), true);
@@ -821,7 +826,7 @@ static void test_docview_diff_and_table_mcu(void)
     CHECK(egui_docview_copy_selection(&ctx, dv, cell_out, (uint32_t)sizeof(cell_out)) > 0u);
 
     /* Drag selection inside diff body */
-    GuiRect diff_r = { 0, 0, 0, 0 };
+    GuiRect diff_r = {0, 0, 0, 0};
     CHECK(egui_docview_block_rect(&ctx, dv, 2u, &diff_r));
     int16_t diff_body_y = (int16_t)(copy_r.y2 + 6);
     egui_docview_clear_selection(&ctx, dv);
@@ -852,20 +857,18 @@ static void on_mcu_cp_close(void *user)
     g_mcu_cp_close_cnt++;
 }
 
-static const GuiCmdItem g_mcu_cp_items[4] = {
-    { "Toggle Theme",      "Appearance", "Ctrl+D", 101u },
-    { "Switch AI Worker",  "Navigation", "Tab 8",  102u },
-    { "Run Demo Prompt",   "AI Worker",  NULL,     103u },
-    { "Clear Session",     "AI Worker",  "/clear", 104u }
-};
+static const GuiCmdItem g_mcu_cp_items[4] = {{"Toggle Theme", "Appearance", "Ctrl+D", 101u},
+                                             {"Switch AI Worker", "Navigation", "Tab 8", 102u},
+                                             {"Run Demo Prompt", "AI Worker", NULL, 103u},
+                                             {"Clear Session", "AI Worker", "/clear", 104u}};
 
 static bool on_mcu_shortcut(GuiKey key, uint8_t mods, void *user)
 {
     GuiCtx *ctx = (GuiCtx *)user;
     (void)mods;
     if (key == EGUI_KEY_CMD_PALETTE && ctx) {
-        egui_cmdpalette_open(ctx, g_mcu_cp_items, 4u, "Search commands...",
-                             on_mcu_cp_select, on_mcu_cp_close);
+        egui_cmdpalette_open(ctx, g_mcu_cp_items, 4u, "Search commands...", on_mcu_cp_select,
+                             on_mcu_cp_close);
         return true;
     }
     return false;
@@ -921,12 +924,10 @@ static void on_mcu_outside_click(GuiIdx node, void *user)
     g_mcu_outside_clicked = true;
 }
 
-static const GuiAutoItem g_mcu_ac_items[4] = {
-    { "/help",  "Show commands", "/help ",  1u },
-    { "/diff",  "Diff preview",  "/diff ",  2u },
-    { "/table", "Table block",   "/table ", 3u },
-    { "/clear", "Reset chat",    "/clear",  4u }
-};
+static const GuiAutoItem g_mcu_ac_items[4] = {{"/help", "Show commands", "/help ", 1u},
+                                              {"/diff", "Diff preview", "/diff ", 2u},
+                                              {"/table", "Table block", "/table ", 3u},
+                                              {"/clear", "Reset chat", "/clear", 4u}};
 
 static void test_palette_and_autocomplete_mcu(void)
 {
@@ -960,7 +961,7 @@ static void test_palette_and_autocomplete_mcu(void)
     egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 6), (int16_t)(ctx.nodes[ta].y + 6), false);
     CHECK(ctx.focused_node == ta);
 
-    GuiRect cr0 = { 0, 0, 0, 0 }, cr1 = { 0, 0, 0, 0 };
+    GuiRect cr0 = {0, 0, 0, 0}, cr1 = {0, 0, 0, 0};
     CHECK(egui_textarea_caret_rect(&ctx, ta, &cr0));
     egui_input_text(&ctx, "hi /di");
     CHECK(egui_textarea_caret_rect(&ctx, ta, &cr1));
@@ -1006,7 +1007,7 @@ static void test_palette_and_autocomplete_mcu(void)
     /* Render RGB565 with palette open + item click + backdrop dismiss + Esc/Ctrl+K toggle */
     egui_input_key_mod(&ctx, EGUI_KEY_CMD_PALETTE, EGUI_MOD_CTRL, true);
     CHECK(egui_cmdpalette_is_open(&ctx));
-    GuiRect cp_r = { 0, 0, 0, 0 }, cp_ir = { 0, 0, 0, 0 };
+    GuiRect cp_r = {0, 0, 0, 0}, cp_ir = {0, 0, 0, 0};
     CHECK(egui_cmdpalette_rect(&ctx, &cp_r));
     CHECK(egui_cmdpalette_item_rect(&ctx, 1u, &cp_ir));
     cap_clear(0u);
@@ -1057,8 +1058,8 @@ static void test_palette_and_autocomplete_mcu(void)
     g_mcu_ac_sel_cnt = 0;
     g_mcu_ac_close_cnt = 0;
     g_mcu_pal_ta_sub = 0;
-    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "di",
-                           on_mcu_ac_select, on_mcu_ac_close);
+    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "di", on_mcu_ac_select,
+                           on_mcu_ac_close);
     CHECK(egui_autocomplete_is_open(&ctx));
     CHECK(egui_autocomplete_match_count(&ctx) == 1u);
     CHECK(egui_autocomplete_selected_item(&ctx) == 1);
@@ -1077,8 +1078,8 @@ static void test_palette_and_autocomplete_mcu(void)
     CHECK(g_mcu_pal_ta_sub == 0);
 
     /* Typing passes through to textarea while open; Enter commits without on_submit */
-    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "",
-                           on_mcu_ac_select, on_mcu_ac_close);
+    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "", on_mcu_ac_select,
+                           on_mcu_ac_close);
     CHECK(egui_autocomplete_is_open(&ctx));
     egui_input_text(&ctx, "x");
     CHECK(strcmp(ta_buf, "/dx") == 0);
@@ -1088,16 +1089,16 @@ static void test_palette_and_autocomplete_mcu(void)
     CHECK(g_mcu_ac_sel_cnt == 2 && g_mcu_pal_ta_sub == 0);
 
     /* Escape closes autocomplete */
-    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "",
-                           on_mcu_ac_select, on_mcu_ac_close);
+    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "", on_mcu_ac_select,
+                           on_mcu_ac_close);
     egui_input_key(&ctx, EGUI_KEY_ESCAPE, true);
     CHECK(!egui_autocomplete_is_open(&ctx));
     CHECK(g_mcu_ac_close_cnt == 1);
 
     /* Click item row inside autocomplete commits */
-    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "",
-                           on_mcu_ac_select, on_mcu_ac_close);
-    GuiRect ac_ir = { 0, 0, 0, 0 };
+    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "", on_mcu_ac_select,
+                           on_mcu_ac_close);
+    GuiRect ac_ir = {0, 0, 0, 0};
     CHECK(egui_autocomplete_item_rect(&ctx, 2u, &ac_ir));
     egui_input_touch(&ctx, (int16_t)(ac_ir.x1 + 8), (int16_t)(ac_ir.y1 + 6), true);
     egui_input_touch(&ctx, (int16_t)(ac_ir.x1 + 8), (int16_t)(ac_ir.y1 + 6), false);
@@ -1105,8 +1106,8 @@ static void test_palette_and_autocomplete_mcu(void)
     CHECK(g_mcu_ac_sel_cnt == 3 && g_mcu_ac_last_id == 3u);
 
     /* Click outside autocomplete closes popup AND clicks underlying button */
-    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "",
-                           on_mcu_ac_select, on_mcu_ac_close);
+    egui_autocomplete_open(&ctx, ta, cr1, "Slash", g_mcu_ac_items, 4u, "", on_mcu_ac_select,
+                           on_mcu_ac_close);
     g_mcu_outside_clicked = false;
     const GuiNode *bn = &ctx.nodes[btn];
     egui_input_touch(&ctx, (int16_t)(bn->x + 10), (int16_t)(bn->y + 10), true);
@@ -1230,7 +1231,8 @@ static void test_worker_queue_mcu(void)
 
     char utf8_src[400];
     uint32_t pos = 0u;
-    for (int i = 0; i < 117; i++) utf8_src[pos++] = (char)('A' + (i % 26));
+    for (int i = 0; i < 117; i++)
+        utf8_src[pos++] = (char)('A' + (i % 26));
     /* Place 4-byte emoji right across byte 117..120 so boundary 119 would cut it */
     utf8_src[pos++] = (char)0xF0u;
     utf8_src[pos++] = (char)0x9Fu;
@@ -1244,8 +1246,8 @@ static void test_worker_queue_mcu(void)
     }
     utf8_src[pos] = '\0';
 
-    uint32_t enq = egui_worker_queue_push_chunked(&cq, 9u, EGUI_WORKER_EV_TEXT_DELTA,
-                                                  0u, 0, utf8_src, pos);
+    uint32_t enq =
+        egui_worker_queue_push_chunked(&cq, 9u, EGUI_WORKER_EV_TEXT_DELTA, 0u, 0, utf8_src, pos);
     CHECK(enq == pos);
 
     char reassembled[400];
@@ -1290,28 +1292,31 @@ static void on_mcu_doc_action(GuiIdx node, uint32_t block_idx, uint32_t block_id
 
 static void test_docview_ext_and_autogrow_mcu(void)
 {
-    static const GuiDocAction k_acts[2] = {
-        { "Reject", 10u, EGUI_DOC_ACT_DANGER, 0u },
-        { "Approve", 11u, EGUI_DOC_ACT_PRIMARY, 0u }
-    };
-    static const uint16_t k_img_px[4 * 4] = {
-        0xF800u, 0x07E0u, 0x001Fu, 0xFFFFu,
-        0xF800u, 0x07E0u, 0x001Fu, 0xFFFFu,
-        0xFFE0u, 0x07FFu, 0xF81Fu, 0x0000u,
-        0xFFE0u, 0x07FFu, 0xF81Fu, 0x0000u
-    };
-    static const GuiImage k_img = { 4u, 4u, EGUI_IMG_RGB565, 0u, k_img_px };
-    static const GuiDocBlock k_ext[3] = {
-        { .kind = EGUI_DOC_TOOL_CALL, .action_count = 2u,
-          .flags = EGUI_DOC_STATUS_RUNNING | EGUI_DOC_ANSI,
-          .title = "bash", .title_len = 4u,
-          .text = "\x1b[32mPASS\x1b[0m", .text_len = 13u,
-          .id = 100u, .actions = k_acts },
-        { .kind = EGUI_DOC_IMAGE, .title = "preview.png", .title_len = 11u,
-          .id = 101u, .image = &k_img },
-        { .kind = EGUI_DOC_CODE, .title = "py", .title_len = 2u,
-          .text = "def f(x):\n    return x + 1", .id = 102u }
-    };
+    static const GuiDocAction k_acts[2] = {{"Reject", 10u, EGUI_DOC_ACT_DANGER, 0u},
+                                           {"Approve", 11u, EGUI_DOC_ACT_PRIMARY, 0u}};
+    static const uint16_t k_img_px[4 * 4] = {0xF800u, 0x07E0u, 0x001Fu, 0xFFFFu, 0xF800u, 0x07E0u,
+                                             0x001Fu, 0xFFFFu, 0xFFE0u, 0x07FFu, 0xF81Fu, 0x0000u,
+                                             0xFFE0u, 0x07FFu, 0xF81Fu, 0x0000u};
+    static const GuiImage k_img = {4u, 4u, EGUI_IMG_RGB565, 0u, k_img_px};
+    static const GuiDocBlock k_ext[3] = {{.kind = EGUI_DOC_TOOL_CALL,
+                                          .action_count = 2u,
+                                          .flags = EGUI_DOC_STATUS_RUNNING | EGUI_DOC_ANSI,
+                                          .title = "bash",
+                                          .title_len = 4u,
+                                          .text = "\x1b[32mPASS\x1b[0m",
+                                          .text_len = 13u,
+                                          .id = 100u,
+                                          .actions = k_acts},
+                                         {.kind = EGUI_DOC_IMAGE,
+                                          .title = "preview.png",
+                                          .title_len = 11u,
+                                          .id = 101u,
+                                          .image = &k_img},
+                                         {.kind = EGUI_DOC_CODE,
+                                          .title = "py",
+                                          .title_len = 2u,
+                                          .text = "def f(x):\n    return x + 1",
+                                          .id = 102u}};
 
     GuiCtx ctx;
     egui_init(&ctx, cap_hal(), &g_ui_sheet);
@@ -1329,8 +1334,10 @@ static void test_docview_ext_and_autogrow_mcu(void)
     GuiRect abr;
     CHECK(egui_docview_action_btn_rect(&ctx, dv, 0u, 1u, &abr));
     g_mcu_act_id = 0u;
-    egui_input_touch(&ctx, (int16_t)((abr.x1 + abr.x2) / 2), (int16_t)((abr.y1 + abr.y2) / 2), true);
-    egui_input_touch(&ctx, (int16_t)((abr.x1 + abr.x2) / 2), (int16_t)((abr.y1 + abr.y2) / 2), false);
+    egui_input_touch(&ctx, (int16_t)((abr.x1 + abr.x2) / 2), (int16_t)((abr.y1 + abr.y2) / 2),
+                     true);
+    egui_input_touch(&ctx, (int16_t)((abr.x1 + abr.x2) / 2), (int16_t)((abr.y1 + abr.y2) / 2),
+                     false);
     CHECK(g_mcu_act_blk == 0u && g_mcu_act_id == 11u);
 
     /* ANSI clean selection copy */

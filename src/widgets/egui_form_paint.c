@@ -40,7 +40,6 @@ static const GuiTabsSlot *find_draw_tabs(const GuiCtx *ctx, GuiIdx idx)
 }
 #endif
 
-
 /*
  * paint_select - render a select/combobox node (closed state).
  *
@@ -58,7 +57,7 @@ void egui__select_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
                         const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                         const CssComputed *st)
 {
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     if (st->has_bg) egui__paint_background(ctx, buf, stride, clip, &nb, st, tile);
     if (st->border_w) egui__paint_border(buf, stride, clip, &nb, st, tile);
 
@@ -68,25 +67,24 @@ void egui__select_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
 
     int16_t inset = (int16_t)(st->pad + st->border_w);
     if (label && label[0]) {
-        GuiRect tb = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
-                       (int16_t)(n->x + n->w - 1 - inset - 18),
-                       (int16_t)(n->y + n->h - 1 - inset) };
-        egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tb, label,
-                               st->font_size, st->text_color, TEXT_ALIGN_LEFT);
+        GuiRect tb = {(int16_t)(n->x + inset), (int16_t)(n->y + inset),
+                      (int16_t)(n->x + n->w - 1 - inset - 18), (int16_t)(n->y + n->h - 1 - inset)};
+        egui_paint_str_in_rect(ctx, buf, stride, tile, clip, tb, label, st->font_size,
+                               st->text_color, TEXT_ALIGN_LEFT);
     }
 
     int16_t cx = (int16_t)(n->x + n->w - 1 - inset - 6);
     int16_t cy = (int16_t)(n->y + n->h / 2);
     if (ctx->open_select == idx) {
         egui__draw_seg_2px(buf, stride, tile, clip, (int16_t)(cx - 4), (int16_t)(cy + 2), cx,
-                     (int16_t)(cy - 2), st->text_color);
+                           (int16_t)(cy - 2), st->text_color);
         egui__draw_seg_2px(buf, stride, tile, clip, cx, (int16_t)(cy - 2), (int16_t)(cx + 4),
-                     (int16_t)(cy + 2), st->text_color);
+                           (int16_t)(cy + 2), st->text_color);
     } else {
         egui__draw_seg_2px(buf, stride, tile, clip, (int16_t)(cx - 4), (int16_t)(cy - 2), cx,
-                     (int16_t)(cy + 2), st->text_color);
+                           (int16_t)(cy + 2), st->text_color);
         egui__draw_seg_2px(buf, stride, tile, clip, cx, (int16_t)(cy + 2), (int16_t)(cx + 4),
-                     (int16_t)(cy - 2), st->text_color);
+                           (int16_t)(cy - 2), st->text_color);
     }
 }
 
@@ -106,8 +104,8 @@ void egui__select_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t st
  * rounded highlight (light-blue / blue respectively, semi-transparent on
  * 32-bit).  Row labels are painted via egui_paint_str_in_rect.
  */
-void egui__select_popup_paint(const GuiCtx *ctx, GuiIdx idx, GuiRect tile,
-                               GuiColor *buf, int16_t stride)
+void egui__select_popup_paint(const GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiColor *buf,
+                              int16_t stride)
 {
     GuiRect pr;
     int16_t ih = 0;
@@ -124,8 +122,8 @@ void egui__select_popup_paint(const GuiCtx *ctx, GuiIdx idx, GuiRect tile,
 #if EGUI_COLOR_DEPTH == 32
     if (((bg >> 24) & 0xFFu) < 240u) bg |= 0xFF000000u;
 #endif
-    GuiColor edge = st.border_w ? st.border_color
-                                : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF94A3B8u : 0x8C71u);
+    GuiColor edge =
+        st.border_w ? st.border_color : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF94A3B8u : 0x8C71u);
     int16_t rad = st.radius ? st.radius : 8;
     egui__draw_box_with_border(buf, stride, &tile, &pclip, pr, rad, bg, true, 1, edge);
 
@@ -148,16 +146,16 @@ void egui__select_popup_paint(const GuiCtx *ctx, GuiIdx idx, GuiRect tile,
         if (i >= ss->count) break;
         int16_t ry1 = (int16_t)(pr.y1 + 4 + (int32_t)r * ih);
         int16_t ry2 = (int16_t)(ry1 + ih - 1);
-        GuiRect row = { (int16_t)(pr.x1 + 4), ry1, (int16_t)(pr.x2 - right_pad), ry2 };
+        GuiRect row = {(int16_t)(pr.x1 + 4), ry1, (int16_t)(pr.x2 - right_pad), ry2};
         GuiRect rclip;
         if (!egui__rect_intersect(row, pclip, &rclip)) continue;
         if ((int16_t)i == ctx->select_hover_item || i == ss->selected) {
             GuiColor hc = (i == ss->selected) ? sel_c : hi_c;
             egui__draw_box_with_border(buf, stride, &tile, &rclip, row, 4, hc, true, 0, hc);
         }
-        GuiRect tb = { (int16_t)(row.x1 + inset), row.y1, (int16_t)(row.x2 - inset), row.y2 };
-        egui_paint_str_in_rect(ctx, buf, stride, &tile, &rclip, tb, ss->options[i],
-                               st.font_size, st.text_color, TEXT_ALIGN_LEFT);
+        GuiRect tb = {(int16_t)(row.x1 + inset), row.y1, (int16_t)(row.x2 - inset), row.y2};
+        egui_paint_str_in_rect(ctx, buf, stride, &tile, &rclip, tb, ss->options[i], st.font_size,
+                               st.text_color, TEXT_ALIGN_LEFT);
     }
     if (has_sb) {
         int16_t tr_x1 = (int16_t)(pr.x2 - 5);
@@ -169,14 +167,13 @@ void egui__select_popup_paint(const GuiCtx *ctx, GuiIdx idx, GuiRect tile,
             if (th_h < 8) th_h = 8;
             int32_t max_sc = (int32_t)(ss->count - vis);
             int32_t th_y1 = tr_y1 + ((tr_h - th_h) * (int32_t)sc) / max_sc;
-            GuiRect thumb = { tr_x1, (int16_t)th_y1, (int16_t)(tr_x1 + 2),
-                              (int16_t)(th_y1 + th_h - 1) };
+            GuiRect thumb = {tr_x1, (int16_t)th_y1, (int16_t)(tr_x1 + 2),
+                             (int16_t)(th_y1 + th_h - 1)};
             GuiColor sb_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF94A3B8u : 0x8C71u);
             egui_draw_rect(buf, stride, &tile, &pclip, thumb, sb_c);
         }
     }
 }
-
 
 /*
  * i16_to_str - format an int16 into a NUL-terminated buffer, no stdio.
@@ -198,17 +195,21 @@ static void i16_to_str(int16_t val, const char *suffix, char *out, uint16_t cap)
     uint16_t n = 0;
     uint32_t mag;
     bool neg = (val < 0);
-    if (neg) mag = (uint32_t)(-(int32_t)val);
-    else mag = (uint32_t)val;
+    if (neg)
+        mag = (uint32_t)(-(int32_t)val);
+    else
+        mag = (uint32_t)val;
     do {
         tmp[n++] = (char)('0' + (mag % 10u));
         mag /= 10u;
     } while (mag > 0u && n < sizeof(tmp));
     uint16_t pos = 0;
     if (neg && pos + 1u < cap) out[pos++] = '-';
-    while (n > 0u && pos + 1u < cap) out[pos++] = tmp[--n];
+    while (n > 0u && pos + 1u < cap)
+        out[pos++] = tmp[--n];
     if (suffix) {
-        for (uint16_t i = 0; suffix[i] && pos + 1u < cap; i++) out[pos++] = suffix[i];
+        for (uint16_t i = 0; suffix[i] && pos + 1u < cap; i++)
+            out[pos++] = suffix[i];
     }
     out[pos] = '\0';
 }
@@ -234,16 +235,16 @@ void egui__tabs_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
                       const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                       const CssComputed *st)
 {
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
-    GuiColor bg = st->has_bg ? st->bg_color
-                             : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFF1F5F9u : 0xEF7Du);
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
+    GuiColor bg =
+        st->has_bg ? st->bg_color : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFF1F5F9u : 0xEF7Du);
     GuiColor edge = st->border_w ? st->border_color
                                  : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFCBD5E1u : 0xCE79u);
     int16_t rad = st->radius ? st->radius : 8;
     egui__draw_box_with_border(buf, stride, tile, clip, nb, rad, bg, true, st->border_w, edge);
 
     if (st->border_w == 0) {
-        GuiRect line_r = { nb.x1, nb.y2, nb.x2, nb.y2 };
+        GuiRect line_r = {nb.x1, nb.y2, nb.x2, nb.y2};
         GuiRect lclip;
         if (egui__rect_intersect(line_r, *clip, &lclip)) {
             egui__draw_box_with_border(buf, stride, tile, &lclip, line_r, 0, edge, true, 0, edge);
@@ -278,25 +279,27 @@ void egui__tabs_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
             bool is_hov = ((int16_t)i == ts->hover_tab && (n->state & ST_HOVERED) != 0);
             if (is_act) {
                 int16_t srad = (rad > 2) ? (int16_t)(rad - 2) : 0;
-                egui__draw_box_with_border(buf, stride, tile, &sclip, seg, srad, act_bg, true, 0, act_bg);
+                egui__draw_box_with_border(buf, stride, tile, &sclip, seg, srad, act_bg, true, 0,
+                                           act_bg);
                 GuiRect bar;
                 if (is_vert) {
-                    bar = (GuiRect) { (int16_t)(seg.x1 + 2), (int16_t)(seg.y1 + 4),
-                                      (int16_t)(seg.x1 + 4), (int16_t)(seg.y2 - 4) };
+                    bar = (GuiRect){(int16_t)(seg.x1 + 2), (int16_t)(seg.y1 + 4),
+                                    (int16_t)(seg.x1 + 4), (int16_t)(seg.y2 - 4)};
                 } else {
-                    bar = (GuiRect) { (int16_t)(seg.x1 + 4), (int16_t)(seg.y2 - 2),
-                                      (int16_t)(seg.x2 - 4), seg.y2 };
+                    bar = (GuiRect){(int16_t)(seg.x1 + 4), (int16_t)(seg.y2 - 2),
+                                    (int16_t)(seg.x2 - 4), seg.y2};
                 }
                 if (bar.x1 <= bar.x2 && bar.y1 <= bar.y2) {
                     GuiRect bclip;
                     if (egui__rect_intersect(bar, sclip, &bclip)) {
-                        egui__draw_box_with_border(buf, stride, tile, &bclip, bar, 1, accent, true, 0,
-                                             accent);
+                        egui__draw_box_with_border(buf, stride, tile, &bclip, bar, 1, accent, true,
+                                                   0, accent);
                     }
                 }
             } else if (is_hov) {
                 int16_t srad = (rad > 2) ? (int16_t)(rad - 2) : 0;
-                egui__draw_box_with_border(buf, stride, tile, &sclip, seg, srad, hov_bg, true, 0, hov_bg);
+                egui__draw_box_with_border(buf, stride, tile, &sclip, seg, srad, hov_bg, true, 0,
+                                           hov_bg);
             }
             if (ts->labels && ts->labels[i]) {
                 GuiColor tc = is_act ? accent : st->text_color;
@@ -315,7 +318,7 @@ void egui__tabs_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
                     bool chov = ((int16_t)i == ts->hover_close && (n->state & ST_HOVERED) != 0);
                     if (chov) {
                         egui__draw_box_with_border(buf, stride, tile, &cclip, close_r, 3, close_hov,
-                                             true, 0, close_hov);
+                                                   true, 0, close_hov);
                     }
                     int16_t cx1 = (int16_t)(close_r.x1 + 3);
                     int16_t cy1 = (int16_t)(close_r.y1 + 3);
@@ -337,16 +340,16 @@ void egui__tabs_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
             GuiRect pclip;
             if (egui__rect_intersect(prev_r, *clip, &pclip)) {
                 egui__draw_box_with_border(buf, stride, tile, &pclip, prev_r, 4, abg, true, 0, abg);
-                egui_paint_str_in_rect(ctx, buf, stride, tile, &pclip, prev_r,
-                                       is_vert ? "^" : "<", st->font_size, afg, TEXT_ALIGN_CENTER);
+                egui_paint_str_in_rect(ctx, buf, stride, tile, &pclip, prev_r, is_vert ? "^" : "<",
+                                       st->font_size, afg, TEXT_ALIGN_CENTER);
             }
         }
         if (next_r.x1 <= next_r.x2) {
             GuiRect nclip;
             if (egui__rect_intersect(next_r, *clip, &nclip)) {
                 egui__draw_box_with_border(buf, stride, tile, &nclip, next_r, 4, abg, true, 0, abg);
-                egui_paint_str_in_rect(ctx, buf, stride, tile, &nclip, next_r,
-                                       is_vert ? "v" : ">", st->font_size, afg, TEXT_ALIGN_CENTER);
+                egui_paint_str_in_rect(ctx, buf, stride, tile, &nclip, next_r, is_vert ? "v" : ">",
+                                       st->font_size, afg, TEXT_ALIGN_CENTER);
             }
         }
     }
@@ -377,7 +380,7 @@ void egui__spinbox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
                          const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                          const CssComputed *st)
 {
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     GuiColor bg = st->has_bg ? st->bg_color : EGUI_COLOR_WHITE;
     GuiColor edge = st->border_w ? st->border_color
                                  : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFCBD5E1u : 0xCE79u);
@@ -398,9 +401,9 @@ void egui__spinbox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
     if (btn_w > 32) btn_w = 32;
     if (btn_w > iw / 3) btn_w = (int16_t)(iw / 3);
 
-    GuiRect left_r = { ix1, iy1, (int16_t)(ix1 + btn_w - 1), iy2 };
-    GuiRect right_r = { (int16_t)(ix2 - btn_w + 1), iy1, ix2, iy2 };
-    GuiRect mid_r = { (int16_t)(left_r.x2 + 1), iy1, (int16_t)(right_r.x1 - 1), iy2 };
+    GuiRect left_r = {ix1, iy1, (int16_t)(ix1 + btn_w - 1), iy2};
+    GuiRect right_r = {(int16_t)(ix2 - btn_w + 1), iy1, ix2, iy2};
+    GuiRect mid_r = {(int16_t)(left_r.x2 + 1), iy1, (int16_t)(right_r.x1 - 1), iy2};
 
     const GuiRangeSlot *rs = find_draw_range(ctx, idx);
     int16_t val = rs ? rs->value : 0;
@@ -413,10 +416,12 @@ void egui__spinbox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
 
     bool hov_here = ((n->state & ST_HOVERED) != 0);
     bool prs_here = ((n->state & ST_PRESSED) != 0);
-    GuiColor lc = (prs_here && ctx->spin_press_part < 0) ? btn_prs
-                  : ((hov_here && ctx->spin_hover_part < 0) ? btn_hov : btn_def);
-    GuiColor rc = (prs_here && ctx->spin_press_part > 0) ? btn_prs
-                  : ((hov_here && ctx->spin_hover_part > 0) ? btn_hov : btn_def);
+    GuiColor lc = (prs_here && ctx->spin_press_part < 0)
+                      ? btn_prs
+                      : ((hov_here && ctx->spin_hover_part < 0) ? btn_hov : btn_def);
+    GuiColor rc = (prs_here && ctx->spin_press_part > 0)
+                      ? btn_prs
+                      : ((hov_here && ctx->spin_hover_part > 0) ? btn_hov : btn_def);
 
     GuiRect lclip, rclip;
     if (egui__rect_intersect(left_r, *clip, &lclip)) {
@@ -448,8 +453,8 @@ void egui__spinbox_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
     char vbuf[24];
     i16_to_str(val, n->text, vbuf, (uint16_t)sizeof(vbuf));
     if (mid_r.x1 <= mid_r.x2) {
-        egui_paint_str_in_rect(ctx, buf, stride, tile, clip, mid_r, vbuf,
-                               st->font_size, st->text_color, TEXT_ALIGN_CENTER);
+        egui_paint_str_in_rect(ctx, buf, stride, tile, clip, mid_r, vbuf, st->font_size,
+                               st->text_color, TEXT_ALIGN_CENTER);
     }
 }
 
@@ -486,7 +491,7 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
                       const GuiRect *tile, const GuiRect *clip, const GuiNode *n,
                       const CssComputed *st)
 {
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = {n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1)};
     GuiColor bg = st->has_bg ? st->bg_color : EGUI_COLOR_WHITE;
     GuiColor edge = st->border_w ? st->border_color
                                  : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFCBD5E1u : 0xCE79u);
@@ -509,8 +514,7 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
 
     int16_t inset = (int16_t)(st->pad + st->border_w);
     if (ls->headers && ls->header_height > 0) {
-        GuiRect hbox = { body.x1, (int16_t)(n->y + inset), body.x2,
-                         (int16_t)(body.y1 - 1) };
+        GuiRect hbox = {body.x1, (int16_t)(n->y + inset), body.x2, (int16_t)(body.y1 - 1)};
         GuiRect hclip;
         if (egui__rect_intersect(hbox, *clip, &hclip)) {
             GuiColor hbg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFF1F5F9u : 0xEF7Du);
@@ -518,22 +522,23 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
             GuiColor hfg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF475569u : 0x5AEBu);
             GuiColor accent = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF2563EBu : 0x1A7Bu);
             egui_draw_rect(buf, stride, tile, &hclip, hbox, hbg);
-            GuiRect div_r = { hbox.x1, hbox.y2, hbox.x2, hbox.y2 };
+            GuiRect div_r = {hbox.x1, hbox.y2, hbox.x2, hbox.y2};
             egui_draw_rect(buf, stride, tile, &hclip, div_r, hline);
             for (uint8_t c = 0u; c < cols; c++) {
-                bool sorted = (ls->sort_col == (int8_t)c && ls->sort_dir != (uint8_t)EGUI_SORT_NONE);
+                bool sorted =
+                    (ls->sort_col == (int8_t)c && ls->sort_dir != (uint8_t)EGUI_SORT_NONE);
                 int16_t right_pad = (sorted && col_w[c] >= 22) ? 18 : 7;
                 if (ls->headers[c] && col_w[c] > (int16_t)(right_pad + 6)) {
                     int32_t tx1 = (int32_t)col_x[c] + 6;
                     int32_t tx2 = (int32_t)col_x[c] + col_w[c] - right_pad;
                     if (tx1 <= hclip.x2 && tx2 >= hclip.x1) {
-                        GuiRect tr = { egui__clamp_i16(tx1), hbox.y1,
-                                       egui__clamp_i16(tx2),
-                                       (int16_t)(hbox.y2 - 1) };
+                        GuiRect tr = {egui__clamp_i16(tx1), hbox.y1, egui__clamp_i16(tx2),
+                                      (int16_t)(hbox.y2 - 1)};
                         GuiRect tclip;
                         if (egui__rect_intersect(tr, hclip, &tclip)) {
-                            egui_paint_str_in_rect(ctx, buf, stride, tile, &tclip, tr, ls->headers[c],
-                                                   st->font_size, hfg, TEXT_ALIGN_LEFT);
+                            egui_paint_str_in_rect(ctx, buf, stride, tile, &tclip, tr,
+                                                   ls->headers[c], st->font_size, hfg,
+                                                   TEXT_ALIGN_LEFT);
                         }
                     }
                 }
@@ -543,23 +548,22 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
                         int16_t ix = (int16_t)ix32;
                         int16_t iy = (int16_t)((hbox.y1 + hbox.y2) / 2);
                         for (int16_t row = 0; row < 4; row++) {
-                            int16_t hw = (ls->sort_dir == (uint8_t)EGUI_SORT_ASC)
-                                             ? row
-                                             : (int16_t)(3 - row);
-                            GuiRect sr = { (int16_t)(ix - hw), (int16_t)(iy - 1 + row),
-                                           (int16_t)(ix + hw), (int16_t)(iy - 1 + row) };
+                            int16_t hw =
+                                (ls->sort_dir == (uint8_t)EGUI_SORT_ASC) ? row : (int16_t)(3 - row);
+                            GuiRect sr = {(int16_t)(ix - hw), (int16_t)(iy - 1 + row),
+                                          (int16_t)(ix + hw), (int16_t)(iy - 1 + row)};
                             egui_draw_rect(buf, stride, tile, &hclip, sr, accent);
                         }
                     }
                 }
                 if (c + 1u < cols && col_w[c] > 0) {
-                    bool hot_div = ((ctx->hovered_node == idx && ctx->list_hover_div == (int8_t)c) ||
-                                    (ctx->list_resize_node == idx &&
-                                     ctx->list_resize_col == (int8_t)c));
+                    bool hot_div =
+                        ((ctx->hovered_node == idx && ctx->list_hover_div == (int8_t)c) ||
+                         (ctx->list_resize_node == idx && ctx->list_resize_col == (int8_t)c));
                     int32_t dx32 = (int32_t)col_x[c] + col_w[c] - 1;
                     if (dx32 >= hbox.x1 && dx32 <= hbox.x2 && hbox.y2 - hbox.y1 >= 8) {
                         int16_t dx = (int16_t)dx32;
-                        GuiRect cdiv = { dx, (int16_t)(hbox.y1 + 4), dx, (int16_t)(hbox.y2 - 4) };
+                        GuiRect cdiv = {dx, (int16_t)(hbox.y1 + 4), dx, (int16_t)(hbox.y2 - 4)};
                         egui_draw_rect(buf, stride, tile, &hclip, cdiv, hot_div ? accent : hline);
                     }
                 }
@@ -583,15 +587,13 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
                               : (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF0F172Au : 0x0000u);
 #if EGUI_COLOR_DEPTH == 16
         bool dark_bg = st->has_bg &&
-                       ((((uint32_t)(bg >> 11) & 0x1Fu) * 8u +
-                         ((uint32_t)(bg >> 5) & 0x3Fu) * 4u +
+                       ((((uint32_t)(bg >> 11) & 0x1Fu) * 8u + ((uint32_t)(bg >> 5) & 0x3Fu) * 4u +
                          ((uint32_t)bg & 0x1Fu) * 8u) < 300u);
         GuiColor sel_bg = dark_bg ? EGUI_COL(0x1D, 0x35, 0x62) : (GuiColor)0xD6BFu;
         GuiColor sel_fg = dark_bg ? EGUI_COL(0x93, 0xC5, 0xFD) : (GuiColor)0x1A7Bu;
         GuiColor hov_bg = dark_bg ? EGUI_COL(0x1E, 0x29, 0x3B) : (GuiColor)0xEF7Du;
-        GuiColor row_div = dark_bg
-                               ? (st->border_w ? st->border_color : EGUI_COL(0x2E, 0x40, 0x66))
-                               : (GuiColor)0xEF7Du;
+        GuiColor row_div = dark_bg ? (st->border_w ? st->border_color : EGUI_COL(0x2E, 0x40, 0x66))
+                                   : (GuiColor)0xEF7Du;
 #else
         GuiColor sel_bg = (GuiColor)0x262563EBu;
         GuiColor sel_fg = (GuiColor)0xFF1D4ED8u;
@@ -603,8 +605,8 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
         for (uint32_t row = (uint32_t)r0; (int64_t)row <= r1; row++) {
             int64_t ry1_64 = (int64_t)body.y1 + (int64_t)row * rh - eff_scroll;
             int64_t ry2_64 = ry1_64 + rh - 1;
-            GuiRect rbox = { body.x1, (int16_t)ry1_64,
-                             (int16_t)(body.x1 + avail_w - 1), (int16_t)ry2_64 };
+            GuiRect rbox = {body.x1, (int16_t)ry1_64, (int16_t)(body.x1 + avail_w - 1),
+                            (int16_t)ry2_64};
             GuiRect rclip;
             if (!egui__rect_intersect(rbox, bclip, &rclip)) continue;
 
@@ -621,7 +623,7 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
             }
 #endif
             if (rbox.y2 >= rclip.y1 && rbox.y2 <= rclip.y2) {
-                GuiRect div_r = { rclip.x1, rbox.y2, rclip.x2, rbox.y2 };
+                GuiRect div_r = {rclip.x1, rbox.y2, rclip.x2, rbox.y2};
                 egui_draw_rect(buf, stride, tile, &rclip, div_r, row_div);
             }
 
@@ -630,9 +632,8 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
                 if (col_w[c] <= 2) continue;
                 int32_t cx2_32 = (int32_t)col_x[c] + col_w[c] - 1;
                 if (col_x[c] > rclip.x2 || cx2_32 < rclip.x1) continue;
-                GuiRect cell_full = { col_x[c], rbox.y1,
-                                      egui__clamp_i16(cx2_32),
-                                      (int16_t)(rbox.y2 - 1) };
+                GuiRect cell_full = {col_x[c], rbox.y1, egui__clamp_i16(cx2_32),
+                                     (int16_t)(rbox.y2 - 1)};
                 GuiRect fclip;
                 if (cell_full.x1 <= cell_full.x2 && cell_full.y1 <= cell_full.y2 &&
                     egui__rect_intersect(cell_full, rclip, &fclip) && ls->draw_cell &&
@@ -646,8 +647,8 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
                 if (!cell_buf[0]) continue;
                 int32_t cr_x1 = (int32_t)col_x[c] + 6;
                 int32_t cr_x2 = (int32_t)col_x[c] + col_w[c] - 7;
-                GuiRect cr = { egui__clamp_i16(cr_x1), rbox.y1,
-                               egui__clamp_i16(cr_x2), (int16_t)(rbox.y2 - 1) };
+                GuiRect cr = {egui__clamp_i16(cr_x1), rbox.y1, egui__clamp_i16(cr_x2),
+                              (int16_t)(rbox.y2 - 1)};
                 GuiRect cclip;
                 if (cr.x1 <= cr.x2 && egui__rect_intersect(cr, rclip, &cclip)) {
                     egui_paint_str_in_rect(ctx, buf, stride, tile, &cclip, cr, cell_buf,
@@ -681,11 +682,10 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
             if (track_w > thumb_w) {
                 thumb_x = htx1 + (int32_t)((int64_t)(track_w - thumb_w) * eff_sx / max_sx);
             }
-            GuiRect htr = { htx1, hty1, htx2, hty2 };
-            GuiRect hth = { (int16_t)thumb_x, hty1, (int16_t)(thumb_x + thumb_w - 1), hty2 };
+            GuiRect htr = {htx1, hty1, htx2, hty2};
+            GuiRect hth = {(int16_t)thumb_x, hty1, (int16_t)(thumb_x + thumb_w - 1), hty2};
             egui__paint_scrollbar_box(ctx, idx, buf, stride, tile, clip, htr, hth, 1u);
         }
     }
 }
 #endif /* EGUI_USE_LIST */
-

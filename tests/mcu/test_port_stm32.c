@@ -11,19 +11,20 @@ GuiColor **egui_port_tile_bufs(void);
 GuiHal egui_port_hal(void);
 int egui_port_init_touch(void);
 
-SPI_HandleTypeDef hspi1 = { 1 };
-static SPI_HandleTypeDef s_other_spi = { 2 };
+SPI_HandleTypeDef hspi1 = {1};
+static SPI_HandleTypeDef s_other_spi = {2};
 
 static int g_checks;
 static int g_fail;
 
-#define CHECK(cond) do { \
-    g_checks++; \
-    if (!(cond)) { \
-        g_fail++; \
-        fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-    } \
-} while (0)
+#define CHECK(cond)                                                         \
+    do {                                                                    \
+        g_checks++;                                                         \
+        if (!(cond)) {                                                      \
+            g_fail++;                                                       \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+        }                                                                   \
+    } while (0)
 
 static int g_spi_calls;
 static uint16_t g_spi_sizes[8];
@@ -60,8 +61,8 @@ HAL_StatusTypeDef HAL_DMA2D_Init(DMA2D_HandleTypeDef *hdma2d)
     return HAL_OK;
 }
 
-HAL_StatusTypeDef HAL_DMA2D_Start(DMA2D_HandleTypeDef *hdma2d, uint32_t pdata,
-                                  uint32_t DstAddress, uint32_t Width, uint32_t Height)
+HAL_StatusTypeDef HAL_DMA2D_Start(DMA2D_HandleTypeDef *hdma2d, uint32_t pdata, uint32_t DstAddress,
+                                  uint32_t Width, uint32_t Height)
 {
     (void)hdma2d;
     (void)pdata;
@@ -112,17 +113,17 @@ int main(void)
 
     /* 1. Single-chunk DMA flush + foreign SPI callback ignored + busy-wait overlap */
     reset_mock_spi();
-    GuiRect r1 = { 0, 0, 319, 15 };
+    GuiRect r1 = {0, 0, 319, 15};
     hal.flush_cb(&r1, bufs[0]);
     CHECK(g_spi_calls == 1 && g_spi_sizes[0] == 10240u);
     HAL_SPI_TxCpltCallback(&s_other_spi); /* must be ignored */
-    hal.flush_cb(&r1, bufs[1]);          /* waits via __WFI -> completes first -> starts 2nd */
+    hal.flush_cb(&r1, bufs[1]);           /* waits via __WFI -> completes first -> starts 2nd */
     CHECK(g_wfi_calls == 1 && g_spi_calls == 2);
     HAL_SPI_TxCpltCallback(&hspi1);
 
     /* 2. Multi-chunk (>65535 bytes) SPI DMA chaining */
     reset_mock_spi();
-    GuiRect r_big = { 0, 0, 319, 119 }; /* 320*120*2 = 76800 bytes = 65535 + 11265 */
+    GuiRect r_big = {0, 0, 319, 119}; /* 320*120*2 = 76800 bytes = 65535 + 11265 */
     hal.flush_cb(&r_big, bufs[0]);
     CHECK(g_spi_calls == 1 && g_spi_sizes[0] == 0xFFFFu);
     HAL_SPI_TxCpltCallback(&hspi1);
@@ -155,11 +156,11 @@ int main(void)
     /* 5. NULL/invalid flush & DMA2D fill_rect guards */
     hal.flush_cb(NULL, bufs[0]);
     hal.flush_cb(&r1, NULL);
-    GuiRect inv = { 10, 5, 5, 5 };
+    GuiRect inv = {10, 5, 5, 5};
     hal.flush_cb(&inv, bufs[0]);
 
     static GuiColor dst[320 * 20];
-    GuiRect fill_r = { 10, 2, 29, 7 }; /* w=20, h=6 */
+    GuiRect fill_r = {10, 2, 29, 7}; /* w=20, h=6 */
     hal.fill_rect_cb(dst, 320, &fill_r, 0xF800u);
     CHECK(g_dma2d_inits == 1 && g_dma2d_starts == 1 && g_dma2d_polls == 1);
     CHECK(g_dma2d_last_offset == 300u && g_dma2d_last_w == 20u && g_dma2d_last_h == 6u);

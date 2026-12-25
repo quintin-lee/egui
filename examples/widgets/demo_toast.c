@@ -7,10 +7,30 @@ static void show_toast(GuiToastKind kind, const char *msg, const char *tag)
     demo_status("Toast [%s] shown", tag);
 }
 
-static void on_info(GuiIdx n, void *u)    { (void)n; (void)u; show_toast(EGUI_TOAST_INFO,    "Firmware ready",      "INFO");    }
-static void on_ok(GuiIdx n, void *u)      { (void)n; (void)u; show_toast(EGUI_TOAST_SUCCESS, "Saved to flash!",     "SUCCESS"); }
-static void on_warn(GuiIdx n, void *u)    { (void)n; (void)u; show_toast(EGUI_TOAST_WARN,    "Low battery (12%)",   "WARN");    }
-static void on_err(GuiIdx n, void *u)     { (void)n; (void)u; show_toast(EGUI_TOAST_ERROR,   "CRC check failed!",   "ERROR");   }
+static void on_info(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    show_toast(EGUI_TOAST_INFO, "Firmware ready", "INFO");
+}
+static void on_ok(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    show_toast(EGUI_TOAST_SUCCESS, "Saved to flash!", "SUCCESS");
+}
+static void on_warn(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    show_toast(EGUI_TOAST_WARN, "Low battery (12%)", "WARN");
+}
+static void on_err(GuiIdx n, void *u)
+{
+    (void)n;
+    (void)u;
+    show_toast(EGUI_TOAST_ERROR, "CRC check failed!", "ERROR");
+}
 
 static void build_demo(GuiIdx body)
 {

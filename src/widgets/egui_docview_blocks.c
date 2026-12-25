@@ -35,7 +35,8 @@ static bool dv_diff_parse_hunk(const char *s, uint32_t len, uint32_t *old_ln, ui
 {
     if (!dv_starts_lit(s, len, "@@", 2u)) return false;
     uint32_t p = 2u;
-    while (p < len && s[p] != '-') p++;
+    while (p < len && s[p] != '-')
+        p++;
     if (p >= len) return false;
     p++;
     uint32_t ov = 0u;
@@ -45,7 +46,8 @@ static bool dv_diff_parse_hunk(const char *s, uint32_t len, uint32_t *old_ln, ui
         if (ov < 10000000u) ov = ov * 10u + (uint32_t)(s[p] - '0');
         p++;
     }
-    while (p < len && s[p] != '+') p++;
+    while (p < len && s[p] != '+')
+        p++;
     if (p >= len) return false;
     p++;
     uint32_t nv = 0u;
@@ -69,8 +71,10 @@ void egui__dv_diff_stats(const char *text, uint32_t len, uint32_t *out_add, uint
         uint32_t next = 0u;
         uint32_t le = md_line_end(text, len, pos, &next);
         DvDiffLineKind k = dv_diff_classify(text + pos, le - pos);
-        if (k == DV_DIFF_ADD) add_c++;
-        else if (k == DV_DIFF_DEL) del_c++;
+        if (k == DV_DIFF_ADD)
+            add_c++;
+        else if (k == DV_DIFF_DEL)
+            del_c++;
         pos = next;
     }
     if (out_add) *out_add = add_c;
@@ -90,9 +94,8 @@ int16_t egui__dv_diff_gutter_w(const GuiCtx *ctx, int16_t cw, uint8_t hdr_fs)
 
 /** Right-align and paint an unsigned decimal line number flush against `right_x`. */
 static void dv_paint_num_right(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
-                               const GuiRect *tile, const GuiRect *clip,
-                               int16_t right_x, int16_t pen_y, uint32_t num,
-                               uint8_t fs, GuiColor color)
+                               const GuiRect *tile, const GuiRect *clip, int16_t right_x,
+                               int16_t pen_y, uint32_t num, uint8_t fs, GuiColor color)
 {
     char nb[16];
     uint32_t nl = dv_fmt_u32(num, nb, (uint32_t)sizeof(nb));
@@ -102,15 +105,11 @@ static void dv_paint_num_right(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
     egui__dv_paint_slice(ctx, buf, stride, tile, clip, nx, pen_y, nb, nl, fs, color, false);
 }
 
-DvWalkRes egui__dv_diff_walk(const GuiCtx *ctx, DvWalkMode mode,
-                              const char *text, uint32_t tlen,
-                              uint8_t code_fs, uint8_t hdr_fs,
-                              int16_t cw, bool has_sel,
-                              uint32_t sel_a, uint32_t sel_b,
-                              GuiColor *buf, int16_t stride,
-                              const GuiRect *tile, const GuiRect *clip,
-                              int16_t card_x1, int64_t y0_64,
-                              int16_t hit_x, int64_t hit_y64)
+DvWalkRes egui__dv_diff_walk(const GuiCtx *ctx, DvWalkMode mode, const char *text, uint32_t tlen,
+                             uint8_t code_fs, uint8_t hdr_fs, int16_t cw, bool has_sel,
+                             uint32_t sel_a, uint32_t sel_b, GuiColor *buf, int16_t stride,
+                             const GuiRect *tile, const GuiRect *clip, int16_t card_x1,
+                             int64_t y0_64, int16_t hit_x, int64_t hit_y64)
 {
     DvWalkRes res;
     memset(&res, 0, sizeof(res));
@@ -161,22 +160,22 @@ DvWalkRes egui__dv_diff_walk(const GuiCtx *ctx, DvWalkMode mode,
         }
 
         DvWalkRes lwr = egui__dv_text_walk(ctx, DV_WALK_MEASURE, text + pos, llen, code_fs, text_w,
-                                     false, 0u, false, 0u, 0u, 0u, (GuiColor *)0, 0,
-                                     (const GuiRect *)0, (const GuiRect *)0, 0, 0, 0, 0);
+                                           false, 0u, false, 0u, 0u, 0u, (GuiColor *)0, 0,
+                                           (const GuiRect *)0, (const GuiRect *)0, 0, 0, 0, 0);
         int32_t row_h = lwr.total_h;
 
         if (mode == DV_WALK_HIT && !hit_found && hit_y64 < cur_y64 + row_h) {
-            DvWalkRes hwr = egui__dv_text_walk(ctx, DV_WALK_HIT, text + pos, llen, code_fs, text_w,
-                                         false, 0u, false, 0u, 0u, 0u, (GuiColor *)0, 0,
-                                         (const GuiRect *)0, (const GuiRect *)0,
-                                         text_x0, cur_y64, hit_x, hit_y64);
+            DvWalkRes hwr =
+                egui__dv_text_walk(ctx, DV_WALK_HIT, text + pos, llen, code_fs, text_w, false, 0u,
+                                   false, 0u, 0u, 0u, (GuiColor *)0, 0, (const GuiRect *)0,
+                                   (const GuiRect *)0, text_x0, cur_y64, hit_x, hit_y64);
             res.hit_off = pos + hwr.hit_off;
             hit_found = true;
             break;
         }
 
-        if (mode == DV_WALK_PAINT &&
-            cur_y64 + row_h - 1 >= (int64_t)clip->y1 && cur_y64 <= (int64_t)clip->y2) {
+        if (mode == DV_WALK_PAINT && cur_y64 + row_h - 1 >= (int64_t)clip->y1 &&
+            cur_y64 <= (int64_t)clip->y2) {
             GuiColor row_bg, gut_bg, bar_c = 0u, line_fg;
             bool has_bar = false;
             if (kind == DV_DIFF_ADD) {
@@ -207,21 +206,21 @@ DvWalkRes egui__dv_diff_walk(const GuiCtx *ctx, DvWalkMode mode,
 
             int16_t ry1 = dv_clamp_i16(cur_y64);
             int16_t ry2 = dv_clamp_i16(cur_y64 + row_h - 1);
-            GuiRect rr = { dv_clamp_i16((int64_t)card_x1 + 1), ry1,
-                           dv_clamp_i16((int64_t)card_x1 + cw - 2), ry2 };
+            GuiRect rr = {dv_clamp_i16((int64_t)card_x1 + 1), ry1,
+                          dv_clamp_i16((int64_t)card_x1 + cw - 2), ry2};
             GuiRect rc;
             if (egui__rect_intersect(rr, *clip, &rc)) {
                 egui_draw_rect(buf, stride, tile, &rc, rr, row_bg);
             }
 
             if (gutter_w > 0) {
-                GuiRect gr = { rr.x1, ry1, dv_clamp_i16((int64_t)card_x1 + gutter_w - 1), ry2 };
+                GuiRect gr = {rr.x1, ry1, dv_clamp_i16((int64_t)card_x1 + gutter_w - 1), ry2};
                 GuiRect gc;
                 if (egui__rect_intersect(gr, *clip, &gc)) {
                     egui_draw_rect(buf, stride, tile, &gc, gr, gut_bg);
                 }
-                GuiRect dr = { dv_clamp_i16((int64_t)card_x1 + gutter_w), ry1,
-                               dv_clamp_i16((int64_t)card_x1 + gutter_w), ry2 };
+                GuiRect dr = {dv_clamp_i16((int64_t)card_x1 + gutter_w), ry1,
+                              dv_clamp_i16((int64_t)card_x1 + gutter_w), ry2};
                 GuiRect dc;
                 if (egui__rect_intersect(dr, *clip, &dc)) {
                     egui_draw_rect(buf, stride, tile, &dc, dr, div_c);
@@ -233,27 +232,27 @@ DvWalkRes egui__dv_diff_walk(const GuiCtx *ctx, DvWalkMode mode,
                         int16_t half = (int16_t)((gutter_w - 2) / 2);
                         if (show_old > 0u) {
                             dv_paint_num_right(ctx, buf, stride, tile, clip,
-                                               dv_clamp_i16((int64_t)card_x1 + half - 1),
-                                               ny, show_old, hdr_fs, ln_fg);
+                                               dv_clamp_i16((int64_t)card_x1 + half - 1), ny,
+                                               show_old, hdr_fs, ln_fg);
                         }
                         if (show_new > 0u) {
                             dv_paint_num_right(ctx, buf, stride, tile, clip,
-                                               dv_clamp_i16((int64_t)card_x1 + gutter_w - 4),
-                                               ny, show_new, hdr_fs, ln_fg);
+                                               dv_clamp_i16((int64_t)card_x1 + gutter_w - 4), ny,
+                                               show_new, hdr_fs, ln_fg);
                         }
                     } else {
                         uint32_t single_ln = (show_new > 0u) ? show_new : show_old;
                         if (single_ln > 0u) {
                             dv_paint_num_right(ctx, buf, stride, tile, clip,
-                                               dv_clamp_i16((int64_t)card_x1 + gutter_w - 4),
-                                               ny, single_ln, hdr_fs, ln_fg);
+                                               dv_clamp_i16((int64_t)card_x1 + gutter_w - 4), ny,
+                                               single_ln, hdr_fs, ln_fg);
                         }
                     }
                 }
             }
 
             if (has_bar) {
-                GuiRect br = { rr.x1, ry1, dv_clamp_i16((int64_t)rr.x1 + 2), ry2 };
+                GuiRect br = {rr.x1, ry1, dv_clamp_i16((int64_t)rr.x1 + 2), ry2};
                 GuiRect bc;
                 if (egui__rect_intersect(br, *clip, &bc)) {
                     egui_draw_rect(buf, stride, tile, &bc, br, bar_c);
@@ -266,8 +265,8 @@ DvWalkRes egui__dv_diff_walk(const GuiCtx *ctx, DvWalkMode mode,
             if (lsb <= lsa) line_sel = false;
 
             (void)egui__dv_text_walk(ctx, DV_WALK_PAINT, text + pos, llen, code_fs, text_w, false,
-                               line_fg, line_sel, lsa, lsb, diff_sel_bg, buf, stride, tile, clip,
-                               text_x0, cur_y64, 0, 0);
+                                     line_fg, line_sel, lsa, lsb, diff_sel_bg, buf, stride, tile,
+                                     clip, text_x0, cur_y64, 0, 0);
         }
 
         cur_y64 += row_h;
@@ -310,8 +309,8 @@ bool egui__dv_table_has_unescaped_pipe(const char *s, uint32_t a, uint32_t b)
  * (up to `DV_TABLE_MAX_COLS`), ignoring escaped `\|` pipes and optional outer border pipes.
  */
 uint32_t egui__dv_table_split_row(const char *s, uint32_t ls, uint32_t le,
-                                   uint32_t out_cs[DV_TABLE_MAX_COLS],
-                                   uint32_t out_ce[DV_TABLE_MAX_COLS])
+                                  uint32_t out_cs[DV_TABLE_MAX_COLS],
+                                  uint32_t out_ce[DV_TABLE_MAX_COLS])
 {
     if (!s || le <= ls) return 0u;
     uint32_t p = md_skip_hs(s, ls, le);
@@ -359,8 +358,7 @@ uint32_t egui__dv_table_split_row(const char *s, uint32_t ls, uint32_t le,
  * values and column count; returns false if any cell contains non-dash/colon tokens.
  */
 bool egui__dv_table_parse_sep(const char *s, uint32_t ls, uint32_t le,
-                               DvColAlign out_align[DV_TABLE_MAX_COLS],
-                               uint32_t *out_ncols)
+                              DvColAlign out_align[DV_TABLE_MAX_COLS], uint32_t *out_ncols)
 {
     if (!s || le <= ls || !egui__dv_table_has_unescaped_pipe(s, ls, le)) return false;
     uint32_t cs[DV_TABLE_MAX_COLS];
@@ -382,9 +380,12 @@ bool egui__dv_table_parse_sep(const char *s, uint32_t ls, uint32_t le,
         }
         if (dashes == 0u) return false;
         if (out_align) {
-            if (left_c && right_c) out_align[c] = DV_ALIGN_CENTER;
-            else if (right_c) out_align[c] = DV_ALIGN_RIGHT;
-            else out_align[c] = DV_ALIGN_LEFT;
+            if (left_c && right_c)
+                out_align[c] = DV_ALIGN_CENTER;
+            else if (right_c)
+                out_align[c] = DV_ALIGN_RIGHT;
+            else
+                out_align[c] = DV_ALIGN_LEFT;
         }
     }
     if (out_ncols) *out_ncols = ncols;
@@ -395,8 +396,8 @@ bool egui__dv_table_parse_sep(const char *s, uint32_t ls, uint32_t le,
  * Compute proportional/clamped GFM table column widths fitting within `cw`, measuring natural
  * cell widths across all rows and parsing separator row alignments.
  */
-static void dv_table_layout_cols(const GuiCtx *ctx, const char *text, uint32_t tlen,
-                                 uint8_t fs, int16_t cw, DvTableLayout *lay)
+static void dv_table_layout_cols(const GuiCtx *ctx, const char *text, uint32_t tlen, uint8_t fs,
+                                 int16_t cw, DvTableLayout *lay)
 {
     memset(lay, 0, sizeof(*lay));
     lay->pad_x = EGUI_DESKTOP ? 8 : 5;
@@ -447,7 +448,8 @@ static void dv_table_layout_cols(const GuiCtx *ctx, const char *text, uint32_t t
                 uint32_t sc = 0u;
                 if (egui__dv_table_parse_sep(text, pos, le, al, &sc) && sc == lay->ncols) {
                     lay->has_sep = true;
-                    for (uint32_t c = 0u; c < sc; c++) lay->align[c] = al[c];
+                    for (uint32_t c = 0u; c < sc; c++)
+                        lay->align[c] = al[c];
                 } else {
                     uint32_t cs[DV_TABLE_MAX_COLS], ce[DV_TABLE_MAX_COLS];
                     uint32_t nc = egui__dv_table_split_row(text, pos, le, cs, ce);
@@ -471,7 +473,8 @@ static void dv_table_layout_cols(const GuiCtx *ctx, const char *text, uint32_t t
     }
 
     int32_t sum_nat = 0;
-    for (uint32_t c = 0u; c < lay->ncols; c++) sum_nat += nat_w[c];
+    for (uint32_t c = 0u; c < lay->ncols; c++)
+        sum_nat += nat_w[c];
     int32_t min_cw = (inner_i >= (int32_t)lay->ncols * 24) ? 24 : 8;
     int32_t cw_tmp[DV_TABLE_MAX_COLS];
     int32_t cur_sum = 0;
@@ -504,14 +507,11 @@ static void dv_table_layout_cols(const GuiCtx *ctx, const char *text, uint32_t t
     }
 }
 
-DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
-                               const char *text, uint32_t tlen,
-                               uint8_t fs, int16_t cw, GuiColor fg, bool is_dark,
-                               bool has_sel, uint32_t sel_a, uint32_t sel_b,
-                               GuiColor sel_bg, GuiColor *buf, int16_t stride,
-                               const GuiRect *tile, const GuiRect *clip,
-                               int16_t card_x1, int64_t y0_64,
-                               int16_t hit_x, int64_t hit_y64)
+DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode, const char *text, uint32_t tlen,
+                              uint8_t fs, int16_t cw, GuiColor fg, bool is_dark, bool has_sel,
+                              uint32_t sel_a, uint32_t sel_b, GuiColor sel_bg, GuiColor *buf,
+                              int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                              int16_t card_x1, int64_t y0_64, int16_t hit_x, int64_t hit_y64)
 {
     DvWalkRes res;
     memset(&res, 0, sizeof(res));
@@ -561,10 +561,9 @@ DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
             if (ce[c] <= cs[c]) continue;
             int16_t ciw = dv_clamp_i16((int32_t)lay.col_w[c] - (int32_t)lay.pad_x * 2);
             if (ciw < 4) ciw = 4;
-            DvWalkRes cwr = egui__dv_text_walk(ctx, DV_WALK_MEASURE, text + cs[c], ce[c] - cs[c],
-                                         fs, ciw, is_hdr, 0u, false, 0u, 0u, 0u,
-                                         (GuiColor *)0, 0, (const GuiRect *)0,
-                                         (const GuiRect *)0, 0, 0, 0, 0);
+            DvWalkRes cwr = egui__dv_text_walk(
+                ctx, DV_WALK_MEASURE, text + cs[c], ce[c] - cs[c], fs, ciw, is_hdr, 0u, false, 0u,
+                0u, 0u, (GuiColor *)0, 0, (const GuiRect *)0, (const GuiRect *)0, 0, 0, 0, 0);
             if (cwr.total_h > max_text_h) max_text_h = cwr.total_h;
         }
         int32_t row_h = (int32_t)lay.pad_y * 2 + max_text_h;
@@ -594,8 +593,8 @@ DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
                         bold_pad = 0;
                     }
 #endif
-                    int32_t sw = egui__dv_slice_width(ctx, text, cs[hit_c], ce[hit_c], cfs) +
-                                 bold_pad;
+                    int32_t sw =
+                        egui__dv_slice_width(ctx, text, cs[hit_c], ce[hit_c], cfs) + bold_pad;
                     if (sw < ciw) {
                         int32_t dx = (lay.align[hit_c] == DV_ALIGN_RIGHT)
                                          ? ((int32_t)ciw - sw)
@@ -603,11 +602,10 @@ DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
                         draw_x = dv_clamp_i16((int64_t)draw_x + dx);
                     }
                 }
-                DvWalkRes hwr = egui__dv_text_walk(ctx, DV_WALK_HIT, text + cs[hit_c],
-                                             ce[hit_c] - cs[hit_c], fs, ciw, is_hdr,
-                                             0u, false, 0u, 0u, 0u, (GuiColor *)0, 0,
-                                             (const GuiRect *)0, (const GuiRect *)0,
-                                             draw_x, cur_y64 + lay.pad_y, hit_x, hit_y64);
+                DvWalkRes hwr = egui__dv_text_walk(
+                    ctx, DV_WALK_HIT, text + cs[hit_c], ce[hit_c] - cs[hit_c], fs, ciw, is_hdr, 0u,
+                    false, 0u, 0u, 0u, (GuiColor *)0, 0, (const GuiRect *)0, (const GuiRect *)0,
+                    draw_x, cur_y64 + lay.pad_y, hit_x, hit_y64);
                 res.hit_off = cs[hit_c] + hwr.hit_off;
             } else {
                 res.hit_off = (hit_c < rc) ? cs[hit_c] : le;
@@ -616,14 +614,14 @@ DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
             break;
         }
 
-        if (mode == DV_WALK_PAINT &&
-            cur_y64 + row_h - 1 >= (int64_t)clip->y1 && cur_y64 <= (int64_t)clip->y2) {
+        if (mode == DV_WALK_PAINT && cur_y64 + row_h - 1 >= (int64_t)clip->y1 &&
+            cur_y64 <= (int64_t)clip->y2) {
             GuiColor row_bg = is_hdr ? hdr_bg : (((row_idx & 1u) == 0u) ? even_bg : odd_bg);
             GuiColor row_fg = is_hdr ? hdr_fg : fg;
             int16_t ry1 = dv_clamp_i16(cur_y64);
             int16_t ry2 = dv_clamp_i16(cur_y64 + row_h - 1);
-            GuiRect rr = { dv_clamp_i16((int64_t)card_x1 + 1), ry1,
-                           dv_clamp_i16((int64_t)card_x1 + lay.inner_w), ry2 };
+            GuiRect rr = {dv_clamp_i16((int64_t)card_x1 + 1), ry1,
+                          dv_clamp_i16((int64_t)card_x1 + lay.inner_w), ry2};
             GuiRect rc_i;
             if (egui__rect_intersect(rr, *clip, &rc_i)) {
                 egui_draw_rect(buf, stride, tile, &rc_i, rr, row_bg);
@@ -646,8 +644,7 @@ DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
                             bold_pad = 0;
                         }
 #endif
-                        int32_t sw = egui__dv_slice_width(ctx, text, cs[c], ce[c], cfs) +
-                                     bold_pad;
+                        int32_t sw = egui__dv_slice_width(ctx, text, cs[c], ce[c], cfs) + bold_pad;
                         if (sw < ciw) {
                             int32_t dx = (lay.align[c] == DV_ALIGN_RIGHT)
                                              ? ((int32_t)ciw - sw)
@@ -655,10 +652,9 @@ DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
                             draw_x = dv_clamp_i16((int64_t)draw_x + dx);
                         }
                     }
-                    GuiRect cell_box = { cx_a, ry1,
-                                         (c + 1u < lay.ncols) ? dv_clamp_i16((int64_t)cx_b - 1)
-                                                              : cx_b,
-                                         ry2 };
+                    GuiRect cell_box = {
+                        cx_a, ry1, (c + 1u < lay.ncols) ? dv_clamp_i16((int64_t)cx_b - 1) : cx_b,
+                        ry2};
                     GuiRect cell_clip;
                     if (egui__rect_intersect(cell_box, *clip, &cell_clip)) {
                         bool cell_sel = has_sel && sel_a < ce[c] && sel_b > cs[c];
@@ -666,13 +662,13 @@ DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
                         uint32_t csb = (sel_b < ce[c]) ? (sel_b - cs[c]) : (ce[c] - cs[c]);
                         if (csb <= csa) cell_sel = false;
                         (void)egui__dv_text_walk(ctx, DV_WALK_PAINT, text + cs[c], ce[c] - cs[c],
-                                           fs, ciw, is_hdr, row_fg, cell_sel, csa, csb, sel_bg,
-                                           buf, stride, tile, &cell_clip, draw_x,
-                                           cur_y64 + lay.pad_y, 0, 0);
+                                                 fs, ciw, is_hdr, row_fg, cell_sel, csa, csb,
+                                                 sel_bg, buf, stride, tile, &cell_clip, draw_x,
+                                                 cur_y64 + lay.pad_y, 0, 0);
                     }
                 }
                 if (c + 1u < lay.ncols) {
-                    GuiRect vr = { cx_b, ry1, cx_b, ry2 };
+                    GuiRect vr = {cx_b, ry1, cx_b, ry2};
                     GuiRect vc;
                     if (egui__rect_intersect(vr, *clip, &vc)) {
                         egui_draw_rect(buf, stride, tile, &vc, vr, grid_c);
@@ -683,7 +679,7 @@ DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
 
             if (next < tlen) {
                 int16_t rule_y1 = (is_hdr && ry2 > ry1) ? (int16_t)(ry2 - 1) : ry2;
-                GuiRect hline = { rr.x1, rule_y1, rr.x2, ry2 };
+                GuiRect hline = {rr.x1, rule_y1, rr.x2, ry2};
                 GuiRect hclip;
                 if (egui__rect_intersect(hline, *clip, &hclip)) {
                     egui_draw_rect(buf, stride, tile, &hclip, hline, grid_c);
@@ -704,7 +700,8 @@ DvWalkRes egui__dv_table_walk(const GuiCtx *ctx, DvWalkMode mode,
     return res;
 }
 
-/* ================================================================ Syntax Highlighting (EGUI_DOC_CODE) */
+/* ================================================================ Syntax Highlighting
+ * (EGUI_DOC_CODE) */
 
 static bool dv_ci_eq_lit(const char *s, uint32_t len, const char *lit)
 {
@@ -741,7 +738,8 @@ DvSyntaxLang egui__dv_detect_lang(const char *title, uint16_t title_len)
     uint32_t len = (title_len > 0u) ? (uint32_t)title_len : (uint32_t)strlen(title);
     /* Trim trailing whitespace or info-string args (e.g. "c title=..."). */
     uint32_t tok_end = 0u;
-    while (tok_end < len && title[tok_end] != ' ' && title[tok_end] != '\t') tok_end++;
+    while (tok_end < len && title[tok_end] != ' ' && title[tok_end] != '\t')
+        tok_end++;
     if (tok_end == 0u) return DV_LANG_NONE;
 
     if (dv_ci_eq_lit(title, tok_end, "c") || dv_ci_eq_lit(title, tok_end, "cpp") ||
@@ -784,34 +782,28 @@ static bool dv_is_ident_char(char c)
 /** Check whether identifier token `tok[0..len)` is a reserved keyword for `lang`. */
 static bool dv_is_keyword(DvSyntaxLang lang, const char *tok, uint32_t len)
 {
-    static const char *const kw_common[] = {
-        "if", "else", "for", "while", "do", "switch", "case", "default",
-        "break", "continue", "return", "true", "false", "null", "NULL"
-    };
+    static const char *const kw_common[] = {"if",     "else", "for",     "while", "do",
+                                            "switch", "case", "default", "break", "continue",
+                                            "return", "true", "false",   "null",  "NULL"};
     static const char *const kw_c[] = {
-        "const", "static", "extern", "inline", "struct", "typedef", "enum",
-        "union", "sizeof", "void", "char", "short", "int", "long", "float",
-        "double", "signed", "unsigned", "bool", "auto", "volatile", "goto"
-    };
-    static const char *const kw_py[] = {
-        "def", "class", "import", "from", "as", "pass", "raise", "try",
-        "except", "finally", "with", "yield", "lambda", "async", "await",
-        "and", "or", "not", "in", "is", "None", "True", "False", "elif"
-    };
+        "const",  "static",   "extern", "inline", "struct",   "typedef", "enum",  "union",
+        "sizeof", "void",     "char",   "short",  "int",      "long",    "float", "double",
+        "signed", "unsigned", "bool",   "auto",   "volatile", "goto"};
+    static const char *const kw_py[] = {"def",    "class", "import", "from",    "as",    "pass",
+                                        "raise",  "try",   "except", "finally", "with",  "yield",
+                                        "lambda", "async", "await",  "and",     "or",    "not",
+                                        "in",     "is",    "None",   "True",    "False", "elif"};
     static const char *const kw_js[] = {
-        "function", "const", "let", "var", "class", "extends", "import",
-        "export", "from", "async", "await", "new", "this", "super", "try",
-        "catch", "finally", "throw", "typeof", "undefined", "interface", "type"
-    };
+        "function", "const", "let",    "var",       "class",     "extends", "import", "export",
+        "from",     "async", "await",  "new",       "this",      "super",   "try",    "catch",
+        "finally",  "throw", "typeof", "undefined", "interface", "type"};
     static const char *const kw_rust[] = {
-        "fn", "let", "mut", "pub", "struct", "enum", "impl", "trait", "use",
-        "mod", "match", "loop", "where", "as", "in", "ref", "move", "async",
-        "await", "self", "Self", "crate", "unsafe", "type", "const", "static"
-    };
-    static const char *const kw_sh[] = {
-        "then", "elif", "fi", "esac", "in", "function", "local", "export",
-        "unset", "readonly", "echo", "exit", "cd"
-    };
+        "fn",    "let",   "mut",  "pub",   "struct", "enum", "impl",  "trait", "use",
+        "mod",   "match", "loop", "where", "as",     "in",   "ref",   "move",  "async",
+        "await", "self",  "Self", "crate", "unsafe", "type", "const", "static"};
+    static const char *const kw_sh[] = {"then",     "elif",  "fi",     "esac",  "in",
+                                        "function", "local", "export", "unset", "readonly",
+                                        "echo",     "exit",  "cd"};
 
     for (uint32_t i = 0u; i < (uint32_t)(sizeof(kw_common) / sizeof(kw_common[0])); i++) {
         if (dv_eq_lit(tok, len, kw_common[i])) return true;
@@ -847,9 +839,8 @@ static bool dv_is_type_token(DvSyntaxLang lang, const char *tok, uint32_t len)
     if (tok[0] >= 'A' && tok[0] <= 'Z') return true;
     if (lang == DV_LANG_C || lang == DV_LANG_RUST) {
         if (len >= 2u && tok[len - 2u] == '_' && tok[len - 1u] == 't') return true;
-        if (dv_eq_lit(tok, len, "u8") || dv_eq_lit(tok, len, "u16") ||
-            dv_eq_lit(tok, len, "u32") || dv_eq_lit(tok, len, "u64") ||
-            dv_eq_lit(tok, len, "i8") || dv_eq_lit(tok, len, "i16") ||
+        if (dv_eq_lit(tok, len, "u8") || dv_eq_lit(tok, len, "u16") || dv_eq_lit(tok, len, "u32") ||
+            dv_eq_lit(tok, len, "u64") || dv_eq_lit(tok, len, "i8") || dv_eq_lit(tok, len, "i16") ||
             dv_eq_lit(tok, len, "i32") || dv_eq_lit(tok, len, "i64") ||
             dv_eq_lit(tok, len, "usize") || dv_eq_lit(tok, len, "isize") ||
             dv_eq_lit(tok, len, "size_t")) {
@@ -859,19 +850,17 @@ static bool dv_is_type_token(DvSyntaxLang lang, const char *tok, uint32_t len)
     return false;
 }
 
-void egui__dv_paint_code_line(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
-                              const GuiRect *tile, const GuiRect *clip,
-                              int16_t x0, int16_t ly,
-                              const char *line, uint32_t len, uint8_t fs,
-                              GuiColor def_fg, DvSyntaxLang lang,
+void egui__dv_paint_code_line(const GuiCtx *ctx, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                              const GuiRect *clip, int16_t x0, int16_t ly, const char *line,
+                              uint32_t len, uint8_t fs, GuiColor def_fg, DvSyntaxLang lang,
                               bool *io_in_block_comment)
 {
     if (!ctx || !line || len == 0u) return;
-    GuiColor c_kw   = EGUI_COL(0xC0u, 0x84u, 0xFCu); /* purple */
+    GuiColor c_kw = EGUI_COL(0xC0u, 0x84u, 0xFCu);   /* purple */
     GuiColor c_type = EGUI_COL(0x38u, 0xBDu, 0xF8u); /* cyan */
-    GuiColor c_str  = EGUI_COL(0x4Au, 0xDEu, 0x80u); /* green */
-    GuiColor c_num  = EGUI_COL(0xFBu, 0x92u, 0x3Cu); /* orange */
-    GuiColor c_cmt  = EGUI_COL(0x64u, 0x74u, 0x8Bu); /* muted slate */
+    GuiColor c_str = EGUI_COL(0x4Au, 0xDEu, 0x80u);  /* green */
+    GuiColor c_num = EGUI_COL(0xFBu, 0x92u, 0x3Cu);  /* orange */
+    GuiColor c_cmt = EGUI_COL(0x64u, 0x74u, 0x8Bu);  /* muted slate */
     GuiColor c_prep = EGUI_COL(0xF4u, 0x72u, 0xB6u); /* pink */
 
     bool c_like = (lang == DV_LANG_C || lang == DV_LANG_JS || lang == DV_LANG_RUST);
@@ -938,16 +927,18 @@ void egui__dv_paint_code_line(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
             }
             col = c_num;
         } else if (dv_is_ident_start(line[pos])) {
-            while (pos < len && dv_is_ident_char(line[pos])) pos++;
+            while (pos < len && dv_is_ident_char(line[pos]))
+                pos++;
             uint32_t tlen = pos - start;
-            if (dv_is_keyword(lang, line + start, tlen)) col = c_kw;
-            else if (dv_is_type_token(lang, line + start, tlen)) col = c_type;
+            if (dv_is_keyword(lang, line + start, tlen))
+                col = c_kw;
+            else if (dv_is_type_token(lang, line + start, tlen))
+                col = c_type;
         } else {
             pos++;
             while (pos < len && !in_blk && !dv_is_ident_start(line[pos]) &&
-                   !(line[pos] >= '0' && line[pos] <= '9') &&
-                   line[pos] != '"' && line[pos] != '\'' && line[pos] != '#' &&
-                   !(c_like && line[pos] == '/')) {
+                   !(line[pos] >= '0' && line[pos] <= '9') && line[pos] != '"' &&
+                   line[pos] != '\'' && line[pos] != '#' && !(c_like && line[pos] == '/')) {
                 if (lang == DV_LANG_JS && line[pos] == '`') break;
                 pos++;
             }
@@ -966,19 +957,16 @@ void egui__dv_paint_code_line(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
 }
 
 DvWalkRes egui__dv_code_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t bi,
-                                DvWalkMode mode, const char *text, uint32_t text_len,
-                                uint8_t fs, int16_t max_w,
-                                GuiColor fg, DvSyntaxLang lang,
-                                bool has_sel, uint32_t sel_a, uint32_t sel_b,
-                                GuiColor sel_bg, GuiColor *buf, int16_t stride,
-                                const GuiRect *tile, const GuiRect *clip,
-                                int16_t x0, int64_t y0_64,
-                                int16_t hit_x, int64_t hit_y64)
+                                DvWalkMode mode, const char *text, uint32_t text_len, uint8_t fs,
+                                int16_t max_w, GuiColor fg, DvSyntaxLang lang, bool has_sel,
+                                uint32_t sel_a, uint32_t sel_b, GuiColor sel_bg, GuiColor *buf,
+                                int16_t stride, const GuiRect *tile, const GuiRect *clip,
+                                int16_t x0, int64_t y0_64, int16_t hit_x, int64_t hit_y64)
 {
     if (mode != DV_WALK_PAINT || lang == DV_LANG_NONE || !text || text_len == 0u) {
         return egui__dv_text_walk_ex(ctx, s, bi, mode, text, text_len, fs, max_w, false, fg,
-                                     has_sel, sel_a, sel_b, sel_bg, buf, stride,
-                                     tile, clip, x0, y0_64, hit_x, hit_y64);
+                                     has_sel, sel_a, sel_b, sel_bg, buf, stride, tile, clip, x0,
+                                     y0_64, hit_x, hit_y64);
     }
 
     DvWalkRes res;
@@ -1019,7 +1007,8 @@ DvWalkRes egui__dv_code_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
             if (line_end > line_start && line_w + cw > max_w) {
                 if (has_space && last_space_end > line_start) {
                     uint32_t vis_end = last_space_end;
-                    while (vis_end > line_start && text[vis_end - 1u] == ' ') vis_end--;
+                    while (vis_end > line_start && text[vis_end - 1u] == ' ')
+                        vis_end--;
                     next_off = last_space_end;
                     line_end = vis_end;
                 } else {
@@ -1042,8 +1031,8 @@ DvWalkRes egui__dv_code_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
             int16_t ly = dv_clamp_i16(ly64);
             int16_t ly2 = dv_clamp_i16(ly64 + lh - 1);
             if (s && s->search_len > 0u && line_end > line_start) {
-                egui__dv_paint_search_range(ctx, s, bi, text, text_len, line_start, line_end,
-                                            fs, x0, ly, ly2, buf, stride, tile, clip);
+                egui__dv_paint_search_range(ctx, s, bi, text, text_len, line_start, line_end, fs,
+                                            x0, ly, ly2, buf, stride, tile, clip);
             }
             if (has_sel) {
                 bool covers_nl = (next_off <= text_len && sel_a < next_off && sel_b >= next_off);
@@ -1053,16 +1042,16 @@ DvWalkRes egui__dv_code_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
                     int32_t x1_off = egui__dv_slice_width(ctx, text, line_start, sa, fs);
                     int32_t x2_off = x1_off + egui__dv_slice_width(ctx, text, sa, sb, fs);
                     if (covers_nl) x2_off += 4;
-                    GuiRect sr = { dv_clamp_i16((int64_t)x0 + x1_off), ly,
-                                   dv_clamp_i16((int64_t)x0 + x2_off - 1), ly2 };
+                    GuiRect sr = {dv_clamp_i16((int64_t)x0 + x1_off), ly,
+                                  dv_clamp_i16((int64_t)x0 + x2_off - 1), ly2};
                     GuiRect sc;
                     if (sr.x2 >= sr.x1 && egui__rect_intersect(sr, *clip, &sc)) {
                         egui_draw_rect(buf, stride, tile, &sc, sr, sel_bg);
                     }
                 } else if (covers_nl) {
                     int32_t x1_off = egui__dv_slice_width(ctx, text, line_start, line_end, fs);
-                    GuiRect sr = { dv_clamp_i16((int64_t)x0 + x1_off), ly,
-                                   dv_clamp_i16((int64_t)x0 + x1_off + 3), ly2 };
+                    GuiRect sr = {dv_clamp_i16((int64_t)x0 + x1_off), ly,
+                                  dv_clamp_i16((int64_t)x0 + x1_off + 3), ly2};
                     GuiRect sc;
                     if (egui__rect_intersect(sr, *clip, &sc)) {
                         egui_draw_rect(buf, stride, tile, &sc, sr, sel_bg);
@@ -1070,13 +1059,13 @@ DvWalkRes egui__dv_code_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
                 }
             }
             if (line_end > line_start) {
-                egui__dv_paint_code_line(ctx, buf, stride, tile, clip, x0, ly,
-                                         text + line_start, line_end - line_start, fs,
-                                         fg, lang, &in_blk);
+                egui__dv_paint_code_line(ctx, buf, stride, tile, clip, x0, ly, text + line_start,
+                                         line_end - line_start, fs, fg, lang, &in_blk);
             }
         } else if (line_end > line_start &&
                    (lang == DV_LANG_C || lang == DV_LANG_JS || lang == DV_LANG_RUST)) {
-            /* Track block-comment state across off-screen lines, skipping strings and // comments. */
+            /* Track block-comment state across off-screen lines, skipping strings and // comments.
+             */
             char q = '\0';
             for (uint32_t p = line_start; p < line_end; p++) {
                 char c = text[p];
@@ -1088,8 +1077,10 @@ DvWalkRes egui__dv_code_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
                     continue;
                 }
                 if (q != '\0') {
-                    if (c == '\\' && p + 1u < line_end) p++;
-                    else if (c == q) q = '\0';
+                    if (c == '\\' && p + 1u < line_end)
+                        p++;
+                    else if (c == q)
+                        q = '\0';
                     continue;
                 }
                 if (c == '"' || c == '\'') {
@@ -1117,41 +1108,30 @@ DvWalkRes egui__dv_code_walk_ex(const GuiCtx *ctx, const GuiDocViewSlot *s, uint
     return res;
 }
 
-DvWalkRes egui__dv_code_walk(const GuiCtx *ctx, DvWalkMode mode,
-                             const char *text, uint32_t text_len,
-                             uint8_t fs, int16_t max_w,
-                             GuiColor fg, DvSyntaxLang lang,
-                             bool has_sel, uint32_t sel_a, uint32_t sel_b,
-                             GuiColor sel_bg, GuiColor *buf, int16_t stride,
-                             const GuiRect *tile, const GuiRect *clip,
-                             int16_t x0, int64_t y0_64,
-                             int16_t hit_x, int64_t hit_y64)
+DvWalkRes egui__dv_code_walk(const GuiCtx *ctx, DvWalkMode mode, const char *text,
+                             uint32_t text_len, uint8_t fs, int16_t max_w, GuiColor fg,
+                             DvSyntaxLang lang, bool has_sel, uint32_t sel_a, uint32_t sel_b,
+                             GuiColor sel_bg, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                             const GuiRect *clip, int16_t x0, int64_t y0_64, int16_t hit_x,
+                             int64_t hit_y64)
 {
-    return egui__dv_code_walk_ex(ctx, NULL, UINT32_MAX, mode, text, text_len,
-                                 fs, max_w, fg, lang, has_sel, sel_a, sel_b, sel_bg,
-                                 buf, stride, tile, clip, x0, y0_64, hit_x, hit_y64);
+    return egui__dv_code_walk_ex(ctx, NULL, UINT32_MAX, mode, text, text_len, fs, max_w, fg, lang,
+                                 has_sel, sel_a, sel_b, sel_bg, buf, stride, tile, clip, x0, y0_64,
+                                 hit_x, hit_y64);
 }
 
 /* ================================================================ ANSI SGR Color Walker */
 
 static GuiColor dv_ansi_palette(uint8_t code, bool bright, bool is_dark_bg)
 {
-    static const uint32_t dark_std[8] = {
-        0xFF475569u, 0xFFF87171u, 0xFF4ADE80u, 0xFFFBBF24u,
-        0xFF60A5FAu, 0xFFC084FCu, 0xFF22D3EEu, 0xFFE2E8F0u
-    };
-    static const uint32_t dark_bri[8] = {
-        0xFF94A3B8u, 0xFFFCA5A5u, 0xFF86EFACu, 0xFFFDE047u,
-        0xFF93C5FDu, 0xFFD8B4FEu, 0xFF67E8F9u, 0xFFF8FAFCu
-    };
-    static const uint32_t light_std[8] = {
-        0xFF1E293Bu, 0xFFDC2626u, 0xFF16A34Au, 0xFFD97706u,
-        0xFF2563EBu, 0xFF9333EAu, 0xFF0891B2u, 0xFF475569u
-    };
-    static const uint32_t light_bri[8] = {
-        0xFF64748Bu, 0xFFEF4444u, 0xFF22C55Eu, 0xFFF59E0Bu,
-        0xFF3B82F6u, 0xFFA855F7u, 0xFF06B6D4u, 0xFF0F172Au
-    };
+    static const uint32_t dark_std[8] = {0xFF475569u, 0xFFF87171u, 0xFF4ADE80u, 0xFFFBBF24u,
+                                         0xFF60A5FAu, 0xFFC084FCu, 0xFF22D3EEu, 0xFFE2E8F0u};
+    static const uint32_t dark_bri[8] = {0xFF94A3B8u, 0xFFFCA5A5u, 0xFF86EFACu, 0xFFFDE047u,
+                                         0xFF93C5FDu, 0xFFD8B4FEu, 0xFF67E8F9u, 0xFFF8FAFCu};
+    static const uint32_t light_std[8] = {0xFF1E293Bu, 0xFFDC2626u, 0xFF16A34Au, 0xFFD97706u,
+                                          0xFF2563EBu, 0xFF9333EAu, 0xFF0891B2u, 0xFF475569u};
+    static const uint32_t light_bri[8] = {0xFF64748Bu, 0xFFEF4444u, 0xFF22C55Eu, 0xFFF59E0Bu,
+                                          0xFF3B82F6u, 0xFFA855F7u, 0xFF06B6D4u, 0xFF0F172Au};
     uint8_t idx = (uint8_t)(code & 7u);
     uint32_t argb = is_dark_bg ? (bright ? dark_bri[idx] : dark_std[idx])
                                : (bright ? light_bri[idx] : light_std[idx]);
@@ -1169,9 +1149,8 @@ static GuiColor dv_ansi_palette(uint8_t code, bool bright, bool is_dark_bg)
  * Parse one ANSI CSI SGR color/style escape sequence (`ESC [ ... m`) at `pos`, updating
  * `*io_fg` and `*io_bold` (supporting reset `0`, bold `1`/`22`, default fg `39`, 30..37, 90..97).
  */
-static bool dv_ansi_parse_sgr(const char *text, uint32_t pos, uint32_t len,
-                              uint32_t *out_next, GuiColor *io_fg, bool *io_bold,
-                              GuiColor def_fg, bool is_dark_bg)
+static bool dv_ansi_parse_sgr(const char *text, uint32_t pos, uint32_t len, uint32_t *out_next,
+                              GuiColor *io_fg, bool *io_bold, GuiColor def_fg, bool is_dark_bg)
 {
     if (!text || pos + 2u >= len || text[pos] != '\x1b' || text[pos + 1u] != '[') {
         return false;
@@ -1222,9 +1201,8 @@ static bool dv_ansi_parse_sgr(const char *text, uint32_t pos, uint32_t len,
 }
 
 /** Measure visible pixel width of `text[start..end)` skipping embedded ANSI SGR escapes. */
-static int32_t dv_ansi_slice_width(const GuiCtx *ctx, const char *text,
-                                   uint32_t start, uint32_t end, uint8_t fs,
-                                   bool *io_bold)
+static int32_t dv_ansi_slice_width(const GuiCtx *ctx, const char *text, uint32_t start,
+                                   uint32_t end, uint8_t fs, bool *io_bold)
 {
     int32_t w = 0;
     uint32_t p = start;
@@ -1240,7 +1218,8 @@ static int32_t dv_ansi_slice_width(const GuiCtx *ctx, const char *text,
         if (io_bold && *io_bold && ctx && ctx->font_backend) rfs = (uint8_t)(fs | EGUI_FONT_BOLD);
 #endif
         uint32_t run_s = p;
-        while (p < end && text[p] != '\x1b') p++;
+        while (p < end && text[p] != '\x1b')
+            p++;
         if (p > run_s) w += egui__dv_slice_width(ctx, text, run_s, p, rfs);
         if (p < end && text[p] == '\x1b') {
             if (!dv_ansi_parse_sgr(text, p, end, &next_sgr, (GuiColor *)0, io_bold, 0u, false)) {
@@ -1253,15 +1232,12 @@ static int32_t dv_ansi_slice_width(const GuiCtx *ctx, const char *text,
     return w;
 }
 
-DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
-                             const char *text, uint32_t text_len,
-                             uint8_t fs, int16_t max_w,
-                             GuiColor fg, bool is_dark_bg,
-                             bool has_sel, uint32_t sel_a, uint32_t sel_b,
-                             GuiColor sel_bg, GuiColor *buf, int16_t stride,
-                             const GuiRect *tile, const GuiRect *clip,
-                             int16_t x0, int64_t y0_64,
-                             int16_t hit_x, int64_t hit_y64)
+DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode, const char *text,
+                             uint32_t text_len, uint8_t fs, int16_t max_w, GuiColor fg,
+                             bool is_dark_bg, bool has_sel, uint32_t sel_a, uint32_t sel_b,
+                             GuiColor sel_bg, GuiColor *buf, int16_t stride, const GuiRect *tile,
+                             const GuiRect *clip, int16_t x0, int64_t y0_64, int16_t hit_x,
+                             int64_t hit_y64)
 {
     DvWalkRes res;
     memset(&res, 0, sizeof(res));
@@ -1277,8 +1253,10 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
 
     int32_t target_line = -1;
     if (mode == DV_WALK_HIT) {
-        if (hit_y64 < y0_64) target_line = 0;
-        else target_line = (int32_t)((hit_y64 - y0_64) / lh);
+        if (hit_y64 < y0_64)
+            target_line = 0;
+        else
+            target_line = (int32_t)((hit_y64 - y0_64) / lh);
     }
 
     int32_t line_idx = 0;
@@ -1300,8 +1278,8 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
         while (line_end < text_len) {
             uint32_t sgr_next = 0u;
             if (text[line_end] == '\x1b' &&
-                dv_ansi_parse_sgr(text, line_end, text_len, &sgr_next,
-                                  (GuiColor *)0, &wrap_bold, fg, is_dark_bg)) {
+                dv_ansi_parse_sgr(text, line_end, text_len, &sgr_next, (GuiColor *)0, &wrap_bold,
+                                  fg, is_dark_bg)) {
                 line_end = sgr_next;
                 continue;
             }
@@ -1327,7 +1305,8 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
             if (line_w > 0 && line_w + cw > max_w) {
                 if (has_space && last_space_end > line_start) {
                     uint32_t vis_end = last_space_end;
-                    while (vis_end > line_start && text[vis_end - 1u] == ' ') vis_end--;
+                    while (vis_end > line_start && text[vis_end - 1u] == ' ')
+                        vis_end--;
                     next_off = last_space_end;
                     line_end = vis_end;
                 } else {
@@ -1354,25 +1333,29 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                 int16_t ly = dv_clamp_i16(ly64);
                 int16_t ly2 = dv_clamp_i16(ly64 + lh - 1);
                 if (has_sel) {
-                    bool covers_nl = (next_off <= text_len && sel_a < next_off && sel_b >= next_off);
+                    bool covers_nl =
+                        (next_off <= text_len && sel_a < next_off && sel_b >= next_off);
                     uint32_t sa = (sel_a > line_start) ? sel_a : line_start;
                     uint32_t sb = (sel_b < line_end) ? sel_b : line_end;
                     if (sa < sb) {
                         bool sel_bold = cur_bold;
-                        int32_t x1_off = dv_ansi_slice_width(ctx, text, line_start, sa, fs, &sel_bold);
-                        int32_t x2_off = x1_off + dv_ansi_slice_width(ctx, text, sa, sb, fs, &sel_bold);
+                        int32_t x1_off =
+                            dv_ansi_slice_width(ctx, text, line_start, sa, fs, &sel_bold);
+                        int32_t x2_off =
+                            x1_off + dv_ansi_slice_width(ctx, text, sa, sb, fs, &sel_bold);
                         if (covers_nl) x2_off += 4;
-                        GuiRect sr = { dv_clamp_i16((int64_t)x0 + x1_off), ly,
-                                       dv_clamp_i16((int64_t)x0 + x2_off - 1), ly2 };
+                        GuiRect sr = {dv_clamp_i16((int64_t)x0 + x1_off), ly,
+                                      dv_clamp_i16((int64_t)x0 + x2_off - 1), ly2};
                         GuiRect sc;
                         if (sr.x2 >= sr.x1 && egui__rect_intersect(sr, *clip, &sc)) {
                             egui_draw_rect(buf, stride, tile, &sc, sr, sel_bg);
                         }
                     } else if (covers_nl) {
                         bool sel_bold = cur_bold;
-                        int32_t x1_off = dv_ansi_slice_width(ctx, text, line_start, line_end, fs, &sel_bold);
-                        GuiRect sr = { dv_clamp_i16((int64_t)x0 + x1_off), ly,
-                                       dv_clamp_i16((int64_t)x0 + x1_off + 3), ly2 };
+                        int32_t x1_off =
+                            dv_ansi_slice_width(ctx, text, line_start, line_end, fs, &sel_bold);
+                        GuiRect sr = {dv_clamp_i16((int64_t)x0 + x1_off), ly,
+                                      dv_clamp_i16((int64_t)x0 + x1_off + 3), ly2};
                         GuiRect sc;
                         if (egui__rect_intersect(sr, *clip, &sc)) {
                             egui_draw_rect(buf, stride, tile, &sc, sr, sel_bg);
@@ -1386,16 +1369,16 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                 while (p < line_end) {
                     uint32_t sgr_next = 0u;
                     if (text[p] == '\x1b' &&
-                        dv_ansi_parse_sgr(text, p, line_end, &sgr_next,
-                                          &line_fg, &line_bold, fg, is_dark_bg)) {
+                        dv_ansi_parse_sgr(text, p, line_end, &sgr_next, &line_fg, &line_bold, fg,
+                                          is_dark_bg)) {
                         p = sgr_next;
                         continue;
                     }
                     uint32_t run_s = p;
                     while (p < line_end) {
                         if (text[p] == '\x1b' &&
-                            dv_ansi_parse_sgr(text, p, line_end, &sgr_next,
-                                              (GuiColor *)0, (bool *)0, fg, is_dark_bg)) {
+                            dv_ansi_parse_sgr(text, p, line_end, &sgr_next, (GuiColor *)0,
+                                              (bool *)0, fg, is_dark_bg)) {
                             break;
                         }
                         p++;
@@ -1406,8 +1389,7 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                         if (line_bold && ctx->font_backend) rfs = (uint8_t)(fs | EGUI_FONT_BOLD);
 #endif
                         int32_t sw = egui__dv_slice_width(ctx, text, run_s, p, rfs);
-                        egui__dv_paint_slice(ctx, buf, stride, tile, clip,
-                                             dv_clamp_i16(pen_x), ly,
+                        egui__dv_paint_slice(ctx, buf, stride, tile, clip, dv_clamp_i16(pen_x), ly,
                                              text + run_s, p - run_s, fs, line_fg, line_bold);
                         pen_x += sw;
                     }
@@ -1424,8 +1406,8 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                 while (cur < line_end) {
                     uint32_t sgr_next = 0u;
                     if (text[cur] == '\x1b' &&
-                        dv_ansi_parse_sgr(text, cur, line_end, &sgr_next,
-                                          (GuiColor *)0, &hit_bold, fg, is_dark_bg)) {
+                        dv_ansi_parse_sgr(text, cur, line_end, &sgr_next, (GuiColor *)0, &hit_bold,
+                                          fg, is_dark_bg)) {
                         cur = sgr_next;
                         continue;
                     }
@@ -1453,9 +1435,8 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
         uint32_t sp = line_start;
         while (sp < new_off && sp < text_len) {
             uint32_t sgr_next = 0u;
-            if (text[sp] == '\x1b' &&
-                dv_ansi_parse_sgr(text, sp, text_len, &sgr_next,
-                                  &cur_fg, &cur_bold, fg, is_dark_bg)) {
+            if (text[sp] == '\x1b' && dv_ansi_parse_sgr(text, sp, text_len, &sgr_next, &cur_fg,
+                                                        &cur_bold, fg, is_dark_bg)) {
                 sp = sgr_next;
             } else {
                 sp++;
@@ -1477,8 +1458,8 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
  * Copy `src[start..end)` to `dst[0..cap)` stripping valid ANSI SGR escape sequences.
  * Used when copying tool-call output selections to the clipboard.
  */
-uint32_t egui__dv_ansi_copy_clean(const char *src, uint32_t start, uint32_t end,
-                                  char *dst, uint32_t cap, bool *out_truncated)
+uint32_t egui__dv_ansi_copy_clean(const char *src, uint32_t start, uint32_t end, char *dst,
+                                  uint32_t cap, bool *out_truncated)
 {
     if (out_truncated) *out_truncated = false;
     if (!src || !dst || cap == 0u || start >= end) return 0u;
@@ -1493,7 +1474,8 @@ uint32_t egui__dv_ansi_copy_clean(const char *src, uint32_t start, uint32_t end,
         }
         uint8_t clen = dv_utf8_char_len((uint8_t)src[p]);
         if (clen == 0u) clen = 1u;
-        if (p + clen > end) clen = 1u;
+        if (p + clen > end)
+            clen = 1u;
         else {
             for (uint8_t k = 1u; k < clen; k++) {
                 if (((uint8_t)src[p + k] & 0xC0u) != 0x80u) {
@@ -1506,7 +1488,8 @@ uint32_t egui__dv_ansi_copy_clean(const char *src, uint32_t start, uint32_t end,
             if (out_truncated) *out_truncated = true;
             break;
         }
-        for (uint8_t k = 0u; k < clen; k++) dst[out + k] = src[p + k];
+        for (uint8_t k = 0u; k < clen; k++)
+            dst[out + k] = src[p + k];
         out += clen;
         p += clen;
     }
@@ -1528,5 +1511,3 @@ uint32_t egui__dv_ansi_copy_clean(const char *src, uint32_t start, uint32_t end,
 #else
 typedef int egui_disabled_tu_docview_blocks_t;
 #endif /* EGUI_USE_DOCVIEW */
-
-
