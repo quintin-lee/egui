@@ -291,7 +291,9 @@ static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bou
 {
     GuiNode *n = &ctx->nodes[idx];
     if (n->w <= 0 || n->h <= 0) return; /* hidden (display:none) or unsized */
-    GuiRect nb = { n->x, n->y, (int16_t)(n->x + n->w - 1), (int16_t)(n->y + n->h - 1) };
+    GuiRect nb = { n->x, n->y,
+                   egui__clamp_i16((int32_t)n->x + n->w - 1),
+                   egui__clamp_i16((int32_t)n->y + n->h - 1) };
     GuiRect clip;
     bool visible = egui__rect_intersect(nb, clip_bounds, &clip);
 
