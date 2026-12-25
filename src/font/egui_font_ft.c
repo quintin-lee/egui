@@ -37,6 +37,7 @@
 #endif
 
 #include <ctype.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -123,6 +124,7 @@ struct EguiFtEngine {
     uint16_t cjk_px;
     uint16_t mono_px;
     uint16_t dpi_scale_q8;
+    uint16_t engine_id;
     char *primary_path;
     char *bold_path;
     char *cjk_path;
@@ -364,14 +366,14 @@ static uint32_t utf8_next(const char **p)
     if ((c0 & 0xF0u) == 0xE0u && (s[1] & 0xC0u) == 0x80u && (s[2] & 0xC0u) == 0x80u) {
         uint32_t cp = ((c0 & 0x0Fu) << 12) | ((uint32_t)(s[1] & 0x3Fu) << 6) | (s[2] & 0x3Fu);
         *p = (const char *)(s + 3);
-        return cp >= 0x800u ? cp : 0xFFFDu;
+        return (cp >= 0x800u && !(cp >= 0xD800u && cp <= 0xDFFFu)) ? cp : 0xFFFDu;
     }
     if ((c0 & 0xF8u) == 0xF0u && (s[1] & 0xC0u) == 0x80u && (s[2] & 0xC0u) == 0x80u &&
         (s[3] & 0xC0u) == 0x80u) {
         uint32_t cp = ((c0 & 0x07u) << 18) | ((uint32_t)(s[1] & 0x3Fu) << 12) |
                       ((uint32_t)(s[2] & 0x3Fu) << 6) | (s[3] & 0x3Fu);
         *p = (const char *)(s + 4);
-        return cp <= 0x10FFFFu ? cp : 0xFFFDu;
+        return (cp >= 0x10000u && cp <= 0x10FFFFu) ? cp : 0xFFFDu;
     }
     *p = (const char *)(s + 1);
     return 0xFFFDu;
@@ -823,12 +825,12 @@ static uint16_t ft_hit_byte_cb(void *user, const char *utf8, int16_t target_x, u
  */
 static GuiColor blend_text_px(GuiColor dst, GuiColor src, uint8_t cov)
 {
+#if EGUI_COLOR_DEPTH == 32
     uint32_t src_a = (src >> 24) & 0xFFu;
     uint32_t eff_a = (src_a * (uint32_t)cov + 127u) / 255u;
     if (eff_a == 0u) return dst;
     if (eff_a >= 255u) return src | 0xFF000000u;
     uint32_t inv_a = 255u - eff_a;
-#if EGUI_COLOR_DEPTH == 32
     uint32_t sr = egui__srgb_to_lin[(src >> 16) & 0xFFu];
     uint32_t sg = egui__srgb_to_lin[(src >> 8) & 0xFFu];
     uint32_t sb = egui__srgb_to_lin[src & 0xFFu];
@@ -840,12 +842,9 @@ static GuiColor blend_text_px(GuiColor dst, GuiColor src, uint8_t cov)
     uint32_t b = egui__lin_to_srgb[(sb * eff_a + db * inv_a + 127u) / 255u];
     return 0xFF000000u | (r << 16) | (g << 8) | b;
 #else
-    uint32_t sr = (src >> 16) & 0xFFu, sg = (src >> 8) & 0xFFu, sb = src & 0xFFu;
-    uint32_t dr = (dst >> 16) & 0xFFu, dg = (dst >> 8) & 0xFFu, db = dst & 0xFFu;
-    uint32_t r = (sr * eff_a + dr * inv_a + 127u) / 255u;
-    uint32_t g = (sg * eff_a + dg * inv_a + 127u) / 255u;
-    uint32_t b = (sb * eff_a + db * inv_a + 127u) / 255u;
-    return 0xFF000000u | (r << 16) | (g << 8) | b;
+    if (cov == 0u) return dst;
+    if (cov >= 255u) return src;
+    return egui__color_blend(dst, src, cov);
 #endif
 }
 
@@ -873,25 +872,22 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
 {
     EguiFtEngine *eng = (EguiFtEngine *)user;
     if (!buf || !tile || !clip || !utf8 || !utf8[0]) return;
+#if EGUI_COLOR_DEPTH == 32
     if (((color >> 24) & 0xFFu) == 0u) return;
+#endif
 
     bool mono = is_mono_size(font_size);
     bool bold = is_bold_size(font_size);
-    uint16_t s = ft_dpi_q8(eng);
+    uint16_t s = egui__dpi_active() ? egui__dpi_scale_q8() : ft_dpi_q8(eng);
     uint16_t px = scale_px(norm_px(font_size), s);
     GuiRect eff_clip = *clip;
     const GuiRenderBackend *gpu = egui__gpu_backend();
-    if (gpu && gpu->draw_glyph) {
-        int32_t ds = (int32_t)s;
+    if (gpu) {
+        if (!gpu->draw_glyph) return;
         if (s > 256u) {
-            eff_clip = (GuiRect){
-                (int16_t)(((int32_t)clip->x1 * ds + 128) >> 8),
-                (int16_t)(((int32_t)clip->y1 * ds + 128) >> 8),
-                (int16_t)((((int32_t)(clip->x2 + 1) * ds + 128) >> 8) - 1),
-                (int16_t)((((int32_t)(clip->y2 + 1) * ds + 128) >> 8) - 1)
-            };
-            pen_x = (int16_t)(((int32_t)pen_x * ds + 128) >> 8);
-            pen_y = (int16_t)(((int32_t)pen_y * ds + 128) >> 8);
+            eff_clip = egui__dpi_rect(*clip);
+            pen_x = egui__dpi_pt(pen_x);
+            pen_y = egui__dpi_pt(pen_y);
         }
         int16_t asc = 0, lh = 0;
         face_metrics(eng, px, mono, bold, &asc, &lh);
@@ -908,8 +904,8 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
             if (g->alpha && g->w > 0 && g->h > 0) {
                 int16_t gx1 = (int16_t)(cur_x + g->left);
                 int16_t gy1 = (int16_t)(base_y - g->top);
-                uint64_t gkey = ((uint64_t)cp << 20) | ((uint64_t)px << 4) |
-                                (mono ? 1u : 0u) | (bold ? 2u : 0u);
+                uint64_t gkey = ((uint64_t)eng->engine_id << 44) | ((uint64_t)cp << 20) |
+                                ((uint64_t)px << 4) | (mono ? 1u : 0u) | (bold ? 2u : 0u);
                 gpu->draw_glyph(gpu->user, eff_clip, gx1, gy1, g->w, g->h,
                                 g->alpha, gkey, color);
             }
@@ -919,16 +915,10 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
         }
         return;
     }
-    if (s > 256u && egui__dpi_scale_q8() > 256u) {
-        int32_t ds = (int32_t)s;
-        eff_clip = (GuiRect){
-            (int16_t)(((int32_t)clip->x1 * ds + 128) >> 8),
-            (int16_t)(((int32_t)clip->y1 * ds + 128) >> 8),
-            (int16_t)((((int32_t)(clip->x2 + 1) * ds + 128) >> 8) - 1),
-            (int16_t)((((int32_t)(clip->y2 + 1) * ds + 128) >> 8) - 1)
-        };
-        pen_x = (int16_t)(((int32_t)pen_x * ds + 128) >> 8);
-        pen_y = (int16_t)(((int32_t)pen_y * ds + 128) >> 8);
+    if (s > 256u && egui__dpi_active()) {
+        eff_clip = egui__dpi_rect(*clip);
+        pen_x = egui__dpi_pt(pen_x);
+        pen_y = egui__dpi_pt(pen_y);
         GuiRect pt = egui__dpi_phys_tile();
         stride = egui__dpi_phys_stride();
         if (stride <= 0 || pt.x1 > pt.x2 || pt.y1 > pt.y2) return;
@@ -1144,6 +1134,9 @@ EguiFtEngine *egui_ft_create_ex(const char *primary_ttf, const char *fallback_cj
 
     EguiFtEngine *eng = (EguiFtEngine *)calloc(1, sizeof(*eng));
     if (!eng) return NULL;
+    static _Atomic uint32_t s_next_engine_id = 1u;
+    uint32_t eid = atomic_fetch_add_explicit(&s_next_engine_id, 1u, memory_order_relaxed);
+    eng->engine_id = (uint16_t)(eid ? eid : 1u);
     if (FT_Init_FreeType(&eng->ft) != 0) {
         free(eng);
         return NULL;

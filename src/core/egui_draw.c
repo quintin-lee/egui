@@ -311,7 +311,7 @@ static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bou
         st.opacity_inv = (uint8_t)(255u - eff_alpha);
     }
 
-    if (st.elevation > 0u && n->tag != TAG_MODAL && eff_alpha >= 128u) {
+    if (st.elevation > 0u && n->tag != TAG_MODAL && n->tag != TAG_POPOVER && eff_alpha >= 128u) {
         egui_draw_shadow_rrect(buf, stride, &tile, &clip_bounds, nb, st.radius, st.elevation);
     }
 
@@ -374,9 +374,12 @@ static void paint_node_a(GuiCtx *ctx, GuiIdx idx, GuiRect tile, GuiRect clip_bou
     } else
 #endif
     if (st.overflow != OVERFLOW_VISIBLE) {
-        int16_t inset = (int16_t)(st.pad + st.border_w);
-        GuiRect inner = { (int16_t)(n->x + inset), (int16_t)(n->y + inset),
-                          (int16_t)(n->x + n->w - 1 - inset), (int16_t)(n->y + n->h - 1 - inset) };
+        int16_t ins_x = (int16_t)(st.pad_x + st.border_w);
+        int16_t ins_y = (int16_t)(st.pad + st.border_w);
+        GuiRect inner = { egui__clamp_i16((int32_t)n->x + ins_x),
+                          egui__clamp_i16((int32_t)n->y + ins_y),
+                          egui__clamp_i16((int32_t)n->x + n->w - 1 - ins_x),
+                          egui__clamp_i16((int32_t)n->y + n->h - 1 - ins_y) };
         children_clipped = !egui__rect_intersect(clip_bounds, inner, &child_clip);
     }
 
@@ -464,6 +467,8 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
                          (int16_t)(ctx->hal.screen_h - 1) };
         if (full.x2 >= full.x1 && full.y2 >= full.y1) {
             static GuiColor gpu_dummy_px = 0u;
+            const GuiRenderBackend *prev_gpu = egui__gpu_backend();
+            uint16_t prev_dpi_s = egui__dpi_scale_q8();
             if (ctx->render_backend->begin_frame) {
                 ctx->render_backend->begin_frame(ctx->render_backend->user,
                                                  ctx->hal.screen_w, ctx->hal.screen_h, scale_q8);
@@ -497,7 +502,8 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
             if (egui_dnd_is_active(ctx)) egui__dnd_paint(ctx, full, &gpu_dummy_px, 1);
             if (egui_toast_is_visible(ctx)) egui__toast_paint(ctx, full, &gpu_dummy_px, 1);
             debug_draw_overlay(ctx, &gpu_dummy_px, 1, &full, r);
-            egui__gpu_end_frame();
+            if (prev_gpu) egui__gpu_begin_frame(prev_gpu, prev_dpi_s);
+            else egui__gpu_end_frame();
             if (ctx->render_backend->end_frame) {
                 ctx->render_backend->end_frame(ctx->render_backend->user);
             }
@@ -521,10 +527,18 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
 #endif
     if (!tile_bufs || !tile_bufs[0] || !tile_bufs[1] || !ctx->hal.flush_cb) return;
     int buf_idx = (int)(ctx->tile_buf_idx & 1u);
-    for (int16_t ty = loop_r.y1; ty <= loop_r.y2; ty += EGUI_TILE_H) {
-        int16_t ty2 = (int16_t)(ty + EGUI_TILE_H - 1);
+#if EGUI_DESKTOP
+    uint16_t saved_dpi_s = egui__dpi_scale_q8();
+    GuiRect saved_dpi_tile = egui__dpi_phys_tile();
+    int16_t saved_dpi_stride = egui__dpi_phys_stride();
+    bool had_dpi = egui__dpi_active();
+    const GuiRenderBackend *saved_gpu = egui__gpu_backend();
+    if (saved_gpu) egui__gpu_end_frame();
+#endif
+    for (int32_t ty = loop_r.y1; ty <= loop_r.y2; ty += EGUI_TILE_H) {
+        int32_t ty2 = ty + EGUI_TILE_H - 1;
         if (ty2 > loop_r.y2) ty2 = loop_r.y2;
-        GuiRect phys_tile = { loop_r.x1, ty, loop_r.x2, ty2 };
+        GuiRect phys_tile = { loop_r.x1, (int16_t)ty, loop_r.x2, (int16_t)ty2 };
         GuiRect tile = phys_tile;
 #if EGUI_DESKTOP
         if (scale_q8 > 256u) {
@@ -605,6 +619,10 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
         buf_idx ^= 1;
         ctx->tile_buf_idx = (uint8_t)buf_idx;
     }
+#if EGUI_DESKTOP
+    if (had_dpi) egui__dpi_begin_tile(saved_dpi_s, &saved_dpi_tile, saved_dpi_stride);
+    if (saved_gpu) egui__gpu_begin_frame(saved_gpu, saved_dpi_s);
+#endif
 }
 
 /*

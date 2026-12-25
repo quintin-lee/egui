@@ -51,13 +51,21 @@ static GuiColor blend_a8_gamma(GuiColor dst, GuiColor src, uint8_t cov)
 #endif
 
 #if EGUI_DESKTOP
-static struct {
+#if defined(_MSC_VER)
+#define EGUI_TLS __declspec(thread)
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_THREADS__)
+#define EGUI_TLS _Thread_local
+#else
+#define EGUI_TLS
+#endif
+
+static EGUI_TLS struct {
     uint16_t scale_q8;
     GuiRect phys_tile;
     int16_t phys_stride;
 } g_dpi;
 
-static struct {
+static EGUI_TLS struct {
     const GuiRenderBackend *backend;
     uint16_t scale_q8;
 } g_gpu;
@@ -134,10 +142,10 @@ static inline GuiRect dpi_rect(GuiRect r)
 {
     int32_t s = (int32_t)g_dpi.scale_q8;
     return (GuiRect){
-        (int16_t)(((int32_t)r.x1 * s + 128) >> 8),
-        (int16_t)(((int32_t)r.y1 * s + 128) >> 8),
-        (int16_t)((((int32_t)(r.x2 + 1) * s + 128) >> 8) - 1),
-        (int16_t)((((int32_t)(r.y2 + 1) * s + 128) >> 8) - 1)
+        egui__clamp_i16((int32_t)(((int64_t)r.x1 * s + 128) >> 8)),
+        egui__clamp_i16((int32_t)(((int64_t)r.y1 * s + 128) >> 8)),
+        egui__clamp_i16((int32_t)((((int64_t)r.x2 + 1) * s + 128) >> 8) - 1),
+        egui__clamp_i16((int32_t)((((int64_t)r.y2 + 1) * s + 128) >> 8) - 1)
     };
 }
 
@@ -145,8 +153,10 @@ static inline GuiRect dpi_rect(GuiRect r)
 static inline int16_t dpi_dim(int16_t v)
 {
     if (v <= 0) return 0;
-    int32_t d = ((int32_t)v * (int32_t)g_dpi.scale_q8 + 128) >> 8;
-    return (d < 1) ? 1 : (int16_t)d;
+    int64_t d = ((int64_t)v * (int32_t)g_dpi.scale_q8 + 128) >> 8;
+    if (d < 1) return 1;
+    if (d > 32767) return 32767;
+    return (int16_t)d;
 }
 #endif
 
@@ -464,6 +474,9 @@ void egui__fill_rounded_rect(GuiColor *buf, int16_t stride, GuiRect clip, GuiRec
     int32_t bw = bx2 - bx1 + 1;
     int32_t bh = by2 - by1 + 1;
     if (bw <= 0 || bh <= 0) return;
+    if ((int32_t)clip.y1 < by1) clip.y1 = (int16_t)by1;
+    if ((int32_t)clip.y2 > by2) clip.y2 = (int16_t)by2;
+    if (clip.y1 > clip.y2) return;
     radius = clamp_radius(radius, bw, bh);
 #if EGUI_COLOR_DEPTH == 32
     if (((c >> 24) & 0xFFu) == 0u) return;
@@ -677,9 +690,12 @@ void egui__paint_background(const GuiCtx *ctx, GuiColor *buf, int16_t stride, co
         srad = dpi_dim(st->radius);
         tile = &g_dpi.phys_tile;
         stride = g_dpi.phys_stride;
-        if (!egui__rect_intersect(sclip, *tile, &sclip)) return;
     }
 #endif
+    if (!buf || stride <= 0 || !egui__rect_intersect(sclip, *tile, &sclip)) return;
+    int32_t stride_max_x = (int32_t)tile->x1 + (int32_t)stride - 1;
+    if ((int32_t)sclip.x2 > stride_max_x) sclip.x2 = egui__clamp_i16(stride_max_x);
+    if (sclip.x1 > sclip.x2) return;
     GuiRect r = egui__to_local(sclip, tile);
 #if EGUI_COLOR_DEPTH == 32
     uint32_t alpha = (st->bg_color >> 24) & 0xFFu;
@@ -736,9 +752,12 @@ void egui__paint_border(GuiColor *buf, int16_t stride, const GuiRect *clip,
         sbw = dpi_dim(st->border_w);
         tile = &g_dpi.phys_tile;
         stride = g_dpi.phys_stride;
-        if (!egui__rect_intersect(sclip, *tile, &sclip)) return;
     }
 #endif
+    if (!buf || stride <= 0 || !egui__rect_intersect(sclip, *tile, &sclip)) return;
+    int32_t stride_max_x = (int32_t)tile->x1 + (int32_t)stride - 1;
+    if ((int32_t)sclip.x2 > stride_max_x) sclip.x2 = egui__clamp_i16(stride_max_x);
+    if (sclip.x1 > sclip.x2) return;
     fill_rounded_ring(buf, stride, egui__to_local(sclip, tile), egui__to_local(sbox, tile),
                       srad, sbw, st->border_color);
 }
@@ -782,9 +801,12 @@ void egui__draw_box_with_border(GuiColor *buf, int16_t stride, const GuiRect *ti
         bw = dpi_dim(bw);
         tile = &g_dpi.phys_tile;
         stride = g_dpi.phys_stride;
-        if (!egui__rect_intersect(sclip, *tile, &sclip)) return;
     }
 #endif
+    if (!buf || stride <= 0 || !egui__rect_intersect(sclip, *tile, &sclip)) return;
+    int32_t stride_max_x = (int32_t)tile->x1 + (int32_t)stride - 1;
+    if ((int32_t)sclip.x2 > stride_max_x) sclip.x2 = egui__clamp_i16(stride_max_x);
+    if (sclip.x1 > sclip.x2) return;
     GuiRect c;
     if (!egui__rect_intersect(box, sclip, &c)) return;
     if (draw_fill) {
@@ -1165,7 +1187,7 @@ void egui_draw_shadow_rrect(
         int32_t dy_c = (y < iy1) ? (iy1 - y) : ((y > iy2) ? (y - iy2) : 0);
         if (dy_c >= lim) continue;
         for (int32_t x = eff_x1; x <= eff_x2; x++) {
-            if (in_cy && cx1 <= cx2 && x == cx1) {
+            if (in_cy && cx1 <= cx2 && x >= cx1 && x <= cx2) {
                 x = (cx2 < eff_x2) ? cx2 : eff_x2;
                 continue;
             }
@@ -1263,18 +1285,36 @@ void egui_draw_image(GuiColor *buf, int16_t stride, const GuiRect *tile, const G
                 if (img->format == EGUI_IMG_ARGB8888) {
                     uint32_t p = ((const uint32_t *)img->pixels)[src_off];
                     uint32_t a = (p >> 24) & 0xFFu;
+#if EGUI_COLOR_DEPTH == 32
                     if (a == 255u) dst_row[i] = p;
                     else if (a > 0u) dst_row[i] = blend_argb(dst_row[i], p, 255u);
+#else
+                    if (a > 0u) {
+                        uint16_t c565 = (uint16_t)((((p >> 16) & 0xF8u) << 8) |
+                                                   (((p >> 8) & 0xFCu) << 3) |
+                                                   ((p & 0xF8u) >> 3));
+                        dst_row[i] = (a == 255u) ? c565
+                                                 : blend_rgb565(dst_row[i], c565, (uint8_t)a);
+                    }
+#endif
                 } else if (img->format == EGUI_IMG_RGB565) {
                     uint16_t p = ((const uint16_t *)img->pixels)[src_off];
+#if EGUI_COLOR_DEPTH == 32
                     uint32_t r5 = (uint32_t)((p >> 11) & 0x1Fu);
                     uint32_t g6 = (uint32_t)((p >> 5) & 0x3Fu);
                     uint32_t b5 = (uint32_t)(p & 0x1Fu);
                     dst_row[i] = 0xFF000000u | (((r5 << 3) | (r5 >> 2)) << 16) |
                                  (((g6 << 2) | (g6 >> 4)) << 8) | ((b5 << 3) | (b5 >> 2));
+#else
+                    dst_row[i] = p;
+#endif
                 } else if (img->format == EGUI_IMG_A8) {
                     uint8_t a = ((const uint8_t *)img->pixels)[src_off];
+#if EGUI_COLOR_DEPTH == 32
                     if (a > 0u) dst_row[i] = blend_a8_gamma(dst_row[i], tint, a);
+#else
+                    if (a > 0u) dst_row[i] = blend_rgb565(dst_row[i], tint, a);
+#endif
                 }
             }
         }

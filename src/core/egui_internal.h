@@ -48,10 +48,19 @@ static inline bool egui__rect_intersect(GuiRect a, GuiRect b, GuiRect *out)
     return true;
 }
 
+static inline int16_t egui__clamp_i16(int32_t v)
+{
+    if (v < -32768) return -32768;
+    if (v > 32767) return 32767;
+    return (int16_t)v;
+}
+
 static inline GuiRect egui__to_local(GuiRect r, const GuiRect *tile)
 {
-    GuiRect o = { (int16_t)(r.x1 - tile->x1), (int16_t)(r.y1 - tile->y1),
-                  (int16_t)(r.x2 - tile->x1), (int16_t)(r.y2 - tile->y1) };
+    GuiRect o = { egui__clamp_i16((int32_t)r.x1 - (int32_t)tile->x1),
+                  egui__clamp_i16((int32_t)r.y1 - (int32_t)tile->y1),
+                  egui__clamp_i16((int32_t)r.x2 - (int32_t)tile->x1),
+                  egui__clamp_i16((int32_t)r.y2 - (int32_t)tile->y1) };
     return o;
 }
 
@@ -652,23 +661,25 @@ static inline GuiRect egui__dpi_rect(GuiRect r)
 {
     int32_t s = (int32_t)egui__dpi_scale_q8();
     return (GuiRect){
-        (int16_t)(((int32_t)r.x1 * s + 128) >> 8),
-        (int16_t)(((int32_t)r.y1 * s + 128) >> 8),
-        (int16_t)((((int32_t)(r.x2 + 1) * s + 128) >> 8) - 1),
-        (int16_t)((((int32_t)(r.y2 + 1) * s + 128) >> 8) - 1)
+        egui__clamp_i16((int32_t)(((int64_t)r.x1 * s + 128) >> 8)),
+        egui__clamp_i16((int32_t)(((int64_t)r.y1 * s + 128) >> 8)),
+        egui__clamp_i16((int32_t)((((int64_t)r.x2 + 1) * s + 128) >> 8) - 1),
+        egui__clamp_i16((int32_t)((((int64_t)r.y2 + 1) * s + 128) >> 8) - 1)
     };
 }
 
 static inline int16_t egui__dpi_pt(int16_t v)
 {
-    return (int16_t)(((int32_t)v * (int32_t)egui__dpi_scale_q8() + 128) >> 8);
+    return egui__clamp_i16((int32_t)(((int64_t)v * (int32_t)egui__dpi_scale_q8() + 128) >> 8));
 }
 
 static inline int16_t egui__dpi_dim(int16_t v)
 {
     if (v <= 0) return 0;
-    int32_t d = ((int32_t)v * (int32_t)egui__dpi_scale_q8() + 128) >> 8;
-    return (d < 1) ? 1 : (int16_t)d;
+    int64_t d = ((int64_t)v * (int32_t)egui__dpi_scale_q8() + 128) >> 8;
+    if (d < 1) return 1;
+    if (d > 32767) return 32767;
+    return (int16_t)d;
 }
 #endif
 void egui__paint_scrollbar_box(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stride,

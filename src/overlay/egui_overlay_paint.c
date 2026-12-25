@@ -238,11 +238,19 @@ void egui__paint_backdrop(GuiRect tile, GuiColor *buf, int16_t stride)
 #if EGUI_COLOR_DEPTH == 32
     egui_draw_rect(buf, stride, &tile, &tile, tile, 0x780F172Au);
 #else
-    int16_t tw = (int16_t)(tile.x2 - tile.x1 + 1);
-    int16_t th = (int16_t)(tile.y2 - tile.y1 + 1);
-    for (int16_t y = 0; y < th; y++) {
-        GuiColor *row = buf + (int32_t)y * stride;
-        for (int16_t x = 0; x < tw; x++) row[x] = (uint16_t)((row[x] >> 1) & 0x7BEFu);
+#if EGUI_DESKTOP
+    if (egui__gpu_backend() || egui__dpi_active()) {
+        egui_draw_rect(buf, stride, &tile, &tile, tile, EGUI_COLOR_BLACK);
+        return;
+    }
+#endif
+    if (!buf || stride <= 0 || tile.x1 > tile.x2 || tile.y1 > tile.y2) return;
+    int32_t tw = (int32_t)tile.x2 - (int32_t)tile.x1 + 1;
+    int32_t th = (int32_t)tile.y2 - (int32_t)tile.y1 + 1;
+    if (tw > stride) tw = stride;
+    for (int32_t y = 0; y < th; y++) {
+        GuiColor *row = buf + y * (int32_t)stride;
+        for (int32_t x = 0; x < tw; x++) row[x] = (uint16_t)((row[x] >> 1) & 0x7BEFu);
     }
 #endif
 }

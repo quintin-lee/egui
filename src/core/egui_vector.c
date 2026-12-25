@@ -409,6 +409,7 @@ void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
                          const GuiRect *clip, int16_t x0, int16_t y0,
                          int16_t x1, int16_t y1, GuiColor c)
 {
+    if (!buf || !tile || !clip || stride <= 0) return;
 #if EGUI_DESKTOP
     if (egui__gpu_backend()) {
         egui_draw_line(buf, stride, tile, clip, x0, y0, x1, y1, 2u, c);
@@ -424,7 +425,6 @@ void egui__draw_seg_2px(GuiColor *buf, int16_t stride, const GuiRect *tile,
         return;
     }
 #endif
-    if (!buf || !tile || !clip || stride <= 0) return;
     int32_t dx = (int32_t)x1 - (int32_t)x0;
     int32_t dy = (int32_t)y1 - (int32_t)y0;
     int32_t adx = dx < 0 ? -dx : dx;
