@@ -22,6 +22,7 @@ struct EguiFbdevPort {
     int fb_fd;
     int ev_fd;
     int kbd_fd;
+    void *fb_map_base;
     uint8_t *fb_mem;
     size_t fb_map_size;
     uint32_t line_len;
@@ -271,6 +272,7 @@ EguiFbdevPort *egui_fbdev_open(const EguiFbdevConfig *cfg)
     p->fb_fd = fb_fd;
     p->ev_fd = -1;
     p->kbd_fd = -1;
+    p->fb_map_base = mem;
     p->fb_mem = (uint8_t *)mem + (size_t)vinfo.yoffset * (size_t)finfo.line_length +
                 (size_t)vinfo.xoffset * (size_t)bytes_pp;
     p->fb_map_size = map_sz;
@@ -339,7 +341,9 @@ void egui_fbdev_close(EguiFbdevPort *port)
     if (g_active_fbdev == port) g_active_fbdev = NULL;
     if (port->ev_fd >= 0) close(port->ev_fd);
     if (port->kbd_fd >= 0) close(port->kbd_fd);
-    if (port->owns_mmap && port->fb_mem) munmap(port->fb_mem, port->fb_map_size);
+    if (port->owns_mmap && port->fb_map_base && port->fb_map_size > 0u) {
+        munmap(port->fb_map_base, port->fb_map_size);
+    }
     if (port->fb_fd >= 0) close(port->fb_fd);
     free(port->tiles[0]);
     free(port->tiles[1]);
