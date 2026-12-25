@@ -31,7 +31,12 @@ extern "C" {
  * one fallback face (CJK). Glyphs are rendered on demand and cached
  * in a small LRU; the returned GuiFontBackend's rasterize callback
  * renders straight into the caller's tile buffer, so no intermediate
- * atlas page is ever allocated on the heap. */
+ * atlas page is ever allocated on the heap.
+ *
+ * Threading & DPI contract: an EguiFtEngine is single-UI-thread only
+ * (its glyph cache and FreeType faces are unsynchronized) and tracks a
+ * single active DPI scale. Use one EguiFtEngine per thread and per
+ * monitor DPI in multi-threaded or mixed-DPI multi-window setups. */
 typedef struct EguiFtEngine EguiFtEngine;
 
 /* Create a FreeType2 font engine.
