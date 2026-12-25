@@ -18,7 +18,9 @@ extern "C" {
 typedef struct EguiCssHotReload EguiCssHotReload;
 
 /* Create a hot-reload state watching `css_path`. `seed_classes` pre-assigns
- * class bit indices 0..seed_class_count-1 to match AOT CLS_* definitions. */
+ * class bit indices 0..seed_class_count-1 to match AOT CLS_* definitions.
+ * NOTE: Hot-reload calls (poll/reload/load_string/destroy) MUST run on the
+ * same UI thread that renders `GuiCtx`. */
 EGUI_PORT_API EguiCssHotReload *egui_css_hotreload_create(const char *css_path,
                                                            const char *const *seed_classes,
                                                            uint32_t seed_class_count);

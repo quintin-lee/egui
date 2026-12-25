@@ -175,6 +175,7 @@ static const char *k_fs_src =
     "        float cov = texture(u_tex, v_uv).r;\n"
     "        float lum = dot(v_fill.rgb, vec3(0.299, 0.587, 0.114));\n"
     "        float c = max(cov, 0.0);\n"
+    "        if (c <= 0.001) discard;\n"
     "        float adj = mix(pow(c, 1.15), sqrt(c), lum);\n"
     "        float a = v_fill.a * adj;\n"
     "        if (a <= 0.001) discard;\n"
@@ -303,17 +304,35 @@ static bool rect_eq(GuiRect a, GuiRect b)
     return a.x1 == b.x1 && a.y1 == b.y1 && a.x2 == b.x2 && a.y2 == b.y2;
 }
 
+/** Saturate an int32 pixel coordinate to the int16 GuiRect domain. */
+static int16_t gpu_clamp16(int32_t v)
+{
+    if (v < -32768) return -32768;
+    if (v > 32767) return 32767;
+    return (int16_t)v;
+}
+
 /** Scale a logical GuiRect by Q8.8 DPI factor into physical framebuffer pixels. */
 static GuiRect scale_rect_phys(const PcGpuCtx *g, GuiRect r)
 {
     int32_t s = (int32_t)g->scale_q8;
     if (s <= 256) return r;
-    return (GuiRect){
-        (int16_t)(((int32_t)r.x1 * s + 128) >> 8),
-        (int16_t)(((int32_t)r.y1 * s + 128) >> 8),
-        (int16_t)((((int32_t)(r.x2 + 1) * s + 128) >> 8) - 1),
-        (int16_t)((((int32_t)(r.y2 + 1) * s + 128) >> 8) - 1)
-    };
+    int32_t x1 = ((int32_t)r.x1 * s + 128) >> 8;
+    int32_t y1 = ((int32_t)r.y1 * s + 128) >> 8;
+    int32_t x2 = (((int32_t)(r.x2 + 1) * s + 128) >> 8) - 1;
+    int32_t y2 = (((int32_t)(r.y2 + 1) * s + 128) >> 8) - 1;
+    return (GuiRect){ gpu_clamp16(x1), gpu_clamp16(y1), gpu_clamp16(x2), gpu_clamp16(y2) };
+}
+
+/** Scale a logical GuiRect to floating-point physical coordinates (avoids int16 overflow). */
+static void scale_rect_phys_f(const PcGpuCtx *g, GuiRect r,
+                              float *x1, float *y1, float *x2, float *y2)
+{
+    float s = (float)g->scale_q8 / 256.0f;
+    *x1 = (float)r.x1 * s;
+    *y1 = (float)r.y1 * s;
+    *x2 = (float)((int32_t)r.x2 + 1) * s;
+    *y2 = (float)((int32_t)r.y2 + 1) * s;
 }
 
 /** Scale a single logical pixel dimension by the active Q8.8 DPI scale. */
@@ -364,7 +383,7 @@ static void gpu_begin_frame(void *user, int16_t log_w, int16_t log_h, uint16_t s
     (void)log_w;
     (void)log_h;
     if (g->gl && g->win) {
-        SDL_GL_MakeCurrent(g->win, g->gl);
+        if (SDL_GL_MakeCurrent(g->win, g->gl) != 0) return;
     }
     g->scale_q8 = (scale_q8 > 256u) ? scale_q8 : 256u;
     SDL_GL_GetDrawableSize(g->win, &g->phys_w, &g->phys_h);
@@ -397,9 +416,8 @@ static void gpu_draw_rrect(void *user, GuiRect clip, GuiRect box, int16_t radius
 {
     PcGpuCtx *g = (PcGpuCtx *)user;
     GuiRect pc = scale_rect_phys(g, clip);
-    GuiRect pb = scale_rect_phys(g, box);
-    float x1 = (float)pb.x1, y1 = (float)pb.y1;
-    float x2 = (float)(pb.x2 + 1), y2 = (float)(pb.y2 + 1);
+    float x1, y1, x2, y2;
+    scale_rect_phys_f(g, box, &x1, &y1, &x2, &y2);
     float hw = (x2 - x1) * 0.5f, hh = (y2 - y1) * 0.5f;
     float cx = x1 + hw, cy = y1 + hh;
     float rad = scale_dim_f(g, radius);
@@ -409,7 +427,15 @@ static void gpu_draw_rrect(void *user, GuiRect clip, GuiRect box, int16_t radius
     float fc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     if (draw_fill) unpack_color(fill_c, fc);
-    if (border_w > 0) unpack_color(border_c, bc);
+    if (border_w > 0) {
+        unpack_color(border_c, bc);
+        if (!draw_fill) {
+            fc[0] = bc[0];
+            fc[1] = bc[1];
+            fc[2] = bc[2];
+            fc[3] = 0.0f;
+        }
+    }
     push_quad(g, pc, 0u, x1 - 1.0f, y1 - 1.0f, x2 + 1.0f, y2 + 1.0f,
               0.0f, 0.0f, 0.0f, 0.0f, cx, cy, hw, hh, rad, bw, 0.0f, 0.0f, fc, bc);
 }
@@ -425,13 +451,16 @@ static void gpu_draw_shadow(void *user, GuiRect clip, GuiRect box, uint8_t radiu
     if (el == 0u) return;
 
     GuiRect pc = scale_rect_phys(g, clip);
-    GuiRect pb = scale_rect_phys(g, box);
     float sp = scale_dim_f(g, k_spread[el]);
     float dy = scale_dim_f(g, k_dy[el]);
     float rad = scale_dim_f(g, (int16_t)radius);
-    float x1 = (float)pb.x1, y1 = (float)pb.y1 + dy;
-    float x2 = (float)(pb.x2 + 1), y2 = (float)(pb.y2 + 1) + dy;
+    float x1, y1, x2, y2;
+    scale_rect_phys_f(g, box, &x1, &y1, &x2, &y2);
+    y1 += dy;
+    y2 += dy;
     float hw = (x2 - x1) * 0.5f, hh = (y2 - y1) * 0.5f;
+    if (rad > hw) rad = hw;
+    if (rad > hh) rad = hh;
     float cx = x1 + hw, cy = y1 + hh;
     float fc[4] = { 0.0f, 0.0f, 0.0f, k_alpha[el] };
     float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -549,6 +578,8 @@ static GLuint get_image_tex(PcGpuCtx *g, const GuiImage *img)
     glBindTexture(GL_TEXTURE_2D, slot->tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     if (img->format == EGUI_IMG_ARGB8888) {
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)img->w, (GLsizei)img->h, 0,
@@ -568,14 +599,6 @@ static GLuint get_image_tex(PcGpuCtx *g, const GuiImage *img)
     return slot->tex;
 }
 
-/** Saturate an int32 pixel coordinate to the int16 GuiRect domain. */
-static int16_t gpu_clamp16(int32_t v)
-{
-    if (v < -32768) return -32768;
-    if (v > 32767) return 32767;
-    return (int16_t)v;
-}
-
 /** GuiRenderBackend::draw_image: bind cached texture and emit an image or A8-tinted quad. */
 static void gpu_draw_image(void *user, GuiRect clip, int16_t x, int16_t y,
                            const GuiImage *img, GuiColor tint)
@@ -584,13 +607,15 @@ static void gpu_draw_image(void *user, GuiRect clip, int16_t x, int16_t y,
     if (!img || !img->pixels || img->w == 0u || img->h == 0u) return;
     GLuint tex = get_image_tex(g, img);
     GuiRect pc = scale_rect_phys(g, clip);
-    GuiRect dst = scale_rect_phys(g, (GuiRect){ x, y, gpu_clamp16((int32_t)x + (int32_t)img->w - 1),
-                                                gpu_clamp16((int32_t)y + (int32_t)img->h - 1) });
+    float dx1, dy1, dx2, dy2;
+    scale_rect_phys_f(g, (GuiRect){ x, y, gpu_clamp16((int32_t)x + (int32_t)img->w - 1),
+                                    gpu_clamp16((int32_t)y + (int32_t)img->h - 1) },
+                      &dx1, &dy1, &dx2, &dy2);
     float fc[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
     float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     float mode = (img->format == EGUI_IMG_A8) ? 2.0f : 3.0f;
     if (img->format == EGUI_IMG_A8) unpack_color(tint, fc);
-    push_quad(g, pc, tex, (float)dst.x1, (float)dst.y1, (float)(dst.x2 + 1), (float)(dst.y2 + 1),
+    push_quad(g, pc, tex, dx1, dy1, dx2, dy2,
               0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, mode, 0.0f, fc, bc);
 }
 
@@ -650,8 +675,15 @@ static void gpu_draw_circle(void *user, GuiRect clip, int16_t cx, int16_t cy,
     if (fr < 0.5f) fr = 0.5f;
     float fc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     float bc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-    if (filled) unpack_color(color, fc);
-    else unpack_color(color, bc);
+    if (filled) {
+        unpack_color(color, fc);
+    } else {
+        unpack_color(color, bc);
+        fc[0] = bc[0];
+        fc[1] = bc[1];
+        fc[2] = bc[2];
+        fc[3] = 0.0f;
+    }
     push_quad(g, pc, 0u, fcx - fr - 1.0f, fcy - fr - 1.0f, fcx + fr + 1.0f, fcy + fr + 1.0f,
               0.0f, 0.0f, 0.0f, 0.0f, fcx, fcy, fr, fr, fr, filled ? 0.0f : s, 0.0f, 0.0f, fc, bc);
 }

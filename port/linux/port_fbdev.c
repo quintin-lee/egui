@@ -9,6 +9,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <linux/fb.h>
 #include <linux/input.h>
 #include <stdlib.h>
@@ -39,6 +40,10 @@ struct EguiFbdevPort {
     bool prev_touch_down;
     bool touch_dirty;
     bool ptr_moved;
+    int32_t cur_mt_slot;
+    uint32_t r_off, r_len;
+    uint32_t g_off, g_len;
+    uint32_t b_off, b_len;
 };
 
 static EguiFbdevPort *g_active_fbdev = NULL;
@@ -107,12 +112,63 @@ void egui_fbdev_blit_tile(uint8_t *fb_mem, uint32_t line_len, uint32_t bpp,
     }
 }
 
+static uint32_t pack_fb_pixel(const EguiFbdevPort *p, uint8_t r, uint8_t g, uint8_t b)
+{
+    if (!p || p->r_len == 0u || p->g_len == 0u || p->b_len == 0u) {
+        if (p && p->bpp == 16u) {
+            return (uint32_t)(((r & 0xF8u) << 8) | ((g & 0xFCu) << 3) | (b >> 3));
+        }
+        return 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+    }
+    uint32_t rv = (uint32_t)r >> (p->r_len < 8u ? (8u - p->r_len) : 0u);
+    uint32_t gv = (uint32_t)g >> (p->g_len < 8u ? (8u - p->g_len) : 0u);
+    uint32_t bv = (uint32_t)b >> (p->b_len < 8u ? (8u - p->b_len) : 0u);
+    uint32_t out = (rv << p->r_off) | (gv << p->g_off) | (bv << p->b_off);
+    if (p->bpp == 32u) out |= 0xFF000000u;
+    return out;
+}
+
 /** GuiHal::flush_cb dispatching tile updates to the active EguiFbdevPort. */
 static void fbdev_flush_cb(const GuiRect *area, const GuiColor *pixels)
 {
     EguiFbdevPort *p = g_active_fbdev;
-    if (!p) return;
-    egui_fbdev_blit_tile(p->fb_mem, p->line_len, p->bpp, p->width, p->height, area, pixels);
+    if (!p || !p->fb_mem || !area || !pixels) return;
+    bool std_fmt = (p->r_len == 0u) ||
+                   (p->bpp == 32u && p->r_off == 16u && p->r_len == 8u &&
+                    p->g_off == 8u && p->g_len == 8u && p->b_off == 0u && p->b_len == 8u) ||
+                   (p->bpp == 16u && p->r_off == 11u && p->r_len == 5u &&
+                    p->g_off == 5u && p->g_len == 6u && p->b_off == 0u && p->b_len == 5u);
+    if (std_fmt) {
+        egui_fbdev_blit_tile(p->fb_mem, p->line_len, p->bpp, p->width, p->height, area, pixels);
+        return;
+    }
+    if (area->x2 < area->x1 || area->y2 < area->y1) return;
+    if (p->bpp != 16u && p->bpp != 32u) return;
+    int32_t span = (int32_t)(area->x2 - area->x1 + 1);
+    uint32_t bytes_pp = p->bpp / 8u;
+    for (int16_t y = area->y1; y <= area->y2 && y < p->height; y++) {
+        if (y >= 0 && area->x1 < p->width) {
+            int16_t x1 = area->x1 < 0 ? 0 : area->x1;
+            int16_t x2 = area->x2 >= p->width ? (int16_t)(p->width - 1) : area->x2;
+            uint8_t *dst = p->fb_mem + (size_t)y * p->line_len + (size_t)x1 * bytes_pp;
+            const GuiColor *src = pixels + (x1 - area->x1);
+            for (int16_t x = x1; x <= x2; x++) {
+                uint32_t xrgb = gui_color_to_xrgb8888(*src++);
+                uint32_t px = pack_fb_pixel(p, (uint8_t)((xrgb >> 16) & 0xFFu),
+                                            (uint8_t)((xrgb >> 8) & 0xFFu),
+                                            (uint8_t)(xrgb & 0xFFu));
+                if (p->bpp == 16u) {
+                    uint16_t px16 = (uint16_t)px;
+                    memcpy(dst, &px16, sizeof(px16));
+                    dst += 2;
+                } else {
+                    memcpy(dst, &px, sizeof(px));
+                    dst += 4;
+                }
+            }
+        }
+        pixels += span;
+    }
 }
 
 /** Allocate double-buffered tile scratch rows sized for @p p->width. */
@@ -138,15 +194,23 @@ static void probe_evdev_abs(EguiFbdevPort *p, int fd)
 {
     if (!p || fd < 0) return;
     struct input_absinfo ax, ay;
-    if (p->abs_max_x <= p->abs_min_x && ioctl(fd, EVIOCGABS(ABS_X), &ax) == 0 &&
-        ax.maximum > ax.minimum) {
-        p->abs_min_x = ax.minimum;
-        p->abs_max_x = ax.maximum;
+    if (p->abs_max_x <= p->abs_min_x) {
+        if (ioctl(fd, EVIOCGABS(ABS_X), &ax) == 0 && ax.maximum > ax.minimum) {
+            p->abs_min_x = ax.minimum;
+            p->abs_max_x = ax.maximum;
+        } else if (ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &ax) == 0 && ax.maximum > ax.minimum) {
+            p->abs_min_x = ax.minimum;
+            p->abs_max_x = ax.maximum;
+        }
     }
-    if (p->abs_max_y <= p->abs_min_y && ioctl(fd, EVIOCGABS(ABS_Y), &ay) == 0 &&
-        ay.maximum > ay.minimum) {
-        p->abs_min_y = ay.minimum;
-        p->abs_max_y = ay.maximum;
+    if (p->abs_max_y <= p->abs_min_y) {
+        if (ioctl(fd, EVIOCGABS(ABS_Y), &ay) == 0 && ay.maximum > ay.minimum) {
+            p->abs_min_y = ay.minimum;
+            p->abs_max_y = ay.maximum;
+        } else if (ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &ay) == 0 && ay.maximum > ay.minimum) {
+            p->abs_min_y = ay.minimum;
+            p->abs_max_y = ay.maximum;
+        }
     }
 }
 
@@ -167,13 +231,28 @@ EguiFbdevPort *egui_fbdev_open(const EguiFbdevConfig *cfg)
         return NULL;
     }
     if (vinfo.xres == 0u || vinfo.yres == 0u ||
+        vinfo.xres > (uint32_t)INT16_MAX || vinfo.yres > (uint32_t)INT16_MAX ||
         (vinfo.bits_per_pixel != 16u && vinfo.bits_per_pixel != 32u)) {
         close(fb_fd);
         return NULL;
     }
-
-    size_t map_sz = (size_t)finfo.line_length * (size_t)vinfo.yres;
-    if (map_sz == 0u) {
+    uint32_t bytes_pp = vinfo.bits_per_pixel / 8u;
+    if (vinfo.xoffset > UINT32_MAX - vinfo.xres || vinfo.yoffset > UINT32_MAX - vinfo.yres) {
+        close(fb_fd);
+        return NULL;
+    }
+    uint32_t req_x = vinfo.xoffset + vinfo.xres;
+    uint32_t req_y = vinfo.yoffset + vinfo.yres;
+    if (req_x > UINT32_MAX / bytes_pp || finfo.line_length < req_x * bytes_pp) {
+        close(fb_fd);
+        return NULL;
+    }
+    if (finfo.line_length == 0u || (size_t)req_y > SIZE_MAX / (size_t)finfo.line_length) {
+        close(fb_fd);
+        return NULL;
+    }
+    size_t map_sz = (size_t)finfo.line_length * (size_t)req_y;
+    if (map_sz == 0u || (finfo.smem_len > 0u && map_sz > (size_t)finfo.smem_len)) {
         close(fb_fd);
         return NULL;
     }
@@ -192,13 +271,17 @@ EguiFbdevPort *egui_fbdev_open(const EguiFbdevConfig *cfg)
     p->fb_fd = fb_fd;
     p->ev_fd = -1;
     p->kbd_fd = -1;
-    p->fb_mem = (uint8_t *)mem;
+    p->fb_mem = (uint8_t *)mem + (size_t)vinfo.yoffset * (size_t)finfo.line_length +
+                (size_t)vinfo.xoffset * (size_t)bytes_pp;
     p->fb_map_size = map_sz;
     p->line_len = finfo.line_length;
     p->bpp = vinfo.bits_per_pixel;
     p->width = (int16_t)vinfo.xres;
     p->height = (int16_t)vinfo.yres;
     p->owns_mmap = true;
+    p->r_off = vinfo.red.offset;   p->r_len = vinfo.red.length;
+    p->g_off = vinfo.green.offset; p->g_len = vinfo.green.length;
+    p->b_off = vinfo.blue.offset;  p->b_len = vinfo.blue.length;
 
     if (alloc_fbdev_tiles(p) != 0) {
         egui_fbdev_close(p);
@@ -386,13 +469,15 @@ void egui_evdev_feed_raw(EguiFbdevPort *port, GuiCtx *ctx,
     if (!port || !ctx) return;
 
     if (type == EV_ABS) {
-        if (code == ABS_X || code == ABS_MT_POSITION_X) {
+        if (code == ABS_MT_SLOT) {
+            port->cur_mt_slot = value;
+        } else if (code == ABS_X || (code == ABS_MT_POSITION_X && port->cur_mt_slot == 0)) {
             port->cur_x = calibrate_abs(value, port->abs_min_x, port->abs_max_x, port->width);
             port->ptr_moved = true;
-        } else if (code == ABS_Y || code == ABS_MT_POSITION_Y) {
+        } else if (code == ABS_Y || (code == ABS_MT_POSITION_Y && port->cur_mt_slot == 0)) {
             port->cur_y = calibrate_abs(value, port->abs_min_y, port->abs_max_y, port->height);
             port->ptr_moved = true;
-        } else if (code == ABS_MT_TRACKING_ID) {
+        } else if (code == ABS_MT_TRACKING_ID && port->cur_mt_slot == 0) {
             port->touch_down = (value >= 0);
             port->touch_dirty = true;
         }
@@ -448,14 +533,19 @@ void egui_evdev_feed_raw(EguiFbdevPort *port, GuiCtx *ctx,
 }
 
 /** Read all queued input_event structs from a non-blocking evdev fd until EAGAIN. */
-static void drain_evdev_fd(EguiFbdevPort *port, GuiCtx *ctx, int fd, int *redraw)
+static void drain_evdev_fd(EguiFbdevPort *port, GuiCtx *ctx, int *fd_ptr, int *redraw)
 {
-    if (fd < 0) return;
+    if (!fd_ptr || *fd_ptr < 0) return;
+    int fd = *fd_ptr;
     struct input_event ev;
     for (;;) {
         ssize_t n = read(fd, &ev, sizeof(ev));
         if (n < (ssize_t)sizeof(ev)) {
             if (n < 0 && errno == EINTR) continue;
+            if (n == 0 || (n < 0 && errno == ENODEV)) {
+                close(fd);
+                *fd_ptr = -1;
+            }
             break;
         }
         egui_evdev_feed_raw(port, ctx, ev.type, ev.code, ev.value, redraw);
@@ -466,8 +556,8 @@ static void drain_evdev_fd(EguiFbdevPort *port, GuiCtx *ctx, int fd, int *redraw
 int egui_fbdev_poll(EguiFbdevPort *port, GuiCtx *ctx, int *redraw)
 {
     if (!port || !ctx) return -1;
-    drain_evdev_fd(port, ctx, port->ev_fd, redraw);
-    drain_evdev_fd(port, ctx, port->kbd_fd, redraw);
+    drain_evdev_fd(port, ctx, &port->ev_fd, redraw);
+    drain_evdev_fd(port, ctx, &port->kbd_fd, redraw);
     if (ctx->has_dirty && redraw) *redraw = 1;
     return 0;
 }

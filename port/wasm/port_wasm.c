@@ -3,6 +3,7 @@
  */
 #include "wasm_port.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -16,20 +17,19 @@ struct WasmPort {
     uint32_t *rgba_fb;
     GuiColor *tiles[2];
     int tile_cap_w;
+    bool ptr_down;
 };
 
 static WasmPort *g_active_wasm = NULL;
 
-/** Pack GuiColor (ARGB8888 or RGB565) into HTML5 ImageData little-endian ABGR/RGBA uint32. */
+/** Pack GuiColor (ARGB8888 or RGB565) into HTML5 ImageData RGBA byte order. */
 static uint32_t to_canvas_rgba_le(GuiColor c)
 {
 #if EGUI_COLOR_DEPTH == 32
-    uint32_t a = (c >> 24) & 0xFFu;
     uint32_t r = (c >> 16) & 0xFFu;
     uint32_t g = (c >> 8) & 0xFFu;
     uint32_t b = c & 0xFFu;
-    if (a == 0u) a = 0xFFu;
-    return (a << 24) | (b << 16) | (g << 8) | r;
+    uint32_t a = 0xFFu;
 #else
     uint32_t r5 = (uint32_t)((c >> 11) & 0x1Fu);
     uint32_t g6 = (uint32_t)((c >> 5) & 0x3Fu);
@@ -37,14 +37,19 @@ static uint32_t to_canvas_rgba_le(GuiColor c)
     uint32_t r = (r5 << 3) | (r5 >> 2);
     uint32_t g = (g6 << 2) | (g6 >> 4);
     uint32_t b = (b5 << 3) | (b5 >> 2);
-    return 0xFF000000u | (b << 16) | (g << 8) | r;
+    uint32_t a = 0xFFu;
+#endif
+#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+    return (r << 24) | (g << 16) | (b << 8) | a;
+#else
+    return (a << 24) | (b << 16) | (g << 8) | r;
 #endif
 }
 
 /** Allocate or resize the RGBA framebuffer and tile scratch buffers with overflow checks. */
 static int wasm_alloc_buffers(WasmPort *p, int w, int h)
 {
-    if (!p || w <= 0 || h <= 0) return -1;
+    if (!p || w <= 0 || h <= 0 || w > INT16_MAX || h > INT16_MAX) return -1;
     if ((size_t)w > SIZE_MAX / (size_t)h / sizeof(uint32_t)) return -1;
     if ((size_t)w > SIZE_MAX / (size_t)EGUI_TILE_H / sizeof(GuiColor)) return -1;
 
@@ -172,9 +177,16 @@ EM_JS(void, egui_wasm_blit_canvas, (const char *canvas_id, const uint32_t *ptr, 
     if (el.height !== h) el.height = h;
     var ctx = el.getContext("2d");
     if (!ctx) return;
+    var p = ptr >>> 0;
     var len = w * h * 4;
-    var view = new Uint8ClampedArray(HEAPU8.buffer, ptr, len);
-    var img = new ImageData(view, w, h);
+    var view = new Uint8ClampedArray(HEAPU8.buffer, p, len);
+    var img;
+    if (typeof SharedArrayBuffer !== "undefined" && HEAPU8.buffer instanceof SharedArrayBuffer) {
+        img = ctx.createImageData(w, h);
+        img.data.set(view);
+    } else {
+        img = new ImageData(view, w, h);
+    }
     ctx.putImageData(img, 0, 0);
 });
 #endif
@@ -206,15 +218,20 @@ const uint32_t *wasm_port_rgba_pixels(const WasmPort *p, int *out_w, int *out_h)
 /** Dispatch pointer move/down/up/leave events (EguiWasmPtrKind) into @p ctx. */
 void wasm_port_on_pointer(WasmPort *p, GuiCtx *ctx, int16_t x, int16_t y, uint8_t kind)
 {
-    (void)p;
     if (!ctx) return;
     if (kind == (uint8_t)EGUI_WASM_PTR_LEAVE) {
+        if (p) p->ptr_down = false;
         egui_input_pointer_leave(ctx);
     } else if (kind == (uint8_t)EGUI_WASM_PTR_MOVE) {
         egui_input_pointer_move(ctx, x, y);
+        if (p && p->ptr_down) {
+            egui_input_touch(ctx, x, y, true);
+        }
     } else if (kind == (uint8_t)EGUI_WASM_PTR_DOWN) {
+        if (p) p->ptr_down = true;
         egui_input_touch(ctx, x, y, true);
     } else if (kind == (uint8_t)EGUI_WASM_PTR_UP) {
+        if (p) p->ptr_down = false;
         egui_input_touch(ctx, x, y, false);
     }
 }

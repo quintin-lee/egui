@@ -76,6 +76,8 @@ struct EguiCssHotReload {
     bool loaded;
     bool has_stat;
     int64_t last_mtime;
+    int64_t last_mtime_nsec;
+    uint64_t last_ino;
     int64_t last_size;
     char last_error[HR_ERR_CAP];
 };
@@ -383,6 +385,7 @@ static char *hr_resolve_vars(HrBuild *b, const char *val, int depth)
     const char *p = strstr(val, "var(");
     if (!p) return hr_strdup_n(val, strlen(val));
 
+    const size_t k_max_expanded = 4096u;
     size_t cap = strlen(val) + 64u;
     size_t len = 0u;
     char *buf = (char *)malloc(cap);
@@ -394,8 +397,14 @@ static char *hr_resolve_vars(HrBuild *b, const char *val, int depth)
     while (*cur) {
         const char *vp = strstr(cur, "var(");
         size_t chunk = vp ? (size_t)(vp - cur) : strlen(cur);
+        if (chunk > k_max_expanded || len > k_max_expanded - chunk) {
+            free(buf);
+            hr_set_err(b, "expanded CSS var() exceeds limit");
+            return NULL;
+        }
         if (len + chunk + 1u > cap) {
-            cap = (len + chunk + 1u) * 2u;
+            size_t need = len + chunk + 1u;
+            cap = (need > SIZE_MAX / 2u) ? need : (need * 2u);
             char *nb = (char *)realloc(buf, cap);
             if (!nb) {
                 free(buf);
@@ -430,8 +439,15 @@ static char *hr_resolve_vars(HrBuild *b, const char *val, int depth)
             return NULL;
         }
         size_t elen = strlen(expanded);
+        if (elen > k_max_expanded || len > k_max_expanded - elen) {
+            free(expanded);
+            free(buf);
+            hr_set_err(b, "expanded CSS var() exceeds limit");
+            return NULL;
+        }
         if (len + elen + 1u > cap) {
-            cap = (len + elen + 1u) * 2u;
+            size_t need = len + elen + 1u;
+            cap = (need > SIZE_MAX / 2u) ? need : (need * 2u);
             char *nb = (char *)realloc(buf, cap);
             if (!nb) {
                 free(expanded);
@@ -1278,6 +1294,9 @@ EguiCssHotReload *egui_css_hotreload_create(const char *css_path,
 void egui_css_hotreload_destroy(EguiCssHotReload *hr)
 {
     if (!hr) return;
+    hr->sheet.rules = NULL;
+    hr->sheet.rule_count = 0u;
+    hr->sheet.props = NULL;
     free(hr->path);
     free(hr->rules);
     free(hr->props);
@@ -1360,32 +1379,51 @@ bool egui_css_hotreload_load_string(EguiCssHotReload *hr,
     return true;
 }
 
-/** Read the entire CSS file from disk and capture its mtime/size for change detection. */
-static char *hr_read_file(const char *path, int64_t *out_mtime, int64_t *out_size,
-                          char *err, size_t err_cap)
+static int64_t hr_stat_nsec(const egui_stat_t *st)
 {
-    egui_stat_t st;
-    if (egui_stat_fn(path, &st) != 0) {
-        (void)snprintf(err, err_cap, "cannot stat '%s'", path);
-        return NULL;
-    }
+#if defined(__APPLE__)
+    return (int64_t)st->st_mtimespec.tv_nsec;
+#elif defined(_WIN32)
+    (void)st;
+    return 0;
+#else
+    return (int64_t)st->st_mtim.tv_nsec;
+#endif
+}
+
+/** Read the entire CSS file from disk and capture its mtime/size for change detection. */
+static char *hr_read_file(const char *path, int64_t *out_mtime, int64_t *out_nsec,
+                          uint64_t *out_ino, int64_t *out_size, char *err, size_t err_cap)
+{
+    const size_t k_max_css_bytes = 4u * 1024u * 1024u;
     FILE *f = fopen(path, "rb");
     if (!f) {
         (void)snprintf(err, err_cap, "cannot open '%s'", path);
         return NULL;
     }
-    if (fseek(f, 0, SEEK_END) != 0) {
+    egui_stat_t st;
+#ifdef _WIN32
+    if (_fstat(_fileno(f), &st) != 0) {
+#else
+    if (fstat(fileno(f), &st) != 0) {
+#endif
         fclose(f);
-        (void)snprintf(err, err_cap, "cannot seek '%s'", path);
+        (void)snprintf(err, err_cap, "cannot fstat '%s'", path);
         return NULL;
     }
-    long fsz = ftell(f);
-    if (fsz < 0 || fseek(f, 0, SEEK_SET) != 0) {
+#if defined(S_ISREG)
+    if (!S_ISREG(st.st_mode)) {
         fclose(f);
-        (void)snprintf(err, err_cap, "cannot read size of '%s'", path);
+        (void)snprintf(err, err_cap, "'%s' is not a regular file", path);
         return NULL;
     }
-    size_t sz = (size_t)fsz;
+#endif
+    if (st.st_size < 0 || (uint64_t)st.st_size > k_max_css_bytes) {
+        fclose(f);
+        (void)snprintf(err, err_cap, "'%s' exceeds max CSS size", path);
+        return NULL;
+    }
+    size_t sz = (size_t)st.st_size;
     char *buf = (char *)malloc(sz + 1u);
     if (!buf) {
         fclose(f);
@@ -1401,6 +1439,8 @@ static char *hr_read_file(const char *path, int64_t *out_mtime, int64_t *out_siz
     }
     buf[sz] = '\0';
     *out_mtime = (int64_t)st.st_mtime;
+    *out_nsec = hr_stat_nsec(&st);
+    *out_ino = (uint64_t)st.st_ino;
     *out_size = (int64_t)st.st_size;
     return buf;
 }
@@ -1409,8 +1449,9 @@ static char *hr_read_file(const char *path, int64_t *out_mtime, int64_t *out_siz
 bool egui_css_hotreload_reload(EguiCssHotReload *hr, GuiCtx *ctx)
 {
     if (!hr || !hr->path) return false;
-    int64_t mtime = 0, fsize = 0;
-    char *text = hr_read_file(hr->path, &mtime, &fsize,
+    int64_t mtime = 0, nsec = 0, fsize = 0;
+    uint64_t ino = 0u;
+    char *text = hr_read_file(hr->path, &mtime, &nsec, &ino, &fsize,
                               hr->last_error, sizeof(hr->last_error));
     if (!text) return false;
 
@@ -1418,6 +1459,8 @@ bool egui_css_hotreload_reload(EguiCssHotReload *hr, GuiCtx *ctx)
     free(text);
     hr->has_stat = true;
     hr->last_mtime = mtime;
+    hr->last_mtime_nsec = nsec;
+    hr->last_ino = ino;
     hr->last_size = fsize;
     if (ok && ctx) {
         egui_set_theme(ctx, &hr->sheet);
@@ -1436,8 +1479,11 @@ bool egui_css_hotreload_poll(EguiCssHotReload *hr, GuiCtx *ctx)
         return false;
     }
     int64_t mtime = (int64_t)st.st_mtime;
+    int64_t nsec = hr_stat_nsec(&st);
+    uint64_t ino = (uint64_t)st.st_ino;
     int64_t fsize = (int64_t)st.st_size;
-    if (hr->has_stat && mtime == hr->last_mtime && fsize == hr->last_size) {
+    if (hr->has_stat && mtime == hr->last_mtime && nsec == hr->last_mtime_nsec &&
+        ino == hr->last_ino && fsize == hr->last_size) {
         return false;
     }
     return egui_css_hotreload_reload(hr, ctx);

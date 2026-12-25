@@ -53,23 +53,68 @@ GuiColor **egui_port_tile_bufs(void)
 }
 #else
 #include "stm32f4xx_hal.h"
+#include <stddef.h>
 
 #define LCD_W 320
 #define LCD_H 240
 
 extern SPI_HandleTypeDef hspi1;
 
-static GuiColor s_dma_tile0[LCD_W * EGUI_TILE_H];
-static GuiColor s_dma_tile1[LCD_W * EGUI_TILE_H];
+#if defined(_MSC_VER)
+__declspec(align(32)) static GuiColor s_dma_tile0[LCD_W * EGUI_TILE_H];
+__declspec(align(32)) static GuiColor s_dma_tile1[LCD_W * EGUI_TILE_H];
+#else
+_Alignas(32) static GuiColor s_dma_tile0[LCD_W * EGUI_TILE_H];
+_Alignas(32) static GuiColor s_dma_tile1[LCD_W * EGUI_TILE_H];
+#endif
 static GuiColor *s_dma_ptrs[2] = { s_dma_tile0, s_dma_tile1 };
 static volatile uint8_t s_spi_dma_busy;
 static const uint8_t *volatile s_spi_rem_ptr;
 static volatile uint32_t s_spi_rem_bytes;
 
 void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi);
+void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi);
 GuiColor **egui_port_tile_bufs(void);
 GuiHal egui_port_hal(void);
 int egui_port_init_touch(void);
+
+static inline void stm32_dcache_clean(const void *addr, uint32_t bytes)
+{
+#if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
+    uintptr_t start = (uintptr_t)addr & ~(uintptr_t)31u;
+    uintptr_t end = ((uintptr_t)addr + bytes + 31u) & ~(uintptr_t)31u;
+    SCB_CleanDCache_by_Addr((uint32_t *)start, (int32_t)(end - start));
+#else
+    (void)addr;
+    (void)bytes;
+#endif
+}
+
+static inline void stm32_dcache_clean_invalidate(void *addr, uint32_t bytes)
+{
+#if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
+    uintptr_t start = (uintptr_t)addr & ~(uintptr_t)31u;
+    uintptr_t end = ((uintptr_t)addr + bytes + 31u) & ~(uintptr_t)31u;
+    SCB_CleanInvalidateDCache_by_Addr((uint32_t *)start, (int32_t)(end - start));
+#else
+    (void)addr;
+    (void)bytes;
+#endif
+}
+
+static inline void stm32_wait_irq(void)
+{
+#if defined(__arm__) || defined(__thumb__)
+    __disable_irq();
+    if (s_spi_dma_busy) {
+        __DSB();
+        __WFI();
+    }
+    __enable_irq();
+#else
+    __WFI();
+#endif
+}
 
 /** Program the panel GRAM column/page address window via DBI/SPI commands (BSP hook). */
 static void lcd_set_window(int16_t x1, int16_t y1, int16_t x2, int16_t y2)
@@ -103,21 +148,36 @@ void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi)
     }
 }
 
+/** HAL SPI DMA error callback: abort remaining chunks, release CS, and unblock waiter. */
+void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
+{
+    if (hspi != &hspi1) return;
+    s_spi_rem_bytes = 0u;
+    s_spi_rem_ptr = NULL;
+    lcd_cs_set(false);
+    s_spi_dma_busy = 0u;
+}
+
 /** GuiHal::fill_rect_cb using STM32 DMA2D register-to-memory RGB565 fill. */
 static void dma2d_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor c)
 {
-    if (!buf || !r || r->x1 > r->x2 || r->y1 > r->y2) return;
+    if (!buf || !r || stride <= 0 || r->x1 > r->x2 || r->y1 > r->y2) return;
     uint32_t w = (uint32_t)(r->x2 - r->x1 + 1);
     uint32_t h = (uint32_t)(r->y2 - r->y1 + 1);
+    if ((uint32_t)stride < w) return;
+    GuiColor *dst = buf + (int32_t)r->y1 * stride + r->x1;
+    uint32_t span_bytes = (uint32_t)((size_t)(h - 1u) * (size_t)stride + w) *
+                          (uint32_t)sizeof(GuiColor);
+    stm32_dcache_clean_invalidate(dst, span_bytes);
     DMA2D_HandleTypeDef hdma2d = { 0 };
     hdma2d.Instance = DMA2D;
     hdma2d.Init.Mode = DMA2D_R2M;
     hdma2d.Init.ColorMode = DMA2D_OUTPUT_RGB565;
     hdma2d.Init.OutputOffset = (uint32_t)stride - w;
     (void)HAL_DMA2D_Init(&hdma2d);
-    (void)HAL_DMA2D_Start(&hdma2d, (uint32_t)c,
-                          (uint32_t)(uintptr_t)(buf + (int32_t)r->y1 * stride + r->x1), w, h);
+    (void)HAL_DMA2D_Start(&hdma2d, (uint32_t)c, (uint32_t)(uintptr_t)dst, w, h);
     (void)HAL_DMA2D_PollForTransfer(&hdma2d, 100);
+    stm32_dcache_clean_invalidate(dst, span_bytes);
 }
 
 /** GuiHal::flush_cb: wait on prior SPI DMA upload and launch async DMA for @p area. */
@@ -126,12 +186,13 @@ static void spi_flush_tile(const GuiRect *area, const GuiColor *pixels)
     if (!area || !pixels || area->x1 > area->x2 || area->y1 > area->y2) return;
     /* Wait only for any prior DMA upload; next tile is already rasterizing in alternate buffer. */
     while (s_spi_dma_busy) {
-        __WFI();
+        stm32_wait_irq();
     }
     lcd_set_window(area->x1, area->y1, area->x2, area->y2);
     lcd_cs_set(true);
     uint32_t total = (uint32_t)(area->x2 - area->x1 + 1) *
-                     (uint32_t)(area->y2 - area->y1 + 1) * 2u;
+                     (uint32_t)(area->y2 - area->y1 + 1) * (uint32_t)sizeof(GuiColor);
+    stm32_dcache_clean(pixels, total);
     uint16_t first = (total > 0xFFFFu) ? 0xFFFFu : (uint16_t)total;
     const uint8_t *p = (const uint8_t *)pixels;
     s_spi_rem_ptr = p + first;

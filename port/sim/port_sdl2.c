@@ -25,6 +25,7 @@ typedef struct {
     SDL_Texture *tex;
     SDL_Surface *screen;
     int headless;
+    int down;
 } Sim;
 
 static Sim g_sim;
@@ -38,6 +39,7 @@ void sim_set_theme_toggle_cb(SimThemeToggleFn cb, void *user)
     g_sim_theme_user = user;
 }
 
+#if EGUI_COLOR_DEPTH != 32
 /** Expand a 16-bit RGB565 pixel to 8-bit R, G, B with bit replication. */
 static void rgb565_to_rgb(uint16_t c, uint8_t *r, uint8_t *g, uint8_t *b)
 {
@@ -47,8 +49,9 @@ static void rgb565_to_rgb(uint16_t c, uint8_t *r, uint8_t *g, uint8_t *b)
     *g = (uint8_t)((g6 << 2) | (g6 >> 4));
     *b = (uint8_t)((b5 << 3) | (b5 >> 2));
 }
+#endif
 
-/** GuiHal::flush_cb: convert RGB565 tile pixels into the SDL RGBX8888 surface. */
+/** GuiHal::flush_cb: convert tile pixels into the SDL RGBX8888 surface. */
 static void sim_flush(const GuiRect *area, const GuiColor *pixels)
 {
     if (!area || !pixels || area->x2 < area->x1 || area->y2 < area->y1) return;
@@ -65,9 +68,18 @@ static void sim_flush(const GuiRect *area, const GuiColor *pixels)
                 uint32_t *row = (uint32_t *)(base + (int32_t)y * g_sim.screen->pitch) + x1;
                 const GuiColor *src = pixels + (x1 - area->x1);
                 for (int16_t x = x1; x <= x2; x++) {
+#if EGUI_COLOR_DEPTH == 32
+                    uint32_t c = (uint32_t)(*src++);
+                    *row++ = SDL_MapRGB(g_sim.screen->format,
+                                        (uint8_t)((c >> 16) & 0xFFu),
+                                        (uint8_t)((c >> 8) & 0xFFu),
+                                        (uint8_t)(c & 0xFFu));
+#else
+                    EGUI_STATIC_ASSERT(sizeof(GuiColor) == 2, "sim_flush expects RGB565");
                     uint8_t r, g, b;
-                    rgb565_to_rgb(*src++, &r, &g, &b);
+                    rgb565_to_rgb((uint16_t)(*src++), &r, &g, &b);
                     *row++ = SDL_MapRGB(g_sim.screen->format, r, g, b);
+#endif
                 }
             }
         }
@@ -80,6 +92,7 @@ int sim_init(int headless, int frames)
 {
     (void)frames; /* rendering is frame-driven by the caller */
     g_sim.headless = headless;
+    g_sim.down = 0;
     if (headless) {
         /* no window, but keep a surface so tiles are still rasterised */
         g_sim.screen = SDL_CreateRGBSurfaceWithFormat(0, SIM_W, SIM_H, 32, SDL_PIXELFORMAT_RGBX8888);
@@ -94,6 +107,9 @@ int sim_init(int headless, int frames)
                                  SIM_W * 2, SIM_H * 2, SDL_WINDOW_RESIZABLE);
     if (!g_sim.win) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); sim_shutdown(); return -1; }
     g_sim.ren = SDL_CreateRenderer(g_sim.win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!g_sim.ren) {
+        g_sim.ren = SDL_CreateRenderer(g_sim.win, -1, SDL_RENDERER_SOFTWARE);
+    }
     if (!g_sim.ren) { fprintf(stderr, "sdl2: %s\n", SDL_GetError()); sim_shutdown(); return -1; }
     /* scale the 320x240 canvas to any window size; SDL then reports mouse
      * coordinates in canvas pixels, so hit testing survives a resize */
@@ -115,16 +131,15 @@ void sim_dump(const char *path)
     if (!f) return;
     fprintf(f, "P6\n%d %d\n255\n", g_sim.screen->w, g_sim.screen->h);
     const uint8_t *base = (const uint8_t *)g_sim.screen->pixels;
-    /* RGBX8888 is byte-reversed here (Rmask=FF000000): write true RGB */
     SDL_PixelFormat *fmt = g_sim.screen->format;
-    const int ro = fmt->Rshift / 8, go = fmt->Gshift / 8, bo = fmt->Bshift / 8;
     for (int y = 0; y < g_sim.screen->h; y++) {
         const uint8_t *row = base + (uint32_t)y * (uint32_t)g_sim.screen->pitch;
         for (int x = 0; x < g_sim.screen->w; x++) {
-            const uint8_t *px = row + (size_t)x * fmt->BytesPerPixel;
-            fputc(px[ro], f);
-            fputc(px[go], f);
-            fputc(px[bo], f);
+            uint32_t px32 = 0u;
+            memcpy(&px32, row + (size_t)x * fmt->BytesPerPixel, sizeof(px32));
+            fputc((int)((px32 & fmt->Rmask) >> fmt->Rshift), f);
+            fputc((int)((px32 & fmt->Gmask) >> fmt->Gshift), f);
+            fputc((int)((px32 & fmt->Bmask) >> fmt->Bshift), f);
         }
     }
     fclose(f);
@@ -171,34 +186,39 @@ void sim_delay(uint32_t ms)
 /* non-blocking event pump; returns 0 to keep running */
 int sim_poll(GuiCtx *ctx, int *redraw)
 {
+    if (!ctx || !redraw) return 0;
     SDL_Event e;
     if (ctx->has_dirty) *redraw = 1;
     int mx = 0, my = 0;
-    static int down = 0;
     while (SDL_PollEvent(&e)) {
         switch (e.type) {
         case SDL_QUIT: return 0;
         case SDL_WINDOWEVENT:
             /* re-present the last frame after expose / resize */
             if (e.window.event == SDL_WINDOWEVENT_EXPOSED ||
-                e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) *redraw = 1;
+                e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
+                *redraw = 1;
+            } else if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST ||
+                       e.window.event == SDL_WINDOWEVENT_LEAVE) {
+                g_sim.down = 0;
+            }
             break;
         case SDL_MOUSEMOTION:
             mx = e.motion.x;
             my = e.motion.y;
             egui_input_pointer_move(ctx, (int16_t)mx, (int16_t)my);
-            if (down) { egui_input_touch(ctx, (int16_t)mx, (int16_t)my, true); *redraw = 1; }
+            if (g_sim.down) { egui_input_touch(ctx, (int16_t)mx, (int16_t)my, true); *redraw = 1; }
             break;
         case SDL_MOUSEBUTTONDOWN:
             if (e.button.button == SDL_BUTTON_LEFT) {
-                down = 1;
+                g_sim.down = 1;
                 egui_input_touch(ctx, (int16_t)e.button.x, (int16_t)e.button.y, true);
                 *redraw = 1;
             }
             break;
         case SDL_MOUSEBUTTONUP:
             if (e.button.button == SDL_BUTTON_LEFT) {
-                down = 0;
+                g_sim.down = 0;
                 egui_input_touch(ctx, (int16_t)e.button.x, (int16_t)e.button.y, false);
                 *redraw = 1;
             }

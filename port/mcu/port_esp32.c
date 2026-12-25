@@ -85,10 +85,12 @@ bool IRAM_ATTR egui_port_on_color_trans_done(esp_lcd_panel_io_handle_t panel_io,
 /** Allocate FreeRTOS flush semaphore and internal DMA-capable ping-pong tile buffers. */
 void egui_port_init(void)
 {
+    bool created_sem = false;
     if (!s_flush_done) {
         s_flush_done = xSemaphoreCreateBinary();
         if (!s_flush_done) return;
         (void)xSemaphoreGive(s_flush_done);
+        created_sem = true;
     }
     size_t tile_bytes = (size_t)ESP32_LCD_W * (size_t)EGUI_TILE_H * sizeof(GuiColor);
     for (int i = 0; i < 2; i++) {
@@ -100,6 +102,14 @@ void egui_port_init(void)
                     heap_caps_free(s_dma_tiles[j]);
                     s_dma_tiles[j] = NULL;
                 }
+#ifdef vSemaphoreDelete
+                if (created_sem && s_flush_done) {
+                    vSemaphoreDelete(s_flush_done);
+                    s_flush_done = NULL;
+                }
+#else
+                (void)created_sem;
+#endif
                 return;
             }
         }
@@ -116,8 +126,14 @@ GuiColor **egui_port_tile_bufs(void)
 static void panel_flush_tile(const GuiRect *area, const GuiColor *pixels)
 {
     if (!g_panel || !area || !pixels || !s_flush_done) return;
-    /* Wait only for the previous DMA transfer so CPU overlaps the next tile. */
-    if (xSemaphoreTake(s_flush_done, portMAX_DELAY) != pdTRUE) return;
+    /* Wait only for the previous DMA transfer with a bounded timeout so a
+     * stalled bus cannot deadlock the UI thread indefinitely. */
+#ifdef pdMS_TO_TICKS
+    uint32_t wait_ticks = (uint32_t)pdMS_TO_TICKS(100);
+#else
+    uint32_t wait_ticks = 100u;
+#endif
+    if (xSemaphoreTake(s_flush_done, wait_ticks) != pdTRUE) return;
     s_dma_inflight = true;
     if (esp_lcd_panel_draw_bitmap(g_panel, area->x1, area->y1,
                                   area->x2 + 1, area->y2 + 1, pixels) != ESP_OK) {

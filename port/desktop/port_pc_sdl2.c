@@ -67,6 +67,9 @@ struct PcPort {
 static PcPort g_default_port;
 static PcPort *g_active_port = NULL;
 static int g_sdl_video_refs = 0;
+static SDL_Cursor *g_global_cursor = NULL;
+static bool g_global_text_input = false;
+static PcPort *g_global_text_owner = NULL;
 
 /** Free all cursors, GPU backend, SDL surfaces/window, tile buffers, and refcounted SDL init. */
 static void port_cleanup_in_place(PcPort *p)
@@ -88,7 +91,15 @@ static void port_cleanup_in_place(PcPort *p)
     free(p->tiles[1]);
     if (p->sdl_inited) {
         if (g_sdl_video_refs > 0) g_sdl_video_refs--;
-        if (g_sdl_video_refs == 0) SDL_Quit();
+        if (g_sdl_video_refs == 0) {
+            SDL_Quit();
+            g_global_cursor = NULL;
+            g_global_text_input = false;
+            g_global_text_owner = NULL;
+        }
+    }
+    if (g_global_text_owner == p) {
+        g_global_text_owner = NULL;
     }
     if (g_active_port == p) g_active_port = NULL;
     memset(p, 0, sizeof(*p));
@@ -453,7 +464,7 @@ void pc_window_minimize(void)
 void pc_port_window_toggle_max(PcPort *p)
 {
     if (!p || p->headless || !p->win) return;
-    if (p->maximized) {
+    if ((SDL_GetWindowFlags(p->win) & SDL_WINDOW_MAXIMIZED) != 0u) {
         SDL_RestoreWindow(p->win);
         p->maximized = 0;
     } else {
@@ -483,11 +494,11 @@ static int run_dialog_exec(char *const argv[], char *out_path, size_t cap)
     if (pid == 0) {
         close(pfd[0]);
         if (dup2(pfd[1], STDOUT_FILENO) < 0) _exit(127);
-        close(pfd[1]);
+        if (pfd[1] != STDOUT_FILENO) close(pfd[1]);
         int devnull = open("/dev/null", O_WRONLY);
         if (devnull >= 0) {
             (void)dup2(devnull, STDERR_FILENO);
-            close(devnull);
+            if (devnull != STDERR_FILENO) close(devnull);
         } else {
             close(STDERR_FILENO);
         }
@@ -643,9 +654,9 @@ int pc_resize_surface(GuiCtx *ctx, int w, int h)
 /** Update the OS mouse cursor to match egui_get_cursor(@p ctx) when changed. */
 static void sync_cursor(PcPort *p, const GuiCtx *ctx)
 {
-    if (p->headless) return;
+    if (!p || p->headless || !ctx) return;
+    if (p->win && !(SDL_GetWindowFlags(p->win) & SDL_WINDOW_MOUSE_FOCUS)) return;
     GuiCursor c = egui_get_cursor(ctx);
-    if (c == p->active_cursor) return;
     p->active_cursor = c;
     SDL_Cursor *sc = p->cur_default;
     switch (c) {
@@ -657,7 +668,10 @@ static void sync_cursor(PcPort *p, const GuiCtx *ctx)
     case EGUI_CURSOR_NOT_ALLOWED: if (p->cur_not_allowed) sc = p->cur_not_allowed; break;
     default: break;
     }
-    if (sc) SDL_SetCursor(sc);
+    if (sc && sc != g_global_cursor) {
+        SDL_SetCursor(sc);
+        g_global_cursor = sc;
+    }
 }
 
 /** Return true if the focused node in @p ctx is an input, textarea, or combobox. */
@@ -678,9 +692,11 @@ static void sync_ime(PcPort *p, const GuiCtx *ctx)
     if (p->headless) return;
     bool want_input = focused_is_text_entry(ctx) || egui_cmdpalette_is_open(ctx);
     if (want_input) {
-        if (!p->text_input_active || !SDL_IsTextInputActive()) {
+        if (!p->text_input_active || g_global_text_owner != p || !SDL_IsTextInputActive()) {
             SDL_StartTextInput();
             p->text_input_active = true;
+            g_global_text_input = true;
+            g_global_text_owner = p;
             p->has_ime_rect = false;
         }
         GuiRect r;
@@ -693,9 +709,11 @@ static void sync_ime(PcPort *p, const GuiCtx *ctx)
                 p->has_ime_rect = true;
             }
         }
-    } else if (p->text_input_active) {
+    } else if (p->text_input_active || g_global_text_owner == p) {
         SDL_StopTextInput();
         p->text_input_active = false;
+        g_global_text_input = false;
+        if (g_global_text_owner == p) g_global_text_owner = NULL;
         p->has_ime_rect = false;
     }
 }
@@ -1120,6 +1138,10 @@ static Uint32 event_window_id(const SDL_Event *e)
         return e->text.windowID;
     case SDL_TEXTEDITING:
         return e->edit.windowID;
+#if SDL_VERSION_ATLEAST(2, 0, 22)
+    case SDL_TEXTEDITING_EXT:
+        return e->editExt.windowID;
+#endif
     case SDL_DROPFILE:
         return e->drop.windowID;
     default:
@@ -1228,6 +1250,7 @@ int pc_port_poll_multi(PcPort * const *ports, GuiCtx * const *ctxs,
             return 0;
         }
         Uint32 wid = event_window_id(&e);
+        bool dispatched = false;
         if (wid != 0u) {
             for (int i = 0; i < count; i++) {
                 PcPort *p = ports[i];
@@ -1236,6 +1259,7 @@ int pc_port_poll_multi(PcPort * const *ports, GuiCtx * const *ctxs,
                     if (!handle_event(p, ctxs[i], &e, &redraws[i])) {
                         p->closed = true;
                     }
+                    dispatched = true;
                     break;
                 }
             }
@@ -1249,10 +1273,21 @@ int pc_port_poll_multi(PcPort * const *ports, GuiCtx * const *ctxs,
                 }
             }
         }
+        if (!dispatched) {
+            if (e.type == SDL_DROPFILE && e.drop.file) {
+                SDL_free(e.drop.file);
+            }
+#if SDL_VERSION_ATLEAST(2, 0, 22)
+            else if (e.type == SDL_TEXTEDITING_EXT && e.editExt.text) {
+                SDL_free(e.editExt.text);
+            }
+#endif
+        }
         have = SDL_PollEvent(&e);
     }
 
     open_cnt = 0;
+    bool any_focused = false;
     for (int i = 0; i < count; i++) {
         PcPort *p = ports[i];
         if (!p || p->closed) continue;
@@ -1261,7 +1296,17 @@ int pc_port_poll_multi(PcPort * const *ports, GuiCtx * const *ctxs,
         if (ctxs[i] && ctxs[i]->has_dirty) redraws[i] = 1;
         sync_cursor(p, ctxs[i]);
         if (p->win && (SDL_GetWindowFlags(p->win) & SDL_WINDOW_INPUT_FOCUS)) {
+            any_focused = true;
             sync_ime(p, ctxs[i]);
+        }
+    }
+    if (!any_focused && g_global_text_input) {
+        SDL_StopTextInput();
+        g_global_text_input = false;
+        if (g_global_text_owner) {
+            g_global_text_owner->text_input_active = false;
+            g_global_text_owner->has_ime_rect = false;
+            g_global_text_owner = NULL;
         }
     }
     return open_cnt;
