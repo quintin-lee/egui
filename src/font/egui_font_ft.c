@@ -968,6 +968,7 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
         return;
     }
     if (stride <= 0 || tile->x1 > tile->x2 || tile->y1 > tile->y2) return;
+    px = norm_px(font_size);
     int32_t stride_max_x = (int32_t)tile->x1 + (int32_t)stride - 1;
     int16_t asc = 0, lh = 0;
     face_metrics(eng, px, mono, bold, &asc, &lh);
