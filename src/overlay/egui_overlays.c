@@ -580,6 +580,14 @@ void egui_popover_close(GuiCtx *ctx)
 {
     if (!egui_popover_is_open(ctx)) return;
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
+#if EGUI_USE_MENU
+    if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
+#endif
+#if EGUI_USE_OVERLAYS
+    if (egui_autocomplete_is_open(ctx)) egui_autocomplete_close(ctx);
+#endif
+    egui__hide_active_tooltip(ctx);
+    egui__cancel_active_drags(ctx);
     egui__clear_hover(ctx);
     GuiIdx closed = ctx->popover.node;
     GuiIdx prev_f = ctx->popover.prev_focus;
@@ -709,9 +717,13 @@ static void drawer_open_common(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge ed
     egui__hide_active_tooltip(ctx);
     egui__cancel_active_drags(ctx);
     egui__clear_hover(ctx);
-    // When replacing a different drawer, stop its animation; when
+    // When replacing a different drawer, stop its animation and capture its on_close; when
     // opening the very first drawer, remember who had focus.
+    GuiIdx replaced_drawer = EGUI_NULL_IDX;
+    void (*replaced_cb)(GuiIdx, void *) = (void (*)(GuiIdx, void *))0;
     if (ctx->drawer.node != EGUI_NULL_IDX && ctx->drawer.node != drawer_node) {
+        replaced_drawer = ctx->drawer.node;
+        replaced_cb = ctx->drawer.on_close;
         egui_anim_stop(ctx, ctx->drawer.node, EGUI_DRAWER_ANIM_TAG);
     } else if (ctx->drawer.node == EGUI_NULL_IDX) {
         ctx->drawer.prev_focus = ctx->focused_node;
@@ -743,6 +755,7 @@ static void drawer_open_common(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge ed
     }
     egui_invalidate(ctx, (GuiRect) { 0, 0, (int16_t)(ctx->hal.screen_w - 1),
                                      (int16_t)(ctx->hal.screen_h - 1) });
+    if (replaced_cb) replaced_cb(replaced_drawer, ctx->user_data);
 }
 
 /*
@@ -781,6 +794,14 @@ void egui_drawer_close(GuiCtx *ctx)
 {
     if (!egui_drawer_is_open(ctx)) return;
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
+#if EGUI_USE_MENU
+    if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
+#endif
+#if EGUI_USE_OVERLAYS
+    if (egui_autocomplete_is_open(ctx)) egui_autocomplete_close(ctx);
+#endif
+    egui__hide_active_tooltip(ctx);
+    egui__cancel_active_drags(ctx);
     egui__clear_hover(ctx);
     GuiIdx closed = ctx->drawer.node;
     GuiIdx prev_f = ctx->drawer.prev_focus;

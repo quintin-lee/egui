@@ -2345,6 +2345,33 @@ static void test_modal_promote_restores_focus(void)
     egui_modal_close(&ctx);
 }
 
+static GuiIdx g_replaced_drawer_closed = EGUI_NULL_IDX;
+static void on_replaced_drawer_close(GuiIdx d, void *user)
+{
+    (void)user;
+    g_replaced_drawer_closed = d;
+}
+
+static void test_overlay_symmetric_cleanup_and_drawer_replace(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx da = egui_add_node(&ctx, root, TAG_DRAWER, CLS_CARD);
+    GuiIdx db = egui_add_node(&ctx, root, TAG_DRAWER, CLS_CARD);
+    g_replaced_drawer_closed = EGUI_NULL_IDX;
+
+    egui_drawer_open(&ctx, da, EGUI_DRAWER_LEFT, 160, true, on_replaced_drawer_close);
+    egui_drawer_open(&ctx, db, EGUI_DRAWER_RIGHT, 160, true, NULL);
+    CHECK(g_replaced_drawer_closed == da);
+
+    static const GuiMenuItem items[1] = { { "Item", 0u, false, NULL, 0u } };
+    egui_menu_open(&ctx, 10, 10, items, 1u, NULL);
+    CHECK(egui_menu_is_open(&ctx));
+    egui_drawer_close(&ctx);
+    CHECK(!egui_menu_is_open(&ctx));
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -2386,5 +2413,6 @@ void run_desktop_core_tests(void)
     test_transition_bg_border_independent();
     test_hide_node_clears_hover_and_tooltip();
     test_modal_promote_restores_focus();
+    test_overlay_symmetric_cleanup_and_drawer_replace();
     test_memory_safety_regressions();
 }

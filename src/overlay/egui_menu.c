@@ -548,7 +548,14 @@ void egui_modal_close(GuiCtx *ctx)
     }
 
     if (egui_has_open_popup(ctx)) egui__close_all_popups(ctx);
+#if EGUI_USE_MENU
+    if (egui_menu_is_open(ctx)) egui_menu_close(ctx);
+#endif
+#if EGUI_USE_OVERLAYS
+    if (egui_autocomplete_is_open(ctx)) egui_autocomplete_close(ctx);
+#endif
     egui__hide_active_tooltip(ctx);
+    egui__cancel_active_drags(ctx);
     egui__clear_hover(ctx);
 
     GuiIdx closed = ctx->modal_stack[top_i].node;
