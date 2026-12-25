@@ -265,7 +265,7 @@ GuiIdx egui__splitter_hit_sash(const GuiCtx *ctx, GuiIdx hit_leaf, int16_t x, in
          cur = ctx->nodes[cur].parent) {
         const GuiNode *cn = &ctx->nodes[cur];
         if (cn->tag != TAG_SPLITTER) continue;
-        if (cn->state & ST_DISABLED) return EGUI_NULL_IDX;
+        if (cn->state & ST_DISABLED) continue;
         GuiRect sash;
         if (!egui__splitter_compute_rects(ctx, cur, (GuiRect *)0, &sash, (GuiRect *)0)) continue;
         if (sash.x1 > sash.x2 || sash.y1 > sash.y2) continue;

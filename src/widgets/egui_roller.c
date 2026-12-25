@@ -247,6 +247,7 @@ static void roller_anim_step(GuiCtx *ctx, GuiIdx node, int32_t value, void *user
 static void roller_step(GuiCtx *ctx, GuiIdx idx, GuiRollerSlot *s, int32_t delta)
 {
     if (!s || s->count == 0u) return;
+    egui_anim_stop(ctx, idx, EGUI_ROLLER_ANIM_TAG);
     uint16_t old_sel = s->selected;
     uint16_t nxt = roller_wrap_index((int32_t)s->selected + delta, s->count,
                                      (s->flags & EGUI_ROLLER_INFINITE) != 0u);
@@ -697,8 +698,8 @@ bool egui_roller_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *options
     GuiRollerSlot *s = ensure_roller_slot(ctx, idx);
     if (!s) return false;
     s->options = options;
-    s->count = count;
-    s->selected = (count > 0u && selected < count) ? selected : 0u;
+    s->count = options ? count : 0u;
+    s->selected = (s->count > 0u && selected < s->count) ? selected : 0u;
     s->drag_offset = 0;
     s->dragging = false;
     s->drag_moved = false;

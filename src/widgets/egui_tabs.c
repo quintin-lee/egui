@@ -217,8 +217,10 @@ bool egui_tabs_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *labels,
     }
     if (!ts) return false;
     ts->labels = labels;
-    ts->count = count;
-    ts->active = (count > 0 && active < count) ? active : 0;
+    ts->count = labels ? count : 0u;
+    ts->active = (ts->count > 0u && active < ts->count) ? active : 0u;
+    ts->hover_tab = -1;
+    ts->hover_close = -1;
     egui__tabs_ensure_visible(ctx, idx, ts);
     tabs_sync_panels(ctx, ts);
     ctx->relayout = true;
@@ -239,10 +241,29 @@ bool egui_tabs_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *labels,
  */
 void egui_tabs_set_panels(GuiCtx *ctx, GuiIdx idx, const GuiIdx *panels, uint16_t count)
 {
+    if (!ctx || !egui__node_alive(ctx, idx) || ctx->nodes[idx].tag != TAG_TABS) return;
     GuiTabsSlot *ts = egui__tabs_find_slot(ctx, idx);
+    if (!ts) {
+        for (uint16_t i = 0; i < EGUI_MAX_TABS; i++) {
+            if (ctx->tabs[i].node == EGUI_NULL_IDX) {
+                ts = &ctx->tabs[i];
+                ts->node = idx;
+                ts->labels = (const char *const *)0;
+                ts->count = 0u;
+                ts->active = 0u;
+                ts->hover_tab = -1;
+                ts->hover_close = -1;
+                ts->flags = 0u;
+                ts->scroll_offset = 0;
+                ts->on_change = (void (*)(GuiIdx, uint16_t, void *))0;
+                ts->on_close = (void (*)(GuiIdx, uint16_t, void *))0;
+                break;
+            }
+        }
+    }
     if (!ts) return;
     ts->panels = panels;
-    ts->panel_count = count;
+    ts->panel_count = panels ? count : 0u;
     tabs_sync_panels(ctx, ts);
 }
 
@@ -544,13 +565,15 @@ bool egui_tabs_item_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t tab_index,
         }
         int16_t tlen = tabs_natural_len(ctx, ts, tab_index, st.font_size, is_vert);
         if (is_vert) {
-            int16_t sy1 = (int16_t)(vp.y1 + pos - off_scroll);
-            int16_t sy2 = (int16_t)(sy1 + tlen - 1);
-            seg = (GuiRect) { vp.x1, sy1, vp.x2, sy2 };
+            int32_t sy1 = (int32_t)vp.y1 + pos - off_scroll;
+            int32_t sy2 = sy1 + tlen - 1;
+            if (sy1 < -32000 || sy2 > 32000 || sy2 < vp.y1 || sy1 > vp.y2) return false;
+            seg = (GuiRect) { vp.x1, (int16_t)sy1, vp.x2, (int16_t)sy2 };
         } else {
-            int16_t sx1 = (int16_t)(vp.x1 + pos - off_scroll);
-            int16_t sx2 = (int16_t)(sx1 + tlen - 1);
-            seg = (GuiRect) { sx1, vp.y1, sx2, vp.y2 };
+            int32_t sx1 = (int32_t)vp.x1 + pos - off_scroll;
+            int32_t sx2 = sx1 + tlen - 1;
+            if (sx1 < -32000 || sx2 > 32000 || sx2 < vp.x1 || sx1 > vp.x2) return false;
+            seg = (GuiRect) { (int16_t)sx1, vp.y1, (int16_t)sx2, vp.y2 };
         }
     }
 

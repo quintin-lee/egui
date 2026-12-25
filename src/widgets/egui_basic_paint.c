@@ -499,7 +499,7 @@ void egui__spinner_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t s
     GuiColor track_c = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFFE2E8F0u : 0xDEFB);
     GuiColor def_fg = (GuiColor)(EGUI_COLOR_DEPTH == 32 ? 0xFF2563EBu : 0x1A7Bu);
     GuiColor fg_c = (st->text_color != EGUI_COLOR_WHITE) ? st->text_color : def_fg;
-    int16_t start_deg = (int16_t)((ctx->anim_ms * 360u / 900u) % 360u);
+    int16_t start_deg = (int16_t)(((ctx->anim_ms % 900u) * 360u) / 900u);
 
     egui_draw_arc(buf, stride, tile, clip, cx, cy, rad, thick, 0, 360, track_c);
     egui_draw_arc(buf, stride, tile, clip, cx, cy, rad, thick, start_deg, 250, fg_c);

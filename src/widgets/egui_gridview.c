@@ -384,10 +384,12 @@ void egui_gridview_scroll_to(GuiCtx *ctx, GuiIdx idx, uint32_t item_idx)
     int64_t top = (int64_t)row * ((int64_t)ch + gap);
     int64_t bot = top + ch - 1;
     int32_t bh = (int32_t)body.y2 - body.y1 + 1;
-    int32_t sy = s->scroll_y;
-    if (top < sy) sy = (int32_t)top;
-    else if (bot >= (int64_t)sy + bh) sy = (int32_t)(bot - bh + 1);
-    egui_gridview_set_scroll(ctx, idx, sy);
+    int64_t sy64 = s->scroll_y;
+    if (top < sy64) sy64 = top;
+    else if (bot >= sy64 + bh) sy64 = bot - bh + 1;
+    if (sy64 < 0) sy64 = 0;
+    if (sy64 > max_s) sy64 = max_s;
+    egui_gridview_set_scroll(ctx, idx, (int32_t)sy64);
 }
 
 /* egui_gridview_effective_cols - the column count that will
@@ -434,7 +436,9 @@ bool egui_gridview_item_rect(const GuiCtx *ctx, GuiIdx idx, uint32_t item_idx, G
     uint32_t col = item_idx % cols;
     int64_t ry = (int64_t)body.y1 + (int64_t)row * ((int64_t)ch + gap) - sy;
     if (ry < -32768 || ry + ch > 32767) return false;
-    int16_t x1 = (int16_t)(body.x1 + (int32_t)col * ((int32_t)cw + gap));
+    int64_t rx64 = (int64_t)body.x1 + (int64_t)col * ((int64_t)cw + gap);
+    if (rx64 < -32768 || rx64 + cw > 32767) return false;
+    int16_t x1 = (int16_t)rx64;
     int16_t y1 = (int16_t)ry;
     if (out_rect) {
         *out_rect = (GuiRect) { x1, y1, (int16_t)(x1 + cw - 1), (int16_t)(y1 + ch - 1) };
@@ -565,13 +569,13 @@ void egui__gridview_key(GuiCtx *ctx, GuiIdx idx, GuiKey key)
     } else if (key == EGUI_KEY_UP) {
         next = (cur >= cols) ? (cur - cols) : 0u;
     } else if (key == EGUI_KEY_DOWN) {
-        next = (cur + cols <= last) ? (cur + cols) : last;
+        next = (cols <= last - cur) ? (cur + cols) : last;
     } else if (key == EGUI_KEY_PAGE_UP) {
         uint32_t jump = (uint32_t)cols * 2u;
         next = (cur > jump) ? (cur - jump) : 0u;
     } else if (key == EGUI_KEY_PAGE_DOWN) {
         uint32_t jump = (uint32_t)cols * 2u;
-        next = (cur + jump <= last) ? (cur + jump) : last;
+        next = (jump <= last - cur) ? (cur + jump) : last;
     } else if (key == EGUI_KEY_HOME) {
         next = 0u;
     } else if (key == EGUI_KEY_END) {
@@ -665,8 +669,13 @@ void egui__gridview_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t 
             uint64_t item64 = row * cols + col;
             if (item64 >= s->item_count) break;
             uint32_t item = (uint32_t)item64;
-            int16_t rx1 = (int16_t)(body.x1 + (int32_t)col * ((int32_t)cw + gap));
-            GuiRect cr = { rx1, ry1, (int16_t)(rx1 + cw - 1), ry2 };
+            int64_t rx64 = (int64_t)body.x1 + (int64_t)col * ((int64_t)cw + gap);
+            if (rx64 > bclip.x2 || rx64 > 32767) break;
+            if (rx64 + cw - 1 < bclip.x1 || rx64 < -32768) continue;
+            int16_t rx1 = (int16_t)rx64;
+            int64_t rx2_64 = rx64 + cw - 1;
+            if (rx2_64 > 32767) rx2_64 = 32767;
+            GuiRect cr = { rx1, ry1, (int16_t)rx2_64, ry2 };
             GuiRect cclip;
             if (!egui__rect_intersect(cr, bclip, &cclip)) continue;
 

@@ -255,9 +255,9 @@ int8_t egui__list_hit_header_div(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16
     uint8_t cols = egui_list_col_rects(ctx, idx, cx, cw);
     if (cols <= 1u) return -1;
     for (uint8_t c = 0u; c < (uint8_t)(cols - 1u); c++) {
-        int16_t div_x = (int16_t)(cx[c] + cw[c]);
+        int32_t div_x = (int32_t)cx[c] + cw[c];
         if (div_x >= hbox.x1 && div_x <= hbox.x2 &&
-            x >= (int16_t)(div_x - 3) && x <= (int16_t)(div_x + 3)) {
+            x >= div_x - 3 && x <= div_x + 3) {
             return (int8_t)c;
         }
     }
@@ -283,7 +283,8 @@ int8_t egui__list_hit_header_col(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16
     int16_t cw[EGUI_LIST_MAX_COLS];
     uint8_t cols = egui_list_col_rects(ctx, idx, cx, cw);
     for (uint8_t c = 0u; c < cols; c++) {
-        if (cw[c] > 0 && x >= cx[c] && x < (int16_t)(cx[c] + cw[c])) return (int8_t)c;
+        int32_t rx = (int32_t)cx[c] + cw[c];
+        if (cw[c] > 0 && x >= cx[c] && x < rx) return (int8_t)c;
     }
     return -1;
 }
@@ -309,6 +310,7 @@ void egui__list_apply_resize(GuiCtx *ctx, int16_t x)
     uint8_t col = (uint8_t)ctx->list_resize_col;
     if (ls->col_widths[col] != (uint16_t)nw) {
         ls->col_widths[col] = (uint16_t)nw;
+        egui__list_clamp_scroll(ctx, idx, ls);
         egui_invalidate_node(ctx, idx);
     }
 }
@@ -480,6 +482,10 @@ bool egui_list_set_columns(GuiCtx *ctx, GuiIdx idx, uint8_t col_count,
     ls->header_height = (headers && header_height > 0) ? header_height : 0;
     for (uint8_t c = 0; c < EGUI_LIST_MAX_COLS; c++) {
         ls->col_widths[c] = (col_widths && c < col_count) ? col_widths[c] : 0u;
+    }
+    if (ls->sort_col >= (int8_t)col_count) {
+        ls->sort_col = -1;
+        ls->sort_dir = (uint8_t)EGUI_SORT_NONE;
     }
     egui__list_clamp_scroll(ctx, idx, ls);
     egui_invalidate_node(ctx, idx);

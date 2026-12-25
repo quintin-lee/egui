@@ -1068,6 +1068,7 @@ void egui_chart_clear_series(GuiCtx *ctx, GuiIdx idx, uint8_t series_idx)
     s->series[series_idx].active = 0u;
     s->series[series_idx].name = (const char *)0;
     uint16_t mc = chart_max_count(s);
+    if (s->hover_idx >= (int32_t)mc) s->hover_idx = -1;
     if (mc == 0u) {
         s->selected_idx = -1;
         s->hover_idx = -1;

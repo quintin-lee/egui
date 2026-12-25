@@ -327,7 +327,7 @@ void egui__pageview_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
     }
 
     uint16_t k = 0u;
-    for (GuiIdx c = n->first_child; c != EGUI_NULL_IDX; c = ctx->nodes[c].next_sibling) {
+    for (GuiIdx c = n->first_child; c < EGUI_MAX_NODES; c = ctx->nodes[c].next_sibling) {
         if (ctx->nodes[c].tag == TAG_MODAL) {
             if (!egui__modal_contains(ctx, c)) egui__hide_subtree(ctx, c);
             continue;
@@ -515,9 +515,7 @@ bool egui__pageview_drag_end(GuiCtx *ctx, GuiIdx idx)
 
     int32_t anim_from = off;
     if (target != s->page) {
-        int32_t step = (int32_t)target - (int32_t)s->page;
-        if (loop && s->page == 0u && target == count - 1u) step = -1;
-        else if (loop && s->page == count - 1u && target == 0u) step = 1;
+        int32_t step = (off <= -thresh) ? 1 : -1;
         anim_from = (int32_t)off + step * (int32_t)page_w;
     }
     if (anim_from > 16000) anim_from = 16000;
@@ -533,8 +531,7 @@ bool egui__pageview_drag_end(GuiCtx *ctx, GuiIdx idx)
  */
 void egui__pageview_click(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
 {
-    GuiPageViewSlot *s = find_pv_slot(ctx, idx);
-    if (!s || (s->flags & EGUI_PAGEVIEW_INDICATORS) == 0u) return;
+    if ((pv_eff_flags(ctx, idx) & EGUI_PAGEVIEW_INDICATORS) == 0u) return;
     uint16_t count = pv_count_pages(ctx, idx);
     for (uint16_t p = 0u; p < count; p++) {
         GuiRect dr;

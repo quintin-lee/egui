@@ -104,11 +104,11 @@ bool egui_segmented_set_options(GuiCtx *ctx, GuiIdx idx, const char *const *opti
     GuiSegmentedSlot *s = ensure_seg(ctx, idx);
     if (!s) return false;
     s->options = options;
-    s->count = count;
-    if (count == 0u) {
+    s->count = options ? count : 0u;
+    if (s->count == 0u) {
         s->selected = 0u;
     } else {
-        s->selected = (selected < count) ? selected : (uint16_t)(count - 1u);
+        s->selected = (selected < s->count) ? selected : (uint16_t)(s->count - 1u);
     }
     s->hover_idx = -1;
     egui_request_relayout(ctx);
@@ -643,7 +643,7 @@ bool egui_breadcrumb_set_items(GuiCtx *ctx, GuiIdx idx, const char *const *items
     GuiBreadcrumbSlot *s = ensure_bc(ctx, idx);
     if (!s) return false;
     s->items = items;
-    s->count = count;
+    s->count = items ? count : 0u;
     s->hover_idx = -1;
     egui_request_relayout(ctx);
     egui_invalidate_node(ctx, idx);

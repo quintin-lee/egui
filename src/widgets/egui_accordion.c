@@ -708,13 +708,14 @@ bool egui_accordion_header_rect(const GuiCtx *ctx, GuiIdx idx, uint16_t index, G
 
     int16_t hh = acc_header_height(ctx, as, st.font_size);
     int16_t hx1 = (int16_t)(n->x + inset);
-    int16_t hy1 = (int16_t)(n->y + inset + as->header_off_y[index]);
+    int32_t hy1_32 = (int32_t)n->y + inset + as->header_off_y[index];
     int16_t hx2 = (int16_t)(hx1 + iw - 1);
-    int16_t hy2 = (int16_t)(hy1 + hh - 1);
-    int16_t max_y2 = (int16_t)(n->y + n->h - 1 - inset);
-    if (hy1 > max_y2) return false;
-    if (hy2 > max_y2) hy2 = max_y2;
-    if (out_rect) *out_rect = (GuiRect){ hx1, hy1, hx2, hy2 };
+    int32_t hy2_32 = hy1_32 + hh - 1;
+    int32_t max_y2 = (int32_t)n->y + n->h - 1 - inset;
+    if (hy1_32 > max_y2 || hy1_32 > 32767) return false;
+    if (hy2_32 > max_y2) hy2_32 = max_y2;
+    if (hy1_32 < -32768 || hy2_32 < hy1_32) return false;
+    if (out_rect) *out_rect = (GuiRect){ hx1, (int16_t)hy1_32, hx2, (int16_t)hy2_32 };
     return true;
 }
 

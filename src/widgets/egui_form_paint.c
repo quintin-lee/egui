@@ -524,33 +524,41 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
                 bool sorted = (ls->sort_col == (int8_t)c && ls->sort_dir != (uint8_t)EGUI_SORT_NONE);
                 int16_t right_pad = (sorted && col_w[c] >= 22) ? 18 : 7;
                 if (ls->headers[c] && col_w[c] > (int16_t)(right_pad + 6)) {
-                    GuiRect tr = { (int16_t)(col_x[c] + 6), hbox.y1,
-                                   (int16_t)(col_x[c] + col_w[c] - right_pad),
-                                   (int16_t)(hbox.y2 - 1) };
-                    GuiRect tclip;
-                    if (egui__rect_intersect(tr, hclip, &tclip)) {
-                        egui_paint_str_in_rect(ctx, buf, stride, tile, &tclip, tr, ls->headers[c],
-                                               st->font_size, hfg, TEXT_ALIGN_LEFT);
+                    int32_t tx1 = (int32_t)col_x[c] + 6;
+                    int32_t tx2 = (int32_t)col_x[c] + col_w[c] - right_pad;
+                    if (tx1 <= hclip.x2 && tx2 >= hclip.x1) {
+                        GuiRect tr = { egui__clamp_i16(tx1), hbox.y1,
+                                       egui__clamp_i16(tx2),
+                                       (int16_t)(hbox.y2 - 1) };
+                        GuiRect tclip;
+                        if (egui__rect_intersect(tr, hclip, &tclip)) {
+                            egui_paint_str_in_rect(ctx, buf, stride, tile, &tclip, tr, ls->headers[c],
+                                                   st->font_size, hfg, TEXT_ALIGN_LEFT);
+                        }
                     }
                 }
                 if (sorted && col_w[c] >= 22) {
-                    int16_t ix = (int16_t)(col_x[c] + col_w[c] - 10);
-                    int16_t iy = (int16_t)((hbox.y1 + hbox.y2) / 2);
-                    for (int16_t row = 0; row < 4; row++) {
-                        int16_t hw = (ls->sort_dir == (uint8_t)EGUI_SORT_ASC)
-                                         ? row
-                                         : (int16_t)(3 - row);
-                        GuiRect sr = { (int16_t)(ix - hw), (int16_t)(iy - 1 + row),
-                                       (int16_t)(ix + hw), (int16_t)(iy - 1 + row) };
-                        egui_draw_rect(buf, stride, tile, &hclip, sr, accent);
+                    int32_t ix32 = (int32_t)col_x[c] + col_w[c] - 10;
+                    if (ix32 >= hclip.x1 - 4 && ix32 <= hclip.x2 + 4) {
+                        int16_t ix = (int16_t)ix32;
+                        int16_t iy = (int16_t)((hbox.y1 + hbox.y2) / 2);
+                        for (int16_t row = 0; row < 4; row++) {
+                            int16_t hw = (ls->sort_dir == (uint8_t)EGUI_SORT_ASC)
+                                             ? row
+                                             : (int16_t)(3 - row);
+                            GuiRect sr = { (int16_t)(ix - hw), (int16_t)(iy - 1 + row),
+                                           (int16_t)(ix + hw), (int16_t)(iy - 1 + row) };
+                            egui_draw_rect(buf, stride, tile, &hclip, sr, accent);
+                        }
                     }
                 }
                 if (c + 1u < cols && col_w[c] > 0) {
                     bool hot_div = ((ctx->hovered_node == idx && ctx->list_hover_div == (int8_t)c) ||
                                     (ctx->list_resize_node == idx &&
                                      ctx->list_resize_col == (int8_t)c));
-                    int16_t dx = (int16_t)(col_x[c] + col_w[c] - 1);
-                    if (dx >= hbox.x1 && dx <= hbox.x2 && hbox.y2 - hbox.y1 >= 8) {
+                    int32_t dx32 = (int32_t)col_x[c] + col_w[c] - 1;
+                    if (dx32 >= hbox.x1 && dx32 <= hbox.x2 && hbox.y2 - hbox.y1 >= 8) {
+                        int16_t dx = (int16_t)dx32;
                         GuiRect cdiv = { dx, (int16_t)(hbox.y1 + 4), dx, (int16_t)(hbox.y2 - 4) };
                         egui_draw_rect(buf, stride, tile, &hclip, cdiv, hot_div ? accent : hline);
                     }
@@ -620,8 +628,10 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
             GuiColor row_fg = is_sel ? sel_fg : def_fg;
             for (uint8_t c = 0u; c < cols; c++) {
                 if (col_w[c] <= 2) continue;
+                int32_t cx2_32 = (int32_t)col_x[c] + col_w[c] - 1;
+                if (col_x[c] > rclip.x2 || cx2_32 < rclip.x1) continue;
                 GuiRect cell_full = { col_x[c], rbox.y1,
-                                      (int16_t)(col_x[c] + col_w[c] - 1),
+                                      egui__clamp_i16(cx2_32),
                                       (int16_t)(rbox.y2 - 1) };
                 GuiRect fclip;
                 if (cell_full.x1 <= cell_full.x2 && cell_full.y1 <= cell_full.y2 &&
@@ -634,8 +644,10 @@ void egui__list_paint(const GuiCtx *ctx, GuiIdx idx, GuiColor *buf, int16_t stri
                 cell_buf[0] = '\0';
                 ls->get_cell(idx, row, c, cell_buf, (uint16_t)sizeof(cell_buf), ctx->user_data);
                 if (!cell_buf[0]) continue;
-                GuiRect cr = { (int16_t)(col_x[c] + 6), rbox.y1,
-                               (int16_t)(col_x[c] + col_w[c] - 7), (int16_t)(rbox.y2 - 1) };
+                int32_t cr_x1 = (int32_t)col_x[c] + 6;
+                int32_t cr_x2 = (int32_t)col_x[c] + col_w[c] - 7;
+                GuiRect cr = { egui__clamp_i16(cr_x1), rbox.y1,
+                               egui__clamp_i16(cr_x2), (int16_t)(rbox.y2 - 1) };
                 GuiRect cclip;
                 if (cr.x1 <= cr.x2 && egui__rect_intersect(cr, rclip, &cclip)) {
                     egui_paint_str_in_rect(ctx, buf, stride, tile, &cclip, cr, cell_buf,
