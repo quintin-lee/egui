@@ -75,6 +75,13 @@ static PcPort *g_global_text_owner = NULL;
 static void port_cleanup_in_place(PcPort *p)
 {
     if (!p) return;
+    if (g_global_cursor &&
+        (g_global_cursor == p->cur_default || g_global_cursor == p->cur_pointer ||
+         g_global_cursor == p->cur_text || g_global_cursor == p->cur_resize_h ||
+         g_global_cursor == p->cur_resize_v || g_global_cursor == p->cur_grab ||
+         g_global_cursor == p->cur_not_allowed)) {
+        g_global_cursor = NULL;
+    }
     if (p->cur_default) SDL_FreeCursor(p->cur_default);
     if (p->cur_pointer) SDL_FreeCursor(p->cur_pointer);
     if (p->cur_text) SDL_FreeCursor(p->cur_text);
@@ -82,6 +89,11 @@ static void port_cleanup_in_place(PcPort *p)
     if (p->cur_resize_v) SDL_FreeCursor(p->cur_resize_v);
     if (p->cur_grab) SDL_FreeCursor(p->cur_grab);
     if (p->cur_not_allowed) SDL_FreeCursor(p->cur_not_allowed);
+    if (g_global_text_owner == p) {
+        if (g_global_text_input && g_sdl_video_refs > 0) SDL_StopTextInput();
+        g_global_text_input = false;
+        g_global_text_owner = NULL;
+    }
     if (p->gpu) pc_gpu_destroy(p->gpu);
     if (p->screen) SDL_FreeSurface(p->screen);
     if (p->tex) SDL_DestroyTexture(p->tex);
@@ -97,9 +109,6 @@ static void port_cleanup_in_place(PcPort *p)
             g_global_text_input = false;
             g_global_text_owner = NULL;
         }
-    }
-    if (g_global_text_owner == p) {
-        g_global_text_owner = NULL;
     }
     if (g_active_port == p) g_active_port = NULL;
     memset(p, 0, sizeof(*p));
