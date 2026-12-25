@@ -78,6 +78,8 @@ static inline GuiRect egui__to_local(GuiRect r, const GuiRect *tile)
  *
  * egui__hide_subtree marks `idx` and all descendants as hidden. */
 bool egui__ancestor_hidden(const GuiCtx *ctx, GuiIdx idx);
+bool egui__ancestor_hidden_in_overlay(const GuiCtx *ctx, GuiIdx idx);
+void egui__cancel_active_drags(GuiCtx *ctx);
 void egui__set_focus(GuiCtx *ctx, GuiIdx idx);
 void egui__measure_with_width(const GuiCtx *ctx, GuiIdx idx, int16_t known_w,
                               int16_t *w, int16_t *h);

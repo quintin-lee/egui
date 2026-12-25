@@ -111,11 +111,12 @@ static GuiIdx hit_test_node(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y,
     } else
 #endif
     if (st.overflow != OVERFLOW_VISIBLE) {
-        int16_t inset = (int16_t)(st.pad + st.border_w);
-        int16_t ix1 = (int16_t)(n->x + inset);
-        int16_t iy1 = (int16_t)(n->y + inset);
-        int16_t ix2 = (int16_t)(n->x + n->w - 1 - inset);
-        int16_t iy2 = (int16_t)(n->y + n->h - 1 - inset);
+        int16_t ins_x = (int16_t)(st.pad_x + st.border_w);
+        int16_t ins_y = (int16_t)(st.pad + st.border_w);
+        int16_t ix1 = egui__clamp_i16((int32_t)n->x + ins_x);
+        int16_t iy1 = egui__clamp_i16((int32_t)n->y + ins_y);
+        int16_t ix2 = egui__clamp_i16((int32_t)n->x + n->w - 1 - ins_x);
+        int16_t iy2 = egui__clamp_i16((int32_t)n->y + n->h - 1 - ins_y);
         if (ix1 > child_clip.x1) child_clip.x1 = ix1;
         if (iy1 > child_clip.y1) child_clip.y1 = iy1;
         if (ix2 < child_clip.x2) child_clip.x2 = ix2;
@@ -146,7 +147,7 @@ static GuiIdx hit_test_node(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y,
  */
 GuiIdx egui_hit_test(GuiCtx *ctx, int16_t x, int16_t y)
 {
-    if (ctx->root == EGUI_NULL_IDX || ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) {
+    if (!ctx || ctx->root == EGUI_NULL_IDX || ctx->hal.screen_w <= 0 || ctx->hal.screen_h <= 0) {
         return EGUI_NULL_IDX;
     }
     GuiRect screen = { 0, 0, (int16_t)(ctx->hal.screen_w - 1), (int16_t)(ctx->hal.screen_h - 1) };
@@ -642,6 +643,9 @@ GuiIdx egui__pressable_from(const GuiCtx *ctx, GuiIdx idx)
         if (hit_interactive || n->on_click) {
             return (n->state & ST_DISABLED) ? EGUI_NULL_IDX : idx;
         }
+        if (n->tag == TAG_MODAL || n->tag == TAG_POPOVER || n->tag == TAG_DRAWER) {
+            return EGUI_NULL_IDX;
+        }
         idx = n->parent;
     }
     return EGUI_NULL_IDX;
@@ -731,21 +735,21 @@ bool egui_select_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect, in
     }
     int32_t ph = (int32_t)vis * ih + 8;
 
-    int16_t x1 = n->x;
-    int16_t x2 = (int16_t)(n->x + n->w - 1);
-    int16_t y1 = (int16_t)(n->y + n->h + 4);
-    int16_t y2 = (int16_t)(y1 + ph - 1);
+    int32_t x1 = (int32_t)n->x;
+    int32_t x2 = (int32_t)n->x + n->w - 1;
+    int32_t y1 = (int32_t)n->y + n->h + 4;
+    int32_t y2 = y1 + ph - 1;
     if (y2 >= ctx->hal.screen_h && (int32_t)n->y - 4 - ph >= 0) {
-        y2 = (int16_t)(n->y - 4);
-        y1 = (int16_t)(y2 - ph + 1);
+        y2 = (int32_t)n->y - 4;
+        y1 = y2 - ph + 1;
     }
     if (x1 < 0) x1 = 0;
     if (y1 < 0) y1 = 0;
-    if (x2 >= ctx->hal.screen_w) x2 = (int16_t)(ctx->hal.screen_w - 1);
-    if (y2 >= ctx->hal.screen_h) y2 = (int16_t)(ctx->hal.screen_h - 1);
+    if (x2 >= ctx->hal.screen_w) x2 = (int32_t)ctx->hal.screen_w - 1;
+    if (y2 >= ctx->hal.screen_h) y2 = (int32_t)ctx->hal.screen_h - 1;
     if (x1 > x2 || y1 > y2) return false;
 
-    if (out_rect) *out_rect = (GuiRect) { x1, y1, x2, y2 };
+    if (out_rect) *out_rect = (GuiRect) { (int16_t)x1, (int16_t)y1, (int16_t)x2, (int16_t)y2 };
     if (out_item_h) *out_item_h = ih;
     return true;
 }

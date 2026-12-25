@@ -51,7 +51,10 @@ bool egui_dnd_begin(GuiCtx *ctx, GuiIdx source, uint32_t payload_id, void *paylo
                     const char *label, bool immediate)
 {
     if (!ctx || !egui__node_alive(ctx, source)) return false;
-    if (ctx->dnd.active) egui_dnd_cancel(ctx);
+    if (ctx->dnd.active) {
+        egui_dnd_cancel(ctx);
+        if (!egui__node_alive(ctx, source)) return false;
+    }
 
     ctx->dnd.source = source;
     ctx->dnd.target = EGUI_NULL_IDX;
@@ -72,6 +75,7 @@ bool egui_dnd_begin(GuiCtx *ctx, GuiIdx source, uint32_t payload_id, void *paylo
     ctx->dnd.label[pos] = '\0';
 
     if (immediate) {
+        egui__cancel_active_drags(ctx);
         ctx->dnd.active = true;
         ctx->dnd.pending = false;
         if (ctx->dnd.on_dnd) {
@@ -190,7 +194,7 @@ void *egui_dnd_payload_ptr(const GuiCtx *ctx)
  */
 void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
 {
-    if (ctx->root == EGUI_NULL_IDX) return;
+    if (!ctx || ctx->root == EGUI_NULL_IDX) return;
     ctx->pointer_x = x;
     ctx->pointer_y = y;
     if (ctx->dnd.active) {
@@ -274,20 +278,38 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
     }
 #endif
 #if EGUI_USE_LIST
-    if (ctx->list_resize_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->list_resize_node)) {
-        egui__list_apply_resize(ctx, x);
+    if (ctx->list_resize_node != EGUI_NULL_IDX) {
+        if (egui__node_alive(ctx, ctx->list_resize_node) &&
+            !(ctx->nodes[ctx->list_resize_node].state & ST_DISABLED) &&
+            !egui__ancestor_hidden_in_overlay(ctx, ctx->list_resize_node)) {
+            egui__list_apply_resize(ctx, x);
+            return;
+        }
+        egui__cancel_active_drags(ctx);
         return;
     }
 #endif
 #if EGUI_USE_SPLITTER
-    if (ctx->split_drag_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->split_drag_node)) {
-        egui__splitter_drag_move(ctx, x, y);
+    if (ctx->split_drag_node != EGUI_NULL_IDX) {
+        if (egui__node_alive(ctx, ctx->split_drag_node) &&
+            !(ctx->nodes[ctx->split_drag_node].state & ST_DISABLED) &&
+            !egui__ancestor_hidden_in_overlay(ctx, ctx->split_drag_node)) {
+            egui__splitter_drag_move(ctx, x, y);
+            return;
+        }
+        egui__cancel_active_drags(ctx);
         return;
     }
 #endif
-    if (ctx->sb_drag_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->sb_drag_node)) {
-        egui__scrollbar_apply_pos(ctx, ctx->sb_drag_node, ctx->sb_drag_axis,
-                            ctx->sb_drag_axis ? x : y, ctx->sb_drag_offset);
+    if (ctx->sb_drag_node != EGUI_NULL_IDX) {
+        if (egui__node_alive(ctx, ctx->sb_drag_node) &&
+            !(ctx->nodes[ctx->sb_drag_node].state & ST_DISABLED) &&
+            !egui__ancestor_hidden_in_overlay(ctx, ctx->sb_drag_node)) {
+            egui__scrollbar_apply_pos(ctx, ctx->sb_drag_node, ctx->sb_drag_axis,
+                                ctx->sb_drag_axis ? x : y, ctx->sb_drag_offset);
+            return;
+        }
+        egui__cancel_active_drags(ctx);
         return;
     }
 #if EGUI_USE_COMBOBOX
@@ -352,6 +374,7 @@ void egui_input_pointer_move(GuiCtx *ctx, int16_t x, int16_t y)
  */
 void egui_input_pointer_leave(GuiCtx *ctx)
 {
+    if (!ctx) return;
     egui__hide_active_tooltip(ctx);
     egui__set_sb_hover(ctx, EGUI_NULL_IDX, 0u);
 #if EGUI_USE_SPLITTER
@@ -360,6 +383,38 @@ void egui_input_pointer_leave(GuiCtx *ctx)
 #if EGUI_USE_LIST
     ctx->list_hover_div = -1;
 #endif
+    if (ctx->open_select != EGUI_NULL_IDX && ctx->select_hover_item != -1 &&
+        egui__node_alive(ctx, ctx->open_select)) {
+        GuiRect pr;
+        int16_t ih = 0;
+        ctx->select_hover_item = -1;
+        if (egui_select_popup_rect(ctx, ctx->open_select, &pr, &ih)) {
+            egui_invalidate(ctx, pr);
+        }
+    }
+#if EGUI_USE_MENU
+    if (egui_menu_is_open(ctx)) {
+        uint8_t depth = egui_menu_depth(ctx);
+        for (uint8_t lv = 0u; lv < depth; lv++) {
+            int16_t *hp = egui__menu_level_hover_ptr(ctx, lv);
+            GuiRect mr;
+            if (hp && *hp != -1) {
+                *hp = -1;
+                if (egui_menu_level_rect(ctx, lv, &mr)) egui_invalidate(ctx, mr);
+            }
+        }
+    }
+#endif
+#if EGUI_USE_COMBOBOX
+    if (egui__combobox_has_popup(ctx)) {
+        (void)egui__combobox_popup_move(ctx, -32768, -32768);
+    }
+#endif
+#if EGUI_USE_OVERLAYS
+    if (egui_autocomplete_is_open(ctx)) (void)egui__autocomplete_move(ctx, -32768, -32768);
+    if (egui_cmdpalette_is_open(ctx)) (void)egui__cmdpalette_move(ctx, -32768, -32768);
+#endif
+    if (egui_msgbox_is_open(ctx)) (void)egui__msgbox_move(ctx, -32768, -32768);
     egui__set_hover(ctx, EGUI_NULL_IDX);
 }
 
@@ -379,6 +434,7 @@ void egui_input_pointer_leave(GuiCtx *ctx)
  */
 GuiCursor egui_get_cursor(const GuiCtx *ctx)
 {
+    if (!ctx) return EGUI_CURSOR_DEFAULT;
     if (egui_dnd_is_active(ctx)) {
         return ctx->dnd.accepted ? EGUI_CURSOR_POINTER : EGUI_CURSOR_NOT_ALLOWED;
     }
@@ -409,7 +465,23 @@ GuiCursor egui_get_cursor(const GuiCtx *ctx)
         return (orient == EGUI_SPLIT_VERTICAL) ? EGUI_CURSOR_RESIZE_V : EGUI_CURSOR_RESIZE_H;
     }
 #endif
-    if (!egui__node_alive(ctx, ctx->hovered_node)) return EGUI_CURSOR_DEFAULT;
+    if (!egui__node_alive(ctx, ctx->hovered_node)) {
+        if (ctx->root != EGUI_NULL_IDX && ctx->pointer_x >= 0 && ctx->pointer_y >= 0) {
+            GuiIdx leaf = egui_hit_test((GuiCtx *)ctx, ctx->pointer_x, ctx->pointer_y);
+            for (GuiIdx cur = leaf; cur != EGUI_NULL_IDX && egui__node_alive(ctx, cur);
+                 cur = ctx->nodes[cur].parent) {
+                const GuiNode *dn = &ctx->nodes[cur];
+                if ((dn->state & ST_DISABLED) != 0u) {
+                    CssComputed dst;
+                    egui_resolve_style(ctx, dn, &dst);
+                    if (dst.cursor == EGUI_CURSOR_NOT_ALLOWED) return EGUI_CURSOR_NOT_ALLOWED;
+                    break;
+                }
+                if (dn->tag == TAG_MODAL || dn->tag == TAG_POPOVER || dn->tag == TAG_DRAWER) break;
+            }
+        }
+        return EGUI_CURSOR_DEFAULT;
+    }
     const GuiNode *n = &ctx->nodes[ctx->hovered_node];
     CssComputed st;
     egui_resolve_style(ctx, n, &st);

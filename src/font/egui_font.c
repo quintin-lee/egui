@@ -884,11 +884,17 @@ static int16_t input_caret_px(const GuiCtx *ctx, const char *s, uint16_t pos, ui
             if ((uint32_t)i + len > pos) break;
             int32_t slot = font_find_slot(ctx->font, cp);
             total += (int32_t)font_slot_advance(ctx->font, slot);
+            if (total >= 32767) return 32767;
             i = (uint16_t)(i + len);
         }
-        return (int16_t)(total > 32767 ? 32767 : total);
+        return (int16_t)total;
     }
-    return (int16_t)(pos * 8);
+    int32_t total = 0;
+    for (uint16_t i = 0u; i < pos && s[i]; i++) {
+        if (((uint8_t)s[i] & 0xC0u) != 0x80u) total += 8;
+        if (total >= 32767) return 32767;
+    }
+    return (int16_t)total;
 }
 
 /*

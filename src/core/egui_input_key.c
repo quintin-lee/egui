@@ -23,8 +23,21 @@ static void desktop_page_scroll(GuiCtx *ctx, GuiKey key)
             sc = cur;
             break;
         }
+        uint8_t t = ctx->nodes[cur].tag;
+        if (t == TAG_MODAL || t == TAG_POPOVER || t == TAG_DRAWER) break;
     }
-    if (sc == EGUI_NULL_IDX) sc = egui__find_first_scrollable(ctx, ctx->root);
+    if (sc == EGUI_NULL_IDX) {
+        GuiIdx ov_root = ctx->root;
+#if EGUI_USE_POPOVER_DRAWER
+        if (egui_popover_is_open(ctx)) ov_root = ctx->popover.node;
+        else
+#endif
+        if (egui_modal_top(ctx) != EGUI_NULL_IDX) ov_root = egui_modal_top(ctx);
+#if EGUI_USE_POPOVER_DRAWER
+        else if (egui_drawer_is_open(ctx)) ov_root = ctx->drawer.node;
+#endif
+        sc = egui__find_first_scrollable(ctx, ov_root);
+    }
     if (sc != EGUI_NULL_IDX) {
         int16_t step = (int16_t)(ctx->nodes[sc].h * 3 / 4);
         if (step < 40) step = 40;
@@ -44,7 +57,7 @@ static void key_default_activate(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed
         if (!(ctx->nodes[f].state & ST_PRESSED)) {
             egui__set_node_state_bit(ctx, f, ST_PRESSED, true);
         }
-    } else if (ctx->nodes[f].state & ST_PRESSED) {
+    } else if ((ctx->nodes[f].state & ST_PRESSED) && ctx->pressed_node != f) {
         egui__set_node_state_bit(ctx, f, ST_PRESSED, false);
         egui__activate_toggle_or_radio(ctx, f);
         if (egui__node_alive(ctx, f) && ctx->nodes[f].on_click) {
@@ -144,7 +157,7 @@ static void key_list(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
     if (key == EGUI_KEY_UP) next = (cur < 0) ? 0 : (cur > 0 ? cur - 1 : 0);
     else if (key == EGUI_KEY_DOWN) next = (cur < 0) ? 0 : (cur < last ? cur + 1 : last);
     else if (key == EGUI_KEY_PAGE_UP) next = (cur < 0) ? 0 : (cur > page ? cur - page : 0);
-    else if (key == EGUI_KEY_PAGE_DOWN) next = (cur < 0) ? 0 : (cur + page <= last ? cur + page : last);
+    else if (key == EGUI_KEY_PAGE_DOWN) next = (cur < 0) ? 0 : ((last - cur >= page) ? (cur + page) : last);
     else if (key == EGUI_KEY_HOME) next = 0;
     else if (key == EGUI_KEY_END) next = last;
     else return;
@@ -349,16 +362,10 @@ static void key_input(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 }
 
 #if EGUI_USE_TEXTAREA
-/** Keyboard handler for multi-line `TAG_TEXTAREA` (delegates PageUp/Down on desktop). */
+/** Keyboard handler for multi-line `TAG_TEXTAREA`. */
 static void key_textarea(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
     if (!pressed) return;
-#if EGUI_DESKTOP
-    if (key == EGUI_KEY_PAGE_UP || key == EGUI_KEY_PAGE_DOWN) {
-        desktop_page_scroll(ctx, key);
-        return;
-    }
-#endif
     egui__textarea_key(ctx, f, key);
 }
 #endif
@@ -382,13 +389,13 @@ static void key_richtext(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 /** Keyboard handler for `TAG_DOCVIEW`; falls back to generic activation if unhandled. */
 static void key_docview(GuiCtx *ctx, GuiIdx f, GuiKey key, bool pressed)
 {
+    if (pressed && egui__docview_key(ctx, f, key)) return;
 #if EGUI_DESKTOP
     if (pressed && (key == EGUI_KEY_PAGE_UP || key == EGUI_KEY_PAGE_DOWN)) {
         desktop_page_scroll(ctx, key);
         return;
     }
 #endif
-    if (pressed && egui__docview_key(ctx, f, key)) return;
     key_default_activate(ctx, f, key, pressed);
 }
 #endif

@@ -13,9 +13,62 @@
  * @param x, y     Screen pixel coordinates.
  * @param pressed  true when button/finger is down, false on release.
  */
+#if EGUI_USE_PAGEVIEW
+static bool is_drag_consuming_tag(uint8_t tag)
+{
+    return tag == TAG_SLIDER || tag == TAG_INPUT || tag == TAG_TEXTAREA ||
+           tag == TAG_COMBOBOX || tag == TAG_ARC || tag == TAG_COLORPICKER ||
+           tag == TAG_ROLLER || tag == TAG_CUSTOM;
+}
+#endif
+
+/**
+ * Cancel any active pointer/touch drag capture (scrollbar, splitter, list column resize,
+ * pageview swipe, generic touch press) and clear `ST_PRESSED` on the pressed node.
+ */
+void egui__cancel_active_drags(GuiCtx *ctx)
+{
+    if (!ctx) return;
+    if (ctx->pressed_node != EGUI_NULL_IDX) {
+        GuiIdx p = ctx->pressed_node;
+        ctx->pressed_node = EGUI_NULL_IDX;
+        if (egui__node_alive(ctx, p)) {
+            egui__set_node_state_bit(ctx, p, ST_PRESSED, false);
+        }
+    }
+    ctx->touch_active = false;
+    ctx->touch_node = EGUI_NULL_IDX;
+    ctx->spin_press_part = 0;
+    if (ctx->sb_drag_node != EGUI_NULL_IDX) {
+        GuiIdx old_sb = ctx->sb_drag_node;
+        ctx->sb_drag_node = EGUI_NULL_IDX;
+        ctx->sb_drag_axis = 0u;
+        if (egui__node_alive(ctx, old_sb)) egui_invalidate_node(ctx, old_sb);
+    }
+#if EGUI_USE_SPLITTER
+    if (ctx->split_drag_node != EGUI_NULL_IDX) {
+        GuiIdx old_sp = ctx->split_drag_node;
+        ctx->split_drag_node = EGUI_NULL_IDX;
+        ctx->split_drag_offset = 0;
+        if (egui__node_alive(ctx, old_sp)) egui_invalidate_node(ctx, old_sp);
+    }
+#endif
+#if EGUI_USE_LIST
+    if (ctx->list_resize_node != EGUI_NULL_IDX) {
+        GuiIdx old_lr = ctx->list_resize_node;
+        ctx->list_resize_node = EGUI_NULL_IDX;
+        ctx->list_resize_col = -1;
+        if (egui__node_alive(ctx, old_lr)) egui_invalidate_node(ctx, old_lr);
+    }
+#endif
+#if EGUI_USE_PAGEVIEW
+    ctx->pv_drag_node = EGUI_NULL_IDX;
+#endif
+}
+
 void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 {
-    if (ctx->root == EGUI_NULL_IDX) return;
+    if (!ctx || ctx->root == EGUI_NULL_IDX) return;
     ctx->pointer_x = x;
     ctx->pointer_y = y;
     if (pressed) {
@@ -35,6 +88,9 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 }
                 ctx->pressed_node = EGUI_NULL_IDX;
                 ctx->touch_node = EGUI_NULL_IDX;
+#if EGUI_USE_PAGEVIEW
+                ctx->pv_drag_node = EGUI_NULL_IDX;
+#endif
                 if (ctx->dnd.on_dnd) {
                     (void)ctx->dnd.on_dnd(ctx->dnd.source, EGUI_NULL_IDX, EGUI_DND_START, x, y,
                                           ctx->dnd.payload_id, ctx->dnd.payload_ptr,
@@ -47,11 +103,12 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             ctx->dnd.cur_x = x;
             ctx->dnd.cur_y = y;
             ctx->dnd.target = tgt;
-            ctx->dnd.accepted = ctx->dnd.on_dnd
-                                    ? ctx->dnd.on_dnd(ctx->dnd.source, tgt, EGUI_DND_MOVE, x, y,
-                                                      ctx->dnd.payload_id, ctx->dnd.payload_ptr,
-                                                      ctx->user_data)
-                                    : false;
+            bool acc = ctx->dnd.on_dnd
+                           ? ctx->dnd.on_dnd(ctx->dnd.source, tgt, EGUI_DND_MOVE, x, y,
+                                             ctx->dnd.payload_id, ctx->dnd.payload_ptr,
+                                             ctx->user_data)
+                           : false;
+            if (ctx->dnd.active) ctx->dnd.accepted = acc;
             if (ctx->hal.screen_w > 0 && ctx->hal.screen_h > 0) {
                 egui_invalidate(ctx, (GuiRect){ 0, 0, (int16_t)(ctx->hal.screen_w - 1),
                                                 (int16_t)(ctx->hal.screen_h - 1) });
@@ -62,15 +119,20 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         if (ctx->dnd.active) {
             GuiIdx src = ctx->dnd.source;
             GuiIdx tgt = egui_hit_test(ctx, x, y);
-            bool acc = ctx->dnd.on_dnd
-                           ? ctx->dnd.on_dnd(src, tgt, EGUI_DND_MOVE, x, y,
-                                             ctx->dnd.payload_id, ctx->dnd.payload_ptr,
-                                             ctx->user_data)
-                           : false;
-            bool do_drop = acc && tgt != EGUI_NULL_IDX && egui__node_alive(ctx, tgt);
             uint32_t pid = ctx->dnd.payload_id;
             void *pptr = ctx->dnd.payload_ptr;
             GuiDndFn cb = ctx->dnd.on_dnd;
+            bool acc = cb ? cb(src, tgt, EGUI_DND_MOVE, x, y, pid, pptr, ctx->user_data) : false;
+            if (!ctx->dnd.active || ctx->dnd.source != src || !egui__node_alive(ctx, src)) {
+                ctx->touch_active = false;
+                ctx->touch_node = EGUI_NULL_IDX;
+                ctx->pressed_node = EGUI_NULL_IDX;
+                return;
+            }
+            bool do_drop = acc && tgt != EGUI_NULL_IDX && egui__node_alive(ctx, tgt);
+            pid = ctx->dnd.payload_id;
+            pptr = ctx->dnd.payload_ptr;
+            cb = ctx->dnd.on_dnd;
             ctx->dnd.active = false;
             ctx->dnd.pending = false;
             ctx->dnd.accepted = false;
@@ -338,7 +400,8 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 #endif
 #if EGUI_USE_PAGEVIEW
             {
-                GuiIdx pv = egui__pageview_find_ancestor(ctx, leaf);
+                bool skip_pv = (hit != EGUI_NULL_IDX && is_drag_consuming_tag(ctx->nodes[hit].tag));
+                GuiIdx pv = skip_pv ? EGUI_NULL_IDX : egui__pageview_find_ancestor(ctx, leaf);
                 if (pv != EGUI_NULL_IDX) {
                     egui__pageview_drag_begin(ctx, pv, x, y);
                     ctx->pv_drag_node = pv;
@@ -381,12 +444,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 }
             }
             /* focus follows the finger on touch devices (virtual keyboard preserves target focus) */
-            if (hit != EGUI_NULL_IDX && egui__is_interactive_tag(ctx->nodes[hit].tag) &&
-                ctx->nodes[hit].tag != TAG_KEYBOARD
-#if EGUI_USE_CUSTOM_WIDGETS
-                && (ctx->nodes[hit].tag != TAG_CUSTOM || egui__custom_is_focusable(ctx, hit))
-#endif
-                ) {
+            if (hit != EGUI_NULL_IDX && egui__is_focusable(ctx, hit)) {
                 egui__set_focus(ctx, hit);
             }
             if (hit != EGUI_NULL_IDX && ctx->nodes[hit].tag == TAG_SLIDER) {
@@ -405,7 +463,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                     const GuiNode *in = &ctx->nodes[hit];
                     CssComputed st;
                     egui_resolve_style(ctx, in, &st);
-                    int16_t inset = (int16_t)(st.pad + st.border_w);
+                    int16_t inset = (int16_t)(st.pad_x + st.border_w);
                     int16_t rel_x = (int16_t)(x - (in->x + inset) + slot->scroll_x);
                     uint16_t pos = egui__input_hit_byte_slot(ctx, slot, rel_x, st.font_size);
                     if (ctx->click_count == 2u) {
@@ -461,24 +519,44 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
             }
         } else {
 #if EGUI_USE_LIST
-            if (ctx->list_resize_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->list_resize_node)) {
-                egui__list_apply_resize(ctx, x);
+            if (ctx->list_resize_node != EGUI_NULL_IDX) {
+                if (egui__node_alive(ctx, ctx->list_resize_node) &&
+                    !(ctx->nodes[ctx->list_resize_node].state & ST_DISABLED) &&
+                    !egui__ancestor_hidden_in_overlay(ctx, ctx->list_resize_node)) {
+                    egui__list_apply_resize(ctx, x);
+                    return;
+                }
+                egui__cancel_active_drags(ctx);
                 return;
             }
 #endif
 #if EGUI_USE_SPLITTER
-            if (ctx->split_drag_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->split_drag_node)) {
-                egui__splitter_drag_move(ctx, x, y);
+            if (ctx->split_drag_node != EGUI_NULL_IDX) {
+                if (egui__node_alive(ctx, ctx->split_drag_node) &&
+                    !(ctx->nodes[ctx->split_drag_node].state & ST_DISABLED) &&
+                    !egui__ancestor_hidden_in_overlay(ctx, ctx->split_drag_node)) {
+                    egui__splitter_drag_move(ctx, x, y);
+                    return;
+                }
+                egui__cancel_active_drags(ctx);
                 return;
             }
 #endif
-            if (ctx->sb_drag_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->sb_drag_node)) {
-                egui__scrollbar_apply_pos(ctx, ctx->sb_drag_node, ctx->sb_drag_axis,
-                                    ctx->sb_drag_axis ? x : y, ctx->sb_drag_offset);
+            if (ctx->sb_drag_node != EGUI_NULL_IDX) {
+                if (egui__node_alive(ctx, ctx->sb_drag_node) &&
+                    !(ctx->nodes[ctx->sb_drag_node].state & ST_DISABLED) &&
+                    !egui__ancestor_hidden_in_overlay(ctx, ctx->sb_drag_node)) {
+                    egui__scrollbar_apply_pos(ctx, ctx->sb_drag_node, ctx->sb_drag_axis,
+                                        ctx->sb_drag_axis ? x : y, ctx->sb_drag_offset);
+                    return;
+                }
+                egui__cancel_active_drags(ctx);
                 return;
             }
 #if EGUI_USE_PAGEVIEW
-            if (ctx->pv_drag_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->pv_drag_node)) {
+            if (ctx->pv_drag_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->pv_drag_node) &&
+                !(ctx->nodes[ctx->pv_drag_node].state & ST_DISABLED) &&
+                !egui__ancestor_hidden_in_overlay(ctx, ctx->pv_drag_node)) {
                 if (egui__pageview_drag_move(ctx, ctx->pv_drag_node, x, y)) {
                     ctx->touch_node = EGUI_NULL_IDX;
                     if (ctx->pressed_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->pressed_node)) {
@@ -489,6 +567,13 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                 }
             }
 #endif
+            if (ctx->touch_node != EGUI_NULL_IDX &&
+                (!egui__node_alive(ctx, ctx->touch_node) ||
+                 (ctx->nodes[ctx->touch_node].state & ST_DISABLED) ||
+                 egui__ancestor_hidden_in_overlay(ctx, ctx->touch_node))) {
+                egui__cancel_active_drags(ctx);
+                return;
+            }
             if (ctx->touch_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->touch_node) &&
                 !(ctx->nodes[ctx->touch_node].state & ST_DISABLED) &&
                 ctx->nodes[ctx->touch_node].tag == TAG_SLIDER) {
@@ -520,7 +605,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
                         const GuiNode *in = &ctx->nodes[ctx->touch_node];
                         CssComputed st;
                         egui_resolve_style(ctx, in, &st);
-                        int16_t inset = (int16_t)(st.pad + st.border_w);
+                        int16_t inset = (int16_t)(st.pad_x + st.border_w);
                         int16_t rel_x = (int16_t)(x - (in->x + inset) + slot->scroll_x);
                         uint16_t pos = egui__input_hit_byte_slot(ctx, slot, rel_x, st.font_size);
                         if (slot->caret != pos) {
@@ -671,6 +756,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
     }
     if (target != EGUI_NULL_IDX && egui__node_alive(ctx, target) &&
         !(ctx->nodes[target].state & ST_DISABLED) &&
+        !egui__ancestor_hidden_in_overlay(ctx, target) &&
         ctx->nodes[target].tag == TAG_KEYBOARD) {
 #if EGUI_USE_KEYBOARD
         egui__keyboard_touch_up(ctx, target, x, y, hit == target);
@@ -707,7 +793,8 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
         }
 #endif
     } else if (target != EGUI_NULL_IDX && egui__node_alive(ctx, target) &&
-        !(ctx->nodes[target].state & ST_DISABLED) && hit == target) {
+        !(ctx->nodes[target].state & ST_DISABLED) &&
+        !egui__ancestor_hidden_in_overlay(ctx, target) && hit == target) {
         const EguiWidgetOps *ops = egui__widget_ops(ctx->nodes[target].tag);
         bool fire_user = true;
         if (ops && ops->on_click) {

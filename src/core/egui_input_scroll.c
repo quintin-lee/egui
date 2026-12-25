@@ -61,14 +61,21 @@ static bool scrollbar_hit_check(const GuiCtx *ctx, GuiIdx idx, int16_t x, int16_
  * @param out_axis  Output: axis.
  * @return           Node index, or EGUI_NULL_IDX.
  */
+static bool is_overlay_barrier_tag(uint8_t tag)
+{
+    return tag == TAG_MODAL || tag == TAG_POPOVER || tag == TAG_DRAWER;
+}
+
 GuiIdx egui__hit_scrollbar(GuiCtx *ctx, int16_t x, int16_t y, GuiRect *out_track,
                             GuiRect *out_thumb, int32_t *out_max_s, uint8_t *out_axis)
 {
     GuiIdx cur = egui_hit_test(ctx, x, y);
     while (cur != EGUI_NULL_IDX && egui__node_alive(ctx, cur)) {
-        if (scrollbar_hit_check(ctx, cur, x, y, out_track, out_thumb, out_max_s, out_axis)) {
+        if (!(ctx->nodes[cur].state & ST_DISABLED) &&
+            scrollbar_hit_check(ctx, cur, x, y, out_track, out_thumb, out_max_s, out_axis)) {
             return cur;
         }
+        if (is_overlay_barrier_tag(ctx->nodes[cur].tag)) break;
         cur = ctx->nodes[cur].parent;
     }
     return EGUI_NULL_IDX;
@@ -240,9 +247,10 @@ bool egui__scroll_node_by(GuiCtx *ctx, GuiIdx idx, int16_t dx, int16_t dy)
     if (st.display == 1) return false;
     if (st.overflow != OVERFLOW_SCROLL && st.overflow != OVERFLOW_AUTO) return false;
 
-    int16_t inset = (int16_t)(st.pad + st.border_w);
-    int16_t inner_w = (int16_t)(n->w - inset * 2);
-    int16_t inner_h = (int16_t)(n->h - inset * 2);
+    int16_t ins_x = (int16_t)(st.pad_x + st.border_w);
+    int16_t ins_y = (int16_t)(st.pad + st.border_w);
+    int16_t inner_w = (int16_t)(n->w - ins_x * 2);
+    int16_t inner_h = (int16_t)(n->h - ins_y * 2);
     if (inner_w < 0) inner_w = 0;
     if (inner_h < 0) inner_h = 0;
     int16_t max_sx = (n->content_w > inner_w) ? (int16_t)(n->content_w - inner_w) : 0;
@@ -283,6 +291,7 @@ GuiIdx egui__find_first_scrollable(const GuiCtx *ctx, GuiIdx idx)
     if (st.display == 1) return EGUI_NULL_IDX;
     int16_t inset = (int16_t)(st.pad + st.border_w);
     int16_t inner_h = (int16_t)(n->h - inset * 2);
+    if (inner_h < 0) inner_h = 0;
     if ((st.overflow == OVERFLOW_SCROLL || st.overflow == OVERFLOW_AUTO) &&
         n->content_h > inner_h) {
         return idx;
@@ -312,7 +321,8 @@ GuiIdx egui__find_first_scrollable(const GuiCtx *ctx, GuiIdx idx)
  */
 void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
 {
-    if (ctx->root == EGUI_NULL_IDX || (dx == 0 && dy == 0)) return;
+    if (!ctx || ctx->root == EGUI_NULL_IDX || (dx == 0 && dy == 0)) return;
+    if (egui_msgbox_is_open(ctx)) return;
 #if EGUI_USE_OVERLAYS
     if (egui__cmdpalette_wheel(ctx, x, y, dy)) return;
     if (egui__autocomplete_wheel(ctx, x, y, dy)) return;
@@ -340,13 +350,21 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
         }
     }
     while (cur != EGUI_NULL_IDX && egui__node_alive(ctx, cur)) {
+        if ((ctx->nodes[cur].state & ST_DISABLED) != 0u) {
+            if (is_overlay_barrier_tag(ctx->nodes[cur].tag)) break;
+            cur = ctx->nodes[cur].parent;
+            continue;
+        }
 #if EGUI_USE_TABS
         if (ctx->nodes[cur].tag == TAG_TABS) {
             GuiTabsSlot *ts = egui__tabs_find_slot(ctx, cur);
             if (ts && (ts->flags & EGUI_TABS_SCROLLABLE) != 0u) {
                 int16_t d = (dy != 0) ? dy : dx;
                 int16_t prev = ts->scroll_offset;
-                egui_tabs_set_scroll(ctx, cur, (int16_t)(prev + d));
+                int32_t next_s = (int32_t)prev + d;
+                if (next_s < 0) next_s = 0;
+                if (next_s > 32767) next_s = 32767;
+                egui_tabs_set_scroll(ctx, cur, (int16_t)next_s);
                 if (ts->scroll_offset != prev) return;
             }
         }
@@ -391,7 +409,10 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
             }
             if (dx != 0) {
                 int16_t prev_x = egui_textarea_get_scroll_x(ctx, cur);
-                egui_textarea_set_scroll_x(ctx, cur, (int16_t)(prev_x + dx));
+                int32_t next_x = (int32_t)prev_x + dx;
+                if (next_x < 0) next_x = 0;
+                if (next_x > 32767) next_x = 32767;
+                egui_textarea_set_scroll_x(ctx, cur, (int16_t)next_x);
                 if (egui_textarea_get_scroll_x(ctx, cur) != prev_x) { egui__scrollbar_poke(ctx, cur); return; }
             }
         }
@@ -432,6 +453,7 @@ void egui_input_wheel(GuiCtx *ctx, int16_t x, int16_t y, int16_t dx, int16_t dy)
         }
 #endif
         if (egui__scroll_node_by(ctx, cur, dx, dy)) { egui__scrollbar_poke(ctx, cur); return; }
+        if (is_overlay_barrier_tag(ctx->nodes[cur].tag)) break;
         cur = ctx->nodes[cur].parent;
     }
 }
@@ -565,14 +587,15 @@ bool egui_scrollbar_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
         CssComputed st;
         egui_resolve_style(ctx, n, &st);
         if (st.overflow != OVERFLOW_SCROLL && st.overflow != OVERFLOW_AUTO) return false;
-        int16_t inset = (int16_t)(st.pad + st.border_w);
-        int16_t inner_w = (int16_t)(n->w - inset * 2);
-        int16_t inner_h = (int16_t)(n->h - inset * 2);
+        int16_t ins_x = (int16_t)(st.pad_x + st.border_w);
+        int16_t ins_y = (int16_t)(st.pad + st.border_w);
+        int16_t inner_w = (int16_t)(n->w - ins_x * 2);
+        int16_t inner_h = (int16_t)(n->h - ins_y * 2);
         if (inner_w <= 8 || inner_h <= 12 || n->content_h <= inner_h) return false;
         tx2 = (int16_t)(n->x + n->w - 1 - st.border_w - 2);
         tx1 = (int16_t)(tx2 - 4);
-        ty1 = (int16_t)(n->y + inset);
-        ty2 = (int16_t)(n->y + n->h - 1 - inset);
+        ty1 = (int16_t)(n->y + ins_y);
+        ty2 = (int16_t)(n->y + n->h - 1 - ins_y);
         if (n->content_w > inner_w && inner_w > 12) ty2 = (int16_t)(ty2 - 8);
         if (ty2 <= ty1 + 6) return false;
         max_s = (int32_t)n->content_h - inner_h;
@@ -627,15 +650,16 @@ bool egui_scrollbar_h_rects(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_track,
     egui_resolve_style(ctx, n, &st);
     if (st.overflow != OVERFLOW_SCROLL && st.overflow != OVERFLOW_AUTO) return false;
 
-    int16_t inset = (int16_t)(st.pad + st.border_w);
-    int16_t inner_w = (int16_t)(n->w - inset * 2);
-    int16_t inner_h = (int16_t)(n->h - inset * 2);
+    int16_t ins_x = (int16_t)(st.pad_x + st.border_w);
+    int16_t ins_y = (int16_t)(st.pad + st.border_w);
+    int16_t inner_w = (int16_t)(n->w - ins_x * 2);
+    int16_t inner_h = (int16_t)(n->h - ins_y * 2);
     if (inner_w <= 12 || inner_h <= 8 || n->content_w <= inner_w) return false;
 
     int16_t ty2 = (int16_t)(n->y + n->h - 1 - st.border_w - 2);
     int16_t ty1 = (int16_t)(ty2 - 4);
-    int16_t tx1 = (int16_t)(n->x + inset);
-    int16_t tx2 = (int16_t)(n->x + n->w - 1 - inset);
+    int16_t tx1 = (int16_t)(n->x + ins_x);
+    int16_t tx2 = (int16_t)(n->x + n->w - 1 - ins_x);
     if (n->content_h > inner_h && inner_h > 12) tx2 = (int16_t)(tx2 - 8);
     if (tx2 <= tx1 + 6) return false;
 

@@ -1537,3 +1537,31 @@ bool egui__ancestor_hidden(const GuiCtx *ctx, GuiIdx idx)
     return false;
 }
 
+/**
+ * Like `egui__ancestor_hidden`, but stops ascending once it reaches an actively open
+ * modal/popover/drawer overlay after checking that overlay node's own visibility.
+ */
+bool egui__ancestor_hidden_in_overlay(const GuiCtx *ctx, GuiIdx idx)
+{
+    for (GuiIdx cur = idx; cur != EGUI_NULL_IDX && node_alive(ctx, cur); cur = ctx->nodes[cur].parent) {
+        const GuiNode *cn = &ctx->nodes[cur];
+        if (cn->reserved & EGUI_NODE_FREE) return true;
+        if (cn->reserved & EGUI_NODE_HIDDEN) return true;
+        CssComputed cst;
+        egui_resolve_style(ctx, cn, &cst);
+        if (cst.display == 1) return true;
+        if (cn->tag == TAG_MODAL && egui__modal_contains(ctx, cur) && cur == egui_modal_top(ctx)) {
+            return false;
+        }
+#if EGUI_USE_POPOVER_DRAWER
+        if (cn->tag == TAG_POPOVER && egui_popover_is_open(ctx) && ctx->popover.node == cur) {
+            return false;
+        }
+        if (cn->tag == TAG_DRAWER && egui_drawer_is_open(ctx) && ctx->drawer.node == cur) {
+            return false;
+        }
+#endif
+    }
+    return false;
+}
+

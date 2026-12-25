@@ -68,28 +68,7 @@ static const GuiInputSlot *get_input_slot_c(const GuiCtx *ctx, GuiIdx idx)
 static int16_t input_caret_x(const GuiCtx *ctx, const char *utf8, uint16_t byte_pos,
                              uint8_t font_size)
 {
-    if (!utf8 || byte_pos == 0) return 0;
-#if EGUI_DESKTOP
-    if (ctx->font_backend && ctx->font_backend->caret_x) {
-        return ctx->font_backend->caret_x(ctx->font_backend->user, utf8, byte_pos, font_size);
-    }
-#else
-    (void)font_size;
-#endif
-    if (ctx->font) {
-        int32_t total = 0;
-        for (uint16_t i = 0; i < byte_pos && utf8[i]; i++) {
-            uint8_t ch = (uint8_t)utf8[i];
-            if ((ch & 0xC0u) == 0x80u) continue;
-            uint16_t adv = ctx->font->max_width;
-            if (ch >= ctx->font->first_code && ch <= ctx->font->last_code) {
-                adv = ctx->font->adv[ch - ctx->font->first_code];
-            }
-            total += adv;
-        }
-        return (int16_t)(total > 32767 ? 32767 : total);
-    }
-    return (int16_t)(byte_pos * 8);
+    return egui__caret_x(ctx, utf8, byte_pos, font_size);
 }
 
 /**
@@ -110,28 +89,9 @@ static uint16_t input_hit_byte(const GuiCtx *ctx, const char *utf8, int16_t targ
     if (ctx->font_backend && ctx->font_backend->hit_byte) {
         return ctx->font_backend->hit_byte(ctx->font_backend->user, utf8, target_x, font_size);
     }
-#else
-    (void)font_size;
 #endif
     uint16_t len = egui__cstr_len_cap(utf8, 0xFFFEu);
-    if (ctx->font) {
-        int32_t cur_x = 0;
-        uint16_t i = 0;
-        while (i < len) {
-            uint16_t nxt = egui__utf8_next(utf8, len, i);
-            uint8_t ch = (uint8_t)utf8[i];
-            uint16_t adv = ctx->font->max_width;
-            if (ch >= ctx->font->first_code && ch <= ctx->font->last_code) {
-                adv = ctx->font->adv[ch - ctx->font->first_code];
-            }
-            if (target_x < cur_x + (int32_t)adv / 2) return i;
-            cur_x += adv;
-            i = nxt;
-        }
-        return len;
-    }
-    uint16_t approx = (uint16_t)(target_x / 8);
-    return approx > len ? len : approx;
+    return egui__hit_byte(ctx, utf8, len, target_x, font_size);
 }
 
 /**
@@ -217,7 +177,7 @@ void egui__input_sync_scroll(const GuiCtx *ctx, const GuiNode *n, GuiInputSlot *
 {
     CssComputed st;
     egui_resolve_style(ctx, n, &st);
-    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t inset = (int16_t)(st.pad_x + st.border_w);
     int16_t inner_w = (int16_t)(n->w - inset * 2);
     if (inner_w <= 4) return;
     int16_t cx = input_caret_x_slot(ctx, slot, slot->caret, st.font_size);
@@ -585,8 +545,12 @@ void egui_input_set_filter(GuiCtx *ctx, GuiIdx idx, GuiInputFilterFn filter)
 void egui_input_text(GuiCtx *ctx, const char *utf8)
 {
     if (!ctx || !utf8 || !utf8[0]) return;
+    if (egui_msgbox_is_open(ctx)) return;
 #if EGUI_USE_OVERLAYS
     if (egui__cmdpalette_text(ctx, utf8)) return;
+#endif
+#if EGUI_USE_MENU
+    if (egui_menu_is_open(ctx)) return;
 #endif
     GuiIdx f = ctx->focused_node;
     if (f == EGUI_NULL_IDX || !egui__is_focusable(ctx, f)) return;
@@ -654,7 +618,12 @@ void egui_input_text(GuiCtx *ctx, const char *utf8)
             p = nxt;
         }
     }
-    if (src_len == 0u && old_len == 0u) return;
+    if (src_len == 0u && old_len == 0u) {
+#if EGUI_DESKTOP
+        egui_invalidate_node(ctx, f);
+#endif
+        return;
+    }
 
     GuiTextAreaUndoOp *op = egui__input_history_begin(ctx, f, slot, del_a, old_len, src_len,
                                                       orig_caret, orig_anchor,
@@ -727,6 +696,33 @@ bool egui_input_get_selection(const GuiCtx *ctx, GuiIdx idx, uint16_t *start, ui
 void egui_input_set_composition_ex(GuiCtx *ctx, const char *utf8,
                                    int32_t cursor_cp, int32_t sel_len_cp)
 {
+    if (!ctx) return;
+    if (egui_msgbox_is_open(ctx)) {
+        egui__ime_clear(ctx);
+        return;
+    }
+#if EGUI_USE_MENU
+    if (egui_menu_is_open(ctx)) {
+        egui__ime_clear(ctx);
+        return;
+    }
+#endif
+#if EGUI_USE_OVERLAYS
+    bool cp_open = egui_cmdpalette_is_open(ctx);
+#else
+    bool cp_open = false;
+#endif
+    if (!cp_open && ctx->focused_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->focused_node) &&
+        ctx->nodes[ctx->focused_node].tag == TAG_INPUT) {
+        const GuiInputSlot *ro_slot = get_input_slot_c(ctx, ctx->focused_node);
+        if (!ro_slot || (ro_slot->flags & EGUI_INPUT_READONLY) != 0u) {
+            if (ctx->ime_comp[0] != '\0') {
+                egui__ime_clear(ctx);
+                egui_invalidate_node(ctx, ctx->focused_node);
+            }
+            return;
+        }
+    }
     uint16_t max_len = (uint16_t)(sizeof(ctx->ime_comp) - 1);
     uint16_t n = egui__cstr_len_cap(utf8, max_len);
     if (utf8 && utf8[n] != '\0') {
@@ -793,7 +789,7 @@ void egui_input_set_composition(GuiCtx *ctx, const char *utf8)
  */
 bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out)
 {
-    if (!out) return false;
+    if (!ctx || !out) return false;
 #if EGUI_USE_OVERLAYS
     if (egui_cmdpalette_is_open(ctx)) return egui__cmdpalette_ime_rect(ctx, out);
 #endif
@@ -812,7 +808,7 @@ bool egui_input_get_ime_rect(const GuiCtx *ctx, GuiRect *out)
     const GuiNode *n = &ctx->nodes[f];
     CssComputed st;
     egui_resolve_style(ctx, n, &st);
-    int16_t inset = (int16_t)(st.pad + st.border_w);
+    int16_t inset = (int16_t)(st.pad_x + st.border_w);
     int16_t lh = egui_font_line_height(ctx, st.font_size);
     int16_t cx = input_caret_x_slot(ctx, slot, slot->caret, st.font_size);
     int16_t x1 = (int16_t)(n->x + inset + cx - slot->scroll_x);
