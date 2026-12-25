@@ -1383,8 +1383,8 @@ bool egui_combobox_popup_rect(const GuiCtx *ctx, GuiIdx idx, GuiRect *out_rect,
     if (y2 >= ctx->hal.screen_h) y2 = (int16_t)(ctx->hal.screen_h - 1);
     if (x1 > x2 || y1 > y2) return false;
     int32_t avail_h = (int32_t)y2 - y1 + 1 - 8;
-    uint16_t fit = (avail_h >= ih) ? (uint16_t)(avail_h / ih) : 1u;
-    if (fit < vis) vis = fit;
+    int32_t fit_i = (avail_h >= ih) ? (avail_h / ih) : 1;
+    if (fit_i < (int32_t)vis) vis = (uint16_t)fit_i;
 
     if (out_rect) *out_rect = (GuiRect) { x1, y1, x2, y2 };
     if (out_item_h) *out_item_h = ih;
