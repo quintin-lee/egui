@@ -523,9 +523,8 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
         GuiToastState t = ctx->toasts[ti];
         if (t.visible) {
             if (t.remaining_ms > 0u) {
-                uint32_t el = (uint32_t)t.elapsed_ms + dt_ms;
-                if (el > 65535u) t.elapsed_ms = 65535u;
-                else t.elapsed_ms = (uint16_t)el;
+                uint64_t el = (uint64_t)t.elapsed_ms + (uint64_t)dt_ms;
+                t.elapsed_ms = (el > 65535ull) ? 65535u : (uint16_t)el;
                 if (dt_ms >= t.remaining_ms) {
                     t.visible = false;
                     t.remaining_ms = 0u;
@@ -533,8 +532,8 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
                 }
                 t.remaining_ms -= dt_ms;
             } else if (t.elapsed_ms < 160u) {
-                uint32_t el = (uint32_t)t.elapsed_ms + dt_ms;
-                t.elapsed_ms = (el > 160u) ? 160u : (uint16_t)el;
+                uint64_t el = (uint64_t)t.elapsed_ms + (uint64_t)dt_ms;
+                t.elapsed_ms = (el > 160ull) ? 160u : (uint16_t)el;
             }
             ctx->toasts[out_n++] = t;
         }
@@ -559,8 +558,8 @@ bool egui_tick(GuiCtx *ctx, uint32_t dt_ms)
     if (ctx->hovered_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->hovered_node)) {
         const char *tip = egui_get_tooltip(ctx, ctx->hovered_node);
         if (tip && tip[0] && ctx->tooltip_node != ctx->hovered_node) {
-            uint32_t acc = (uint32_t)ctx->tooltip_hover_ms + dt_ms;
-            if (acc >= EGUI_TOOLTIP_DELAY_MS) {
+            uint64_t acc = (uint64_t)ctx->tooltip_hover_ms + (uint64_t)dt_ms;
+            if (acc >= (uint64_t)EGUI_TOOLTIP_DELAY_MS) {
                 ctx->tooltip_hover_ms = (uint16_t)EGUI_TOOLTIP_DELAY_MS;
                 ctx->tooltip_node = ctx->hovered_node;
                 GuiRect tr;
@@ -915,8 +914,8 @@ bool egui__transition_tick(GuiCtx *ctx, uint32_t dt_ms)
             continue;
         }
         if (dt_ms > 0u) {
-            uint32_t el = (uint32_t)s->elapsed_ms + dt_ms;
-            s->elapsed_ms = (el >= s->duration_ms) ? s->duration_ms : (uint16_t)el;
+            uint64_t el = (uint64_t)s->elapsed_ms + (uint64_t)dt_ms;
+            s->elapsed_ms = (el >= (uint64_t)s->duration_ms) ? s->duration_ms : (uint16_t)el;
             egui_invalidate_node(ctx, s->node);
             if (s->elapsed_ms >= s->duration_ms) {
                 clear_trans_slot(s);
