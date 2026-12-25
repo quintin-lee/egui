@@ -2405,6 +2405,35 @@ static void test_ime_rejected_on_readonly_textarea_and_combobox(void)
     CHECK(ctx.ime_comp[0] == '\0');
 }
 
+static bool digit_only_filter(uint32_t cp, void *user)
+{
+    (void)user;
+    return cp >= '0' && cp <= '9';
+}
+
+static void test_utf8_strict_validation(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(320, 120), &g_pc_light_sheet);
+    char buf[32] = "";
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx inp = egui_add_node(&ctx, root, TAG_INPUT, 0u);
+    egui_set_size(&ctx, inp, 160, 28);
+    egui_input_bind(&ctx, inp, buf, (uint16_t)sizeof(buf), NULL);
+    egui_input_set_filter(&ctx, inp, digit_only_filter);
+    egui_layout(&ctx);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 10), (int16_t)(ctx.nodes[inp].y + 10), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[inp].x + 10), (int16_t)(ctx.nodes[inp].y + 10), false);
+
+    /* Overlong '0' ("\xC0\xB0") and surrogate must be rejected by digit filter. */
+    egui_input_text(&ctx, "\xC0\xB0");
+    egui_input_text(&ctx, "\xED\xA0\x80");
+    CHECK(buf[0] == '\0');
+    /* Valid '7' still passes. */
+    egui_input_text(&ctx, "7");
+    CHECK(strcmp(buf, "7") == 0);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -2448,5 +2477,6 @@ void run_desktop_core_tests(void)
     test_modal_promote_restores_focus();
     test_overlay_symmetric_cleanup_and_drawer_replace();
     test_ime_rejected_on_readonly_textarea_and_combobox();
+    test_utf8_strict_validation();
     test_memory_safety_regressions();
 }

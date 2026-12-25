@@ -16,7 +16,7 @@
  */
 #include "core/egui_internal.h"
 
-/* NUL-safe single-codepoint UTF-8 decoder (ASCII fast path + 2/3/4-byte UTF-8). */
+/* NUL-safe single-codepoint UTF-8 decoder (rejects overlong, surrogate, and >U+10FFFF). */
 static uint32_t next_utf8_cp(const char *s, uint16_t *out_len)
 {
     uint8_t b0 = (uint8_t)s[0];
@@ -25,26 +25,33 @@ static uint32_t next_utf8_cp(const char *s, uint16_t *out_len)
         return (uint32_t)b0;
     }
     if ((b0 & 0xE0u) == 0xC0u && ((uint8_t)s[1] & 0xC0u) == 0x80u) {
-        *out_len = 2u;
-        return (((uint32_t)(b0 & 0x1Fu)) << 6) | (uint32_t)((uint8_t)s[1] & 0x3Fu);
-    }
-    if ((b0 & 0xF0u) == 0xE0u &&
-        ((uint8_t)s[1] & 0xC0u) == 0x80u &&
-        ((uint8_t)s[2] & 0xC0u) == 0x80u) {
-        *out_len = 3u;
-        return (((uint32_t)(b0 & 0x0Fu)) << 12) |
-               (((uint32_t)((uint8_t)s[1] & 0x3Fu)) << 6) |
-               (uint32_t)((uint8_t)s[2] & 0x3Fu);
-    }
-    if ((b0 & 0xF8u) == 0xF0u &&
-        ((uint8_t)s[1] & 0xC0u) == 0x80u &&
-        ((uint8_t)s[2] & 0xC0u) == 0x80u &&
-        ((uint8_t)s[3] & 0xC0u) == 0x80u) {
-        *out_len = 4u;
-        return (((uint32_t)(b0 & 0x07u)) << 18) |
-               (((uint32_t)((uint8_t)s[1] & 0x3Fu)) << 12) |
-               (((uint32_t)((uint8_t)s[2] & 0x3Fu)) << 6) |
-               (uint32_t)((uint8_t)s[3] & 0x3Fu);
+        uint32_t cp = (((uint32_t)(b0 & 0x1Fu)) << 6) | (uint32_t)((uint8_t)s[1] & 0x3Fu);
+        if (cp >= 0x80u) {
+            *out_len = 2u;
+            return cp;
+        }
+    } else if ((b0 & 0xF0u) == 0xE0u &&
+               ((uint8_t)s[1] & 0xC0u) == 0x80u &&
+               ((uint8_t)s[2] & 0xC0u) == 0x80u) {
+        uint32_t cp = (((uint32_t)(b0 & 0x0Fu)) << 12) |
+                      (((uint32_t)((uint8_t)s[1] & 0x3Fu)) << 6) |
+                      (uint32_t)((uint8_t)s[2] & 0x3Fu);
+        if (cp >= 0x800u && !(cp >= 0xD800u && cp <= 0xDFFFu)) {
+            *out_len = 3u;
+            return cp;
+        }
+    } else if ((b0 & 0xF8u) == 0xF0u &&
+               ((uint8_t)s[1] & 0xC0u) == 0x80u &&
+               ((uint8_t)s[2] & 0xC0u) == 0x80u &&
+               ((uint8_t)s[3] & 0xC0u) == 0x80u) {
+        uint32_t cp = (((uint32_t)(b0 & 0x07u)) << 18) |
+                      (((uint32_t)((uint8_t)s[1] & 0x3Fu)) << 12) |
+                      (((uint32_t)((uint8_t)s[2] & 0x3Fu)) << 6) |
+                      (uint32_t)((uint8_t)s[3] & 0x3Fu);
+        if (cp >= 0x10000u && cp <= 0x10FFFFu) {
+            *out_len = 4u;
+            return cp;
+        }
     }
     *out_len = 1u;
     return (uint32_t)'?';

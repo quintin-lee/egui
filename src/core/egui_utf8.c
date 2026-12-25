@@ -74,14 +74,25 @@ static uint16_t utf8_prev(const char *s, uint16_t pos)
  */
 static uint16_t utf8_next(const char *s, uint16_t len, uint16_t pos)
 {
-    if (pos >= len) return len;
-    pos++;
-    while (pos < len && utf8_is_cont((uint8_t)s[pos])) pos++;
-    return pos;
+    if (!s || pos >= len) return len;
+    uint8_t b0 = (uint8_t)s[pos];
+    if (b0 < 0x80u) return (uint16_t)(pos + 1u);
+    uint16_t need = 0u;
+    if ((b0 & 0xE0u) == 0xC0u) need = 2u;
+    else if ((b0 & 0xF0u) == 0xE0u) need = 3u;
+    else if ((b0 & 0xF8u) == 0xF0u) need = 4u;
+    else return (uint16_t)(pos + 1u);
+    uint16_t end = (uint16_t)(pos + 1u);
+    while (end < len && (uint16_t)(end - pos) < need && utf8_is_cont((uint8_t)s[end])) {
+        end++;
+    }
+    return ((uint16_t)(end - pos) == need) ? end : (uint16_t)(pos + 1u);
 }
 
 /**
  * Decode the UTF-8 code point at byte offset @p pos.
+ * Rejects overlong sequences, UTF-16 surrogates, code points > U+10FFFF,
+ * and truncated/invalid byte sequences (returning U+FFFD and stepping 1 byte).
  *
  * @param s      UTF-8 string.
  * @param len    Length in bytes.
@@ -102,15 +113,23 @@ static uint16_t utf8_decode_cp(const char *s, uint16_t len, uint16_t pos, uint32
     }
     uint16_t nxt = utf8_next(s, len, pos);
     uint16_t nbytes = (uint16_t)(nxt - pos);
-    uint32_t cp = b0;
+    uint32_t cp = 0xFFFDu;
+    bool valid = false;
     if (nbytes == 2u && (b0 & 0xE0u) == 0xC0u) {
         cp = ((uint32_t)(b0 & 0x1Fu) << 6) | ((uint8_t)s[pos + 1u] & 0x3Fu);
+        valid = (cp >= 0x80u);
     } else if (nbytes == 3u && (b0 & 0xF0u) == 0xE0u) {
         cp = ((uint32_t)(b0 & 0x0Fu) << 12) | ((uint32_t)((uint8_t)s[pos + 1u] & 0x3Fu) << 6) |
              ((uint8_t)s[pos + 2u] & 0x3Fu);
+        valid = (cp >= 0x800u && !(cp >= 0xD800u && cp <= 0xDFFFu));
     } else if (nbytes == 4u && (b0 & 0xF8u) == 0xF0u) {
         cp = ((uint32_t)(b0 & 0x07u) << 18) | ((uint32_t)((uint8_t)s[pos + 1u] & 0x3Fu) << 12) |
              ((uint32_t)((uint8_t)s[pos + 2u] & 0x3Fu) << 6) | ((uint8_t)s[pos + 3u] & 0x3Fu);
+        valid = (cp >= 0x10000u && cp <= 0x10FFFFu);
+    }
+    if (!valid) {
+        if (out_cp) *out_cp = 0xFFFDu;
+        return (uint16_t)(pos + 1u);
     }
     if (out_cp) *out_cp = cp;
     return nxt;
