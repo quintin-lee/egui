@@ -1,8 +1,9 @@
 .{
-    .name = .egui,
+    .name = "egui",
     .version = "1.0.0",
     .minimum_zig_version = "0.13.0",
     .paths = .{
+        // Source files (../../include, ../../src) are referenced in-tree by build.zig.
         "build.zig",
         "build.zig.zon",
         "src",
