@@ -76,17 +76,18 @@ EGUI_API uint32_t egui_abi_fingerprint(void);
 
 static inline uint32_t egui_caller_abi_fingerprint(void)
 {
-    const uint32_t words[7] = {
+    const uint32_t words[8] = {
         (uint32_t)EGUI_VERSION_HEX,
         (uint32_t)EGUI_DESKTOP,
         (uint32_t)EGUI_COLOR_DEPTH,
         (uint32_t)EGUI_CLASS_BITS,
+        (uint32_t)EGUI_TILE_H,
         (uint32_t)TAG_COUNT,
         (uint32_t)sizeof(GuiNode),
         (uint32_t)sizeof(GuiCtx),
     };
     uint32_t h = 2166136261u;
-    for (uint32_t i = 0u; i < 7u; i++) {
+    for (uint32_t i = 0u; i < 8u; i++) {
         uint32_t w = words[i];
         for (uint32_t b = 0u; b < 4u; b++) {
             h ^= (w & 0xFFu);
