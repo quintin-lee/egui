@@ -652,6 +652,7 @@ int16_t egui__dpi_phys_stride(void);
 void egui__gpu_begin_frame(const GuiRenderBackend *backend, uint16_t scale_q8);
 void egui__gpu_end_frame(void);
 const GuiRenderBackend *egui__gpu_backend(void);
+uint16_t egui__gpu_scale_q8(void);
 void egui__scrollbar_poke(GuiCtx *ctx, GuiIdx idx);
 
 static inline bool egui__dpi_active(void)
@@ -659,9 +660,9 @@ static inline bool egui__dpi_active(void)
     return egui__dpi_scale_q8() > 256u;
 }
 
-static inline GuiRect egui__dpi_rect(GuiRect r)
+static inline GuiRect egui__scale_rect_q8(GuiRect r, uint16_t scale_q8)
 {
-    int32_t s = (int32_t)egui__dpi_scale_q8();
+    int32_t s = (scale_q8 > 256u) ? (int32_t)scale_q8 : 256;
     return (GuiRect){
         egui__clamp_i16((int32_t)(((int64_t)r.x1 * s + 128) >> 8)),
         egui__clamp_i16((int32_t)(((int64_t)r.y1 * s + 128) >> 8)),
@@ -670,9 +671,20 @@ static inline GuiRect egui__dpi_rect(GuiRect r)
     };
 }
 
+static inline int16_t egui__scale_pt_q8(int16_t v, uint16_t scale_q8)
+{
+    int32_t s = (scale_q8 > 256u) ? (int32_t)scale_q8 : 256;
+    return egui__clamp_i16((int32_t)(((int64_t)v * s + 128) >> 8));
+}
+
+static inline GuiRect egui__dpi_rect(GuiRect r)
+{
+    return egui__scale_rect_q8(r, egui__dpi_scale_q8());
+}
+
 static inline int16_t egui__dpi_pt(int16_t v)
 {
-    return egui__clamp_i16((int32_t)(((int64_t)v * (int32_t)egui__dpi_scale_q8() + 128) >> 8));
+    return egui__scale_pt_q8(v, egui__dpi_scale_q8());
 }
 
 static inline int16_t egui__dpi_dim(int16_t v)

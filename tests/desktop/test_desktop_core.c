@@ -1924,6 +1924,69 @@ static void test_box_model_and_transitions_desktop(void)
     CHECK(st.bg_color == 0xFFFFFFFFu && st.text_color == 0xFFE0C0A0u);
 }
 
+#ifdef EGUI_USE_FREETYPE
+typedef struct {
+    int count;
+    GuiRect first_clip;
+    int16_t first_x;
+    int16_t first_y;
+} MockGpuGlyphCapture;
+
+static void mock_gpu_draw_glyph(void *user, GuiRect clip, int16_t x, int16_t y,
+                                uint16_t w, uint16_t h, const uint8_t *alpha,
+                                uint64_t glyph_key, GuiColor color)
+{
+    MockGpuGlyphCapture *cap = (MockGpuGlyphCapture *)user;
+    (void)w; (void)h; (void)alpha; (void)glyph_key; (void)color;
+    if (cap->count == 0) {
+        cap->first_clip = clip;
+        cap->first_x = x;
+        cap->first_y = y;
+    }
+    cap->count++;
+}
+
+static void test_gpu_hidpi_freetype_coords(void)
+{
+    EguiFtEngine *ft = egui_ft_create(NULL, NULL);
+    CHECK(ft != NULL);
+    const GuiFontBackend *fb = egui_ft_backend(ft);
+    CHECK(fb != NULL);
+
+    MockGpuGlyphCapture cap;
+    memset(&cap, 0, sizeof(cap));
+    GuiRenderBackend rb;
+    memset(&rb, 0, sizeof(rb));
+    rb.user = &cap;
+    rb.draw_glyph = mock_gpu_draw_glyph;
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(400, 300), &g_pc_light_sheet);
+    egui_set_font_backend(&ctx, fb);
+    egui_set_render_backend(&ctx, &rb);
+    egui_set_dpi_scale(&ctx, 512u);
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx lbl = egui_add_node(&ctx, root, TAG_LABEL, 0u);
+    egui_set_size(&ctx, lbl, 120, 30);
+    egui_set_text(&ctx, lbl, "Hi");
+    egui_layout(&ctx);
+    ctx.nodes[lbl].x = 100;
+    ctx.nodes[lbl].y = 50;
+    egui_invalidate_node(&ctx, lbl);
+
+    egui_render_frame(&ctx, g_tile_ptrs);
+    CHECK(cap.count > 0);
+    CHECK(cap.first_clip.x1 >= 198 && cap.first_clip.x1 <= 202);
+    CHECK(cap.first_clip.y1 >= 98 && cap.first_clip.y1 <= 102);
+    CHECK(cap.first_x >= 198);
+    CHECK(cap.first_y >= 98);
+
+    egui_set_render_backend(&ctx, NULL);
+    egui_ft_destroy(ft);
+}
+#endif
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -1938,6 +2001,7 @@ void run_desktop_core_tests(void)
     test_ime_combobox_and_palette();
 #ifdef EGUI_USE_FREETYPE
     test_freetype_utf8_and_multisize();
+    test_gpu_hidpi_freetype_coords();
 #endif
     test_widgets_desktop();
     test_image_widget_desktop();

@@ -94,6 +94,12 @@ const GuiRenderBackend *egui__gpu_backend(void)
     return g_gpu.backend;
 }
 
+/** [Desktop only] Return the active GPU frame HiDPI scale in Q8 (`>= 256`). */
+uint16_t egui__gpu_scale_q8(void)
+{
+    return (g_gpu.scale_q8 > 256u) ? g_gpu.scale_q8 : 256u;
+}
+
 /**
  * [Desktop only] Record HiDPI physical tile bounds and stride for the active tile raster pass.
  * @param scale_q8     Scale factor in Q8 fixed-point (`256 == 1.0x`).

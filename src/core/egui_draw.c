@@ -468,7 +468,7 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
         if (full.x2 >= full.x1 && full.y2 >= full.y1) {
             static GuiColor gpu_dummy_px = 0u;
             const GuiRenderBackend *prev_gpu = egui__gpu_backend();
-            uint16_t prev_dpi_s = egui__dpi_scale_q8();
+            uint16_t prev_gpu_s = egui__gpu_scale_q8();
             if (ctx->render_backend->begin_frame) {
                 ctx->render_backend->begin_frame(ctx->render_backend->user,
                                                  ctx->hal.screen_w, ctx->hal.screen_h, scale_q8);
@@ -502,7 +502,7 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
             if (egui_dnd_is_active(ctx)) egui__dnd_paint(ctx, full, &gpu_dummy_px, 1);
             if (egui_toast_is_visible(ctx)) egui__toast_paint(ctx, full, &gpu_dummy_px, 1);
             debug_draw_overlay(ctx, &gpu_dummy_px, 1, &full, r);
-            if (prev_gpu) egui__gpu_begin_frame(prev_gpu, prev_dpi_s);
+            if (prev_gpu) egui__gpu_begin_frame(prev_gpu, prev_gpu_s);
             else egui__gpu_end_frame();
             if (ctx->render_backend->end_frame) {
                 ctx->render_backend->end_frame(ctx->render_backend->user);
@@ -533,6 +533,7 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
     int16_t saved_dpi_stride = egui__dpi_phys_stride();
     bool had_dpi = egui__dpi_active();
     const GuiRenderBackend *saved_gpu = egui__gpu_backend();
+    uint16_t saved_gpu_s = egui__gpu_scale_q8();
     if (saved_gpu) egui__gpu_end_frame();
 #endif
     for (int32_t ty = loop_r.y1; ty <= loop_r.y2; ty += EGUI_TILE_H) {
@@ -621,7 +622,7 @@ void egui_render_rect(GuiCtx *ctx, GuiRect r, GuiColor *tile_bufs[2])
     }
 #if EGUI_DESKTOP
     if (had_dpi) egui__dpi_begin_tile(saved_dpi_s, &saved_dpi_tile, saved_dpi_stride);
-    if (saved_gpu) egui__gpu_begin_frame(saved_gpu, saved_dpi_s);
+    if (saved_gpu) egui__gpu_begin_frame(saved_gpu, saved_gpu_s);
 #endif
 }
 

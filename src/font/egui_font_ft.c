@@ -878,16 +878,17 @@ static void ft_paint_cb(void *user, GuiColor *buf, int16_t stride, const GuiRect
 
     bool mono = is_mono_size(font_size);
     bool bold = is_bold_size(font_size);
-    uint16_t s = egui__dpi_active() ? egui__dpi_scale_q8() : ft_dpi_q8(eng);
+    const GuiRenderBackend *gpu = egui__gpu_backend();
+    uint16_t s = gpu ? egui__gpu_scale_q8()
+                     : (egui__dpi_active() ? egui__dpi_scale_q8() : ft_dpi_q8(eng));
     uint16_t px = scale_px(norm_px(font_size), s);
     GuiRect eff_clip = *clip;
-    const GuiRenderBackend *gpu = egui__gpu_backend();
     if (gpu) {
         if (!gpu->draw_glyph) return;
         if (s > 256u) {
-            eff_clip = egui__dpi_rect(*clip);
-            pen_x = egui__dpi_pt(pen_x);
-            pen_y = egui__dpi_pt(pen_y);
+            eff_clip = egui__scale_rect_q8(*clip, s);
+            pen_x = egui__scale_pt_q8(pen_x, s);
+            pen_y = egui__scale_pt_q8(pen_y, s);
         }
         int16_t asc = 0, lh = 0;
         face_metrics(eng, px, mono, bold, &asc, &lh);
