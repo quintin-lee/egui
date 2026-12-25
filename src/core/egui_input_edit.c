@@ -712,10 +712,38 @@ void egui_input_set_composition_ex(GuiCtx *ctx, const char *utf8,
 #else
     bool cp_open = false;
 #endif
-    if (!cp_open && ctx->focused_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->focused_node) &&
-        ctx->nodes[ctx->focused_node].tag == TAG_INPUT) {
-        const GuiInputSlot *ro_slot = get_input_slot_c(ctx, ctx->focused_node);
-        if (!ro_slot || (ro_slot->flags & EGUI_INPUT_READONLY) != 0u) {
+    if (!cp_open && ctx->focused_node != EGUI_NULL_IDX && egui__node_alive(ctx, ctx->focused_node)) {
+        uint8_t ftag = ctx->nodes[ctx->focused_node].tag;
+        bool is_ro = false;
+        if (ftag == TAG_INPUT) {
+            const GuiInputSlot *ro_slot = get_input_slot_c(ctx, ctx->focused_node);
+            is_ro = (!ro_slot || (ro_slot->flags & EGUI_INPUT_READONLY) != 0u);
+        }
+#if EGUI_USE_TEXTAREA
+        else if (ftag == TAG_TEXTAREA) {
+            const GuiTextAreaSlot *ta_slot = (const GuiTextAreaSlot *)0;
+            for (uint16_t i = 0u; i < EGUI_MAX_TEXTAREAS; i++) {
+                if (ctx->textareas[i].node == ctx->focused_node) {
+                    ta_slot = &ctx->textareas[i];
+                    break;
+                }
+            }
+            is_ro = (!ta_slot || (ta_slot->flags & EGUI_TEXTAREA_READONLY) != 0u);
+        }
+#endif
+#if EGUI_USE_COMBOBOX
+        else if (ftag == TAG_COMBOBOX) {
+            const GuiComboboxSlot *cb_slot = (const GuiComboboxSlot *)0;
+            for (uint16_t i = 0u; i < EGUI_MAX_COMBOBOXES; i++) {
+                if (ctx->comboboxes[i].node == ctx->focused_node) {
+                    cb_slot = &ctx->comboboxes[i];
+                    break;
+                }
+            }
+            is_ro = (!cb_slot || (cb_slot->flags & EGUI_COMBO_READONLY) != 0u);
+        }
+#endif
+        if (is_ro) {
             if (ctx->ime_comp[0] != '\0') {
                 egui__ime_clear(ctx);
                 egui_invalidate_node(ctx, ctx->focused_node);

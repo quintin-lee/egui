@@ -2372,6 +2372,39 @@ static void test_overlay_symmetric_cleanup_and_drawer_replace(void)
     CHECK(!egui_menu_is_open(&ctx));
 }
 
+static void test_ime_rejected_on_readonly_textarea_and_combobox(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    char ta_buf[64] = "readonly";
+    GuiIdx ta = egui_add_node(&ctx, root, TAG_TEXTAREA, 0u);
+    egui_set_size(&ctx, ta, 200, 80);
+    egui_textarea_bind(&ctx, ta, ta_buf, (uint16_t)sizeof(ta_buf), NULL);
+    egui_textarea_set_flags(&ctx, ta, EGUI_TEXTAREA_READONLY);
+
+    char cb_buf[64] = "opt";
+    static const char *const opts[] = { "opt", "other" };
+    GuiIdx cb = egui_add_node(&ctx, root, TAG_COMBOBOX, 0u);
+    egui_set_size(&ctx, cb, 160, 30);
+    egui_combobox_bind(&ctx, cb, cb_buf, (uint16_t)sizeof(cb_buf), NULL);
+    egui_combobox_set_items(&ctx, cb, opts, 2u);
+    egui_combobox_set_flags(&ctx, cb, EGUI_COMBO_READONLY);
+
+    egui_layout(&ctx);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 10), (int16_t)(ctx.nodes[ta].y + 10), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[ta].x + 10), (int16_t)(ctx.nodes[ta].y + 10), false);
+    CHECK(ctx.focused_node == ta);
+    egui_input_set_composition(&ctx, "nihao");
+    CHECK(ctx.ime_comp[0] == '\0');
+
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 10), (int16_t)(ctx.nodes[cb].y + 10), true);
+    egui_input_touch(&ctx, (int16_t)(ctx.nodes[cb].x + 10), (int16_t)(ctx.nodes[cb].y + 10), false);
+    CHECK(ctx.focused_node == cb);
+    egui_input_set_composition(&ctx, "nihao");
+    CHECK(ctx.ime_comp[0] == '\0');
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -2414,5 +2447,6 @@ void run_desktop_core_tests(void)
     test_hide_node_clears_hover_and_tooltip();
     test_modal_promote_restores_focus();
     test_overlay_symmetric_cleanup_and_drawer_replace();
+    test_ime_rejected_on_readonly_textarea_and_combobox();
     test_memory_safety_regressions();
 }
