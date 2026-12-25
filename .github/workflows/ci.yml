@@ -40,9 +40,9 @@ jobs:
       - name: Static analysis (cppcheck)
         run: |
           cppcheck --enable=warning,performance,portability --error-exitcode=1 --std=c11 \
-            -Iinclude -Isrc -DEGUI_DESKTOP=0 src/core/
+            -Iinclude -Isrc -DEGUI_DESKTOP=0 src/core/ src/overlay/ src/widgets/ src/async/ src/font/
           cppcheck --enable=warning,performance,portability --error-exitcode=1 --std=c11 \
-            -Iinclude -Isrc -DEGUI_DESKTOP=1 -DEGUI_COLOR_DEPTH=32 src/core/
+            -Iinclude -Isrc -DEGUI_DESKTOP=1 -DEGUI_COLOR_DEPTH=32 src/core/ src/overlay/ src/widgets/ src/async/ src/font/
 
       - name: Generate compile_commands.json
         run: |
