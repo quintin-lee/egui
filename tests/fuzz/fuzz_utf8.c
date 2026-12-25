@@ -20,18 +20,30 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     if (!data) return 0;
     size_t n = size > (UTF8_FUZZ_CAP - 1u) ? (UTF8_FUZZ_CAP - 1u) : size;
-    static char buf[UTF8_FUZZ_CAP];
-    if (n > 0u) memcpy(buf, data, n);
-    buf[n] = '\0';
+    /* Exact-sized non-NUL heap slice so ASan catches any out-of-bounds read. */
+    char *slice = (char *)malloc(n > 0u ? n : 1u);
+    char *cstr = (char *)malloc(n + 1u);
+    if (!slice || !cstr) {
+        free(slice);
+        free(cstr);
+        return 0;
+    }
+    if (n > 0u) {
+        memcpy(slice, data, n);
+        memcpy(cstr, data, n);
+    } else {
+        slice[0] = '\0';
+    }
+    cstr[n] = '\0';
 
     uint16_t len = (uint16_t)n;
     uint16_t pos = 0u;
     uint32_t steps = 0u;
     while (pos < len) {
         uint32_t cp = 0u;
-        uint16_t step_len = egui__utf8_decode_cp(buf, len, pos, &cp);
-        uint16_t nxt = egui__utf8_next(buf, len, pos);
-        if (step_len == 0u || nxt <= pos || nxt > len) EGUI_FUZZ_TRAP();
+        uint16_t step_end = egui__utf8_decode_cp(slice, len, pos, &cp);
+        uint16_t nxt = egui__utf8_next(slice, len, pos);
+        if (step_end <= pos || step_end > len || nxt <= pos || nxt > len) EGUI_FUZZ_TRAP();
         pos = nxt;
         if (++steps > (uint32_t)len + 1u) EGUI_FUZZ_TRAP();
     }
@@ -39,7 +51,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     pos = len;
     steps = 0u;
     while (pos > 0u) {
-        uint16_t prev = egui__utf8_prev(buf, pos);
+        uint16_t prev = egui__utf8_prev(cstr, pos);
         if (prev >= pos) EGUI_FUZZ_TRAP();
         pos = prev;
         if (++steps > (uint32_t)len + 1u) EGUI_FUZZ_TRAP();
@@ -49,7 +61,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     static GuiHal hal = { 240, 160, NULL, NULL };
     egui_init(&ctx, hal, NULL);
     int16_t mw = 0, mh = 0;
-    egui_measure_text_wrapped(&ctx, buf, 12u, 120, &mw, &mh);
+    egui_measure_text_wrapped(&ctx, cstr, 12u, 120, &mw, &mh);
+    free(slice);
+    free(cstr);
     return 0;
 }
 

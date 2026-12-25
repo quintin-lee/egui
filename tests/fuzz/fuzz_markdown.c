@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define FUZZ_MAX_BLOCKS 64u
@@ -18,10 +19,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     if (!data) return 0;
-    size_t n = size > (FUZZ_MAX_SRC - 1u) ? (FUZZ_MAX_SRC - 1u) : size;
-    static char buf[FUZZ_MAX_SRC];
+    size_t n = size > FUZZ_MAX_SRC ? FUZZ_MAX_SRC : size;
+    /* Exact-sized heap buffer (no trailing NUL) so ASan catches any 1-byte slice over-read. */
+    char *buf = (char *)malloc(n > 0u ? n : 1u);
+    if (!buf) return 0;
     if (n > 0u) memcpy(buf, data, n);
-    buf[n] = '\0';
+    else buf[0] = '\0';
 
     static GuiDocBlock blocks[FUZZ_MAX_BLOCKS];
     uint32_t count = egui_md_parse_blocks(buf, (uint32_t)n, blocks, FUZZ_MAX_BLOCKS);
@@ -49,6 +52,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     (void)egui_docview_set_blocks(&ctx, dv, blocks, count);
     egui_layout(&ctx);
     egui_render_frame(&ctx, ptrs);
+    free(buf);
     return 0;
 }
 

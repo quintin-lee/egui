@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define RT_FUZZ_MAX_SPANS 16u
@@ -18,22 +19,21 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     if (!data) return 0;
-    size_t n = size > (RT_FUZZ_MAX_SRC - 1u) ? (RT_FUZZ_MAX_SRC - 1u) : size;
-    static char buf[RT_FUZZ_MAX_SRC];
-    if (n > 0u) memcpy(buf, data, n);
-    buf[n] = '\0';
-
-    /* Partition input into multiple rich spans using zero-bytes or fixed strides */
+    size_t n = size > RT_FUZZ_MAX_SRC ? RT_FUZZ_MAX_SRC : size;
+    /* Partition input into multiple rich spans using exact-sized heap allocations for ASan. */
     static GuiRichSpan spans[RT_FUZZ_MAX_SPANS];
-    static char span_strs[RT_FUZZ_MAX_SPANS][256];
+    char *span_strs[RT_FUZZ_MAX_SPANS];
+    memset(span_strs, 0, sizeof(span_strs));
     uint16_t scount = 0u;
     size_t pos = 0u;
     while (pos < n && scount < RT_FUZZ_MAX_SPANS) {
         uint8_t tag = (uint8_t)data[pos];
-        size_t chunk = 1u + (size_t)(tag & 0x3Fu);
+        size_t chunk = 1u + (size_t)(tag & 0x7Fu);
         if (pos + chunk > n) chunk = n - pos;
         if (chunk > 255u) chunk = 255u;
-        memcpy(span_strs[scount], buf + pos, chunk);
+        span_strs[scount] = (char *)malloc(chunk + 1u);
+        if (!span_strs[scount]) break;
+        memcpy(span_strs[scount], data + pos, chunk);
         span_strs[scount][chunk] = '\0';
         spans[scount].text = span_strs[scount];
         spans[scount].color = (GuiColor)(0x1234u + (uint32_t)scount * 0x1111u);
@@ -63,6 +63,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     if (n > 2u) {
         (void)egui_richtext_hit_link(&ctx, rt, (int16_t)(data[0] % 220u), (int16_t)(data[1] % 120u));
     }
+    for (uint16_t i = 0u; i < scount; i++) free(span_strs[i]);
     return 0;
 }
 
