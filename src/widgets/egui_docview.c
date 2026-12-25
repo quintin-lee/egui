@@ -58,6 +58,11 @@ void egui__dv_paint_slice(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
                            GuiColor color, bool bold)
 {
     if (!text || len == 0u || !tile || !clip) return;
+    bool has_fb = false;
+#if EGUI_DESKTOP
+    has_fb = (ctx && ctx->font_backend != 0);
+#endif
+    uint8_t pfs = (bold && has_fb) ? (uint8_t)(fs | EGUI_FONT_BOLD) : fs;
     char tmp[128];
     uint32_t off = 0u;
     int32_t cur_x = pen_x;
@@ -66,7 +71,7 @@ void egui__dv_paint_slice(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
         int32_t chunk_w = 0;
         while (off + chunk < len) {
             uint16_t clen = 0u;
-            int16_t cw = egui__dv_cp_width_bounded(ctx, text, len, off + chunk, &clen, fs);
+            int16_t cw = egui__dv_cp_width_bounded(ctx, text, len, off + chunk, &clen, pfs);
             if (clen == 0u) break;
             if (chunk + clen >= (uint32_t)sizeof(tmp)) {
                 if (chunk == 0u) {
@@ -89,11 +94,6 @@ void egui__dv_paint_slice(const GuiCtx *ctx, GuiColor *buf, int16_t stride,
         tmp[chunk] = '\0';
         if (cur_x <= clip->x2 && cur_x + chunk_w >= clip->x1) {
             int16_t px = dv_clamp_i16(cur_x);
-            bool has_fb = false;
-#if EGUI_DESKTOP
-            has_fb = (ctx->font_backend != 0);
-#endif
-            uint8_t pfs = (bold && has_fb) ? (uint8_t)(fs | EGUI_FONT_BOLD) : fs;
             egui__paint_str_at(ctx, buf, stride, tile, clip, px, pen_y, tmp, pfs, color);
             if (bold && !has_fb) {
                 egui__paint_str_at(ctx, buf, stride, tile, clip, (int16_t)(px + 1), pen_y,
@@ -534,6 +534,9 @@ void egui__dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t
         uint8_t boost = EGUI_DESKTOP ? ((lvl <= 1u) ? 6u : (lvl == 2u ? 3u : 1u))
                                      : ((lvl <= 1u) ? 4u : (lvl == 2u ? 2u : 0u));
         uint8_t h_fs = (uint8_t)((fs + boost > 64u) ? 64u : (fs + boost));
+#if EGUI_DESKTOP
+        if (ctx && ctx->font_backend) h_fs = (uint8_t)(h_fs | EGUI_FONT_BOLD);
+#endif
         DvWalkRes wr = egui__dv_walk_block_text(ctx, s, b, DV_WALK_MEASURE, b->text, tlen, h_fs,
                                           eff_cw, true, 0u, false, false, 0u, false, 0u, 0u, 0u,
                                           (GuiColor *)0, 0, (const GuiRect *)0, (const GuiRect *)0,
@@ -559,10 +562,10 @@ void egui__dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t
         uint8_t code_fs = (uint8_t)(fs | EGUI_FONT_MONO);
         int16_t tw = (int16_t)(eff_cw - pad * 2);
         if (tw < 8) tw = 8;
-        DvWalkRes wr = egui__dv_text_walk(ctx, DV_WALK_MEASURE, b->text, tlen, code_fs, tw, false,
-                                    0u, false, 0u, 0u, 0u,
-                                    (GuiColor *)0, 0, (const GuiRect *)0, (const GuiRect *)0,
-                                    0, 0, 0, 0);
+        DvWalkRes wr = egui__dv_walk_block_text(ctx, s, b, DV_WALK_MEASURE, b->text, tlen, code_fs,
+                                                tw, false, 0u, false, false, 0u, false, 0u, 0u, 0u,
+                                                (GuiColor *)0, 0, (const GuiRect *)0,
+                                                (const GuiRect *)0, 0, 0, 0, 0);
         out->hdr_h = hdr_h;
         out->has_copy = true;
         out->copy_x2_rel = (int16_t)(eff_cw - 7);
@@ -817,8 +820,15 @@ void egui__dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t
         bool is_card = (b->kind == EGUI_DOC_CODE || b->kind == EGUI_DOC_DIFF ||
                         b->kind == EGUI_DOC_TOOL_CALL || b->kind == EGUI_DOC_IMAGE);
         int32_t y_top = is_card ? out->total_h : (out->total_h + 4);
-        int16_t rx2 = (int16_t)(eff_cw - (is_card ? pad : 0));
+        int16_t min_x = is_card ? pad : 0;
+        int16_t rx2 = (int16_t)(eff_cw - min_x);
+        uint8_t kept = 0u;
         for (int16_t ai = (int16_t)n_act - 1; ai >= 0; ai--) {
+            if (rx2 < min_x) {
+                out->action_x1_rel[ai] = 0;
+                out->action_x2_rel[ai] = -1;
+                continue;
+            }
             const GuiDocAction *act = &b->actions[ai];
             const char *lbl = act->label ? act->label : "";
             uint32_t llen = (uint32_t)strlen(lbl);
@@ -828,11 +838,13 @@ void egui__dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t
             if (bw > eff_cw - pad * 2) bw = (eff_cw > pad * 2) ? (eff_cw - pad * 2) : eff_cw;
             int16_t bx2 = rx2;
             int16_t bx1 = dv_clamp_i16((int32_t)bx2 - bw + 1);
-            if (bx1 < (is_card ? pad : 0)) bx1 = is_card ? pad : 0;
+            if (bx1 < min_x) bx1 = min_x;
             out->action_x1_rel[ai] = bx1;
             out->action_x2_rel[ai] = bx2;
+            kept++;
             rx2 = dv_clamp_i16((int32_t)bx1 - gap - 1);
         }
+        (void)kept;
         out->action_count = n_act;
         out->action_y1_rel = y_top;
         out->action_y2_rel = y_top + btn_h - 1;
@@ -1675,6 +1687,9 @@ bool egui_docview_set_blocks(GuiCtx *ctx, GuiIdx idx, const GuiDocBlock *blocks,
     s->sel_anchor_off = 0u;
     s->sel_caret_block = 0u;
     s->sel_caret_off = 0u;
+#if EGUI_DESKTOP
+    egui_anim_stop(ctx, idx, 0xD001u);
+#endif
     s->layout_dirty = true;
     dv_search_recompute(s, s->search_current);
     dv_sync_scroll(ctx, idx, s, true);
@@ -1707,6 +1722,7 @@ void egui_docview_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
 {
     GuiDocViewSlot *s = ensure_dv(ctx, idx);
     if (!s) return;
+    bool plain_changed = (((s->flags ^ flags) & EGUI_DOCVIEW_PLAIN_TEXT) != 0u);
     s->flags = flags;
     if ((flags & EGUI_DOCVIEW_SELECTABLE) == 0u) {
         s->sel_anchor_block = 0u;
@@ -1714,6 +1730,10 @@ void egui_docview_set_flags(GuiCtx *ctx, GuiIdx idx, uint8_t flags)
         s->sel_caret_block = 0u;
         s->sel_caret_off = 0u;
         s->dragging_sel = false;
+    }
+    if (plain_changed) {
+        s->layout_dirty = true;
+        dv_sync_scroll(ctx, idx, s, false);
     }
     egui_invalidate_node(ctx, idx);
 }
@@ -1808,6 +1828,9 @@ void egui_docview_set_scroll(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
 {
     GuiDocViewSlot *s = ensure_dv(ctx, idx);
     if (!s) return;
+#if EGUI_DESKTOP
+    egui_anim_stop(ctx, idx, 0xD001u);
+#endif
     GuiRect body;
     int32_t total_h = 0;
     int32_t max_s = dv_max_scroll_c(ctx, idx, s, &body, &total_h);
@@ -1862,6 +1885,7 @@ void egui_docview_scroll_to(GuiCtx *ctx, GuiIdx idx, int32_t scroll_y)
                               EGUI_EASE_OUT_QUAD, dv_smooth_step, NULL);
         return;
     }
+    egui_anim_stop(ctx, idx, 0xD001u);
 #endif
     s->scroll_y = scroll_y;
     s->sticky_bottom = (max_s <= 0 || scroll_y >= max_s - 4);
@@ -1905,6 +1929,9 @@ void egui_docview_scroll_to_bottom(GuiCtx *ctx, GuiIdx idx)
 {
     GuiDocViewSlot *s = ensure_dv(ctx, idx);
     if (!s) return;
+#if EGUI_DESKTOP
+    egui_anim_stop(ctx, idx, 0xD001u);
+#endif
     s->sticky_bottom = true;
     dv_sync_scroll(ctx, idx, s, true);
     egui_invalidate_node(ctx, idx);

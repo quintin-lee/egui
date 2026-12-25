@@ -377,7 +377,10 @@ static uint16_t ta_hit_2d(const GuiCtx *ctx, GuiIdx idx, const GuiTextAreaSlot *
 
     int16_t sx_off = 0;
     if ((ta->flags & EGUI_TEXTAREA_NOWRAP) != 0u) sx_off = ta->scroll_x;
-    int16_t local_x = (int16_t)(x - body.x1 + sx_off);
+    int32_t local_x32 = (int32_t)x - body.x1 + sx_off;
+    if (local_x32 < 0) local_x32 = 0;
+    if (local_x32 > 32767) local_x32 = 32767;
+    int16_t local_x = (int16_t)local_x32;
     uint16_t ln_len = (uint16_t)(ln.end - ln.start);
     uint16_t max_off = ln_len;
     // For soft-broken lines, the byte at ln.end may be the start of the
@@ -1232,6 +1235,7 @@ static void ta_paint_line_chunks(const GuiCtx *ctx, GuiColor *buf, int16_t strid
 {
     char chunk[256];
     uint16_t off = 0u;
+    int32_t pen_x32 = x0;
     while (off < line_len) {
         uint16_t take = (uint16_t)(line_len - off);
         if (take > 255u) {
@@ -1241,8 +1245,13 @@ static void ta_paint_line_chunks(const GuiCtx *ctx, GuiColor *buf, int16_t strid
         }
         for (uint16_t k = 0u; k < take; k++) chunk[k] = line_ptr[off + k];
         chunk[take] = '\0';
-        int16_t pen_x = (int16_t)(x0 + egui__caret_x(ctx, line_ptr, off, font_size));
-        egui__paint_str_at(ctx, buf, stride, tile, clip, pen_x, y0, chunk, font_size, color);
+        int32_t cw = egui__caret_x(ctx, chunk, take, font_size);
+        if (pen_x32 > clip->x2) break;
+        if (pen_x32 + cw >= clip->x1) {
+            int16_t pen_x = egui__clamp_i16(pen_x32);
+            egui__paint_str_at(ctx, buf, stride, tile, clip, pen_x, y0, chunk, font_size, color);
+        }
+        pen_x32 += cw;
         off = (uint16_t)(off + take);
     }
 }

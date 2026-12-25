@@ -458,8 +458,8 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
                                       &cur_x, cur_y, lh, &code_in_line);
                 }
                 if (mode == RT_WALK_HIT && (sp->flags & EGUI_RICH_LINK) != 0u) {
-                    int16_t x1 = (int16_t)(sx + cur_x);
-                    int16_t y1 = (int16_t)(sy + cur_y);
+                    int32_t x1 = (int32_t)sx + cur_x;
+                    int32_t y1 = (int32_t)sy + cur_y;
                     if (hx >= x1 && hx < x1 + draw_w && hy >= y1 && hy < y1 + lh) {
                         if (out_hit_link) *out_hit_link = (int32_t)sp->link_id;
                         return;
@@ -469,11 +469,15 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
                                         w_start, w_bytes, sp_fs, cur_off, hx, hy,
                                         &hit_found, &best_off);
                 } else if (mode == RT_WALK_PAINT) {
-                    int16_t text_w = (sp->flags & EGUI_RICH_BOLD) ? (int16_t)(draw_w - 1) : draw_w;
-                    rt_paint_chunk_direct(ctx, buf, stride, tile, clip, sp, sx, sy,
-                                          (int16_t)cur_x, (int16_t)cur_y, w_start, w_bytes, text_w,
-                                          draw_w, lh, sp_fs, base_fg, s->hover_link_id, cur_off,
-                                          sel_a, sel_b, sel_col);
+                    int32_t y1 = (int32_t)sy + cur_y;
+                    if (clip && y1 <= clip->y2 && y1 + lh - 1 >= clip->y1 &&
+                        cur_x <= 32767 && cur_y <= 32767) {
+                        int16_t text_w = (sp->flags & EGUI_RICH_BOLD) ? (int16_t)(draw_w - 1) : draw_w;
+                        rt_paint_chunk_direct(ctx, buf, stride, tile, clip, sp, sx, sy,
+                                              (int16_t)cur_x, (int16_t)cur_y, w_start, w_bytes, text_w,
+                                              draw_w, lh, sp_fs, base_fg, s->hover_link_id, cur_off,
+                                              sel_a, sel_b, sel_col);
+                    }
                 }
                 cur_x += ww;
                 cur_off += w_bytes;
@@ -499,10 +503,11 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
                         rt_code_open_line(mode, buf, stride, tile, clip, sx, sy,
                                           &cur_x, cur_y, lh, &code_in_line);
                     }
+                    int16_t cp_adv = (sp->flags & EGUI_RICH_BOLD) ? (int16_t)(cw + 1) : cw;
                     if (mode == RT_WALK_HIT && (sp->flags & EGUI_RICH_LINK) != 0u) {
-                        int16_t x1 = (int16_t)(sx + cur_x);
-                        int16_t y1 = (int16_t)(sy + cur_y);
-                        if (hx >= x1 && hx < x1 + cw && hy >= y1 && hy < y1 + lh) {
+                        int32_t x1 = (int32_t)sx + cur_x;
+                        int32_t y1 = (int32_t)sy + cur_y;
+                        if (hx >= x1 && hx < x1 + cp_adv && hy >= y1 && hy < y1 + lh) {
                             if (out_hit_link) *out_hit_link = (int32_t)sp->link_id;
                             return;
                         }
@@ -511,12 +516,16 @@ static void rt_walk(const GuiCtx *ctx, const GuiRichTextSlot *s, uint8_t font_si
                                             w_start + pos, clen, sp_fs, cur_off + pos, hx, hy,
                                             &hit_found, &best_off);
                     } else if (mode == RT_WALK_PAINT) {
-                        rt_paint_chunk_direct(ctx, buf, stride, tile, clip, sp, sx, sy,
-                                              (int16_t)cur_x, (int16_t)cur_y, w_start + pos, clen,
-                                              cw, cw, lh, sp_fs, base_fg, s->hover_link_id,
-                                              cur_off + pos, sel_a, sel_b, sel_col);
+                        int32_t y1 = (int32_t)sy + cur_y;
+                        if (clip && y1 <= clip->y2 && y1 + lh - 1 >= clip->y1 &&
+                            cur_x <= 32767 && cur_y <= 32767) {
+                            rt_paint_chunk_direct(ctx, buf, stride, tile, clip, sp, sx, sy,
+                                                  (int16_t)cur_x, (int16_t)cur_y, w_start + pos, clen,
+                                                  cw, cp_adv, lh, sp_fs, base_fg, s->hover_link_id,
+                                                  cur_off + pos, sel_a, sel_b, sel_col);
+                        }
                     }
-                    cur_x += cw;
+                    cur_x += cp_adv;
                     pos = (uint16_t)(pos + clen);
                 }
                 cur_off += w_bytes;
@@ -986,8 +995,10 @@ static bool mb_geom(const GuiCtx *ctx, GuiRect *out_box, GuiRect *out_title,
     // to the screen minus 20 px so the box never covers the entire
     // display.
     int16_t btn_h = EGUI_LAYOUT_CTRL_MIN_H;
-    int16_t box_h = (int16_t)(pad * 2 + hdr_h + 8 + mh + 12 + btn_h);
-    if (box_h > sh - 20) box_h = (int16_t)(sh - 20);
+    int32_t box_h32 = (int32_t)pad * 2 + hdr_h + 8 + mh + 12 + btn_h;
+    if (box_h32 > sh - 20) box_h32 = sh - 20;
+    if (box_h32 < 0) box_h32 = 0;
+    int16_t box_h = (int16_t)box_h32;
 
     int16_t bx1 = (int16_t)((sw - box_w) / 2);
     int16_t by1 = (int16_t)((sh - box_h) / 2);

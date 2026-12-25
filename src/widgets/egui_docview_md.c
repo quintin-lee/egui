@@ -57,13 +57,13 @@ static uint32_t dv_skip_backticks(const char *text, uint32_t pos, uint32_t limit
                                   uint32_t *out_bt, uint32_t *out_close_pos)
 {
     uint32_t bt = 0u;
-    while (pos + bt < limit && text[pos + bt] == '`' && bt < 9u) bt++;
-    if (bt == 0u || bt > 8u) return 0u;
+    while (pos + bt < limit && text[pos + bt] == '`') bt++;
+    if (bt == 0u) return 0u;
     uint32_t p = pos + bt;
     while (p < limit) {
         if (text[p] == '`') {
             uint32_t rc = 0u;
-            while (p + rc < limit && text[p + rc] == '`' && rc <= bt + 1u) rc++;
+            while (p + rc < limit && text[p + rc] == '`') rc++;
             if (rc == bt) {
                 if (out_bt) *out_bt = bt;
                 if (out_close_pos) *out_close_pos = p;
@@ -117,11 +117,7 @@ void egui__dv_md_scan_range(const char *text, uint32_t start, uint32_t end,
         /* 2. Inline code span (`...` .. ````````). */
         if (c == '`') {
             uint32_t bt = 0u;
-            while (pos + bt < end && text[pos + bt] == '`' && bt < 9u) bt++;
-            if (bt > 8u) {
-                pos += bt;
-                continue;
-            }
+            while (pos + bt < end && text[pos + bt] == '`') bt++;
             uint32_t limit = pos + bt + DV_MD_MAX_SPAN;
             if (limit > end || limit < pos) limit = end;
             uint32_t close_pos = 0u;
@@ -986,10 +982,15 @@ static bool md_parse_fence(const char *src, uint32_t s, uint32_t e,
     uint32_t cnt = 0u;
     while (p + cnt < e && src[p + cnt] == fc) cnt++;
     if (cnt < 3u) return false;
-    if (out_ch) *out_ch = fc;
-    if (out_count) *out_count = cnt;
     uint32_t ls = md_skip_hs(src, p + cnt, e);
     uint32_t le = md_trim_right(src, ls, e);
+    if (fc == '`') {
+        for (uint32_t k = ls; k < le; k++) {
+            if (src[k] == '`') return false;
+        }
+    }
+    if (out_ch) *out_ch = fc;
+    if (out_count) *out_count = cnt;
     if (out_lang_s) *out_lang_s = ls;
     if (out_lang_e) *out_lang_e = le;
     return true;

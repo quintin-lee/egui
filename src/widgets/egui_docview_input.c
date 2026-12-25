@@ -270,7 +270,13 @@ void egui__docview_touch_down(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
                 }
                 uint32_t rem = blen - win_s;
                 uint16_t win_len = (rem > 32768u) ? 32768u : (uint16_t)rem;
-                uint16_t rel_pos = (off >= win_s && (off - win_s) < win_len)
+                if (rem > 32768u) {
+                    while (win_len > 0u &&
+                           (((uint8_t)s->blocks[bi].text[win_s + win_len] & 0xC0u) == 0x80u)) {
+                        win_len--;
+                    }
+                }
+                uint16_t rel_pos = (off >= win_s && (off - win_s) <= win_len)
                                        ? (uint16_t)(off - win_s)
                                        : 0u;
                 uint16_t wa = rel_pos, wb = rel_pos;
@@ -306,7 +312,7 @@ bool egui__docview_touch_drag(GuiCtx *ctx, GuiIdx idx, int16_t x, int16_t y)
     uint32_t bi = 0u, off = 0u;
     DvHitPart part = dv_hit_test_point(ctx, idx, s, x, y, &bi, &off,
                                        (bool *)0, (DvLinkInfo *)0, (uint8_t *)0);
-    if (part == DV_HIT_NONE) return true;
+    if (part != DV_HIT_TEXT) return true;
     if (s->sel_caret_block != bi || s->sel_caret_off != off) {
         s->sel_caret_block = bi;
         s->sel_caret_off = off;

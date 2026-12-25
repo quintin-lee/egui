@@ -1271,9 +1271,13 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                 break;
             }
             uint16_t clen = 0u;
-            int16_t cw = egui__dv_cp_width_bounded(ctx, text, text_len, line_end, &clen, fs);
+            uint8_t mfs = fs;
+#if EGUI_DESKTOP
+            if (cur_bold && ctx->font_backend) mfs = (uint8_t)(fs | EGUI_FONT_BOLD);
+#endif
+            int16_t cw = egui__dv_cp_width_bounded(ctx, text, text_len, line_end, &clen, mfs);
             if (clen == 0u) break;
-            if (line_end > line_start && line_w + cw > max_w) {
+            if (line_w > 0 && line_w + cw > max_w) {
                 if (has_space && last_space_end > line_start) {
                     uint32_t vis_end = last_space_end;
                     while (vis_end > line_start && text[vis_end - 1u] == ' ') vis_end--;
@@ -1290,6 +1294,9 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                 last_space_end = line_end;
                 has_space = true;
             }
+        }
+        if (line_w > res.max_line_w) {
+            res.max_line_w = (line_w > 32767) ? 32767 : (int16_t)line_w;
         }
         if (line_end == text_len && !forced_nl) next_off = text_len + 1u;
 
@@ -1343,7 +1350,11 @@ DvWalkRes egui__dv_ansi_walk(const GuiCtx *ctx, DvWalkMode mode,
                         p++;
                     }
                     if (p > run_s) {
-                        int32_t sw = egui__dv_slice_width(ctx, text, run_s, p, fs);
+                        uint8_t rfs = fs;
+#if EGUI_DESKTOP
+                        if (cur_bold && ctx->font_backend) rfs = (uint8_t)(fs | EGUI_FONT_BOLD);
+#endif
+                        int32_t sw = egui__dv_slice_width(ctx, text, run_s, p, rfs);
                         egui__dv_paint_slice(ctx, buf, stride, tile, clip,
                                              dv_clamp_i16(pen_x), ly,
                                              text + run_s, p - run_s, fs, cur_fg, cur_bold);
@@ -1423,7 +1434,21 @@ uint32_t egui__dv_ansi_copy_clean(const char *src, uint32_t start, uint32_t end,
             p = sgr_next;
             continue;
         }
-        dst[out++] = src[p++];
+        uint8_t clen = dv_utf8_char_len((uint8_t)src[p]);
+        if (clen == 0u) clen = 1u;
+        if (p + clen > end) clen = 1u;
+        else {
+            for (uint8_t k = 1u; k < clen; k++) {
+                if (((uint8_t)src[p + k] & 0xC0u) != 0x80u) {
+                    clen = 1u;
+                    break;
+                }
+            }
+        }
+        if (out + clen > cap) break;
+        for (uint8_t k = 0u; k < clen; k++) dst[out + k] = src[p + k];
+        out += clen;
+        p += clen;
     }
     return out;
 }

@@ -260,11 +260,11 @@ static bool kb_is_text_target(const GuiCtx *ctx, GuiIdx idx)
  */
 static GuiIdx kb_resolve_target(GuiCtx *ctx, GuiKeyboardSlot *s)
 {
-    if (kb_is_text_target(ctx, s->target)) {
+    if (kb_is_text_target(ctx, s->target) && egui__is_focusable(ctx, s->target)) {
         egui__set_focus(ctx, s->target);
         return s->target;
     }
-    if (kb_is_text_target(ctx, ctx->focused_node)) {
+    if (kb_is_text_target(ctx, ctx->focused_node) && egui__is_focusable(ctx, ctx->focused_node)) {
         return ctx->focused_node;
     }
     return EGUI_NULL_IDX;
@@ -316,6 +316,8 @@ static void kb_activate_key(GuiCtx *ctx, GuiIdx idx, GuiKeyboardSlot *s, uint8_t
         target = kb_resolve_target(ctx, s);
         if (target != EGUI_NULL_IDX) {
             egui_input_text(ctx, kd->label);
+            s = find_kb_slot(ctx, idx);
+            if (!s) return;
         }
         if (s->mode == (uint8_t)EGUI_KB_UPPER && (s->flags & EGUI_KB_AUTO_LOWER) != 0u) {
             s->mode = (uint8_t)EGUI_KB_LOWER;
@@ -326,6 +328,8 @@ static void kb_activate_key(GuiCtx *ctx, GuiIdx idx, GuiKeyboardSlot *s, uint8_t
         target = kb_resolve_target(ctx, s);
         if (target != EGUI_NULL_IDX) {
             egui_input_text(ctx, " ");
+            s = find_kb_slot(ctx, idx);
+            if (!s) return;
         }
         break;
     case KB_KEY_BKSP:
@@ -333,6 +337,8 @@ static void kb_activate_key(GuiCtx *ctx, GuiIdx idx, GuiKeyboardSlot *s, uint8_t
         if (target != EGUI_NULL_IDX) {
             egui_input_key(ctx, EGUI_KEY_BACKSPACE, true);
             egui_input_key(ctx, EGUI_KEY_BACKSPACE, false);
+            s = find_kb_slot(ctx, idx);
+            if (!s) return;
         }
         break;
     case KB_KEY_ENTER:
@@ -340,9 +346,13 @@ static void kb_activate_key(GuiCtx *ctx, GuiIdx idx, GuiKeyboardSlot *s, uint8_t
         if (target != EGUI_NULL_IDX) {
             egui_input_key(ctx, EGUI_KEY_ENTER, true);
             egui_input_key(ctx, EGUI_KEY_ENTER, false);
+            s = find_kb_slot(ctx, idx);
+            if (!s) return;
         }
         if (s->on_submit) {
             s->on_submit(idx, target, ctx->user_data);
+            s = find_kb_slot(ctx, idx);
+            if (!s) return;
         }
         break;
     default:
