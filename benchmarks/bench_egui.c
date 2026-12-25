@@ -79,7 +79,9 @@ static uint64_t now_us(void)
     LARGE_INTEGER cnt;
     if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&cnt);
-    return (uint64_t)((cnt.QuadPart * 1000000LL) / freq.QuadPart);
+    uint64_t q = (uint64_t)cnt.QuadPart;
+    uint64_t f = (uint64_t)freq.QuadPart;
+    return (f > 0u) ? (q / f) * 1000000ull + ((q % f) * 1000000ull) / f : 0u;
 #else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
