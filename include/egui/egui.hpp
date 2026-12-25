@@ -429,7 +429,7 @@ public:
     /** Registers a `TAG_CUSTOM` vtable and returns its runtime type ID. */
     [[nodiscard]] uint8_t register_custom(const GuiCustomWidgetOps *ops) noexcept
     {
-        if (!abi_ok_) return 0u;
+        if (!abi_ok_) return EGUI_CUSTOM_TYPE_INVALID;
         return egui_custom_register(&ctx_, ops);
     }
 
