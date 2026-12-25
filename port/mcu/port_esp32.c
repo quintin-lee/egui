@@ -58,6 +58,7 @@ extern esp_lcd_panel_handle_t g_panel;
 static SemaphoreHandle_t s_flush_done;
 static GuiColor *s_dma_tiles[2];
 static volatile bool s_dma_inflight;
+static volatile uint32_t s_dma_timeouts;
 
 bool egui_port_on_color_trans_done(esp_lcd_panel_io_handle_t panel_io,
                                    esp_lcd_panel_io_event_data_t *edata, void *user_ctx);
@@ -133,7 +134,20 @@ static void panel_flush_tile(const GuiRect *area, const GuiColor *pixels)
 #else
     uint32_t wait_ticks = 100u;
 #endif
-    if (xSemaphoreTake(s_flush_done, wait_ticks) != pdTRUE) return;
+    /* Retry waiting for the previous DMA transfer so a slow panel cannot overlap
+     * buffers; if the bus remains stalled, keep s_dma_inflight set and drop the
+     * new transfer rather than triggering CPU/DMA corruption. */
+    bool acquired = false;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        if (xSemaphoreTake(s_flush_done, wait_ticks) == pdTRUE) {
+            acquired = true;
+            break;
+        }
+    }
+    if (!acquired || s_dma_inflight) {
+        s_dma_timeouts++;
+        return;
+    }
     s_dma_inflight = true;
     if (esp_lcd_panel_draw_bitmap(g_panel, area->x1, area->y1,
                                   area->x2 + 1, area->y2 + 1, pixels) != ESP_OK) {

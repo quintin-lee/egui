@@ -158,10 +158,26 @@ void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
     s_spi_dma_busy = 0u;
 }
 
-/** GuiHal::fill_rect_cb using STM32 DMA2D register-to-memory RGB565 fill. */
+/** Software fallback fill used when DMA2D color mode is unavailable or HAL fails. */
+static void stm32_sw_fill_rect(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor c)
+{
+    int16_t x1 = (r->x1 < 0) ? 0 : r->x1;
+    int16_t x2 = (r->x2 >= stride) ? (int16_t)(stride - 1) : r->x2;
+    if (x1 > x2 || r->y1 < 0 || r->y1 > r->y2) return;
+    for (int32_t y = r->y1; y <= r->y2; y++) {
+        GuiColor *row = buf + y * stride + x1;
+        for (int32_t x = x1; x <= x2; x++) *row++ = c;
+    }
+}
+
+/** GuiHal::fill_rect_cb using STM32 DMA2D register-to-memory fill with SW fallback. */
 static void dma2d_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor c)
 {
     if (!buf || !r || stride <= 0 || r->x1 > r->x2 || r->y1 > r->y2) return;
+#if EGUI_COLOR_DEPTH == 32 && !defined(DMA2D_OUTPUT_ARGB8888)
+    stm32_sw_fill_rect(buf, stride, r, c);
+    return;
+#else
     uint32_t w = (uint32_t)(r->x2 - r->x1 + 1);
     uint32_t h = (uint32_t)(r->y2 - r->y1 + 1);
     if ((uint32_t)stride < w) return;
@@ -172,12 +188,20 @@ static void dma2d_fill(GuiColor *buf, int16_t stride, const GuiRect *r, GuiColor
     DMA2D_HandleTypeDef hdma2d = { 0 };
     hdma2d.Instance = DMA2D;
     hdma2d.Init.Mode = DMA2D_R2M;
+#if EGUI_COLOR_DEPTH == 32
+    hdma2d.Init.ColorMode = DMA2D_OUTPUT_ARGB8888;
+#else
     hdma2d.Init.ColorMode = DMA2D_OUTPUT_RGB565;
+#endif
     hdma2d.Init.OutputOffset = (uint32_t)stride - w;
-    (void)HAL_DMA2D_Init(&hdma2d);
-    (void)HAL_DMA2D_Start(&hdma2d, (uint32_t)c, (uint32_t)(uintptr_t)dst, w, h);
-    (void)HAL_DMA2D_PollForTransfer(&hdma2d, 100);
+    if (HAL_DMA2D_Init(&hdma2d) != HAL_OK ||
+        HAL_DMA2D_Start(&hdma2d, (uint32_t)c, (uint32_t)(uintptr_t)dst, w, h) != HAL_OK ||
+        HAL_DMA2D_PollForTransfer(&hdma2d, 100) != HAL_OK) {
+        stm32_sw_fill_rect(buf, stride, r, c);
+        return;
+    }
     stm32_dcache_clean_invalidate(dst, span_bytes);
+#endif
 }
 
 /** GuiHal::flush_cb: wait on prior SPI DMA upload and launch async DMA for @p area. */
