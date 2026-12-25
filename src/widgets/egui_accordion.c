@@ -284,12 +284,31 @@ void egui__accordion_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
     }
 
     /* Hide any direct child that is neither an expanded panel nor an open
-     * modal; POS_ABSOLUTE children manage their own visibility. */
+     * overlay (modal/popover/drawer); POS_ABSOLUTE children manage their own visibility. */
     for (GuiIdx c = n->first_child; c < EGUI_MAX_NODES; c = ctx->nodes[c].next_sibling) {
         if (ctx->nodes[c].tag == TAG_MODAL) {
             if (!egui__modal_contains(ctx, c)) egui__hide_subtree(ctx, c);
             continue;
         }
+#if EGUI_USE_POPOVER_DRAWER
+        if (ctx->nodes[c].tag == TAG_POPOVER) {
+            if (!(egui_popover_is_open(ctx) && ctx->popover.node == c)) {
+                egui__hide_subtree(ctx, c);
+            }
+            continue;
+        }
+        if (ctx->nodes[c].tag == TAG_DRAWER) {
+            if (!(egui_drawer_is_open(ctx) && ctx->drawer.node == c)) {
+                egui__hide_subtree(ctx, c);
+            }
+            continue;
+        }
+#else
+        if (ctx->nodes[c].tag == TAG_POPOVER || ctx->nodes[c].tag == TAG_DRAWER) {
+            egui__hide_subtree(ctx, c);
+            continue;
+        }
+#endif
         CssComputed cst;
         egui_resolve_style(ctx, &ctx->nodes[c], &cst);
         if (cst.position == POS_ABSOLUTE) continue;

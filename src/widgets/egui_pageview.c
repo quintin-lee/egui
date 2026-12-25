@@ -80,7 +80,7 @@ static bool pv_child_is_page(const GuiCtx *ctx, GuiIdx c)
 {
     if (!egui__node_alive(ctx, c)) return false;
     const GuiNode *cn = &ctx->nodes[c];
-    if (cn->tag == TAG_MODAL) return false;
+    if (cn->tag == TAG_MODAL || cn->tag == TAG_POPOVER || cn->tag == TAG_DRAWER) return false;
     CssComputed cst;
     egui_resolve_style(ctx, cn, &cst);
     return cst.display != 1 && cst.position != POS_ABSOLUTE;
@@ -332,6 +332,25 @@ void egui__pageview_layout(GuiCtx *ctx, GuiIdx idx, const CssComputed *st,
             if (!egui__modal_contains(ctx, c)) egui__hide_subtree(ctx, c);
             continue;
         }
+#if EGUI_USE_POPOVER_DRAWER
+        if (ctx->nodes[c].tag == TAG_POPOVER) {
+            if (!(egui_popover_is_open(ctx) && ctx->popover.node == c)) {
+                egui__hide_subtree(ctx, c);
+            }
+            continue;
+        }
+        if (ctx->nodes[c].tag == TAG_DRAWER) {
+            if (!(egui_drawer_is_open(ctx) && ctx->drawer.node == c)) {
+                egui__hide_subtree(ctx, c);
+            }
+            continue;
+        }
+#else
+        if (ctx->nodes[c].tag == TAG_POPOVER || ctx->nodes[c].tag == TAG_DRAWER) {
+            egui__hide_subtree(ctx, c);
+            continue;
+        }
+#endif
         CssComputed cst;
         egui_resolve_style(ctx, &ctx->nodes[c], &cst);
         if (cst.display == 1) {
