@@ -209,7 +209,9 @@ static const char *json_skip_value(const char *p)
         int depth = 1;
         while (*p && depth > 0) {
             if (*p == '"') {
-                p = json_skip_value(p);
+                const char *next = json_skip_value(p);
+                if (next <= p) break;
+                p = next;
                 continue;
             }
             if (*p == open_c) depth++;
@@ -236,7 +238,9 @@ static const char *json_find_key(const char *obj, const char *key)
             continue;
         }
         if (*p != '"') {
-            p = json_skip_value(p);
+            const char *next = json_skip_value(p);
+            if (next <= p) return NULL;
+            p = next;
             continue;
         }
         const char *ks = p + 1;
@@ -251,7 +255,9 @@ static const char *json_find_key(const char *obj, const char *key)
         if (*p == ':') p++;
         p = json_skip_ws(p);
         if (cur_klen == klen && strncmp(ks, key, klen) == 0) return p;
-        p = json_skip_value(p);
+        const char *next = json_skip_value(p);
+        if (next <= p) return NULL;
+        p = next;
     }
     return NULL;
 }
@@ -518,6 +524,10 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
                                "Failed to open backend pipes");
         return -1;
     }
+    (void)fcntl(in_pipe[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(in_pipe[1], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(out_pipe[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(out_pipe[1], F_SETFD, FD_CLOEXEC);
 
     char *owned_env[6] = { NULL };
     size_t owned_env_cnt = 0u;
@@ -534,13 +544,16 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
         return -1;
     }
     if (pid == 0) {
+        (void)setpgid(0, 0);
         if (dup2(in_pipe[0], STDIN_FILENO) < 0 ||
             dup2(out_pipe[1], STDOUT_FILENO) < 0 ||
             dup2(out_pipe[1], STDERR_FILENO) < 0) {
             _exit(126);
         }
-        close(in_pipe[0]); close(in_pipe[1]);
-        close(out_pipe[0]); close(out_pipe[1]);
+        if (in_pipe[0] > STDERR_FILENO) close(in_pipe[0]);
+        if (in_pipe[1] > STDERR_FILENO) close(in_pipe[1]);
+        if (out_pipe[0] > STDERR_FILENO) close(out_pipe[0]);
+        if (out_pipe[1] > STDERR_FILENO) close(out_pipe[1]);
         if (w->work_cwd[0]) {
             if (chdir(w->work_cwd) != 0) { /* keep parent cwd */ }
         }
@@ -677,12 +690,12 @@ static int worker_run_posix_backend(PcWorker *w, uint32_t job_id)
     if (in_wr_fd >= 0) close(in_wr_fd);
     close(out_pipe[0]);
     if (cancelled) {
-        (void)kill(pid, SIGTERM);
+        (void)kill(-pid, SIGTERM);
         int st = 0;
         if (waitpid(pid, &st, WNOHANG) == 0) {
             SDL_Delay(20u);
             if (waitpid(pid, &st, WNOHANG) == 0) {
-                (void)kill(pid, SIGKILL);
+                (void)kill(-pid, SIGKILL);
                 while (waitpid(pid, &st, 0) < 0 && errno == EINTR) { }
             }
         }
@@ -1021,7 +1034,13 @@ static int pc_worker_thread_fn(void *arg)
             memset(&cev, 0, sizeof(cev));
             cev.job_id = job_id;
             cev.kind = EGUI_WORKER_EV_CANCELLED;
-            (void)egui_worker_queue_push(&w->queue, &cev);
+            while (!egui_worker_queue_push(&w->queue, &cev)) {
+                SDL_LockMutex(w->req_mu);
+                bool run = w->running;
+                SDL_UnlockMutex(w->req_mu);
+                if (!run) break;
+                SDL_Delay(1u);
+            }
             SDL_LockMutex(w->req_mu);
             w->busy = false;
             SDL_UnlockMutex(w->req_mu);
@@ -1083,7 +1102,13 @@ static int pc_worker_thread_fn(void *arg)
             fin.job_id = job_id;
             fin.kind = (res > 0) ? (uint8_t)EGUI_WORKER_EV_DONE
                                  : (uint8_t)EGUI_WORKER_EV_CANCELLED;
-            (void)egui_worker_queue_push(&w->queue, &fin);
+            while (!egui_worker_queue_push(&w->queue, &fin)) {
+                SDL_LockMutex(w->req_mu);
+                bool run = w->running;
+                SDL_UnlockMutex(w->req_mu);
+                if (!run) break;
+                SDL_Delay(1u);
+            }
         }
 
         SDL_LockMutex(w->req_mu);
@@ -1096,6 +1121,9 @@ static int pc_worker_thread_fn(void *arg)
 bool pc_worker_init(PcWorker *w, GuiWakeFn wake_cb, void *wake_user, uint32_t step_delay_ms)
 {
     if (!w) return false;
+#if defined(__linux__) || defined(__APPLE__)
+    (void)signal(SIGPIPE, SIG_IGN);
+#endif
     memset(w, 0, sizeof(*w));
     if (!egui_worker_queue_init(&w->queue, w->slots, PC_WORKER_QUEUE_CAP, wake_cb, wake_user)) {
         return false;

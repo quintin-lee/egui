@@ -135,17 +135,19 @@ def run_suite(
             )
             ran += 1
         if agent_bin and Path(agent_bin).is_file():
+            ws_dir = out / "agent_ws"
+            ws_dir.mkdir(exist_ok=True)
             dark_rgb = run_determinism_check(
                 lambda p: [
-                    agent_bin, "--headless", "--size", "1040x720", "--ai-prompt", "/diff",
-                    "--wait-ai", "--theme", "dark", "--dump", str(p),
+                    agent_bin, "--headless", "--size", "1040x720", "--cwd", str(ws_dir),
+                    "--ai-prompt", "/diff", "--wait-ai", "--theme", "dark", "--dump", str(p),
                 ],
                 out, "egui_agent_dark", 1040, 720,
             )
             light_rgb = run_determinism_check(
                 lambda p: [
-                    agent_bin, "--headless", "--size", "1040x720", "--ai-prompt", "/diff",
-                    "--wait-ai", "--theme", "light", "--dump", str(p),
+                    agent_bin, "--headless", "--size", "1040x720", "--cwd", str(ws_dir),
+                    "--ai-prompt", "/diff", "--wait-ai", "--theme", "light", "--dump", str(p),
                 ],
                 out, "egui_agent_light", 1040, 720,
             )

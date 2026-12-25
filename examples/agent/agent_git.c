@@ -1,8 +1,8 @@
 /*
  * agent_git.c - Safe POSIX subprocess helpers for Git inspector & terminal pane.
  */
-#if (defined(__linux__) || defined(__APPLE__)) && !defined(_POSIX_C_SOURCE)
-#define _POSIX_C_SOURCE 200809L
+#if (defined(__linux__) || defined(__APPLE__)) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700
 #endif
 #include "agent_git.h"
 
@@ -14,9 +14,13 @@
 
 #if defined(__linux__) || defined(__APPLE__)
 #include <fcntl.h>
+#include <limits.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 #endif
 
 static void git_copy_str(char *dst, size_t cap, const char *src)
@@ -51,6 +55,8 @@ static bool run_argv_capture(const char *cwd, char *const argv[], AgentBuf *out,
 
     int pfd[2] = { -1, -1 };
     if (pipe(pfd) != 0) return false;
+    (void)fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
 
     pid_t pid = fork();
     if (pid < 0) {
@@ -59,11 +65,18 @@ static bool run_argv_capture(const char *cwd, char *const argv[], AgentBuf *out,
         return false;
     }
     if (pid == 0) {
+        int devnull = open("/dev/null", O_RDONLY);
+        if (devnull >= 0) {
+            (void)dup2(devnull, STDIN_FILENO);
+            if (devnull != STDIN_FILENO) close(devnull);
+        } else {
+            close(STDIN_FILENO);
+        }
         if (dup2(pfd[1], STDOUT_FILENO) < 0 || dup2(pfd[1], STDERR_FILENO) < 0) {
             _exit(126);
         }
-        close(pfd[0]);
-        close(pfd[1]);
+        if (pfd[0] != STDOUT_FILENO && pfd[0] != STDERR_FILENO) close(pfd[0]);
+        if (pfd[1] != STDOUT_FILENO && pfd[1] != STDERR_FILENO) close(pfd[1]);
         if (cwd && cwd[0]) {
             if (chdir(cwd) != 0) _exit(125);
         }
@@ -166,7 +179,7 @@ void agent_git_refresh(const char *cwd, AgentGitInfo *info, AgentGitFile *files,
         return;
     }
 
-    char *const argv_st[] = { "git", "status", "--porcelain", NULL };
+    char *const argv_st[] = { "git", "-c", "core.quotepath=false", "status", "--porcelain", NULL };
     if (run_argv_capture(resolved, argv_st, &out, &ec, 65536u) && out.len > 0u && files &&
         max_files > 0u) {
         const char *p = out.data;
@@ -204,11 +217,11 @@ void agent_git_refresh(const char *cwd, AgentGitInfo *info, AgentGitFile *files,
     }
 
     if (files && info->file_count > 0u) {
-        char *const argv_ns1[] = { "git", "diff", "--numstat", NULL };
+        char *const argv_ns1[] = { "git", "-c", "core.quotepath=false", "diff", "--numstat", NULL };
         if (run_argv_capture(resolved, argv_ns1, &out, &ec, 65536u) && out.len > 0u) {
             parse_numstat(out.data, files, info->file_count);
         }
-        char *const argv_ns2[] = { "git", "diff", "--cached", "--numstat", NULL };
+        char *const argv_ns2[] = { "git", "-c", "core.quotepath=false", "diff", "--cached", "--numstat", NULL };
         if (run_argv_capture(resolved, argv_ns2, &out, &ec, 65536u) && out.len > 0u) {
             parse_numstat(out.data, files, info->file_count);
         }
@@ -281,18 +294,60 @@ bool agent_git_revert_file(const char *cwd, const char *rel_path)
     return ok;
 }
 
+static bool has_parent_traversal(const char *rel)
+{
+    if (!rel) return true;
+    const char *p = rel;
+    while (*p) {
+        if (p[0] == '.' && p[1] == '.' && (p[2] == '/' || p[2] == '\\' || p[2] == '\0')) {
+            return true;
+        }
+        while (*p && *p != '/' && *p != '\\') p++;
+        while (*p == '/' || *p == '\\') p++;
+    }
+    return false;
+}
+
+static bool path_is_within(const char *root, const char *candidate)
+{
+    size_t rlen = strlen(root);
+    if (rlen == 0u) return false;
+    if (strncmp(candidate, root, rlen) != 0) return false;
+    if (rlen == 1u && root[0] == '/') return true;
+    return candidate[rlen] == '/' || candidate[rlen] == '\0';
+}
+
 bool agent_git_read_preview(const char *cwd, const char *rel_path, AgentBuf *out, uint32_t max_bytes)
 {
     if (!rel_path || !rel_path[0] || !out) return false;
     agent_buf_clear(out);
-    char full[512];
-    if (rel_path[0] == '/' || !cwd || !cwd[0] || strcmp(cwd, ".") == 0) {
-        git_copy_str(full, sizeof(full), rel_path);
-    } else {
-        snprintf(full, sizeof(full), "%.250s/%.250s", cwd, rel_path);
+    if (rel_path[0] == '/' || rel_path[0] == '\\' || has_parent_traversal(rel_path)) {
+        return false;
     }
-    FILE *fp = fopen(full, "rb");
-    if (!fp) return false;
+    const char *base = (cwd && cwd[0]) ? cwd : ".";
+    char base_real[PATH_MAX];
+    if (!realpath(base, base_real)) return false;
+
+    char full[PATH_MAX];
+    int fn = snprintf(full, sizeof(full), "%s/%s", base_real, rel_path);
+    if (fn < 0 || (size_t)fn >= sizeof(full)) return false;
+
+    char file_real[PATH_MAX];
+    if (!realpath(full, file_real)) return false;
+    if (!path_is_within(base_real, file_real)) return false;
+
+    int fd = open(full, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return false;
+    }
+    FILE *fp = fdopen(fd, "rb");
+    if (!fp) {
+        close(fd);
+        return false;
+    }
     char buf[2048];
     uint32_t total = 0u;
     bool truncated = false;

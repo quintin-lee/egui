@@ -13,6 +13,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#if defined(__linux__) || defined(__APPLE__)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 static void safe_copy_str(char *dst, size_t cap, const char *src)
 {
@@ -395,8 +399,22 @@ bool agent_store_save(const AgentStore *st)
 {
     if (!st || !st->persist_enabled || !st->state_path[0]) return false;
     ensure_parent_dirs(st->state_path);
+#if defined(__linux__) || defined(__APPLE__)
+    char tmp_path[544];
+    int tn = snprintf(tmp_path, sizeof(tmp_path), "%.511s.tmp.XXXXXX", st->state_path);
+    if (tn < 0 || (size_t)tn >= sizeof(tmp_path)) return false;
+    int fd = mkstemp(tmp_path);
+    if (fd < 0) return false;
+    FILE *fp = fdopen(fd, "w");
+    if (!fp) {
+        close(fd);
+        (void)unlink(tmp_path);
+        return false;
+    }
+#else
     FILE *fp = fopen(st->state_path, "w");
     if (!fp) return false;
+#endif
 
     (void)fputs("{\"type\":\"meta\",\"active\":", fp);
     (void)fprintf(fp, "%u,\"dark\":%d,\"model\":", (unsigned)st->active, st->dark_theme ? 1 : 0);
@@ -449,8 +467,19 @@ bool agent_store_save(const AgentStore *st)
         (void)fputs("]}\n", fp);
     }
 
-    (void)fclose(fp);
+#if defined(__linux__) || defined(__APPLE__)
+    bool ok = (ferror(fp) == 0) && (fflush(fp) == 0) && (fsync(fileno(fp)) == 0);
+    if (fclose(fp) != 0) ok = false;
+    if (!ok || rename(tmp_path, st->state_path) != 0) {
+        (void)unlink(tmp_path);
+        return false;
+    }
     return true;
+#else
+    bool ok = (ferror(fp) == 0) && (fflush(fp) == 0);
+    if (fclose(fp) != 0) ok = false;
+    return ok;
+#endif
 }
 
 /* ---- minimal streaming JSON parser for loading sessions.jsonl ---- */
@@ -480,13 +509,33 @@ static bool p_str_buf(const char **pp, AgentBuf *out)
                 unsigned code = 0u;
                 for (int k = 0; k < 4; k++) {
                     char hx = p[k];
-                    unsigned d = (hx >= '0' && hx <= '9') ? (unsigned)(hx - '0')
-                               : (hx >= 'a' && hx <= 'f') ? (unsigned)(hx - 'a' + 10)
-                               : (hx >= 'A' && hx <= 'F') ? (unsigned)(hx - 'A' + 10) : 0u;
+                    unsigned d;
+                    if (hx >= '0' && hx <= '9') d = (unsigned)(hx - '0');
+                    else if (hx >= 'a' && hx <= 'f') d = (unsigned)(hx - 'a' + 10);
+                    else if (hx >= 'A' && hx <= 'F') d = (unsigned)(hx - 'A' + 10);
+                    else return false;
                     code = (code << 4) | d;
                 }
                 p += 4;
-                ch = (code < 0x80u) ? (char)code : '?';
+                if (code == 0u) return false;
+                if (code < 0x80u) {
+                    char b = (char)code;
+                    if (!agent_buf_append(out, &b, 1u)) return false;
+                } else if (code < 0x800u) {
+                    char b[2] = {
+                        (char)(0xC0u | (code >> 6)),
+                        (char)(0x80u | (code & 0x3Fu))
+                    };
+                    if (!agent_buf_append(out, b, 2u)) return false;
+                } else {
+                    char b[3] = {
+                        (char)(0xE0u | (code >> 12)),
+                        (char)(0x80u | ((code >> 6) & 0x3Fu)),
+                        (char)(0x80u | (code & 0x3Fu))
+                    };
+                    if (!agent_buf_append(out, b, 3u)) return false;
+                }
+                continue;
             } else {
                 ch = e;
             }
@@ -559,17 +608,20 @@ static bool parse_tool_obj(const char **pp, AgentTurn *turn, AgentBuf *scratch)
         p = p_ws(p);
         if (*p == '}') { p++; break; }
         if (*p == ',') { p++; continue; }
+        const char *iter_start = p;
         if (!p_str_buf(&p, scratch)) break;
         char key[32];
         safe_copy_str(key, sizeof(key), scratch->data ? scratch->data : "");
         p = p_ws(p);
         if (*p == ':') p++;
-        if (strcmp(key, "id") == 0) (void)p_int(&p, &tid);
-        else if (strcmp(key, "status") == 0) (void)p_int(&p, &status);
-        else if (strcmp(key, "collapsed") == 0) (void)p_int(&p, &collapsed);
-        else if (strcmp(key, "title") == 0) (void)p_str_fixed(&p, title, sizeof(title), scratch);
-        else if (strcmp(key, "output") == 0) (void)p_str_buf(&p, &out);
-        else p = p_skip(p);
+        bool ok = false;
+        if (strcmp(key, "id") == 0) ok = p_int(&p, &tid);
+        else if (strcmp(key, "status") == 0) ok = p_int(&p, &status);
+        else if (strcmp(key, "collapsed") == 0) ok = p_int(&p, &collapsed);
+        else if (strcmp(key, "title") == 0) ok = p_str_fixed(&p, title, sizeof(title), scratch);
+        else if (strcmp(key, "output") == 0) ok = p_str_buf(&p, &out);
+        if (!ok) p = p_skip(p);
+        if (p <= iter_start) break;
     }
     AgentToolCall *tc = agent_turn_find_or_add_tool(turn, (int32_t)tid, title);
     if (tc) {
@@ -594,19 +646,21 @@ static bool parse_turn_obj(const char **pp, AgentSession *sess, AgentBuf *scratc
         p = p_ws(p);
         if (*p == '}') { p++; break; }
         if (*p == ',') { p++; continue; }
+        const char *iter_start = p;
         if (!p_str_buf(&p, scratch)) break;
         char key[32];
         safe_copy_str(key, sizeof(key), scratch->data ? scratch->data : "");
         p = p_ws(p);
         if (*p == ':') p++;
-        if (strcmp(key, "prompt") == 0) (void)p_str_buf(&p, &t->user_prompt);
-        else if (strcmp(key, "thinking") == 0) (void)p_str_buf(&p, &t->thinking);
-        else if (strcmp(key, "plan") == 0) (void)p_str_buf(&p, &t->plan);
-        else if (strcmp(key, "diff") == 0) (void)p_str_buf(&p, &t->diff_text);
-        else if (strcmp(key, "reply") == 0) (void)p_str_buf(&p, &t->reply_md);
-        else if (strcmp(key, "usage") == 0) (void)p_str_fixed(&p, t->usage_label, sizeof(t->usage_label), scratch);
-        else if (strcmp(key, "tokens") == 0) { long v = 0; if (p_int(&p, &v)) t->tokens = (uint32_t)v; }
-        else if (strcmp(key, "ctx_pct") == 0) { long v = 0; if (p_int(&p, &v)) t->context_pct = (uint8_t)v; }
+        bool ok = false;
+        if (strcmp(key, "prompt") == 0) ok = p_str_buf(&p, &t->user_prompt);
+        else if (strcmp(key, "thinking") == 0) ok = p_str_buf(&p, &t->thinking);
+        else if (strcmp(key, "plan") == 0) ok = p_str_buf(&p, &t->plan);
+        else if (strcmp(key, "diff") == 0) ok = p_str_buf(&p, &t->diff_text);
+        else if (strcmp(key, "reply") == 0) ok = p_str_buf(&p, &t->reply_md);
+        else if (strcmp(key, "usage") == 0) ok = p_str_fixed(&p, t->usage_label, sizeof(t->usage_label), scratch);
+        else if (strcmp(key, "tokens") == 0) { long v = 0; ok = p_int(&p, &v); if (ok) t->tokens = (uint32_t)v; }
+        else if (strcmp(key, "ctx_pct") == 0) { long v = 0; ok = p_int(&p, &v); if (ok) t->context_pct = (uint8_t)v; }
         else if (strcmp(key, "tools") == 0) {
             p = p_ws(p);
             if (*p == '[') {
@@ -615,14 +669,15 @@ static bool parse_turn_obj(const char **pp, AgentSession *sess, AgentBuf *scratc
                     p = p_ws(p);
                     if (*p == ']') { p++; break; }
                     if (*p == ',') { p++; continue; }
+                    const char *el_start = p;
                     if (!parse_tool_obj(&p, t, scratch)) p = p_skip(p);
+                    if (p <= el_start) break;
                 }
-            } else {
-                p = p_skip(p);
+                ok = true;
             }
-        } else {
-            p = p_skip(p);
         }
+        if (!ok) p = p_skip(p);
+        if (p <= iter_start) break;
     }
     *pp = p;
     return true;
@@ -630,13 +685,21 @@ static bool parse_turn_obj(const char **pp, AgentSession *sess, AgentBuf *scratc
 
 static bool read_line_alloc(FILE *fp, AgentBuf *line)
 {
+    static const uint32_t k_max_line = 4u * 1024u * 1024u;
     agent_buf_clear(line);
     char chunk[1024];
     bool any = false;
+    bool overflow = false;
     while (fgets(chunk, sizeof(chunk), fp) != NULL) {
         any = true;
         uint32_t n = (uint32_t)strlen(chunk);
-        (void)agent_buf_append(line, chunk, n);
+        if (!overflow) {
+            if (n > k_max_line || line->len > k_max_line - n ||
+                !agent_buf_append(line, chunk, n)) {
+                overflow = true;
+                agent_buf_clear(line);
+            }
+        }
         if (n > 0u && chunk[n - 1u] == '\n') break;
     }
     return any;
@@ -661,63 +724,70 @@ bool agent_store_load(AgentStore *st)
         char rec_type[32] = "";
         long active_v = 0, dark_v = 0, id_v = 0;
         char title[96] = "Session", cwd[256] = ".", branch[64] = "main";
-        AgentSession *cur_sess = NULL;
+        const char *turns_pos = NULL;
 
         while (*p) {
             p = p_ws(p);
             if (*p == '}') { p++; break; }
             if (*p == ',') { p++; continue; }
+            const char *iter_start = p;
             if (!p_str_buf(&p, &scratch)) break;
             char key[32];
             safe_copy_str(key, sizeof(key), scratch.data ? scratch.data : "");
             p = p_ws(p);
             if (*p == ':') p++;
+            bool ok = false;
             if (strcmp(key, "type") == 0) {
-                (void)p_str_fixed(&p, rec_type, sizeof(rec_type), &scratch);
+                ok = p_str_fixed(&p, rec_type, sizeof(rec_type), &scratch);
             } else if (strcmp(key, "active") == 0) {
-                (void)p_int(&p, &active_v);
-                loaded_active = active_v;
+                ok = p_int(&p, &active_v);
+                if (ok) loaded_active = active_v;
             } else if (strcmp(key, "dark") == 0) {
-                (void)p_int(&p, &dark_v);
-                st->dark_theme = (dark_v != 0);
+                ok = p_int(&p, &dark_v);
+                if (ok) st->dark_theme = (dark_v != 0);
             } else if (strcmp(key, "model") == 0) {
-                (void)p_str_fixed(&p, st->model, sizeof(st->model), &scratch);
+                ok = p_str_fixed(&p, st->model, sizeof(st->model), &scratch);
             } else if (strcmp(key, "effort") == 0) {
-                (void)p_str_fixed(&p, st->effort, sizeof(st->effort), &scratch);
+                ok = p_str_fixed(&p, st->effort, sizeof(st->effort), &scratch);
             } else if (strcmp(key, "sandbox") == 0) {
-                (void)p_str_fixed(&p, st->sandbox, sizeof(st->sandbox), &scratch);
+                ok = p_str_fixed(&p, st->sandbox, sizeof(st->sandbox), &scratch);
             } else if (strcmp(key, "id") == 0) {
-                (void)p_int(&p, &id_v);
+                ok = p_int(&p, &id_v);
             } else if (strcmp(key, "title") == 0) {
-                (void)p_str_fixed(&p, title, sizeof(title), &scratch);
+                ok = p_str_fixed(&p, title, sizeof(title), &scratch);
             } else if (strcmp(key, "cwd") == 0) {
-                (void)p_str_fixed(&p, cwd, sizeof(cwd), &scratch);
+                ok = p_str_fixed(&p, cwd, sizeof(cwd), &scratch);
             } else if (strcmp(key, "branch") == 0) {
-                (void)p_str_fixed(&p, branch, sizeof(branch), &scratch);
-            } else if (strcmp(key, "turns") == 0 && strcmp(rec_type, "session") == 0) {
-                cur_sess = agent_store_new_session(st, title, cwd, branch);
-                if (cur_sess) {
-                    if (id_v > 0) {
-                        cur_sess->id = (uint32_t)id_v;
-                        if (st->next_id <= (uint32_t)id_v) st->next_id = (uint32_t)id_v + 1u;
-                    }
-                    cur_sess->run_state = AGENT_RUN_DONE;
-                    loaded_any = true;
-                }
-                p = p_ws(p);
-                if (*p == '[' && cur_sess) {
-                    p++;
-                    while (*p) {
-                        p = p_ws(p);
-                        if (*p == ']') { p++; break; }
-                        if (*p == ',') { p++; continue; }
-                        if (!parse_turn_obj(&p, cur_sess, &scratch)) p = p_skip(p);
-                    }
-                } else {
-                    p = p_skip(p);
-                }
-            } else {
+                ok = p_str_fixed(&p, branch, sizeof(branch), &scratch);
+            } else if (strcmp(key, "turns") == 0) {
+                turns_pos = p_ws(p);
                 p = p_skip(p);
+                ok = true;
+            }
+            if (!ok) p = p_skip(p);
+            if (p <= iter_start) break;
+        }
+
+        if (strcmp(rec_type, "session") == 0 && turns_pos != NULL) {
+            AgentSession *cur_sess = agent_store_new_session(st, title, cwd, branch);
+            if (cur_sess) {
+                if (id_v > 0) {
+                    cur_sess->id = (uint32_t)id_v;
+                    if (st->next_id <= (uint32_t)id_v) st->next_id = (uint32_t)id_v + 1u;
+                }
+                cur_sess->run_state = AGENT_RUN_DONE;
+                loaded_any = true;
+                if (*turns_pos == '[') {
+                    const char *tp = turns_pos + 1;
+                    while (*tp) {
+                        tp = p_ws(tp);
+                        if (*tp == ']') break;
+                        if (*tp == ',') { tp++; continue; }
+                        const char *el_start = tp;
+                        if (!parse_turn_obj(&tp, cur_sess, &scratch)) tp = p_skip(tp);
+                        if (tp <= el_start) break;
+                    }
+                }
             }
         }
     }

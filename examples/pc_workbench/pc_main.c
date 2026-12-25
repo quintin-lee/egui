@@ -2410,9 +2410,9 @@ static void run_headless_script(int argc, char **argv, const char *dump)
             (void)ai_drain_worker_events();
         } else if (!strcmp(argv[i], "--wait-ai")) {
             for (int k = 0; k < 1500; k++) {
-                (void)ai_drain_worker_events();
+                while (ai_drain_worker_events()) {}
                 if (!g_ai_streaming && !pc_worker_is_busy(&g_ai_worker)) {
-                    (void)ai_drain_worker_events();
+                    while (ai_drain_worker_events()) {}
                     break;
                 }
                 SDL_Delay(2u);
@@ -2467,6 +2467,9 @@ static void run_headless_script(int argc, char **argv, const char *dump)
                         : (egui_is_visible(&g_ctx, g_list_card) ? g_list_card : g_vlist);
             const GuiNode *ln = &g_ctx.nodes[wt];
             egui_input_wheel(&g_ctx, (int16_t)(ln->x + 20), (int16_t)(ln->y + 20), 0, (int16_t)dy);
+        } else if ((!strcmp(argv[i], "--size") || !strcmp(argv[i], "--dump")) && i + 1 < argc) {
+            i++;
+            continue;
         } else if (!strcmp(argv[i], "--key") && i + 1 < argc) {
             const char *k = argv[++i];
             if (!strcmp(k, "tab")) egui_input_key(&g_ctx, EGUI_KEY_TAB, true);
@@ -2504,6 +2507,10 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--headless")) cfg.headless = 1;
         else if (!strcmp(argv[i], "--size") && i + 1 < argc &&
                  sscanf(argv[++i], "%dx%d", &w, &h) == 2) {
+            if (w < 1) w = 1;
+            if (w > 32767) w = 32767;
+            if (h < 1) h = 1;
+            if (h > 32767) h = 32767;
             cfg.width = w;
             cfg.height = h;
         } else if (!strcmp(argv[i], "--dump") && i + 1 < argc) {

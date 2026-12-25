@@ -27,13 +27,18 @@
 
 #include <ctype.h>
 #include <dirent.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #if defined(__linux__) || defined(__APPLE__)
+#include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 #endif
 
 #define AGENT_MODEL      "Nova-Pro"
@@ -454,6 +459,7 @@ static void reset_to_welcome_session(void)
     if (g_docview != EGUI_NULL_IDX) {
         egui_docview_set_flags(&g_ctx, g_docview,
                                (uint8_t)(EGUI_DOCVIEW_SELECTABLE |
+                                         EGUI_DOCVIEW_FOLLOW_BOTTOM |
                                          EGUI_DOCVIEW_SMOOTH_SCROLL));
     }
     refresh_sessions_ui();
@@ -530,7 +536,8 @@ static void on_worker_event(const GuiWorkerEvent *ev, void *user)
         break;
     }
     case EGUI_WORKER_EV_APPROVAL_REQ: {
-        AgentToolCall *tc = agent_turn_find_or_add_tool(t, 2, ev->text[0] ? ev->text : "Approval required");
+        int32_t tool_id = (ev->code != 0) ? ev->code : 2;
+        AgentToolCall *tc = agent_turn_find_or_add_tool(t, tool_id, ev->text[0] ? ev->text : "Approval required");
         if (tc) {
             tc->awaiting_approval = true;
             tc->approval_req_id = ev->code;
@@ -1184,14 +1191,50 @@ static void on_toggle_block(GuiIdx node, uint32_t block_idx, bool collapsed, voi
     set_status(msg);
 }
 
+static bool agent_has_parent_traversal(const char *rel)
+{
+    if (!rel) return true;
+    const char *p = rel;
+    while (*p) {
+        if (p[0] == '.' && p[1] == '.' && (p[2] == '/' || p[2] == '\\' || p[2] == '\0')) {
+            return true;
+        }
+        while (*p && *p != '/' && *p != '\\') p++;
+        while (*p == '/' || *p == '\\') p++;
+    }
+    return false;
+}
+
 static bool file_exists_in_cwd(const char *rel_or_abs, char *out_rel, size_t cap)
 {
-    if (!rel_or_abs || !rel_or_abs[0]) return false;
+    if (!rel_or_abs || !rel_or_abs[0] || !out_rel || cap == 0u) return false;
     const char *p = rel_or_abs;
     if (strncmp(p, "egui://", 7) == 0) p += 7;
-    if (!p[0]) return false;
+    if (!p[0] || p[0] == '/' || p[0] == '\\' || agent_has_parent_traversal(p)) return false;
+
+#if defined(__linux__) || defined(__APPLE__)
+    const char *cwd = active_cwd();
+    char base_real[PATH_MAX];
+    if (!realpath((cwd && cwd[0]) ? cwd : ".", base_real)) return false;
+    char full[PATH_MAX];
+    int fn = snprintf(full, sizeof(full), "%s/%s", base_real, p);
+    if (fn < 0 || (size_t)fn >= sizeof(full)) return false;
+    char file_real[PATH_MAX];
+    if (!realpath(full, file_real)) return false;
+    size_t rlen = strlen(base_real);
+    if (strncmp(file_real, base_real, rlen) != 0 ||
+        (rlen > 1u && file_real[rlen] != '/' && file_real[rlen] != '\0')) {
+        return false;
+    }
+    struct stat st;
+    if (lstat(full, &st) == 0 && S_ISREG(st.st_mode)) {
+        snprintf(out_rel, cap, "%s", p);
+        return true;
+    }
+    return false;
+#else
     char full[512];
-    if (p[0] == '/' || strcmp(active_cwd(), ".") == 0) {
+    if (strcmp(active_cwd(), ".") == 0) {
         snprintf(full, sizeof(full), "%.500s", p);
     } else {
         snprintf(full, sizeof(full), "%.240s/%.240s", active_cwd(), p);
@@ -1202,6 +1245,7 @@ static bool file_exists_in_cwd(const char *rel_or_abs, char *out_rel, size_t cap
         return true;
     }
     return false;
+#endif
 }
 
 static void launch_url_external(const char *url)
@@ -1571,8 +1615,18 @@ static void on_more_menu_select(uint16_t index, void *user)
         }
     } else if (index == 3u) {
         char path[96];
+#if defined(__linux__) || defined(__APPLE__)
+        snprintf(path, sizeof(path), "/tmp/nova_session_%u_XXXXXX", (unsigned)as->id);
+        int fd = mkstemp(path);
+        FILE *fp = (fd >= 0) ? fdopen(fd, "w") : NULL;
+        if (!fp && fd >= 0) {
+            close(fd);
+            (void)unlink(path);
+        }
+#else
         snprintf(path, sizeof(path), "/tmp/nova_session_%u.md", (unsigned)as->id);
-        FILE *fp = fopen(path, "w");
+        FILE *fp = fopen(path, "wx");
+#endif
         if (fp) {
             for (uint32_t i = 0u; i < as->turn_count; i++) {
                 const AgentTurn *t = &as->turns[i];
@@ -1884,7 +1938,7 @@ static void scan_dir_rec(const char *fs_path, const char *rel_prefix, uint8_t de
         char full[512];
         snprintf(full, sizeof(full), "%.200s/%.47s", fs_path, nm);
         struct stat st;
-        if (stat(full, &st) != 0) continue;
+        if (lstat(full, &st) != 0 || S_ISLNK(st.st_mode)) continue;
         snprintf(ents[n].name, sizeof(ents[n].name), "%.47s", nm);
         ents[n].is_dir = S_ISDIR(st.st_mode);
         n++;
@@ -2204,6 +2258,14 @@ static void run_terminal_input(void)
     append_term_log("$ ", 2u);
     append_term_log(cmd_copy, (uint32_t)strlen(cmd_copy));
     append_term_log("\n", 1u);
+
+    if (strcmp(g_store.sandbox, "read-only") == 0) {
+        static const char k_ro_msg[] = "[blocked] Command execution disabled in read-only sandbox\n";
+        append_term_log(k_ro_msg, (uint32_t)(sizeof(k_ro_msg) - 1u));
+        set_status("Terminal blocked in read-only sandbox");
+        refresh_term_doc();
+        return;
+    }
 
     AgentBuf out;
     agent_buf_init(&out);
@@ -2650,6 +2712,10 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--gpu")) cfg.use_gpu = 1;
         else if (!strcmp(argv[i], "--size") && i + 1 < argc &&
                  sscanf(argv[++i], "%dx%d", &w, &h) == 2) {
+            if (w < 1) w = 1;
+            if (w > INT16_MAX) w = INT16_MAX;
+            if (h < 1) h = 1;
+            if (h > INT16_MAX) h = INT16_MAX;
             cfg.width = w; cfg.height = h;
         } else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dump = argv[++i];
         else if (!strcmp(argv[i], "--ai-prompt") && i + 1 < argc) ai_prompt = argv[++i];
@@ -2697,12 +2763,15 @@ int main(int argc, char **argv)
                 (void)drain_worker_events();
             } else if (!strcmp(argv[i], "--wait-ai")) {
                 for (int k = 0; k < 1500; k++) {
-                    (void)drain_worker_events();
+                    while (drain_worker_events()) {}
                     if (!g_streaming && !pc_worker_is_busy(&g_worker)) {
-                        (void)drain_worker_events();
+                        while (drain_worker_events()) {}
                         break;
                     }
                     SDL_Delay(2u);
+                }
+                if (g_docview != EGUI_NULL_IDX) {
+                    egui_docview_scroll_to_bottom(&g_ctx, g_docview);
                 }
             } else if (!strcmp(argv[i], "--stop-ai")) {
                 on_stop_click(EGUI_NULL_IDX, NULL);
@@ -2716,18 +2785,15 @@ int main(int argc, char **argv)
                 const char *th = argv[++i];
                 g_dark = (strcmp(th, "dark") == 0);
                 egui_set_theme(&g_ctx, g_dark ? &g_agent_dark_sheet : &g_agent_light_sheet);
-            } else if (!strcmp(argv[i], "--backend-cmd") && i + 1 < argc) {
-                i++;
-            } else if (!strcmp(argv[i], "--state-file") && i + 1 < argc) {
-                i++;
-            } else if (!strcmp(argv[i], "--cwd") && i + 1 < argc) {
-                i++;
-            } else if ((!strcmp(argv[i], "--font") || !strcmp(argv[i], "--cjk-font") ||
-                        !strcmp(argv[i], "--mono-font")) &&
+            } else if ((!strcmp(argv[i], "--size") || !strcmp(argv[i], "--dump") ||
+                        !strcmp(argv[i], "--ai-prompt") || !strcmp(argv[i], "--drop") ||
+                        !strcmp(argv[i], "--backend-cmd") || !strcmp(argv[i], "--state-file") ||
+                        !strcmp(argv[i], "--cwd") || !strcmp(argv[i], "--font") ||
+                        !strcmp(argv[i], "--cjk-font") || !strcmp(argv[i], "--mono-font")) &&
                        i + 1 < argc) {
                 i++;
+                continue;
             }
-            (void)drain_worker_events();
             egui_render_frame(&g_ctx, pc_tile_bufs());
         }
         pc_dump_ppm(dump);
