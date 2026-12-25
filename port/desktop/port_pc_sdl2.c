@@ -927,11 +927,20 @@ static int handle_event(PcPort *p, GuiCtx *ctx, const SDL_Event *e, int *redraw)
             *redraw = 1;
         } else if (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
             p->has_ime_rect = false;
+            if (p->mouse_down) {
+                p->mouse_down = false;
+                egui_input_touch(ctx, -1, -1, false);
+                *redraw = 1;
+            }
             if (ctx->ime_comp[0] != '\0') {
                 egui_input_set_composition(ctx, NULL);
                 *redraw = 1;
             }
         } else if (e->window.event == SDL_WINDOWEVENT_LEAVE) {
+            if (p->mouse_down) {
+                p->mouse_down = false;
+                egui_input_touch(ctx, -1, -1, false);
+            }
             egui_input_pointer_leave(ctx);
             *redraw = 1;
         } else if (e->window.event == SDL_WINDOWEVENT_CLOSE) {

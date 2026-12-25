@@ -200,7 +200,15 @@ int sim_poll(GuiCtx *ctx, int *redraw)
                 *redraw = 1;
             } else if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST ||
                        e.window.event == SDL_WINDOWEVENT_LEAVE) {
-                g_sim.down = 0;
+                if (g_sim.down) {
+                    g_sim.down = 0;
+                    egui_input_touch(ctx, -1, -1, false);
+                    *redraw = 1;
+                }
+                if (e.window.event == SDL_WINDOWEVENT_LEAVE) {
+                    egui_input_pointer_leave(ctx);
+                    *redraw = 1;
+                }
             }
             break;
         case SDL_MOUSEMOTION:

@@ -220,7 +220,10 @@ void wasm_port_on_pointer(WasmPort *p, GuiCtx *ctx, int16_t x, int16_t y, uint8_
 {
     if (!ctx) return;
     if (kind == (uint8_t)EGUI_WASM_PTR_LEAVE) {
-        if (p) p->ptr_down = false;
+        if (p && p->ptr_down) {
+            p->ptr_down = false;
+            egui_input_touch(ctx, -1, -1, false);
+        }
         egui_input_pointer_leave(ctx);
     } else if (kind == (uint8_t)EGUI_WASM_PTR_MOVE) {
         egui_input_pointer_move(ctx, x, y);
