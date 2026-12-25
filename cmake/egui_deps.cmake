@@ -25,6 +25,27 @@ function(egui_find_python)
   set(EGUI_PYTHON "${_egui_py}" PARENT_SCOPE)
 endfunction()
 
+# Wrap a PkgConfig::* imported target as a canonical INTERFACE IMPORTED target so
+# install(EXPORT) records the canonical name instead of PkgConfig::PC_*.
+function(_egui_wrap_pkgconfig_target canonical_name pc_target)
+  if(TARGET ${canonical_name} OR NOT TARGET ${pc_target})
+    return()
+  endif()
+  add_library(${canonical_name} INTERFACE IMPORTED)
+  foreach(_prop
+          INTERFACE_INCLUDE_DIRECTORIES
+          INTERFACE_LINK_LIBRARIES
+          INTERFACE_COMPILE_OPTIONS
+          INTERFACE_COMPILE_DEFINITIONS
+          INTERFACE_LINK_DIRECTORIES
+          INTERFACE_LINK_OPTIONS)
+    get_target_property(_val ${pc_target} ${_prop})
+    if(_val AND NOT _val STREQUAL "_val-NOTFOUND")
+      set_target_properties(${canonical_name} PROPERTIES ${_prop} "${_val}")
+    endif()
+  endforeach()
+endfunction()
+
 # Ensure SDL2::SDL2 imported target exists (CMake package or pkg-config fallback).
 function(egui_find_sdl2)
   if(TARGET SDL2::SDL2)
@@ -43,7 +64,7 @@ function(egui_find_sdl2)
     if(PkgConfig_FOUND)
       pkg_check_modules(PC_SDL2 QUIET IMPORTED_TARGET sdl2)
       if(PC_SDL2_FOUND AND TARGET PkgConfig::PC_SDL2)
-        add_library(SDL2::SDL2 ALIAS PkgConfig::PC_SDL2)
+        _egui_wrap_pkgconfig_target(SDL2::SDL2 PkgConfig::PC_SDL2)
       endif()
     endif()
   endif()
@@ -61,9 +82,7 @@ function(egui_configure_freetype target_name)
       pkg_check_modules(PC_FREETYPE QUIET IMPORTED_TARGET freetype2)
       if(PC_FREETYPE_FOUND AND TARGET PkgConfig::PC_FREETYPE)
         set(Freetype_FOUND TRUE)
-        if(NOT TARGET Freetype::Freetype)
-          add_library(Freetype::Freetype ALIAS PkgConfig::PC_FREETYPE)
-        endif()
+        _egui_wrap_pkgconfig_target(Freetype::Freetype PkgConfig::PC_FREETYPE)
       endif()
     endif()
   endif()

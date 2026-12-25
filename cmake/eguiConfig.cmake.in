@@ -11,13 +11,17 @@ set(EGUI_HAS_OPENGL @EGUI_HAS_OPENGL@)
 
 set_and_check(EGUI_TOOLS_DIR "@PACKAGE_EGUI_TOOLS_INSTALL_DIR@")
 
+if(EGUI_HAS_FREETYPE OR EGUI_HAS_PORT_DESKTOP OR EGUI_HAS_PORT_SIM)
+  include("${CMAKE_CURRENT_LIST_DIR}/egui_deps.cmake")
+endif()
+
 if(EGUI_HAS_FREETYPE)
   find_dependency(Freetype QUIET)
   if(NOT (Freetype_FOUND OR FREETYPE_FOUND))
     find_dependency(PkgConfig)
     pkg_check_modules(PC_FREETYPE REQUIRED IMPORTED_TARGET freetype2)
     if(NOT TARGET Freetype::Freetype AND TARGET PkgConfig::PC_FREETYPE)
-      add_library(Freetype::Freetype ALIAS PkgConfig::PC_FREETYPE)
+      _egui_wrap_pkgconfig_target(Freetype::Freetype PkgConfig::PC_FREETYPE)
     endif()
   endif()
 endif()
@@ -28,7 +32,6 @@ if(EGUI_HAS_FONTCONFIG)
 endif()
 
 if(EGUI_HAS_PORT_DESKTOP OR EGUI_HAS_PORT_SIM)
-  include("${CMAKE_CURRENT_LIST_DIR}/egui_deps.cmake")
   egui_find_sdl2()
 endif()
 
