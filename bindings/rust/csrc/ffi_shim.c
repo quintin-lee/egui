@@ -28,6 +28,36 @@ uint16_t egui_ffi_tile_h(void)
     return (uint16_t)EGUI_TILE_H;
 }
 
+/** Return `sizeof(GuiRect)` for Rust ABI layout verification. */
+size_t egui_ffi_rect_size(void)
+{
+    return sizeof(GuiRect);
+}
+
+/** Return `sizeof(GuiHal)` for Rust ABI layout verification. */
+size_t egui_ffi_hal_size(void)
+{
+    return sizeof(GuiHal);
+}
+
+/** Return `sizeof(CssProp)` for Rust ABI layout verification. */
+size_t egui_ffi_css_prop_size(void)
+{
+    return sizeof(CssProp);
+}
+
+/** Return `sizeof(CssRule)` for Rust ABI layout verification. */
+size_t egui_ffi_css_rule_size(void)
+{
+    return sizeof(CssRule);
+}
+
+/** Return `sizeof(GuiStylesheet)` for Rust ABI layout verification. */
+size_t egui_ffi_stylesheet_size(void)
+{
+    return sizeof(GuiStylesheet);
+}
+
 /** Initialize @p ctx with ABI fingerprint verification against the compiled C header. */
 bool egui_ffi_init_checked(GuiCtx *ctx, GuiHal hal, const GuiStylesheet *sheet)
 {

@@ -11,6 +11,7 @@
 extern crate std;
 
 use core::ffi::{c_char, c_void, CStr};
+use core::marker::PhantomData;
 use core::mem::{align_of, size_of};
 use core::ptr;
 
@@ -149,6 +150,11 @@ pub mod sys {
         pub fn egui_ffi_ctx_align() -> usize;
         pub fn egui_ffi_caller_abi() -> u32;
         pub fn egui_ffi_tile_h() -> u16;
+        pub fn egui_ffi_rect_size() -> usize;
+        pub fn egui_ffi_hal_size() -> usize;
+        pub fn egui_ffi_css_prop_size() -> usize;
+        pub fn egui_ffi_css_rule_size() -> usize;
+        pub fn egui_ffi_stylesheet_size() -> usize;
         pub fn egui_ffi_init_checked(
             ctx: *mut GuiCtx,
             hal: GuiHal,
@@ -191,10 +197,15 @@ const CTX_U64_WORDS: usize = 20480; /* 163840 bytes (>= sizeof(GuiCtx) desktop) 
 const CTX_U64_WORDS: usize = 2048; /* 16384 bytes (>= sizeof(GuiCtx) MCU) */
 
 /// Aligned stack buffer owning an eGUI `GuiCtx` instance without heap allocation.
+///
+/// `!Send + !Sync`: eGUI contexts and callbacks are single-UI-thread only.
 #[repr(align(16))]
 pub struct Context {
     storage: [u64; CTX_U64_WORDS],
+    screen_w: i16,
+    screen_h: i16,
     initialized: bool,
+    _not_send_sync: PhantomData<*mut ()>,
 }
 
 impl Context {
@@ -202,23 +213,42 @@ impl Context {
     pub fn uninit() -> Self {
         Self {
             storage: [0u64; CTX_U64_WORDS],
+            screen_w: 0,
+            screen_h: 0,
             initialized: false,
+            _not_send_sync: PhantomData,
         }
     }
 
-    /// Initializes `ctx` with compile-time ABI verification. Returns `false` if storage
-    /// or ABI fingerprint disagrees with the compiled C library.
-    pub fn init_checked(&mut self, hal: sys::GuiHal, sheet: Option<&sys::GuiStylesheet>) -> bool {
-        unsafe {
-            if sys::egui_ffi_ctx_size() > size_of::<[u64; CTX_U64_WORDS]>()
-                || sys::egui_ffi_ctx_align() > align_of::<Self>()
-            {
-                return false;
-            }
-            let sh_ptr = sheet.map_or(ptr::null(), |s| s as *const sys::GuiStylesheet);
-            self.initialized = sys::egui_ffi_init_checked(self.raw_mut(), hal, sh_ptr);
-            self.initialized
+    /// Initializes `ctx` with compile-time and runtime ABI verification. Returns `false` if
+    /// storage, struct layout, or ABI fingerprint disagrees with the compiled C library.
+    ///
+    /// # Safety
+    /// Any `flush_cb` / `fill_rect_cb` in `hal` and the backing slices in `sheet` (if `Some`)
+    /// must remain valid for the lifetime of this `Context`.
+    pub unsafe fn init_checked(
+        &mut self,
+        hal: sys::GuiHal,
+        sheet: Option<&sys::GuiStylesheet>,
+    ) -> bool {
+        if sys::egui_ffi_ctx_size() > size_of::<[u64; CTX_U64_WORDS]>()
+            || sys::egui_ffi_ctx_align() > align_of::<Self>()
+            || sys::egui_ffi_tile_h() as usize != sys::EGUI_TILE_H
+            || sys::egui_ffi_rect_size() != size_of::<sys::GuiRect>()
+            || sys::egui_ffi_hal_size() != size_of::<sys::GuiHal>()
+            || sys::egui_ffi_css_prop_size() != size_of::<sys::CssProp>()
+            || sys::egui_ffi_css_rule_size() != size_of::<sys::CssRule>()
+            || sys::egui_ffi_stylesheet_size() != size_of::<sys::GuiStylesheet>()
+        {
+            return false;
         }
+        let sh_ptr = sheet.map_or(ptr::null(), |s| s as *const sys::GuiStylesheet);
+        self.initialized = sys::egui_ffi_init_checked(self.raw_mut(), hal, sh_ptr);
+        if self.initialized {
+            self.screen_w = hal.screen_w;
+            self.screen_h = hal.screen_h;
+        }
+        self.initialized
     }
 
     /// Returns a shared raw pointer to the underlying C `GuiCtx`.
@@ -235,10 +265,14 @@ impl Context {
 
     /// Stores an opaque caller pointer forwarded to C widget callbacks.
     ///
-    /// # Safety notes
-    /// The caller must ensure `user` outlives any registered C callbacks that dereference it.
-    pub fn set_user_data(&mut self, user: *mut c_void) {
-        unsafe { sys::egui_set_user_data(self.raw_mut(), user) }
+    /// # Safety
+    /// The caller must ensure `user` remains valid for as long as any registered C callback
+    /// may dereference it.
+    pub unsafe fn set_user_data(&mut self, user: *mut c_void) {
+        if !self.initialized {
+            return;
+        }
+        sys::egui_set_user_data(self.raw_mut(), user)
     }
 
     /// Allocates and attaches a child node under `parent` (`EGUI_NULL_IDX` for root).
@@ -248,6 +282,9 @@ impl Context {
         tag: u8,
         class_mask: sys::GuiClassMask,
     ) -> Option<sys::GuiIdx> {
+        if !self.initialized {
+            return None;
+        }
         let idx = unsafe { sys::egui_add_node(self.raw_mut(), parent, tag, class_mask) };
         if idx == sys::EGUI_NULL_IDX {
             None
@@ -256,18 +293,41 @@ impl Context {
         }
     }
 
-    /// Assigns the null-terminated text displayed by node `idx`.
-    pub fn set_text(&mut self, idx: sys::GuiIdx, text: &CStr) {
+    /// Assigns a static null-terminated text pointer displayed by node `idx`.
+    ///
+    /// eGUI stores the raw pointer without copying; use [`Context::set_text_raw`] if you manage
+    /// a non-`'static` buffer lifetime yourself.
+    pub fn set_text(&mut self, idx: sys::GuiIdx, text: &'static CStr) {
+        if !self.initialized {
+            return;
+        }
         unsafe { sys::egui_set_text(self.raw_mut(), idx, text.as_ptr()) }
+    }
+
+    /// Assigns a non-`'static` null-terminated text pointer displayed by node `idx`.
+    ///
+    /// # Safety
+    /// `text` must remain alive and unmodified until replaced or until this `Context` is dropped.
+    pub unsafe fn set_text_raw(&mut self, idx: sys::GuiIdx, text: &CStr) {
+        if !self.initialized {
+            return;
+        }
+        sys::egui_set_text(self.raw_mut(), idx, text.as_ptr())
     }
 
     /// Sets explicit widget dimensions `(w, h)` in pixels.
     pub fn set_size(&mut self, idx: sys::GuiIdx, w: i16, h: i16) {
+        if !self.initialized {
+            return;
+        }
         unsafe { sys::egui_set_size(self.raw_mut(), idx, w, h) }
     }
 
     /// Toggles a visual/interactive state bit (`sys::ST_*`) on node `idx`.
     pub fn set_state(&mut self, idx: sys::GuiIdx, state_bit: u8, on: bool) {
+        if !self.initialized {
+            return;
+        }
         unsafe { sys::egui_set_state(self.raw_mut(), idx, state_bit, on) }
     }
 
@@ -280,42 +340,79 @@ impl Context {
         value: i16,
         step: i16,
     ) -> bool {
+        if !self.initialized {
+            return false;
+        }
         unsafe { sys::egui_set_range(self.raw_mut(), idx, min_val, max_val, value, step) }
     }
 
     /// Reads the current numeric value stored on node `idx`.
     pub fn get_value(&self, idx: sys::GuiIdx) -> i16 {
+        if !self.initialized {
+            return 0;
+        }
         unsafe { sys::egui_get_value(self.raw(), idx) }
     }
 
     /// Registers a click handler callback for node `idx`.
-    pub fn set_on_click(&mut self, idx: sys::GuiIdx, cb: sys::OnClickFn) {
-        unsafe { sys::egui_set_on_click(self.raw_mut(), idx, Some(cb)) }
+    ///
+    /// # Safety
+    /// `cb` must be sound to invoke with the `user` pointer configured via `set_user_data`.
+    pub unsafe fn set_on_click(&mut self, idx: sys::GuiIdx, cb: sys::OnClickFn) {
+        if !self.initialized {
+            return;
+        }
+        sys::egui_set_on_click(self.raw_mut(), idx, Some(cb))
     }
 
     /// Recomputes flexbox geometry across the widget tree.
     pub fn layout(&mut self) {
+        if !self.initialized {
+            return;
+        }
         unsafe { sys::egui_layout(self.raw_mut()) }
     }
 
     /// Rasterizes pending dirty rectangles into caller-supplied ping-pong tile buffers.
+    ///
+    /// # Panics
+    /// Panics if either slice is shorter than `screen_w * sys::EGUI_TILE_H`.
     pub fn render_frame(&mut self, tile0: &mut [sys::GuiColor], tile1: &mut [sys::GuiColor]) {
+        if !self.initialized || self.screen_w <= 0 || self.screen_h <= 0 {
+            return;
+        }
+        let needed = (self.screen_w as usize)
+            .checked_mul(sys::EGUI_TILE_H)
+            .expect("tile buffer size overflow");
+        assert!(
+            tile0.len() >= needed && tile1.len() >= needed,
+            "tile buffers must have at least screen_w * EGUI_TILE_H elements"
+        );
         let mut ptrs = [tile0.as_mut_ptr(), tile1.as_mut_ptr()];
         unsafe { sys::egui_render_frame(self.raw_mut(), ptrs.as_mut_ptr()) }
     }
 
     /// Injects a pointer/touch press or release event at `(x, y)`.
     pub fn input_touch(&mut self, x: i16, y: i16, pressed: bool) {
+        if !self.initialized {
+            return;
+        }
         unsafe { sys::egui_input_touch(self.raw_mut(), x, y, pressed) }
     }
 
     /// Advances CSS transitions and widget timers by `dt_ms` milliseconds.
     pub fn tick(&mut self, dt_ms: u32) -> bool {
+        if !self.initialized {
+            return false;
+        }
         unsafe { sys::egui_tick(self.raw_mut(), dt_ms) }
     }
 
     /// Returns the count of pending dirty rectangles queued for the next frame.
     pub fn dirty_rect_count(&self) -> u8 {
+        if !self.initialized {
+            return 0;
+        }
         unsafe { sys::egui_dirty_rect_count(self.raw()) }
     }
 }
@@ -356,6 +453,14 @@ mod tests {
         unsafe {
             assert_eq!(sys::egui_abi_fingerprint(), sys::egui_ffi_caller_abi());
             assert_eq!(sys::egui_ffi_tile_h() as usize, sys::EGUI_TILE_H);
+            assert_eq!(sys::egui_ffi_rect_size(), size_of::<sys::GuiRect>());
+            assert_eq!(sys::egui_ffi_hal_size(), size_of::<sys::GuiHal>());
+            assert_eq!(sys::egui_ffi_css_prop_size(), size_of::<sys::CssProp>());
+            assert_eq!(sys::egui_ffi_css_rule_size(), size_of::<sys::CssRule>());
+            assert_eq!(
+                sys::egui_ffi_stylesheet_size(),
+                size_of::<sys::GuiStylesheet>()
+            );
         }
 
         let props = [
@@ -391,16 +496,16 @@ mod tests {
         };
 
         let mut ctx = Context::uninit();
-        assert!(ctx.init_checked(hal, Some(&sheet)));
+        assert!(unsafe { ctx.init_checked(hal, Some(&sheet)) });
 
         let mut clicked = sys::EGUI_NULL_IDX;
-        ctx.set_user_data((&mut clicked as *mut sys::GuiIdx).cast());
+        unsafe { ctx.set_user_data((&mut clicked as *mut sys::GuiIdx).cast()) };
 
         let root = ctx.add_node(sys::EGUI_NULL_IDX, sys::TAG_BOX, 0).unwrap();
         let btn = ctx.add_node(root, sys::TAG_BTN, 0).unwrap();
         ctx.set_text(btn, c"Go");
         ctx.set_size(btn, 80, 32);
-        ctx.set_on_click(btn, on_btn_click);
+        unsafe { ctx.set_on_click(btn, on_btn_click) };
 
         let slider = ctx.add_node(root, sys::TAG_SLIDER, 0).unwrap();
         assert!(ctx.set_range(slider, 0, 100, 55, 5));

@@ -52,19 +52,47 @@ const EGUI_MCU_SRCS: &[&str] = &[
     "src/widgets/egui_tree.c",
 ];
 
+fn emit_header_rerun_hints(dir: &std::path::Path) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                emit_header_rerun_hints(&path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("h") {
+                println!("cargo:rerun-if-changed={}", path.display());
+            }
+        }
+    }
+}
+
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let repo_root = manifest_dir.join("../..");
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let cc = env::var("CC").unwrap_or_else(|_| "cc".to_string());
-    let ar = env::var("AR").unwrap_or_else(|_| "ar".to_string());
+    let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
+    let is_msvc = target_env == "msvc";
+    let cc = env::var("CC").unwrap_or_else(|_| {
+        if is_msvc {
+            "cl.exe".to_string()
+        } else {
+            "cc".to_string()
+        }
+    });
+    let ar = env::var("AR").unwrap_or_else(|_| {
+        if is_msvc {
+            "lib.exe".to_string()
+        } else {
+            "ar".to_string()
+        }
+    });
     let desktop = env::var_os("CARGO_FEATURE_DESKTOP").is_some();
 
     let inc_dir = repo_root.join("include");
     let src_dir = repo_root.join("src");
     let shim_src = manifest_dir.join("csrc/ffi_shim.c");
 
-    println!("cargo:rerun-if-changed={}", inc_dir.display());
+    emit_header_rerun_hints(&inc_dir);
+    emit_header_rerun_hints(&src_dir);
     println!("cargo:rerun-if-changed={}", shim_src.display());
 
     let mut objs = Vec::with_capacity(EGUI_MCU_SRCS.len() + 1);
@@ -73,35 +101,57 @@ fn main() {
 
     for (idx, src) in sources.iter().enumerate() {
         println!("cargo:rerun-if-changed={}", src.display());
-        let obj = out_dir.join(format!("egui_obj_{idx}.o"));
+        let obj = out_dir.join(format!("egui_obj_{idx}.{}", if is_msvc { "obj" } else { "o" }));
         let mut cmd = Command::new(&cc);
-        cmd.arg("-std=c11")
-            .arg("-O2")
-            .arg("-c")
-            .arg(src)
-            .arg("-o")
-            .arg(&obj)
-            .arg("-I")
-            .arg(&inc_dir)
-            .arg("-I")
-            .arg(&src_dir)
-            .arg(if desktop { "-DEGUI_DESKTOP=1" } else { "-DEGUI_DESKTOP=0" });
-        if desktop {
-            cmd.arg("-DEGUI_USE_FREETYPE=0");
+        if is_msvc {
+            cmd.arg("/nologo")
+                .arg("/std:c11")
+                .arg("/O2")
+                .arg("/c")
+                .arg(src)
+                .arg(format!("/Fo{}", obj.display()))
+                .arg(format!("/I{}", inc_dir.display()))
+                .arg(format!("/I{}", src_dir.display()))
+                .arg(if desktop { "/DEGUI_DESKTOP=1" } else { "/DEGUI_DESKTOP=0" });
+            if desktop {
+                cmd.arg("/DEGUI_USE_FREETYPE=0");
+            }
+        } else {
+            cmd.arg("-std=c11")
+                .arg("-O2")
+                .arg("-c")
+                .arg(src)
+                .arg("-o")
+                .arg(&obj)
+                .arg("-I")
+                .arg(&inc_dir)
+                .arg("-I")
+                .arg(&src_dir)
+                .arg(if desktop { "-DEGUI_DESKTOP=1" } else { "-DEGUI_DESKTOP=0" });
+            if desktop {
+                cmd.arg("-DEGUI_USE_FREETYPE=0");
+            }
         }
         let status = cmd.status().expect("failed to invoke C compiler");
         assert!(status.success(), "C compilation failed for {}", src.display());
         objs.push(obj);
     }
 
-    let archive = out_dir.join("libegui_core.a");
+    let archive = out_dir.join(if is_msvc { "egui_core.lib" } else { "libegui_core.a" });
     if archive.exists() {
         let _ = std::fs::remove_file(&archive);
     }
     let mut ar_cmd = Command::new(&ar);
-    ar_cmd.arg("rcs").arg(&archive).args(&objs);
+    if is_msvc {
+        ar_cmd
+            .arg("/nologo")
+            .arg(format!("/OUT:{}", archive.display()))
+            .args(&objs);
+    } else {
+        ar_cmd.arg("rcs").arg(&archive).args(&objs);
+    }
     let status = ar_cmd.status().expect("failed to invoke archiver");
-    assert!(status.success(), "ar failed to create libegui_core.a");
+    assert!(status.success(), "archiver failed to create {}", archive.display());
 
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static=egui_core");

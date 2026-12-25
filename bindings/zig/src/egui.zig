@@ -57,7 +57,7 @@ pub const Node = struct {
         c.egui_set_text(self.ctx, self.idx, text.ptr);
     }
 
-    /// Sets explicit layout dimensions `(w, h)` in pixels (`0` keeps CSS sizing).
+    /// Pins explicit layout dimensions `(w, h)` in pixels (`clearSize` restores CSS sizing).
     pub fn setSize(self: Node, w: i16, h: i16) void {
         c.egui_set_size(self.ctx, self.idx, w, h);
     }
@@ -77,45 +77,59 @@ pub const Node = struct {
 
 /// Stack-allocated eGUI engine context with deterministic `deinit` cleanup.
 pub const Context = struct {
-    raw: c.GuiCtx = undefined,
+    _raw: c.GuiCtx = undefined,
+    screen_w: i16 = 0,
+    screen_h: i16 = 0,
     initialized: bool = false,
 
     /// Initializes the engine context with caller ABI verification.
     pub fn initChecked(self: *Context, hal: c.GuiHal, sheet: ?*const c.GuiStylesheet) bool {
         const expected = c.egui_caller_abi_fingerprint();
-        self.initialized = c.egui_init_checked(&self.raw, hal, sheet orelse null, expected);
+        self.initialized = c.egui_init_checked(&self._raw, hal, sheet orelse null, expected);
+        if (self.initialized) {
+            self.screen_w = hal.screen_w;
+            self.screen_h = hal.screen_h;
+        }
         return self.initialized;
     }
 
     /// Clears all nodes and releases engine state if previously initialized.
     pub fn deinit(self: *Context) void {
         if (self.initialized) {
-            c.egui_clear(&self.raw);
+            c.egui_clear(&self._raw);
             self.initialized = false;
+            self.screen_w = 0;
+            self.screen_h = 0;
         }
     }
 
     /// Adds a widget node under `parent` (`null_idx` creates the root container).
     pub fn addNode(self: *Context, parent: c.GuiIdx, tag: Tag, class_mask: c.GuiClassMask) ?Node {
-        const idx = c.egui_add_node(&self.raw, parent, @intFromEnum(tag), class_mask);
+        if (!self.initialized) return null;
+        const idx = c.egui_add_node(&self._raw, parent, @intFromEnum(tag), class_mask);
         if (idx == null_idx) return null;
-        return .{ .ctx = &self.raw, .idx = idx };
+        return .{ .ctx = &self._raw, .idx = idx };
     }
 
     /// Runs flexbox layout computation across the node tree.
     pub fn layout(self: *Context) void {
-        c.egui_layout(&self.raw);
+        if (!self.initialized) return;
+        c.egui_layout(&self._raw);
     }
 
     /// Rasterizes dirty regions into the caller's two ping-pong tile buffers (`width * EGUI_TILE_H`).
-    pub fn renderFrame(self: *Context, tile0: [*]c.GuiColor, tile1: [*]c.GuiColor) void {
-        var bufs = [2][*]c.GuiColor{ tile0, tile1 };
-        c.egui_render_frame(&self.raw, @ptrCast(&bufs));
+    pub fn renderFrame(self: *Context, tile0: []c.GuiColor, tile1: []c.GuiColor) void {
+        if (!self.initialized or self.screen_w <= 0 or self.screen_h <= 0) return;
+        const needed: usize = @as(usize, @intCast(self.screen_w)) * @as(usize, c.EGUI_TILE_H);
+        std.debug.assert(tile0.len >= needed and tile1.len >= needed);
+        var bufs = [2][*]c.GuiColor{ tile0.ptr, tile1.ptr };
+        c.egui_render_frame(&self._raw, @ptrCast(&bufs));
     }
 
     /// Forwards a pointer/touch press or release event at `(x, y)` into the engine.
     pub fn touch(self: *Context, x: i16, y: i16, down: bool) void {
-        c.egui_input_touch(&self.raw, x, y, down);
+        if (!self.initialized) return;
+        c.egui_input_touch(&self._raw, x, y, down);
     }
 };
 

@@ -81,6 +81,10 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     mod.addIncludePath(b.path("../../include"));
+    mod.addCMacro("EGUI_DESKTOP", if (desktop) "1" else "0");
+    if (desktop) {
+        mod.addCMacro("EGUI_USE_FREETYPE", "0");
+    }
     mod.linkLibrary(c_lib);
 
     const unit_tests = b.addTest(.{
@@ -89,6 +93,10 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     unit_tests.addIncludePath(b.path("../../include"));
+    unit_tests.addCMacro("EGUI_DESKTOP", if (desktop) "1" else "0");
+    if (desktop) {
+        unit_tests.addCMacro("EGUI_USE_FREETYPE", "0");
+    }
     unit_tests.linkLibrary(c_lib);
 
     const run_unit_tests = b.addRunArtifact(unit_tests);
