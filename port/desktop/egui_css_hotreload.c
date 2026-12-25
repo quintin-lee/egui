@@ -1455,25 +1455,64 @@ static char *hr_read_file(const char *path, int64_t *out_mtime, int64_t *out_nse
         (void)snprintf(err, err_cap, "'%s' exceeds max CSS size", path);
         return NULL;
     }
-    size_t sz = (size_t)st.st_size;
-    char *buf = (char *)malloc(sz + 1u);
+    size_t cap = (st.st_size > 0) ? (size_t)st.st_size + 1u : 64u;
+    if (cap > k_max_css_bytes + 1u) cap = k_max_css_bytes + 1u;
+    char *buf = (char *)malloc(cap);
     if (!buf) {
         fclose(f);
         (void)snprintf(err, err_cap, "out of memory reading '%s'", path);
         return NULL;
     }
-    size_t rd = (sz > 0u) ? fread(buf, 1u, sz, f) : 0u;
-    fclose(f);
-    if (rd != sz) {
-        free(buf);
-        (void)snprintf(err, err_cap, "short read on '%s'", path);
-        return NULL;
+    size_t len = 0u;
+    for (;;) {
+        if (len + 1u >= cap) {
+            if (len >= k_max_css_bytes) {
+                char extra;
+                if (fread(&extra, 1u, 1u, f) > 0u) {
+                    free(buf);
+                    fclose(f);
+                    (void)snprintf(err, err_cap, "'%s' exceeds max CSS size", path);
+                    return NULL;
+                }
+                if (ferror(f)) {
+                    free(buf);
+                    fclose(f);
+                    (void)snprintf(err, err_cap, "read error on '%s'", path);
+                    return NULL;
+                }
+                break;
+            }
+            size_t new_cap =
+                cap < (k_max_css_bytes + 1u) / 2u ? cap * 2u : k_max_css_bytes + 1u;
+            char *tmp = (char *)realloc(buf, new_cap);
+            if (!tmp) {
+                free(buf);
+                fclose(f);
+                (void)snprintf(err, err_cap, "out of memory reading '%s'", path);
+                return NULL;
+            }
+            buf = tmp;
+            cap = new_cap;
+        }
+        size_t want = cap - len - 1u;
+        size_t rd = fread(buf + len, 1u, want, f);
+        len += rd;
+        if (rd < want) {
+            if (ferror(f)) {
+                free(buf);
+                fclose(f);
+                (void)snprintf(err, err_cap, "read error on '%s'", path);
+                return NULL;
+            }
+            break;
+        }
     }
-    buf[sz] = '\0';
+    fclose(f);
+    buf[len] = '\0';
     *out_mtime = (int64_t)st.st_mtime;
     *out_nsec = hr_stat_nsec(&st);
     *out_ino = (uint64_t)st.st_ino;
-    *out_size = (int64_t)st.st_size;
+    *out_size = (int64_t)len;
     return buf;
 }
 
@@ -1516,6 +1555,10 @@ bool egui_css_hotreload_poll(EguiCssHotReload *hr, GuiCtx *ctx)
     int64_t fsize = (int64_t)st.st_size;
     if (hr->has_stat && mtime == hr->last_mtime && nsec == hr->last_mtime_nsec &&
         ino == hr->last_ino && fsize == hr->last_size) {
+        return false;
+    }
+    if (fsize == 0 && hr->has_stat && hr->last_size > 0) {
+        /* Skip transient 0-byte window during non-atomic editor truncation. */
         return false;
     }
     return egui_css_hotreload_reload(hr, ctx);
