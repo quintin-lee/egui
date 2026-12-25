@@ -513,34 +513,34 @@ static bool p_str_buf(const char **pp, AgentBuf *out)
                     if (hx >= '0' && hx <= '9') d = (unsigned)(hx - '0');
                     else if (hx >= 'a' && hx <= 'f') d = (unsigned)(hx - 'a' + 10);
                     else if (hx >= 'A' && hx <= 'F') d = (unsigned)(hx - 'A' + 10);
-                    else return false;
+                    else { agent_buf_clear(out); return false; }
                     code = (code << 4) | d;
                 }
                 p += 4;
-                if (code == 0u) return false;
+                if (code == 0u) { agent_buf_clear(out); return false; }
                 if (code < 0x80u) {
                     char b = (char)code;
-                    if (!agent_buf_append(out, &b, 1u)) return false;
+                    if (!agent_buf_append(out, &b, 1u)) { agent_buf_clear(out); return false; }
                 } else if (code < 0x800u) {
                     char b[2] = {
                         (char)(0xC0u | (code >> 6)),
                         (char)(0x80u | (code & 0x3Fu))
                     };
-                    if (!agent_buf_append(out, b, 2u)) return false;
+                    if (!agent_buf_append(out, b, 2u)) { agent_buf_clear(out); return false; }
                 } else {
                     char b[3] = {
                         (char)(0xE0u | (code >> 12)),
                         (char)(0x80u | ((code >> 6) & 0x3Fu)),
                         (char)(0x80u | (code & 0x3Fu))
                     };
-                    if (!agent_buf_append(out, b, 3u)) return false;
+                    if (!agent_buf_append(out, b, 3u)) { agent_buf_clear(out); return false; }
                 }
                 continue;
             } else {
                 ch = e;
             }
         }
-        if (!agent_buf_append(out, &ch, 1u)) return false;
+        if (!agent_buf_append(out, &ch, 1u)) { agent_buf_clear(out); return false; }
     }
     if (*p == '"') p++;
     *pp = p;
