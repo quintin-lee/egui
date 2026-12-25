@@ -767,6 +767,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 #if EGUI_USE_ROLLER
     } else if (target != EGUI_NULL_IDX && egui__node_alive(ctx, target) &&
         !(ctx->nodes[target].state & ST_DISABLED) &&
+        !egui__ancestor_hidden_in_overlay(ctx, target) &&
         ctx->nodes[target].tag == TAG_ROLLER) {
         egui__roller_touch_up(ctx, target, x, y, hit == target);
         if (hit == target && egui__node_alive(ctx, target) && ctx->nodes[target].on_click) {
@@ -776,6 +777,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 #if EGUI_USE_PICKERS
     } else if (target != EGUI_NULL_IDX && egui__node_alive(ctx, target) &&
         !(ctx->nodes[target].state & ST_DISABLED) &&
+        !egui__ancestor_hidden_in_overlay(ctx, target) &&
         ctx->nodes[target].tag == TAG_COLORPICKER) {
         egui__colorpicker_touch_up(ctx, target);
         if (hit == target && egui__node_alive(ctx, target) && ctx->nodes[target].on_click) {
@@ -785,6 +787,7 @@ void egui_input_touch(GuiCtx *ctx, int16_t x, int16_t y, bool pressed)
 #if EGUI_USE_CUSTOM_WIDGETS
     } else if (target != EGUI_NULL_IDX && egui__node_alive(ctx, target) &&
         !(ctx->nodes[target].state & ST_DISABLED) &&
+        !egui__ancestor_hidden_in_overlay(ctx, target) &&
         ctx->nodes[target].tag == TAG_CUSTOM) {
         bool consumed = egui__custom_touch(ctx, target, x, y, EGUI_TOUCH_UP);
         if (!consumed && hit == target && egui__node_alive(ctx, target) &&
