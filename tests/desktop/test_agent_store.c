@@ -289,6 +289,19 @@ static void test_agent_git_helpers(void)
         CHECK(agent_git_revert_file(dir, "sample.txt"));
         CHECK(agent_git_read_preview(dir, "sample.txt", &out, 64u));
         CHECK(out.data && strcmp(out.data, "line1\nline2\nline3\n") == 0);
+
+        /* In-repo symlink to in-repo file must succeed; symlink escaping workspace must fail. */
+        char link_in[600], target_in[600], link_out[600];
+        snprintf(link_in, sizeof(link_in), "%s/in_link.txt", dir);
+        snprintf(target_in, sizeof(target_in), "%s/sample.txt", dir);
+        snprintf(link_out, sizeof(link_out), "%s/out_link.txt", dir);
+        if (symlink(target_in, link_in) == 0) {
+            CHECK(agent_git_read_preview(dir, "in_link.txt", &out, 64u));
+            CHECK(out.data && strcmp(out.data, "line1\nline2\nline3\n") == 0);
+        }
+        if (symlink("/etc/hosts", link_out) == 0) {
+            CHECK(!agent_git_read_preview(dir, "out_link.txt", &out, 64u));
+        }
     }
 
     char rm_cmd[600];

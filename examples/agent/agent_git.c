@@ -336,7 +336,42 @@ bool agent_git_read_preview(const char *cwd, const char *rel_path, AgentBuf *out
     if (!realpath(full, file_real)) return false;
     if (!path_is_within(base_real, file_real)) return false;
 
-    int fd = open(full, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    size_t blen = strlen(base_real);
+    const char *rel_canon = file_real + blen;
+    if (blen == 1u && base_real[0] == '/') rel_canon = file_real + 1;
+    else if (*rel_canon == '/') rel_canon++;
+    if (!rel_canon[0]) return false;
+
+    int dir_fd = open(base_real, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir_fd < 0) return false;
+    char comp[PATH_MAX];
+    const char *seg = rel_canon;
+    int fd = -1;
+    for (;;) {
+        const char *slash = strchr(seg, '/');
+        if (!slash) {
+            fd = openat(dir_fd, seg, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+            close(dir_fd);
+            dir_fd = -1;
+            break;
+        }
+        size_t clen = (size_t)(slash - seg);
+        if (clen == 0u) {
+            seg = slash + 1;
+            continue;
+        }
+        if (clen >= sizeof(comp)) {
+            close(dir_fd);
+            return false;
+        }
+        memcpy(comp, seg, clen);
+        comp[clen] = '\0';
+        int next_fd = openat(dir_fd, comp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        close(dir_fd);
+        if (next_fd < 0) return false;
+        dir_fd = next_fd;
+        seg = slash + 1;
+    }
     if (fd < 0) return false;
     struct stat st;
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
