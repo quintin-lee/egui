@@ -1,8 +1,11 @@
 /*
  * agent_git.c - Safe POSIX subprocess helpers for Git inspector & terminal pane.
  */
-#if (defined(__linux__) || defined(__APPLE__)) && !defined(_XOPEN_SOURCE)
+#if defined(__linux__) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE 700
+#endif
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE
 #endif
 #include "agent_git.h"
 

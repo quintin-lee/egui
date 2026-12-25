@@ -7,6 +7,7 @@
 
 #include <SDL.h>
 
+#include <limits.h>
 #include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -454,7 +455,9 @@ void pc_port_sync_dpi(PcPort *p, GuiCtx *ctx, EguiFtEngine *ft)
         SDL_SetWindowHitTest(p->win, pc_hit_test, p);
     }
     uint16_t s = pc_port_dpi_scale_q8(p);
+#ifdef EGUI_USE_FREETYPE
     if (ft) egui_ft_set_dpi_scale(ft, s);
+#endif
     if (ctx) {
         egui_set_dpi_scale(ctx, s);
         if (p->gpu) egui_set_render_backend(ctx, pc_gpu_backend(p->gpu));
@@ -656,7 +659,9 @@ int pc_port_resize_surface(PcPort *p, GuiCtx *ctx, int w, int h)
             if (phys_w > p->tile_cap_w && alloc_tiles(p, phys_w) != 0) return -1;
         }
     }
+#ifdef EGUI_USE_FREETYPE
     if (p->ft_eng) egui_ft_set_dpi_scale(p->ft_eng, pc_port_dpi_scale_q8(p));
+#endif
     if (ctx) {
         egui_set_dpi_scale(ctx, pc_port_dpi_scale_q8(p));
         egui_resize(ctx, (int16_t)w, (int16_t)h);

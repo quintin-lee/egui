@@ -1240,6 +1240,7 @@ static void test_custom_widget_desktop(void)
     CHECK(egui_custom_get_user(&ctx, cw) == (void *)0);
 }
 
+#ifdef EGUI_USE_FREETYPE
 static void noop_gpu_begin(void *u, int16_t w, int16_t h, uint16_t s)
 {
     (void)u;
@@ -1263,6 +1264,7 @@ static void noop_gpu_rrect(void *u, GuiRect c, GuiRect b, int16_t r, GuiColor fc
     (void)bw;
     (void)bc;
 }
+#endif
 
 static void test_review_regressions_desktop_widgets(void)
 {
@@ -1310,6 +1312,7 @@ static void test_review_regressions_desktop_widgets(void)
     egui_input_key(&ctx, EGUI_KEY_PAGE_UP, true);
     CHECK(egui_docview_get_scroll(&ctx, dv) < sy1);
 
+#ifdef EGUI_USE_FREETYPE
     /* 2. FreeType paint callback in GPU mode with draw_glyph == NULL must not crash. */
     EguiFtEngine *ft = egui_ft_create_ex(NULL, NULL, NULL);
     if (ft && egui_ft_backend(ft)) {
@@ -1333,6 +1336,7 @@ static void test_review_regressions_desktop_widgets(void)
     } else if (ft) {
         egui_ft_destroy(ft);
     }
+#endif
 }
 
 void run_desktop_widgets_tests(void)
