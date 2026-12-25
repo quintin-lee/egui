@@ -488,7 +488,7 @@ void egui_modal_open(GuiCtx *ctx, GuiIdx modal_node, bool dismiss_backdrop,
         if ((uint8_t)((uint8_t)existing + 1u) < d) {
             GuiIdx orig_prev = frame.prev_focus;
             ctx->modal_stack[(uint8_t)existing + 1u].prev_focus = orig_prev;
-            frame.prev_focus = ctx->modal_stack[d - 1u].node;
+            frame.prev_focus = ctx->focused_node;
             for (uint8_t i = (uint8_t)existing; (uint8_t)(i + 1u) < d; i++) {
                 ctx->modal_stack[i] = ctx->modal_stack[i + 1u];
             }

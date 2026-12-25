@@ -2319,6 +2319,32 @@ static void test_hide_node_clears_hover_and_tooltip(void)
     CHECK(ctx.tooltip_node == EGUI_NULL_IDX);
 }
 
+static void test_modal_promote_restores_focus(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx modal_a = egui_add_node(&ctx, root, TAG_MODAL, CLS_CARD);
+    GuiIdx btn_a = egui_add_node(&ctx, modal_a, TAG_BTN, CLS_PRIMARY);
+    egui_set_size(&ctx, btn_a, 80, 28);
+    GuiIdx modal_b = egui_add_node(&ctx, root, TAG_MODAL, CLS_CARD);
+    GuiIdx btn_b = egui_add_node(&ctx, modal_b, TAG_BTN, CLS_PRIMARY);
+    egui_set_size(&ctx, btn_b, 80, 28);
+
+    egui_modal_open(&ctx, modal_a, true, NULL);
+    CHECK(ctx.focused_node == btn_a);
+    egui_modal_open(&ctx, modal_b, true, NULL);
+    CHECK(ctx.focused_node == btn_b);
+
+    /* Promoting modal_a must save btn_b (not non-focusable modal_b) as prev_focus. */
+    egui_modal_open(&ctx, modal_a, true, NULL);
+    CHECK(egui_modal_top(&ctx) == modal_a);
+    egui_modal_close(&ctx);
+    CHECK(egui_modal_top(&ctx) == modal_b);
+    CHECK(ctx.focused_node == btn_b);
+    egui_modal_close(&ctx);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -2359,5 +2385,6 @@ void run_desktop_core_tests(void)
     test_max_width_auto_wrap();
     test_transition_bg_border_independent();
     test_hide_node_clears_hover_and_tooltip();
+    test_modal_promote_restores_focus();
     test_memory_safety_regressions();
 }
