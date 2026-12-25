@@ -1458,6 +1458,53 @@ static void test_docview_unclosed_backticks_desktop(void)
     CHECK(egui_docview_block_rect(&ctx, dv, 1u, &br));
 }
 
+static void test_docview_heading_size_clamp_desktop(void)
+{
+    static const CssProp props[] = {
+        { PROP_WIDTH, UNIT_PCT, {.i16 = 100} },
+        { PROP_HEIGHT, UNIT_PCT, {.i16 = 100} },
+        { PROP_FONT_SIZE, UNIT_PX, {.i16 = 60} },
+    };
+    static const CssRule rules[] = {
+        { 0x0100u, TAG_BOX, 0u, 0x01u, 0, 2 },
+        { 0x0101u, TAG_DOCVIEW, 0u, 0x02u, 2, 1 },
+    };
+    static const GuiStylesheet sheet = { rules, 2u, props };
+
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(640, 240), &sheet);
+    egui_set_font(&ctx, &g_font_ui);
+#ifdef EGUI_USE_FREETYPE
+    EguiFtEngine *ft = egui_ft_create(NULL, NULL);
+    CHECK(ft != NULL);
+    egui_set_font_backend(&ctx, egui_ft_backend(ft));
+#endif
+
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, 0x01u);
+    GuiIdx dv = egui_add_node(&ctx, root, TAG_DOCVIEW, 0x02u);
+    egui_set_size(&ctx, dv, 600, 200);
+
+    GuiDocBlock b;
+    memset(&b, 0, sizeof(b));
+    b.kind = EGUI_DOC_HEADING;
+    b.flags = 1u;
+    b.text = "Big H1";
+    b.text_len = 6u;
+
+    egui_docview_set_blocks(&ctx, dv, &b, 1u);
+    egui_layout(&ctx);
+    cap_clear(0u);
+    egui_render_frame(&ctx, g_tile_ptrs);
+
+    GuiRect br;
+    CHECK(egui_docview_block_rect(&ctx, dv, 0u, &br));
+#ifdef EGUI_USE_FREETYPE
+    /* A 63px heading (never collapsed to 14px via 64 & 0x3F == 0) produces tall block metrics. */
+    CHECK((br.y2 - br.y1 + 1) >= 40);
+    egui_ft_destroy(ft);
+#endif
+}
+
 void run_desktop_ai_tests(void)
 {
     test_richtext_code_selection_desktop();
@@ -1467,6 +1514,7 @@ void run_desktop_ai_tests(void)
     test_docview_codex_features_desktop();
     test_docview_search_desktop();
     test_docview_unclosed_backticks_desktop();
+    test_docview_heading_size_clamp_desktop();
     test_palette_and_autocomplete_desktop();
     test_async_worker_stream_desktop();
 }

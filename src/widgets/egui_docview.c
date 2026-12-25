@@ -533,7 +533,9 @@ void egui__dv_block_metrics(const GuiCtx *ctx, const GuiDocViewSlot *s, uint32_t
         uint8_t lvl = (uint8_t)(b->flags & EGUI_DOC_HEADING_MASK);
         uint8_t boost = EGUI_DESKTOP ? ((lvl <= 1u) ? 6u : (lvl == 2u ? 3u : 1u))
                                      : ((lvl <= 1u) ? 4u : (lvl == 2u ? 2u : 0u));
-        uint8_t h_fs = (uint8_t)((fs + boost > 64u) ? 64u : (fs + boost));
+        uint8_t h_fs = (uint8_t)((fs + boost > EGUI_FONT_SIZE_MASK)
+                                     ? EGUI_FONT_SIZE_MASK
+                                     : (fs + boost));
 #if EGUI_DESKTOP
         if (ctx && ctx->font_backend) h_fs = (uint8_t)(h_fs | EGUI_FONT_BOLD);
 #endif
