@@ -1155,9 +1155,17 @@ static void ai_rebuild_blocks(bool follow_bottom)
         }
     }
     if (!g_ai_blocks_bound || n != g_ai_block_count) {
+        bool was_bound = g_ai_blocks_bound;
+        int32_t saved_sy = (!was_bound || follow_bottom)
+                               ? -1
+                               : egui_docview_get_scroll(&g_ctx, g_ai_docview);
         g_ai_block_count = n;
         g_ai_blocks_bound = true;
+        if (!was_bound) {
+            egui_docview_set_blocks(&g_ctx, g_ai_docview, NULL, 0u);
+        }
         egui_docview_set_blocks(&g_ctx, g_ai_docview, g_ai_blocks, g_ai_block_count);
+        if (saved_sy >= 0) egui_docview_set_scroll(&g_ctx, g_ai_docview, saved_sy);
     } else {
         egui_docview_notify_changed(&g_ctx, g_ai_docview, follow_bottom);
     }

@@ -35,6 +35,7 @@
 #if defined(__linux__) || defined(__APPLE__)
 #include <fcntl.h>
 #include <sys/wait.h>
+#include <errno.h>
 #include <unistd.h>
 #ifndef PATH_MAX
 #define PATH_MAX 4096
@@ -394,8 +395,12 @@ static void rebuild_blocks(bool follow_bottom)
     }
 
     if (!g_blocks_bound || g_block_count != prev_count || g_blocks != prev_blocks) {
+        int32_t saved_sy = follow_bottom ? -1 : egui_docview_get_scroll(&g_ctx, g_docview);
         g_blocks_bound = true;
+        /* Reset DocView's toggle_xor[] so authoritative store collapsed flags never double-flip. */
+        egui_docview_set_blocks(&g_ctx, g_docview, NULL, 0u);
         egui_docview_set_blocks(&g_ctx, g_docview, g_blocks, g_block_count);
+        if (saved_sy >= 0) egui_docview_set_scroll(&g_ctx, g_docview, saved_sy);
     } else {
         egui_docview_notify_changed(&g_ctx, g_docview, follow_bottom);
     }
@@ -695,6 +700,7 @@ static void switch_to_session(uint32_t sidx)
         snprintf(prev->draft, sizeof(prev->draft), "%s", cur_txt ? cur_txt : "");
     }
     g_store.active = sidx;
+    g_prompt_queue_count = 0u;
     AgentSession *cur = agent_store_active(&g_store);
     if (cur && g_prompt != EGUI_NULL_IDX) {
         g_ac_suppress = true;
@@ -1266,7 +1272,7 @@ static void launch_url_external(const char *url)
         _exit(0);
     } else if (pid > 0) {
         int st = 0;
-        (void)waitpid(pid, &st, 0);
+        while (waitpid(pid, &st, 0) < 0 && errno == EINTR) { }
     }
 #else
     (void)url;
