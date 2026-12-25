@@ -414,6 +414,35 @@ class Css2cTests(unittest.TestCase):
             self.assertIn("g_dk_sheet", txt)
             self.assertNotIn("#define CLS_", txt)
 
+    def test_css2c_validation_and_empty_sentinels(self) -> None:
+        # Empty stylesheet emits valid C sentinel initializers with rule_count == 0
+        empty = css2c.compile_css("/* empty */", prefix="g_empty")
+        self.assertIn("{ 0, 0, { .i16 = 0 } }, /* sentinel */", empty)
+        self.assertIn("{ 0u, 0u, 0u, 0u, 0u, 0u }, /* sentinel */", empty)
+        self.assertIn("{ g_empty_rules, 0, g_empty_props };", empty)
+
+        # Duplicate class/pseudo tokens must not inflate specificity
+        dup = css2c.compile_css("btn.a.a:hover:hover { padding: 2px; }", prefix="g_dup")
+        # 1 class + 1 pseudo = 2 => (2 << 4) | 1 = 33
+        self.assertIn("spec=33 ", dup)
+
+        # Bad selectors, prefixes, non-finite durations, and macro collisions raise CssError
+        for bad_css in (
+            "btn foo { padding: 1px; }",
+            "btn > label { padding: 1px; }",
+            "box.a-b { padding: 1px; }\nbox.a_b { padding: 2px; }",
+            "box { transition: opacity nans; }",
+            "box { transition: opacity infms; }",
+            "box { opacity: nan; }",
+            "box { color: rgba(0, 0, 0, nan); }",
+        ):
+            with self.subTest(bad_css=bad_css):
+                with self.assertRaises(css2c.CssError):
+                    css2c.compile_css(bad_css)
+
+        with self.assertRaises(css2c.CssError):
+            css2c.compile_css("box { padding: 1px; }", prefix="1bad")
+
 
 class Img2cTests(unittest.TestCase):
     def test_builtin_icons_all_formats(self) -> None:
@@ -465,6 +494,10 @@ class Img2cTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertIn("static const uint8_t g_tiny_pixels[16]", hdr_path.read_text(encoding="utf-8"))
 
+        for bw, bh in ((0, 1), (1, 0), (65536, 1), (1, 65536)):
+            with self.assertRaises(ValueError):
+                img2c.generate_header("g_bad", "a8", bw, bh, [])
+
 
 class Font2cTests(unittest.TestCase):
     def test_builtin_5x7_stdlib_only(self) -> None:
@@ -511,6 +544,34 @@ class Font2cTests(unittest.TestCase):
                 ]
             )
             self.assertIn("static const GuiFont g_cli_fb", out_h.read_text(encoding="utf-8"))
+
+        # Contiguous ASCII --range with --fallback-mono must honor range (not default 0x20..0x7E)
+        with tempfile.TemporaryDirectory() as td:
+            out_r = pathlib.Path(td) / "range_fb.h"
+            subprocess.check_call(
+                [
+                    sys.executable,
+                    str(TOOLS_DIR / "font2c.py"),
+                    "--fallback-mono",
+                    "--range",
+                    "0x41-0x45",
+                    "--name",
+                    "g_rng_fb",
+                    "--out",
+                    str(out_r),
+                ]
+            )
+            txt = out_r.read_text(encoding="utf-8")
+            self.assertIn("#define G_RNG_FB_FIRST 0x41", txt)
+            self.assertIn("#define G_RNG_FB_LAST  0x45", txt)
+            self.assertIn("#define G_RNG_FB_COUNT 5", txt)
+
+        # Invalid identifier and comment-closing sequence sanitization
+        with self.assertRaises(ValueError):
+            font2c.bake_builtin_5x7(0x41, 0x42, "123bad")
+        san = font2c._emit_font_header("evil*/comment", 8, [0x41], 8, 6, "g_s", [0], [0, 1], [6])
+        self.assertNotIn("evil*/comment", san)
+        self.assertIn("evil* /comment", san)
 
     def test_4bpp_and_unicode_subset_cli(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -707,11 +768,22 @@ class Ui2cTests(unittest.TestCase):
             '<box class="missing" />',
             '<box><btn id="a" /><btn id="a" /></box>',
             '<box><btn on-click="cb" /><slider on-change="cb" /></box>',
+            '<box><btn id="root" /></box>',
+            '<box width="100" />',
+            '<box height="50" />',
+            '<box id="return" />',
             "<box>",
         ]
         for xml in bad_cases:
             with self.assertRaises(ui2c.UiError):
                 ui2c.compile_ui(xml, classes=classes)
+
+        # Verify octal escape for control bytes and rollback goto fail
+        esc = ui2c._c_escape("\x01A")
+        self.assertEqual(esc, '"\\001A"')
+        built = ui2c.compile_ui('<box id="p"><btn id="b" text="OK" /></box>', prefix="rb")
+        self.assertIn("goto fail;", built)
+        self.assertIn("egui_remove_node(ctx, n0);", built)
 
 
 class AbiAuditTests(unittest.TestCase):

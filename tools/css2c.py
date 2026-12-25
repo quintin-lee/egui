@@ -18,8 +18,16 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import sys
+
+_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_CLASS_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
+_SELECTOR_RE = re.compile(
+    r"^(?:(?:\*|[A-Za-z_][A-Za-z0-9_-]*)(?:\.[A-Za-z_][A-Za-z0-9_-]*|:[A-Za-z_][A-Za-z0-9_-]*)*"
+    r"|(?:\.[A-Za-z_][A-Za-z0-9_-]*|:[A-Za-z_][A-Za-z0-9_-]*)+)$"
+)
 
 TAGS = {
     "*": 0,
@@ -212,7 +220,7 @@ def parse_color_argb8888(val: str) -> int:
                     af = float(ap)
             except ValueError:
                 raise CssError(f"bad alpha '{ap}' in '{val}'") from None
-            if not 0.0 <= af <= 1.0:
+            if not math.isfinite(af) or not 0.0 <= af <= 1.0:
                 raise CssError(f"alpha '{ap}' out of 0..1 range in '{val}'")
             a = int(round(af * 255.0))
             return (a << 24) | (r << 16) | (g << 8) | b
@@ -282,21 +290,33 @@ def parse_selector(
     max_class_bits: int = MAX_CLASS_BITS,
 ) -> dict:
     """'btn.primary:pressed' -> masks + specificity. Mirrors egui_resolve_style matching."""
+    sel = sel.strip()
+    if not sel or not sel.isascii() or not _SELECTOR_RE.fullmatch(sel):
+        raise CssError(f"selector '{sel}' is not in the supported subset")
     tag, cls_mask, st_mask, spec_cls = TAG_ANY, 0, 0, 0
-    for tok in re.findall(r"[.:]?[\w-]+|\*", sel):
+    seen_cls: set[str] = set()
+    seen_st: set[str] = set()
+    for tok in re.findall(r"[.:]?[A-Za-z0-9_-]+|\*", sel):
         if tok.startswith("."):
             name = tok[1:]
+            if not name.isascii() or not _CLASS_NAME_RE.fullmatch(name):
+                raise CssError(f"invalid class name '{name}'")
             if name not in classes:
                 if len(classes) >= max_class_bits:
                     raise CssError(f"more than {max_class_bits} distinct classes")
                 classes[name] = len(classes)
-            cls_mask |= 1 << classes[name]
-            spec_cls += 1
+            if name not in seen_cls:
+                seen_cls.add(name)
+                cls_mask |= 1 << classes[name]
+                spec_cls += 1
         elif tok.startswith(":"):
-            if tok[1:] not in STATES:
-                raise CssError(f"selector ':{tok[1:]}' is not in the supported subset")
-            st_mask |= STATES[tok[1:]]
-            spec_cls += 1
+            sname = tok[1:]
+            if sname not in STATES:
+                raise CssError(f"selector ':{sname}' is not in the supported subset")
+            if sname not in seen_st:
+                seen_st.add(sname)
+                st_mask |= STATES[sname]
+                spec_cls += 1
         else:
             if tok not in TAGS:
                 raise CssError(f"tag '{tok}' is not in the supported subset")
@@ -358,6 +378,8 @@ def compile_css(
         raise CssError(f"unsupported color format '{color_format}'")
     if class_bits not in (16, 32):
         raise CssError(f"unsupported class_bits '{class_bits}'")
+    if not _IDENT_RE.fullmatch(prefix):
+        raise CssError(f"invalid --prefix C identifier '{prefix}'")
 
     css_text, vars_map = _strip_comments_and_roots(css_text)
 
@@ -439,14 +461,17 @@ def compile_css(
                             raise CssError(f"{k}: unsupported property '{tprop}'")
                         if len(toks) == 3 and toks[2] not in valid_eases:
                             raise CssError(f"{k}: unsupported easing '{toks[2]}'")
-                        if tdur.endswith("ms"):
-                            ms = float(tdur[:-2].strip())
-                        elif tdur.endswith("s"):
-                            ms = float(tdur[:-1].strip()) * 1000.0
-                        else:
-                            raise CssError(f"{k}: duration '{tdur}' must end with ms or s")
-                        if ms < 0.0:
-                            raise CssError(f"{k}: negative duration '{tdur}'")
+                        try:
+                            if tdur.endswith("ms"):
+                                ms = float(tdur[:-2].strip())
+                            elif tdur.endswith("s"):
+                                ms = float(tdur[:-1].strip()) * 1000.0
+                            else:
+                                raise CssError(f"{k}: duration '{tdur}' must end with ms or s")
+                        except ValueError:
+                            raise CssError(f"{k}: invalid duration '{tdur}'") from None
+                        if not math.isfinite(ms) or ms < 0.0:
+                            raise CssError(f"{k}: invalid duration '{tdur}'")
                         cs = 0 if ms == 0.0 else max(1, min(255, int(round(ms / 10.0))))
                         trans_mask |= prop_bits[tprop]
                         if cs > trans_cs:
@@ -466,7 +491,7 @@ def compile_css(
                         f = float(vs)
                 except ValueError:
                     raise CssError(f"{k}: cannot parse opacity '{v}'") from None
-                if not 0.0 <= f <= 1.0:
+                if not math.isfinite(f) or not 0.0 <= f <= 1.0:
                     raise CssError(f"{k}: opacity '{v}' out of 0..1 range")
                 alpha = int(round(f * 255.0))
                 decls.append((pid, 0, alpha, "i16"))
@@ -500,6 +525,14 @@ def compile_css(
         "#pragma once",
         "#include \"egui.h\"",
     ]
+    seen_macros: dict[str, str] = {}
+    for name in classes:
+        macro = f"CLS_{name.upper().replace('-', '_')}"
+        prev = seen_macros.get(macro)
+        if prev is not None and prev != name:
+            raise CssError(f"class macro collision '{macro}' between '{prev}' and '{name}'")
+        seen_macros[macro] = name
+
     if emit_class_macros:
         for name, bit in classes.items():
             out.append(f"#define CLS_{name.upper().replace('-', '_')} (1u << {bit})")
@@ -516,6 +549,12 @@ def compile_css(
             raise CssError(f"selectors too specific for the 8-bit escape field (spec={spec})")
         if order > 0xFF:
             raise CssError(f"more than {0xFF} rules: source order no longer fits the escape")
+        if len(decls) > 255:
+            raise CssError(f"rule has {len(decls)} declarations (max 255)")
+        if offset > 65535:
+            raise CssError(f"property offset {offset} exceeds uint16_t range")
+        if len(rules_c) >= 65535:
+            raise CssError("more than 65535 compiled rules")
         escape = (spec << 8) | order
         cls_lit = (
             f"0x{meta['class_mask']:08X}u"
@@ -538,18 +577,19 @@ def compile_css(
             props_c.append(f"    {{ {pid}, {unit}, {{{field}}} }},")
         offset += len(decls)
 
+    rule_count = len(rules_c)
     out.append("")
     out.append(f"static const CssProp {prefix}_props[] = {{")
-    out.extend(props_c if props_c else ["    /* no properties */"])
+    out.extend(props_c if props_c else ["    { 0, 0, { .i16 = 0 } }, /* sentinel */"])
     out.append("};")
     out.append("")
     out.append(f"static const CssRule {prefix}_rules[] = {{")
-    out.extend(rules_c if rules_c else ["    /* no rules */"])
+    out.extend(rules_c if rules_c else ["    { 0u, 0u, 0u, 0u, 0u, 0u }, /* sentinel */"])
     out.append("};")
     out.append("")
     out.append(
         f"static const GuiStylesheet {prefix}_sheet = "
-        f"{{ {prefix}_rules, {len(rules_c)}, {prefix}_props }};")
+        f"{{ {prefix}_rules, {rule_count}, {prefix}_props }};")
     out.append("")
     return "\n".join(out)
 

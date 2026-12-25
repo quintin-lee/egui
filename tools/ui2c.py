@@ -45,6 +45,17 @@ ALLOWED_ATTRS = frozenset(
 )
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_C11_KEYWORDS = frozenset(
+    {
+        "auto", "break", "case", "char", "const", "continue", "default", "do",
+        "double", "else", "enum", "extern", "float", "for", "goto", "if",
+        "inline", "int", "long", "register", "restrict", "return", "short",
+        "signed", "sizeof", "static", "struct", "switch", "typedef", "union",
+        "unsigned", "void", "volatile", "while",
+        "_Alignas", "_Alignof", "_Atomic", "_Bool", "_Complex", "_Generic",
+        "_Imaginary", "_Noreturn", "_Static_assert", "_Thread_local",
+    }
+)
 
 
 class UiError(Exception):
@@ -56,7 +67,7 @@ class UiError(Exception):
 def _c_ident(raw: str, what: str) -> str:
     """Normalize hyphens to underscores and validate as a C identifier."""
     ident = raw.strip().replace("-", "_")
-    if not _IDENT_RE.match(ident):
+    if not _IDENT_RE.match(ident) or ident in _C11_KEYWORDS:
         raise UiError(f"{what}: '{raw}' is not a valid C identifier")
     return ident
 
@@ -76,7 +87,7 @@ def _c_escape(text: str) -> str:
         elif ch == "\t":
             out.append("\\t")
         elif ord(ch) < 0x20:
-            out.append(f"\\x{ord(ch):02x}")
+            out.append(f"\\{ord(ch):03o}")
         else:
             out.append(ch)
     out.append('"')
@@ -136,6 +147,7 @@ def compile_ui(
     stmts: list[str] = []
     counter = [0]
     first_node_var: list[str | None] = [None]
+    top_vars: list[str] = []
 
     def register_cb(name: str, kind: str) -> str:
         cb = _c_ident(name, f"on-{kind}")
@@ -159,6 +171,8 @@ def compile_ui(
         idx = counter[0]
         counter[0] += 1
         var = f"n{idx}"
+        if parent_expr == "parent":
+            top_vars.append(var)
 
         cls_mask = 0
         if "class" in elem.attrib:
@@ -171,10 +185,10 @@ def compile_ui(
             f"0x{cls_mask:08X}u" if class_bits == 32 else f"0x{cls_mask:04X}u"
         )
         stmts.append(
-            f"    GuiIdx {var} = egui_add_node(ctx, {parent_expr}, "
+            f"    {var} = egui_add_node(ctx, {parent_expr}, "
             f"(uint8_t)TAG_{tag_name.upper()}, (GuiClassMask){cls_lit});"
         )
-        stmts.append(f"    if ({var} == EGUI_NULL_IDX) return EGUI_NULL_IDX;")
+        stmts.append(f"    if ({var} == EGUI_NULL_IDX) goto fail;")
 
         if first_node_var[0] is None:
             first_node_var[0] = var
@@ -184,6 +198,8 @@ def compile_ui(
             ident = _c_ident(elem.attrib["id"], f"<{tag_name}> id")
             if ident in seen_ids:
                 raise UiError(f"duplicate id '{ident}'")
+            if ident == "root" and first_node_var[0] != var:
+                raise UiError("id 'root' is reserved for the first node")
             seen_ids.add(ident)
             if ident != "root":
                 ids.append(ident)
@@ -198,16 +214,12 @@ def compile_ui(
             stmts.append(f"    egui_set_text(ctx, {var}, {_c_escape(text_val)});")
 
         if "width" in elem.attrib or "height" in elem.attrib:
-            w = (
-                _parse_i16(elem.attrib["width"], f"<{tag_name}> width", True)
-                if "width" in elem.attrib
-                else 0
-            )
-            h = (
-                _parse_i16(elem.attrib["height"], f"<{tag_name}> height", True)
-                if "height" in elem.attrib
-                else 0
-            )
+            if ("width" in elem.attrib) != ("height" in elem.attrib):
+                raise UiError(
+                    f"<{tag_name}>: specify both 'width' and 'height' together"
+                )
+            w = _parse_i16(elem.attrib["width"], f"<{tag_name}> width", True)
+            h = _parse_i16(elem.attrib["height"], f"<{tag_name}> height", True)
             stmts.append(
                 f"    egui_set_size(ctx, {var}, (int16_t){w}, (int16_t){h});"
             )
@@ -330,8 +342,19 @@ def compile_ui(
         out.append("    if (!ctx) return EGUI_NULL_IDX;")
         if not callbacks:
             out.append("    (void)cbs;")
+        for i in range(counter[0]):
+            out.append(f"    GuiIdx n{i} = EGUI_NULL_IDX;")
         out.extend(stmts)
         out.append(f"    return {first_node_var[0]};")
+        out.append("fail:")
+        for tvar in top_vars:
+            out.append(f"    if ({tvar} != EGUI_NULL_IDX) egui_remove_node(ctx, {tvar});")
+        out.append("    if (out_ids) {")
+        out.append("        out_ids->root = EGUI_NULL_IDX;")
+        for ident in ids:
+            out.append(f"        out_ids->{ident} = EGUI_NULL_IDX;")
+        out.append("    }")
+        out.append("    return EGUI_NULL_IDX;")
     out.append("}")
     out.append(f"#endif /* {guard} */")
     out.append("")

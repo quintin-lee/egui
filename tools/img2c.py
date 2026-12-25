@@ -298,6 +298,8 @@ def generate_header(
     """Emit a complete C header defining `<name>_pixels[]` and `GuiImage <name>`."""
     if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name):
         raise ValueError(f"invalid C identifier '{name}'")
+    if not (1 <= w <= 65535 and 1 <= h <= 65535):
+        raise ValueError(f"image size {w}x{h} out of valid range 1..65535")
     ctype, enum_fmt, encoded = encode_pixels(rgba, fmt)
     guard = f"EGUI_ASSET_{name.upper()}_H"
     per_line = 12 if fmt == "a8" else (10 if fmt == "rgb565" else 6)
