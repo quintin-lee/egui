@@ -128,12 +128,25 @@ static int alloc_tiles(PcPort *p, int w)
     return 0;
 }
 
+/** Round a logical pixel dimension to physical pixels using Q8.8 DPI scale. */
+static int dpi_phys_dim(int logical, uint16_t scale_q8)
+{
+    if (logical < 1) return 1;
+    if (scale_q8 <= 256u) return logical;
+    int64_t phys = ((int64_t)logical * (int64_t)scale_q8 + 128) >> 8;
+    if (phys < 1) phys = 1;
+    if (phys > INT_MAX) phys = INT_MAX;
+    return (int)phys;
+}
+
 /** Create or recreate the software ARGB8888 surface and streaming SDL texture at @p w x @p h. */
 static int create_backing(PcPort *p, int w, int h)
 {
     if (w < 1) w = 1;
     if (h < 1) h = 1;
-    if (alloc_tiles(p, w) != 0) return -1;
+    int phys_w = dpi_phys_dim(p->win_w > 0 ? p->win_w : w, p->dpi_scale_q8);
+    int tile_w = (phys_w > w) ? phys_w : w;
+    if (alloc_tiles(p, tile_w) != 0) return -1;
 
     SDL_Surface *surf = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
     if (!surf) {
@@ -629,12 +642,18 @@ int pc_port_resize_surface(PcPort *p, GuiCtx *ctx, int w, int h)
         p->dpi_scale_q8 = compute_scale_q8(w, out_w);
         if (out_w != p->width || out_h != p->height) {
             if (create_backing(p, out_w, out_h) != 0) return -1;
+        } else {
+            int phys_w = dpi_phys_dim(w, p->dpi_scale_q8);
+            if (phys_w > p->tile_cap_w && alloc_tiles(p, phys_w) != 0) return -1;
         }
     } else {
         out_w = (int)(((int32_t)w * (int32_t)pc_port_dpi_scale_q8(p) + 128) >> 8);
         out_h = (int)(((int32_t)h * (int32_t)pc_port_dpi_scale_q8(p) + 128) >> 8);
         if (out_w != p->width || out_h != p->height) {
             if (create_backing(p, out_w, out_h) != 0) return -1;
+        } else {
+            int phys_w = dpi_phys_dim(w, p->dpi_scale_q8);
+            if (phys_w > p->tile_cap_w && alloc_tiles(p, phys_w) != 0) return -1;
         }
     }
     if (p->ft_eng) egui_ft_set_dpi_scale(p->ft_eng, pc_port_dpi_scale_q8(p));
