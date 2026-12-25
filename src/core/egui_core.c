@@ -1227,6 +1227,7 @@ void egui_set_size(GuiCtx *ctx, GuiIdx idx, int16_t w, int16_t h)
     CssComputed st;
     egui_resolve_style(ctx, n, &st);
     if (st.position != POS_ABSOLUTE) egui_request_relayout(ctx);
+    else if (n->first_child != EGUI_NULL_IDX) egui_layout_subtree(ctx, idx);
 }
 
 /**
