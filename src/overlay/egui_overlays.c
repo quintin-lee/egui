@@ -733,8 +733,11 @@ static void drawer_open_common(GuiCtx *ctx, GuiIdx drawer_node, GuiDrawerEdge ed
     GuiIdx first = egui_focus_next_from(ctx, EGUI_NULL_IDX);
     egui__set_focus(ctx, first);
     if (duration_ms > 0u) {
-        egui_anim_start(ctx, drawer_node, EGUI_DRAWER_ANIM_TAG, resolved, 0, duration_ms,
-                        EGUI_EASE_OUT_QUAD, drawer_anim_step, (GuiAnimDoneFn)0);
+        if (!egui_anim_start(ctx, drawer_node, EGUI_DRAWER_ANIM_TAG, resolved, 0, duration_ms,
+                             EGUI_EASE_OUT_QUAD, drawer_anim_step, (GuiAnimDoneFn)0)) {
+            ctx->drawer.anim_offset = 0;
+            if (ctx->root != EGUI_NULL_IDX) egui_layout(ctx);
+        }
     } else {
         egui_anim_stop(ctx, drawer_node, EGUI_DRAWER_ANIM_TAG);
     }
@@ -825,8 +828,12 @@ void egui_drawer_close_animated(GuiCtx *ctx, uint16_t duration_ms)
     if (ctx->drawer.closing) return;
     ctx->drawer.closing = true;
     int16_t sz = drawer_resolve_size(ctx, ctx->drawer.node, ctx->drawer.edge);
-    egui_anim_start(ctx, ctx->drawer.node, EGUI_DRAWER_ANIM_TAG, ctx->drawer.anim_offset, sz,
-                    duration_ms, EGUI_EASE_OUT_QUAD, drawer_anim_step, drawer_anim_close_done);
+    if (!egui_anim_start(ctx, ctx->drawer.node, EGUI_DRAWER_ANIM_TAG, ctx->drawer.anim_offset, sz,
+                         duration_ms, EGUI_EASE_OUT_QUAD, drawer_anim_step,
+                         drawer_anim_close_done)) {
+        ctx->drawer.closing = false;
+        egui_drawer_close(ctx);
+    }
 }
 
 /*

@@ -2140,6 +2140,28 @@ static void test_anim_gen_and_node_reuse_guard(void)
     CHECK(st2.reused_done_calls == 0);
 }
 
+static void test_drawer_anim_pool_full_fallback(void)
+{
+    GuiCtx ctx;
+    egui_init(&ctx, make_hal(480, 320), &g_pc_light_sheet);
+    GuiIdx root = egui_add_node(&ctx, EGUI_NULL_IDX, TAG_BOX, CLS_SCREEN);
+    GuiIdx drawer = egui_add_node(&ctx, root, TAG_DRAWER, CLS_CARD);
+    egui_layout(&ctx);
+
+    for (uint16_t i = 0; i < EGUI_MAX_ANIMS; i++) {
+        CHECK(egui_anim_start(&ctx, EGUI_NULL_IDX, (uint16_t)(100u + i), 0, 10, 500u,
+                              EGUI_EASE_LINEAR, NULL, NULL));
+    }
+
+    egui_drawer_open_animated(&ctx, drawer, EGUI_DRAWER_RIGHT, 160, true, 200u, NULL);
+    CHECK(egui_drawer_is_open(&ctx));
+    CHECK(ctx.drawer.anim_offset == 0);
+
+    egui_drawer_close_animated(&ctx, 200u);
+    CHECK(!egui_drawer_is_open(&ctx));
+    CHECK(!ctx.drawer.closing);
+}
+
 void run_desktop_core_tests(void)
 {
     test_desktop_types_and_32_classes();
@@ -2174,5 +2196,6 @@ void run_desktop_core_tests(void)
     test_overlay_hidden_parent_widgets();
     test_set_text_inplace_buffer_update();
     test_anim_gen_and_node_reuse_guard();
+    test_drawer_anim_pool_full_fallback();
     test_memory_safety_regressions();
 }
